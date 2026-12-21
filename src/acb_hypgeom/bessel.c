@@ -41,6 +41,14 @@
        of their cost (the expansion only where it is expected to get
        there).
 
+     * For I and K with exact real nu and z > 0 where |nu| and z are
+       both large compared to the precision (sqrt(nu^2 + z^2) >= 5 prec),
+       the saddle-point series of arb_hypgeom/bessel_ik_saddle.c, with O(p)
+       arithmetic operations: it is tried first where its estimated cost
+       is below that of the other methods (for nu and z of the same order
+       of magnitude, where the series cancels, the expansion in 1/z does
+       not converge and the integration is expensive).
+
      * Numerical integration evaluates the function on the input balls
        directly with essentially optimal accuracy, at a cost nearly
        independent of the parameters (some hundred microseconds at
@@ -94,6 +102,7 @@
 #include "arb_hypgeom.h"
 #include "acb_hypgeom.h"
 #include "acb_hypgeom/impl.h"
+#include "arb_hypgeom/impl.h"
 #include "acb_hypgeom/sd.h"
 
 #define KIND_J ACB_HYPGEOM_KIND_BESSEL_J
@@ -2412,6 +2421,38 @@ bessel_slack(acb_t res, int kind, int scaled, const acb_t nu, const acb_t z, slo
     acb_init(best);
     acb_init(t);
     acb_indeterminate(best);
+
+    /* The saddle-point series for I and K with real nu and z > 0 and exact
+       input (arb_hypgeom/bessel_ik_saddle.c), where it is expected to cost
+       less than the other methods: for |nu| and z both large compared to
+       the precision, where the series cancels, the expansion in 1/z does
+       not converge and the integration is expensive. */
+    if (!inexact && (kind == KIND_I || kind == KIND_K) && goal >= prec
+        && acb_is_real(nu) && acb_is_real(z) && arb_is_positive(acb_realref(z)))
+    {
+        double c_long = INFINITY;
+        double c_sad = _arb_hypgeom_bessel_ik_saddle_cost(acb_realref(nu), acb_realref(z), prec);
+
+        /* (and less than the long series by binary splitting below, if
+           that applies) */
+        if (B.shortin && B.hp && series_plausible && kind != KIND_Y && !asymp_first
+            && (nser > 4.0 * (double) prec + 1000.0 || cancel > 4.0 * (double) goal)
+            && cancel < 1e6)
+            c_long = 1.2 * series_cost(kind, &B, goal + 30 + (slong) cancel);
+
+        if (c_sad < c_first && c_sad < c_long && (!int_ok || c_sad < c_int))
+        {
+            if (_arb_hypgeom_bessel_ik_saddle(acb_realref(t), acb_realref(nu),
+                    acb_realref(z), (kind == KIND_K), scaled, -1, prec + 5))
+            {
+                arb_zero(acb_imagref(t));
+                keep_best(best, &best_acc, t);
+
+                if (best_acc >= accept)
+                    goto done;
+            }
+        }
+    }
 
     /* A half-integer order: the terminating expansions, if they cost
        less than the other methods with the bits that their terms lose
