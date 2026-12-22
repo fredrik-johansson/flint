@@ -2083,6 +2083,24 @@ integration_cost(int kind, const bessel_model * B, double absA, slong prec, doub
             < fmin(other, cq))
         cq = fmin(cq, npaths * 0.5 * (45.0 + 0.1 * bits + _sd_expand_cost(absA, num / absA, real, prec)));
 
+    /* the same with the saddle-point series (sd_series.c), whose
+       arithmetic is real where phi'' is: I and K, and J and Y for
+       |nu| > |z| (real input).  (Not for I and K with real input, for
+       which arb_hypgeom/bessel_ik_saddle.c is used: it needs no contour
+       and is faster; nor for Y with real input and |nu| > |z|, whose
+       contour runs through the two real saddles along half-paths, to
+       which the series does not apply.) */
+    if (!(real && (kind == KIND_I || kind == KIND_K))
+        && !(real && kind == KIND_Y && num > zn))
+    {
+        int realA = real && num > zn;
+
+        if (absA > 0.0
+            && npaths * 0.5 * (45.0 + 0.1 * bits + _sd_series_cost_lower(absA, realA, prec))
+                < fmin(other, cq))
+            cq = fmin(cq, npaths * 0.5 * (45.0 + 0.1 * bits + _sd_series_cost(absA, num / absA, realA, prec)));
+    }
+
     return cq;
 }
 

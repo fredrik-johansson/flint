@@ -1,0 +1,110 @@
+/*
+    Copyright (C) 2026 Fredrik Johansson
+    Developed using Claude Opus 5.5
+
+    This file is part of FLINT.
+
+    FLINT is free software: you can redistribute it and/or modify it under
+    the terms of the GNU Lesser General Public License (LGPL) as published
+    by the Free Software Foundation; either version 3 of the License, or
+    (at your option) any later version.  See <https://www.gnu.org/licenses/>.
+*/
+
+#include <math.h>
+#include "test_helpers.h"
+#include "acb.h"
+#include "acb_hypgeom.h"
+#include "acb_hypgeom/sd.h"
+
+/* The saddle-point series of sd_series.c against the quadrature of
+   sd_integrate.c along the same contours, for the symmetric kernel
+   with exact parameters (moderate and, with frames, large). */
+
+static double
+sds_frnd(flint_rand_t state)
+{
+    return n_randint(state, 20001) / 10000.0 - 1.0;
+}
+
+TEST_FUNCTION_START(acb_hypgeom_sd_series, state)
+{
+    slong iter, nseries = 0, nbig = 0;
+
+    for (iter = 0; iter < 300 * flint_test_multiplier(); iter++)
+    {
+        acb_t alpha, nu, r0, r1;
+        sd_problem P;
+        sd_work W;
+        sd_contour C;
+        sd_end a, b;
+        slong prec = 30 + n_randint(state, 600), e;
+        double s, tol = prec * 0.6931471805599453 + 12.0;
+        int ok0, ok1, real = n_randint(state, 3) == 0;
+
+        acb_init(alpha); acb_init(nu); acb_init(r0); acb_init(r1);
+
+        /* sizes from about prec / 2 to 300 prec, occasionally 2^44 to 2^60 */
+        s = prec * exp(log(600.0) * n_randint(state, 1000) / 1000.0) / 2.0;
+        acb_set_d_d(alpha, s * sds_frnd(state), real ? 0.0 : s * sds_frnd(state));
+        if (real)
+            acb_mul_onei(alpha, alpha);
+        acb_set_d_d(nu, s * sds_frnd(state), (real || n_randint(state, 2)) ? 0.0 : s * sds_frnd(state));
+        if (n_randint(state, 8) == 0)
+        {
+            e = 44 + n_randint(state, 17);
+            acb_mul_2exp_si(alpha, alpha, e - (slong) log2(s));
+            acb_mul_2exp_si(nu, nu, e - (slong) log2(s));
+        }
+
+        a = sd_end_make(n_randint(state, 2) ? SD_PLUS : SD_MINUS, (int) n_randint(state, 3) - 1);
+        do {
+            b = sd_end_make(n_randint(state, 2) ? SD_PLUS : SD_MINUS, (int) n_randint(state, 3) - 1);
+        } while (a.type == b.type && a.k == b.k);
+
+        if (_sd_problem_init(&P, alpha, 1, nu, NULL, tol, tol, 16.0))
+        {
+            _sd_work_init(&W, &P);
+            if (_sd_plan(&C, &W, &P, a, b, 1))
+            {
+                ok1 = _sd_series(r1, &C, &P, alpha, 1, nu, prec, 1e300);
+                if (ok1)
+                {
+                    nseries++;
+                    nbig += C.big;
+                    ok0 = _sd_integrate(r0, &C, &P, alpha, 1, nu, NULL, prec);
+
+                    /* the results agree; the series reaches the accuracy
+                       of the quadrature, up to the tolerance relative to
+                       the L1 norm (a few bits), where that is meaningful
+                       (not if the integral cancels against its L1 norm) */
+                    if (ok0 && (!acb_overlaps(r0, r1)
+                        || (acb_rel_accuracy_bits(r0) > 20 &&
+                            acb_rel_accuracy_bits(r1) < FLINT_MIN(prec, acb_rel_accuracy_bits(r0)) - 12)))
+                    {
+                        flint_printf("FAIL: series against quadrature\n\n");
+                        flint_printf("prec = %wd, ends (%d, %d), (%d, %d), big = %d\n",
+                            prec, a.type, a.k, b.type, b.k, C.big);
+                        flint_printf("alpha = "); acb_printd(alpha, 30); flint_printf("\n");
+                        flint_printf("nu = "); acb_printd(nu, 30); flint_printf("\n");
+                        flint_printf("r0 = "); acb_printd(r0, 30); flint_printf("\n");
+                        flint_printf("r1 = "); acb_printd(r1, 30); flint_printf("\n");
+                        flint_abort();
+                    }
+                }
+                _sd_contour_clear(&C);
+            }
+            _sd_work_clear(&W);
+        }
+
+        acb_clear(alpha); acb_clear(nu); acb_clear(r0); acb_clear(r1);
+    }
+
+    /* (the series must have been used in a fair share of the cases) */
+    if (nseries < 30 * flint_test_multiplier())
+    {
+        flint_printf("FAIL: the series was used in %wd cases (%wd with frames)\n", nseries, nbig);
+        flint_abort();
+    }
+
+    TEST_FUNCTION_END(state);
+}

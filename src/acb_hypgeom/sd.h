@@ -366,6 +366,15 @@ int _sd_integrate_pieces(acb_t res, const sd_contour * C, const sd_problem * P,
 int _sd_expand(acb_t res, const sd_contour * C, const sd_problem * P,
     const acb_t alpha, int sym, const acb_t nu, slong prec, double maxratio);
 
+/* The same by the Gaussian-factored saddle-point series (sd_series.c),
+   with O(1) operations per term, under the same conditions; and the
+   estimate of its cost at a saddle with |phi''| = absA and
+   |nu / phi''| = q (real: A and nu real), as for the expansion. */
+int _sd_series(acb_t res, const sd_contour * C, const sd_problem * P,
+    const acb_t alpha, int sym, const acb_t nu, slong prec, double maxratio);
+double _sd_series_cost(double absA, double q, int real, slong prec);
+double _sd_series_cost_lower(double absA, int real, slong prec);
+
 /* Estimates for choosing a method (microseconds on a typical machine):
    the cost of the expansion at a saddle with |phi''| = absA and
    |nu / phi''| = q at the given precision (infinite if it does not
