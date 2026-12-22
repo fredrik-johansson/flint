@@ -38,7 +38,6 @@
 #include "acb_hypgeom.h"
 #include "acb_hypgeom/impl.h"
 #include "acb_hypgeom/sd.h"
-#include "arb_hypgeom/impl.h"
 
 #define KIND_J ACB_HYPGEOM_KIND_BESSEL_J
 #define KIND_Y ACB_HYPGEOM_KIND_BESSEL_Y
@@ -514,9 +513,7 @@ _acb_hypgeom_bessel_integration_contour(acb_t res, acb_t res2, int kind, const a
 }
 
 /* The integration along a contour planned in advance, or known in advance
-   (sd_series.c) for real order and argument; for I and K with exact real
-   nu and z > 0 of few bits, by binary splitting where that is faster
-   (arb_hypgeom/bessel_ik_saddle.c), and I of negative order from
+   (sd_series.c) for real order and argument, and I of negative order from
    I_-a = I_a + (2/pi) sin(pi a) K_a (and I_-n = I_n). */
 int
 _acb_hypgeom_bessel_integration(acb_t res, acb_t res2, int kind, const acb_t nu, const acb_t z, int scaled, slong prec)
@@ -526,11 +523,11 @@ _acb_hypgeom_bessel_integration(acb_t res, acb_t res2, int kind, const acb_t nu,
     if (!acb_is_finite(nu) || !acb_is_finite(z) || acb_contains_zero(z))
         return 0;
 
-    if ((kind == KIND_I || kind == KIND_K) && res2 == NULL
-        && acb_is_real(nu) && acb_is_real(z) && acb_is_exact(nu) && acb_is_exact(z)
-        && arb_is_positive(acb_realref(z)))
+    if (kind == KIND_I && res2 == NULL && acb_is_real(nu) && acb_is_real(z)
+        && acb_is_exact(nu) && acb_is_exact(z) && arb_is_positive(acb_realref(z))
+        && arb_is_negative(acb_realref(nu)))
     {
-        if (kind == KIND_I && arb_is_negative(acb_realref(nu)) && arb_is_int(acb_realref(nu)))
+        if (arb_is_int(acb_realref(nu)))
         {
             /* I_-n = I_n */
             acb_t a;
@@ -540,7 +537,7 @@ _acb_hypgeom_bessel_integration(acb_t res, acb_t res2, int kind, const acb_t nu,
             acb_clear(a);
             return ok;
         }
-        else if (kind == KIND_I && arb_is_negative(acb_realref(nu)))
+        else
         {
             acb_t a, I, K, s;
             slong wp = prec + 10;
@@ -568,18 +565,6 @@ _acb_hypgeom_bessel_integration(acb_t res, acb_t res2, int kind, const acb_t nu,
                 acb_add(res, I, K, prec);
             }
             acb_clear(a); acb_clear(I); acb_clear(K); acb_clear(s);
-            if (ok)
-                return 1;
-        }
-        else if (_arb_hypgeom_bessel_ik_saddle_cost(acb_realref(nu), acb_realref(z), prec) < INFINITY)
-        {
-            arb_t r;
-            arb_init(r);
-            ok = _arb_hypgeom_bessel_ik_saddle(r, acb_realref(nu), acb_realref(z),
-                    (kind == KIND_K), scaled, -2, prec + 5);
-            if (ok)
-                acb_set_round_arb(res, r, prec);
-            arb_clear(r);
             if (ok)
                 return 1;
         }

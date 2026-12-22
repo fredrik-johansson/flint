@@ -43,10 +43,11 @@
 
      * For I and K with exact real nu and z > 0 where |nu| and z are
        both large compared to the precision (sqrt(nu^2 + z^2) >= 5 prec),
-       the saddle-point series of arb_hypgeom/bessel_ik_saddle.c, with O(p)
-       arithmetic operations: it is tried first where its estimated cost
-       is below that of the other methods (for nu and z of the same order
-       of magnitude, where the series cancels, the expansion in 1/z does
+       the saddle-point series along a contour known in advance
+       (sd_series.c, part of the integration), with O(p) arithmetic
+       operations: it is tried first where its estimated cost is below
+       that of the other methods (for nu and z of the same order of
+       magnitude, where the series cancels, the expansion in 1/z does
        not converge and the integration is expensive).
 
      * Numerical integration evaluates the function on the input balls
@@ -102,7 +103,6 @@
 #include "arb_hypgeom.h"
 #include "acb_hypgeom.h"
 #include "acb_hypgeom/impl.h"
-#include "arb_hypgeom/impl.h"
 #include "acb_hypgeom/sd.h"
 
 #define KIND_J ACB_HYPGEOM_KIND_BESSEL_J
@@ -2034,7 +2034,7 @@ saddle_curvature(int kind, const acb_t nu, const acb_t z)
 
 /* absA: saddle_curvature() */
 static double
-integration_cost(int kind, const bessel_model * B, double absA, slong prec, double other)
+integration_cost(int kind, const bessel_model * B, double absA, slong prec, double other, int exact)
 {
     double num = B->num, zn = B->zn;
     int real = B->real;
@@ -2079,18 +2079,20 @@ integration_cost(int kind, const bessel_model * B, double absA, slong prec, doub
        for it leaves the integration a chance against the other
        methods, of cost other); the expansion needs no nodes */
     /* the saddle-point series (sd_series.c), whose arithmetic is real
-       where phi'' is: I and K, and J and Y for |nu| > |z| (real input).
-       (Not for I and K with real input, for which the series of
-       arb_hypgeom/bessel_ik_saddle.c is counted by the caller: it needs
-       no contour and is faster.) */
-    /* (J with real input and |nu| > |z| along a contour known in
-       advance, which needs no planning) */
-    if (!(real && (kind == KIND_I || kind == KIND_K)))
+       where phi'' is: I and K, and J and Y for |nu| > |z| (real input);
+       with exact real input, I, K, and J for |nu| > |z| go along a
+       contour known in advance, which needs no planning */
     {
-        int realA = real && num > zn;
-        double plan = (realA && kind == KIND_J) ? 10.0 : 45.0 + 0.1 * bits;
+        int realA = real && (kind == KIND_I || kind == KIND_K || num > zn);
+        int known = exact && realA && kind != KIND_Y;
+        double plan = known ? 10.0 : 45.0 + 0.1 * bits;
 
-        if (absA > 0.0
+        /* (the search for the number of terms in _sd_series_cost costs
+           about 20 us, as much as the series at 64 bits: a quick
+           estimate where the contour is known) */
+        if (known)
+            cq = fmin(cq, npaths * 0.5 * (plan + _sd_series_cost_quick(absA, realA, prec)));
+        else if (absA > 0.0
             && npaths * 0.5 * (plan + _sd_series_cost_lower(absA, realA, prec))
                 < fmin(other, cq))
             cq = fmin(cq, npaths * 0.5 * (plan + _sd_series_cost(absA, num / absA, realA, prec)));
@@ -2428,14 +2430,8 @@ bessel_slack(acb_t res, int kind, int scaled, const acb_t nu, const acb_t z, slo
     int_ok = integration_applicable(nu, z);
     cancel = fmin(B.cancel, 1e9);
     c_first = first_cost(&asymp_first, kind, &B, series_plausible, goal);
-    c_int = integration_cost(kind, &B, saddle_curvature(kind, nu, z), FLINT_MIN(prec, mprec), c_first);
-
-    /* (which for I and K with exact real nu and z > 0 includes the
-       saddle-point series of arb_hypgeom/bessel_ik_saddle.c, tried first
-       by the integration where it applies) */
-    if (!inexact && (kind == KIND_I || kind == KIND_K) && goal >= prec
-        && acb_is_real(nu) && acb_is_real(z) && arb_is_positive(acb_realref(z)))
-        c_int = fmin(c_int, _arb_hypgeom_bessel_ik_saddle_cost(acb_realref(nu), acb_realref(z), prec));
+    c_int = integration_cost(kind, &B, saddle_curvature(kind, nu, z), FLINT_MIN(prec, mprec), c_first,
+        !inexact && acb_is_real(z) && arb_is_positive(acb_realref(z)));
 
     int_first = int_ok && (c_int < c_first);
 
@@ -2458,7 +2454,14 @@ bessel_slack(acb_t res, int kind, int scaled, const acb_t nu, const acb_t z, slo
         acb_init(zmid);
         acb_get_mid(numid, nu);
         acb_get_mid(zmid, z);
-        c_sad = 2.0 * _arb_hypgeom_bessel_ik_saddle_cost(acb_realref(numid), acb_realref(zmid), mprec);
+        {
+            double nd = arf_get_d(arb_midref(acb_realref(numid)), ARF_RND_NEAR);
+            double zd = arf_get_d(arb_midref(acb_realref(zmid)), ARF_RND_NEAR);
+            double Ad = hypot(nd, zd);
+
+            /* the series along the known contour at the two corners */
+            c_sad = 2.0 * (10.0 + _sd_series_cost_quick(Ad, 1, mprec));
+        }
         acb_clear(numid);
         acb_clear(zmid);
 
@@ -2996,7 +2999,7 @@ acb_hypgeom_bessel_jy(acb_t res1, acb_t res2, const acb_t nu, const acb_t z,
 
         double c_first = first_cost(&asymp_first, KIND_Y, &B, series_plausible, goal);
 
-        if (integration_cost(KIND_Y, &B, saddle_curvature(KIND_Y, nu, z), goal, c_first) < c_first
+        if (integration_cost(KIND_Y, &B, saddle_curvature(KIND_Y, nu, z), goal, c_first, 0) < c_first
             && _acb_hypgeom_bessel_integration(t, u, ACB_HYPGEOM_KIND_BESSEL_JY, nu, z, 0, prec)
             && acb_rel_accuracy_bits(t) >= accept
             && acb_rel_accuracy_bits(u) >= accept)

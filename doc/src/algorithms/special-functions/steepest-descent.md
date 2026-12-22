@@ -489,9 +489,42 @@ $e^{\pm i \pi \nu / 2}$ of the integral representation, so that the
 whole computation is in real arithmetic. This skips the planning,
 which costs 25 to 60 µs at 64 bits. $I$ of negative order is computed
 from $I_{-a} = I_a + (2/\pi) \sin(\pi a) K_a$ (two series, against
-a contour through two saddles), and for dyadic input of few bits the
-sum is computed with rational coefficients, by binary splitting at
-high precision (`arb_hypgeom/bessel_ik_saddle.c`).
+a contour through two saddles).
+
+**Rational points.** For parameters of few bits (exact dyadic
+$\alpha$ and $\nu$), the series is expanded instead at a point
+$\tilde w$ near the saddle where $\zeta = e^{\tilde w}$ is a
+(Gaussian) rational of few bits: then $A = \varphi''(\tilde w) =
+\alpha (\zeta - 1/\zeta)$ and $\delta = \varphi'(\tilde w) =
+\alpha (\zeta + 1/\zeta) - \nu$ are rational, $\delta$ is small
+but not zero, and
+$$
+\varphi(\tilde w + u) - \varphi(\tilde w) = A (\cosh u - 1) + \nu (\sinh u - u) + \delta \sinh u
+$$
+adds the term $2 \delta s / (1 - s^2)$ to $\log \rho$, hence
+$2 |\delta| r / (1 - r^2)$ to $\log M$, and the terms
+$2 \delta (\rho_k + \rho_{k-2})$ to the right-hand side of the
+recurrence. All its coefficients are then (Gaussian) integers of few
+bits over a common denominator, so that the sum costs $O(p)$
+multiplications of $p$-bit numbers by small integers, or $O\tilde{}(p)$
+bit operations by binary splitting of two-step $7 \times 6$ integer
+matrices (`sd_rational.c`; over $\mathbb{Z}[i]$ as pairs of integer
+matrices). On the contours known in advance, $\zeta = i^m q$ with $q$
+the first continued-fraction convergent of $|e^{w_s}|$ which makes
+$|\delta| \le 1/4$ (of about half the height of a dyadic
+approximation); the tails take $\delta$ into account
+($|A| > |\nu + \delta|$ for the convexity on the line,
+$e^{-2A + |\delta|} \sqrt{\pi / (2 (A - |\delta|))}$ for the
+rays). On planned pieces, $\zeta$ is the rounding of $e^{w_s}$ to a
+dyadic grid with $|\delta| \le 1/2$, and the rest of the contour is
+bounded from the ends of the segment around $\tilde w$ as before.
+With real coefficients the steps pay from about 2000 bits (1.3 times
+faster than the sum with full-precision $A$ at 4096 bits, 2.7 times at
+16384, 4.5 times at 65536), with complex ones from about 8000 bits,
+and binary splitting from about 80000 bits. At 16384 bits, for
+example, $J_{40p}(20p)$ takes 42 ms instead of 114 ms at the saddle,
+$Y_{20p}(10p)$ 55 ms instead of 135 ms, and $J_{20p}(30p)$ 155 ms
+instead of 233 ms.
 
 ## Choice of method {#choice}
 
@@ -650,9 +683,8 @@ and $I_\nu$ with $\nu$ close to a negative integer.
   estimates, in double precision, and the frames for large
   parameters), `sd_bound.c` (the rigorous bounds),
   `sd_integrate.c` (quadrature), `sd_series.c` (the saddle-point
-  series, on planned pieces and on the contours known in advance;
-  shared with `arb_hypgeom/bessel_ik_saddle.c`, which adds the sums
-  with rational coefficients for dyadic input),
+  series, on planned pieces and on the contours known in advance),
+  `sd_rational.c` (its sums with rational coefficients),
   `bessel_integration.c` and
   `gamma_incomplete_integration.c` (the two families), with the
   dispatchers in `bessel.c` and `gamma_incomplete.c`.

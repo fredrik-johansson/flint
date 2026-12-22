@@ -85,15 +85,6 @@ int _arb_hypgeom_gamma_bsgs_dispatch(arb_t res, const arb_t x, int kind, slong p
 slong _arb_hypgeom_gamma_star_p3_choose(double * rbest, double * Vbest, double s, slong bits);
 void _arb_hypgeom_gamma_star_p3_bound(mag_t res, const arb_t x, slong K, double rd, double Vd);
 int _arb_hypgeom_gamma_star_p3_bgs(arb_t res, const arf_t s, slong prec);
-/* I_nu(x) (kind 0) or K_nu(x) (kind 1) for exact real nu and x > 0 by the
-   saddle-point series (bessel_ik_saddle.c); scaled: e^-x I_nu, e^x K_nu;
-   path -1: automatic; returns 0 if not applicable */
-int _arb_hypgeom_bessel_ik_saddle(arb_t res, const arb_t nu, const arb_t x, int kind,
-    int scaled, int path, slong prec);
-/* its estimated cost (in the units of the cost model of bessel.c), or
-   HUGE_VAL if it is not expected to apply */
-double _arb_hypgeom_bessel_ik_saddle_cost(const arb_t nu, const arb_t x, slong prec);
-
 int _arb_hypgeom_gamma_saddle_bgs(arb_t res, const arb_t x, int kind, slong prec);
 int _arb_hypgeom_gamma_saddle_bgs_dispatch(arb_t res, const arb_t x, int kind, slong prec);
 void _arb_hypgeom_lgamma_stirling(arb_t y, const arb_t x, slong prec);

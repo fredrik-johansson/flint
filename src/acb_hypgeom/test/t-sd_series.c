@@ -66,7 +66,11 @@ TEST_FUNCTION_START(acb_hypgeom_sd_series, state)
             _sd_work_init(&W, &P);
             if (_sd_plan(&C, &W, &P, a, b, 1))
             {
+                /* (also the expansions at rational points, forced at
+                   low precision) */
+                _sd_series_rational_mode = n_randint(state, 3);
                 ok1 = _sd_series(r1, &C, &P, alpha, 1, nu, prec, 1e300);
+                _sd_series_rational_mode = 0;
                 if (ok1)
                 {
                     nseries++;
@@ -168,7 +172,9 @@ TEST_FUNCTION_START(acb_hypgeom_sd_series, state)
             sd_end t = a; a = b; b = t;
         }
 
+        _sd_series_rational_mode = n_randint(state, 3);
         ok1 = _sd_series_line(r1, alpha, nu, a, b, prec);
+        _sd_series_rational_mode = 0;
         if (ok1 && _sd_problem_init(&P, alpha, 1, nu, NULL, tol, tol, 16.0))
         {
             nseries++;
