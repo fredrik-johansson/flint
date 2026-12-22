@@ -375,6 +375,19 @@ int _sd_series(acb_t res, const sd_contour * C, const sd_problem * P,
 double _sd_series_cost(double absA, double q, int real, slong prec);
 double _sd_series_cost_lower(double absA, int real, slong prec);
 
+/* Shared with arb_hypgeom/bessel_ik_saddle.c: E1 + E3 of Theorem 3.1
+   of the saddle-point series given log M (in double precision, and
+   rigorously for balls with K, r, V exact; 0 unless the constraints
+   0 < V < r < 1, Lam r^2 > K - 1 are certified), the choice of K, r, V
+   for a log bound f (with log M ~ c3 r^3 + c4 r^4 at small r), and the
+   series sum_(j < K/2) rho_(2j) (2j-1)!! (-1/(4A))^j at a saddle. */
+double _sd_series_log_e13_d(double logM, double Lam, double K, double r, double V);
+int _sd_series_e13(arb_t E, const arb_t logM, const arb_t Lam, slong K, double r, double V, slong prec);
+typedef double (* _sd_series_logb_func)(const void * ctx, double K, double r, double V);
+slong _sd_series_choose(double * r, double * V, _sd_series_logb_func f, const void * ctx,
+    double c3, double c4, double Lam, double Vmax, double target, slong Kmax);
+void _sd_series_sum(acb_t S, const acb_t A, const acb_t nu, slong K, slong wp);
+
 /* Estimates for choosing a method (microseconds on a typical machine):
    the cost of the expansion at a saddle with |phi''| = absA and
    |nu / phi''| = q at the given precision (infinite if it does not

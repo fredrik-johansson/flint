@@ -118,12 +118,18 @@ sds_logM(double aA, double anu, double r)
         + anu * (4.0 / 3.0 * r * r * r + 2.0 * r * r * r * r * r / q);
 }
 
-/* log of b_1 sqrt(pi) (E1 + E3), relative to |e^c|, or +inf if the
-   constraints fail */
-static double
-sds_log_trunc(double aA, double anu, double K, double r, double V)
+/* log (E1 + E3) of Theorem 3.1, given log M, or +inf if the constraints
+   0 < V < r < 1, Lam r^2 > K fail:
+
+       E1 = M (K-1)!! / ((1 - V/r) (Lam r^2)^(K/2)),
+       E3 = 2 K M / sqrt(2 pi) (e^(-W^2/2) / W + Rh e^(-Rh^2/2) / (Rh^2 - K + 1)),
+
+   W = sqrt(Lam) V, Rh = sqrt(Lam) r.  (Shared with the expansions of
+   I and K in arb_hypgeom/bessel_ik_saddle.c, whose log M differ.) */
+double
+_sd_series_log_e13_d(double logM, double Lam, double K, double r, double V)
 {
-    double Lam = 4.0 * aA, W, Rh2, Rh, logM, E1, E3, t1, t2;
+    double W, Rh2, Rh, E1, E3, t1, t2;
 
     W = sqrt(Lam) * V;
     Rh2 = Lam * r * r;
@@ -132,8 +138,6 @@ sds_log_trunc(double aA, double anu, double K, double r, double V)
     if (!(0.0 < V && V < r && r < 1.0 && Rh2 > K - 1 + 1.0))
         return HUGE_VAL;
 
-    logM = sds_logM(aA, anu, r);
-
     E1 = logM + lgamma(K + 1) - 0.5 * K * log(2.0) - lgamma(0.5 * K + 1)
         - log1p(-V / r) - 0.5 * K * log(Rh2);
 
@@ -141,7 +145,16 @@ sds_log_trunc(double aA, double anu, double K, double r, double V)
     t2 = log(Rh) - 0.5 * Rh2 - log(Rh2 - K + 1);
     E3 = logM + log(2.0 * K / sqrt(2 * SD_PI)) + _sd_logaddexp(t1, t2);
 
-    return 0.5 * log(2.0 * SD_PI / aA) + _sd_logaddexp(E1, E3);
+    return _sd_logaddexp(E1, E3);
+}
+
+/* log of b_1 sqrt(pi) (E1 + E3), relative to |e^c|, or +inf if the
+   constraints fail */
+static double
+sds_log_trunc(double aA, double anu, double K, double r, double V)
+{
+    return 0.5 * log(2.0 * SD_PI / aA)
+        + _sd_series_log_e13_d(sds_logM(aA, anu, r), 4.0 * aA, K, r, V);
 }
 
 /* P(s) = 2 A s^2 / (1 - s^2) + nu (2 s / (1 - s^2) - log((1 + s) / (1 - s))) */
@@ -191,24 +204,25 @@ sds_log_bound(cd A, cd nu, cd e, double K, double r, double V)
     return _sd_logaddexp(t, sds_log_rest(A, nu, e, V));
 }
 
-/* the minimum over r, V of the log bound for K terms, approximately:
-   r from the stationary point of the main part of log E1 (with log M ~
-   2 |A| r^4 + (4/3) |nu| r^3, d/dr = 0 gives 8 |A| r^4 + 4 |nu| r^3 = K),
+/* The minimum over r, V of a log bound f(K, r, V) for K terms,
+   approximately, for log M ~ c3 r^3 + c4 r^4 at small r: r from the
+   stationary point of the main part of log E1 (4 c4 r^4 + 3 c3 r^3 = K),
    then V in (0, min(Vmax, 0.97 r)) by a golden-section search (E1
-   increases with V, E3 and the rest decrease) */
+   increases with V; E3 and the tails decrease). */
 static double
-sds_best_rv(double * rbest, double * Vbest, cd A, cd nu, cd e, double K, double Vmax)
+sds_best_rv(double * rbest, double * Vbest, _sd_series_logb_func fb, const void * ctx,
+    double c3, double c4, double Lam, double K, double Vmax)
 {
-    double aA = cd_abs(A), anu = cd_abs(nu), r, f, df, lo, hi, x1, x2, f1, f2;
+    double r, f, df, lo, hi, x1, x2, f1, f2;
     int it;
 
-    /* Newton for g(r) = 8 |A| r^4 + 4 |nu| r^3 - K from above */
-    r = fmax(pow(K / (8.0 * aA), 0.25), pow(K / (4.0 * anu + 1e-300), 1.0 / 3.0));
+    /* Newton for g(r) = 4 c4 r^4 + 3 c3 r^3 - K from above */
+    r = fmax(pow(K / (4.0 * c4 + 1e-300), 0.25), pow(K / (3.0 * c3 + 1e-300), 1.0 / 3.0));
     r = fmin(r, 0.97);
     for (it = 0; it < 8; it++)
     {
-        f = 8.0 * aA * r * r * r * r + 4.0 * anu * r * r * r - K;
-        df = 32.0 * aA * r * r * r + 12.0 * anu * r * r;
+        f = 4.0 * c4 * r * r * r * r + 3.0 * c3 * r * r * r - K;
+        df = 16.0 * c4 * r * r * r + 9.0 * c3 * r * r;
         if (!(df > 0.0))
             break;
         r = r - f / df;
@@ -216,7 +230,7 @@ sds_best_rv(double * rbest, double * Vbest, cd A, cd nu, cd e, double K, double 
             return HUGE_VAL;
     }
     /* (E1 also needs Lambda r^2 > K - 1, and 1 - r^2 not too small) */
-    r = fmax(r, sqrt((K + 1.0) / (4.0 * aA)));
+    r = fmax(r, sqrt((K + 1.0) / Lam));
     r = fmin(r, 0.97);
 
     /* golden section on V */
@@ -224,8 +238,8 @@ sds_best_rv(double * rbest, double * Vbest, cd A, cd nu, cd e, double K, double 
     hi = fmin(Vmax, 0.97 * r);
     x1 = hi - 0.618 * (hi - lo);
     x2 = lo + 0.618 * (hi - lo);
-    f1 = sds_log_bound(A, nu, e, K, r, x1);
-    f2 = sds_log_bound(A, nu, e, K, r, x2);
+    f1 = fb(ctx, K, r, x1);
+    f2 = fb(ctx, K, r, x2);
     for (it = 0; it < 10; it++)
     {
         if (f1 <= f2)
@@ -233,14 +247,14 @@ sds_best_rv(double * rbest, double * Vbest, cd A, cd nu, cd e, double K, double 
             hi = x2;
             x2 = x1; f2 = f1;
             x1 = hi - 0.618 * (hi - lo);
-            f1 = sds_log_bound(A, nu, e, K, r, x1);
+            f1 = fb(ctx, K, r, x1);
         }
         else
         {
             lo = x1;
             x1 = x2; f1 = f2;
             x2 = lo + 0.618 * (hi - lo);
-            f2 = sds_log_bound(A, nu, e, K, r, x2);
+            f2 = fb(ctx, K, r, x2);
         }
     }
 
@@ -254,13 +268,14 @@ sds_best_rv(double * rbest, double * Vbest, cd A, cd nu, cd e, double K, double 
     return f2;
 }
 
-/* the least even K (up to about 3%, with r, V) whose bound is below
-   e^target; 0 if none <= Kmax.  The bound as a function of K decreases
+/* The least even K (up to about 3%, with r, V) whose bound f is below
+   e^target; 0 if none <= Kmax (see sds_best_rv for c3, c4).  The bound as a function of K decreases
    to a minimum (the attainable accuracy) and then increases. */
-static slong
-sds_choose(double * rbest, double * Vbest, cd A, cd nu, cd e, double target, slong Kmax, double Vmax)
+slong
+_sd_series_choose(double * rbest, double * Vbest, _sd_series_logb_func fb, const void * ctx,
+    double c3, double c4, double Lam, double Vmax, double target, slong Kmax)
 {
-    double r, V, Lam = 4.0 * cd_abs(A), est, bits = -target / SD_LN2, b;
+    double r, V, est, bits = -target / SD_LN2, b;
     slong lo, hi, K, tol;
 
     /* initial estimate (residual of order 3): K = 6 p log(2) / log(Lambda / K) */
@@ -272,9 +287,9 @@ sds_choose(double * rbest, double * Vbest, cd A, cd nu, cd e, double target, slo
 
     hi = 2 * (slong) (est / 2.0 + 0.5);
     hi = FLINT_MAX(hi, 2);
-    b = sds_best_rv(&r, &V, A, nu, e, hi, Vmax);
+    b = sds_best_rv(&r, &V, fb, ctx, c3, c4, Lam, hi, Vmax);
 
-    if (b > target)
+    if (!(b <= target))
     {
         /* near the attainable accuracy: bracket the minimum of the
            bound in K and find it by a golden-section search */
@@ -285,8 +300,8 @@ sds_choose(double * rbest, double * Vbest, cd A, cd nu, cd e, double target, slo
         c = FLINT_MIN(c, Kmax);
         if (c <= hi)
             return 0;
-        fa = sds_best_rv(&r, &V, A, nu, e, a, Vmax);
-        fc = sds_best_rv(&r, &V, A, nu, e, c, Vmax);
+        fa = sds_best_rv(&r, &V, fb, ctx, c3, c4, Lam, a, Vmax);
+        fc = sds_best_rv(&r, &V, fb, ctx, c3, c4, Lam, c, Vmax);
         /* (the minimum is between a and c unless the bound still
            decreases at c) */
         while (fc < b && c < Kmax)
@@ -294,33 +309,33 @@ sds_choose(double * rbest, double * Vbest, cd A, cd nu, cd e, double target, slo
             a = hi; fa = b;
             hi = c; b = fc;
             c = FLINT_MIN(2 * ((c * 3 / 2) / 2 + 1), Kmax);
-            fc = sds_best_rv(&r, &V, A, nu, e, c, Vmax);
+            fc = sds_best_rv(&r, &V, fb, ctx, c3, c4, Lam, c, Vmax);
             if (b <= target)
                 break;
         }
         (void) fa;
 
-        if (b > target)
+        if (!(b <= target))
         {
             x1 = 2 * ((c - (slong) (0.618 * (c - a))) / 2);
             x2 = 2 * ((a + (slong) (0.618 * (c - a))) / 2);
-            f1 = sds_best_rv(&r, &V, A, nu, e, x1, Vmax);
-            f2 = sds_best_rv(&r, &V, A, nu, e, x2, Vmax);
-            while (c - a > 4 && FLINT_MIN(f1, f2) > target)
+            f1 = sds_best_rv(&r, &V, fb, ctx, c3, c4, Lam, x1, Vmax);
+            f2 = sds_best_rv(&r, &V, fb, ctx, c3, c4, Lam, x2, Vmax);
+            while (c - a > 4 && !(f1 <= target) && !(f2 <= target))
             {
                 if (f1 <= f2)
                 {
                     c = x2;
                     x2 = x1; f2 = f1;
                     x1 = 2 * ((c - (slong) (0.618 * (c - a))) / 2);
-                    f1 = sds_best_rv(&r, &V, A, nu, e, x1, Vmax);
+                    f1 = sds_best_rv(&r, &V, fb, ctx, c3, c4, Lam, x1, Vmax);
                 }
                 else
                 {
                     a = x1;
                     x1 = x2; f1 = f2;
                     x2 = 2 * ((a + (slong) (0.618 * (c - a))) / 2);
-                    f2 = sds_best_rv(&r, &V, A, nu, e, x2, Vmax);
+                    f2 = sds_best_rv(&r, &V, fb, ctx, c3, c4, Lam, x2, Vmax);
                 }
             }
             if (f1 <= target)
@@ -344,7 +359,7 @@ sds_choose(double * rbest, double * Vbest, cd A, cd nu, cd e, double target, slo
         }
         lo = 2 * ((lo * 3 / 4) / 2);
         lo = FLINT_MAX(lo, 2);
-        if (sds_best_rv(&r, &V, A, nu, e, lo, Vmax) > target)
+        if (!(sds_best_rv(&r, &V, fb, ctx, c3, c4, Lam, lo, Vmax) <= target))
             break;
         hi = lo;
     }
@@ -355,14 +370,39 @@ sds_choose(double * rbest, double * Vbest, cd A, cd nu, cd e, double target, slo
         K = 2 * ((lo + hi) / 4);
         if (K <= lo)
             break;
-        if (sds_best_rv(&r, &V, A, nu, e, K, Vmax) <= target)
+        if (sds_best_rv(&r, &V, fb, ctx, c3, c4, Lam, K, Vmax) <= target)
             hi = K;
         else
             lo = K;
     }
 
-    sds_best_rv(rbest, Vbest, A, nu, e, hi, Vmax);
+    sds_best_rv(rbest, Vbest, fb, ctx, c3, c4, Lam, hi, Vmax);
     return hi;
+}
+
+/* the log bound of a piece, as a callback for the search */
+typedef struct
+{
+    cd A, nu, e;
+}
+sds_ctx;
+
+static double
+sds_log_bound_cb(const void * vctx, double K, double r, double V)
+{
+    const sds_ctx * c = vctx;
+    return sds_log_bound(c->A, c->nu, c->e, K, r, V);
+}
+
+static slong
+sds_choose(double * rbest, double * Vbest, cd A, cd nu, cd e, double target, slong Kmax, double Vmax)
+{
+    sds_ctx c;
+    double aA = cd_abs(A) * (1.0 - SDS_SLACK), anu = cd_abs(nu) * (1.0 + SDS_SLACK);
+
+    c.A = A; c.nu = nu; c.e = e;
+    return _sd_series_choose(rbest, Vbest, sds_log_bound_cb, &c,
+        4.0 / 3.0 * anu, 2.0 * aA, 4.0 * aA, Vmax, target, Kmax);
 }
 
 /* Cost estimate in microseconds (as for sd_expand.c): planning, the
@@ -632,47 +672,108 @@ cleanup:
     return ok;
 }
 
-/* Rigorous.  err >= E1 + E3 of Theorem 3.1 (relative to the normalized
-   integral) for K terms, the exact numbers 0 < V < r < 1, and the
-   balls A, nu (Lambda = 4 |A| from below, |A| and |nu| from above in
-   M).  Returns 0 unless the conditions of the theorem are certified. */
-static int
-sds_bound_trunc(mag_t err, const acb_t A, const acb_t nu, slong K, double r, double V)
+/* Rigorous.  E >= E1 + E3 of Theorem 3.1 for K terms and the exact
+   numbers r, V, with log M and Lam in the given balls (E1 and E3 are
+   increasing in M; the balls are evaluated as such).  Returns 0 unless
+   0 < V < r < 1 and Lam r^2 > K - 1 are certified. */
+int
+_sd_series_e13(arb_t E, const arb_t logM, const arb_t Lam, slong K, double r, double V, slong prec)
 {
-    arb_t Lam, aA, anu, R, Vb, q, logM, t, u, E;
-    mag_t m;
-    slong prec = 64;
+    arb_t R, Vb, q, t, u, Rh2, W, Rh;
     int ok = 0;
 
     if (!(0.0 < V && V < r && r < 1.0) || K < 2 || (K & 1))
         return 0;
 
-    arb_init(Lam); arb_init(aA); arb_init(anu); arb_init(R); arb_init(Vb);
-    arb_init(q); arb_init(logM); arb_init(t); arb_init(u); arb_init(E);
-    mag_init(m);
-
-    acb_get_mag_lower(m, A);
-    arf_set_mag(arb_midref(Lam), m);
-    arb_mul_2exp_si(Lam, Lam, 2);            /* Lambda, from below */
-    acb_get_mag(m, A);
-    arf_set_mag(arb_midref(aA), m);          /* |A|, from above */
-    acb_get_mag(m, nu);
-    arf_set_mag(arb_midref(anu), m);         /* |nu|, from above */
+    arb_init(R); arb_init(Vb); arb_init(q); arb_init(t); arb_init(u);
+    arb_init(Rh2); arb_init(W); arb_init(Rh);
 
     arb_set_d(R, r);
     arb_set_d(Vb, V);
 
-    /* Lambda r^2 > K - 1 */
-    arb_mul(t, R, R, prec);
-    arb_mul(t, t, Lam, prec);                /* Rh^2 */
-    arb_sub_ui(u, t, K - 1, prec);
-    if (!arb_is_positive(u) || !mag_is_finite(m))
+    arb_mul(Rh2, R, R, prec);
+    arb_mul(Rh2, Rh2, Lam, prec);            /* Lam r^2 */
+    arb_sub_ui(q, Rh2, K - 1, prec);         /* Rh^2 - K + 1 */
+    if (!arb_is_positive(q) || !arb_is_finite(logM))
         goto cleanup;
 
-    /* log M */
+    /* log E1 = log M + log (K-1)!! - log(1 - V/r) - (K/2) log(Lam r^2) */
+    arb_set_ui(t, K + 1);
+    arb_lgamma(E, t, prec);
+    arb_set_ui(t, K / 2 + 1);
+    arb_lgamma(t, t, prec);
+    arb_sub(E, E, t, prec);
+    arb_const_log2(t, prec);
+    arb_mul_ui(t, t, K / 2, prec);
+    arb_sub(E, E, t, prec);
+    arb_div(t, Vb, R, prec);
+    arb_sub_ui(t, t, 1, prec);
+    arb_neg(t, t);
+    arb_log(t, t, prec);
+    arb_sub(E, E, t, prec);
+    arb_log(t, Rh2, prec);
+    arb_mul_ui(t, t, K / 2, prec);
+    arb_sub(E, E, t, prec);
+    arb_add(E, E, logM, prec);
+    arb_exp(E, E, prec);
+
+    /* E3 = 2 K M / sqrt(2 pi) (e^(-W^2/2) / W + Rh e^(-Rh^2/2) / (Rh^2 - K + 1)) */
+    arb_sqrt(u, Lam, prec);
+    arb_mul(W, u, Vb, prec);
+    arb_mul(Rh, u, R, prec);
+    arb_mul(t, W, W, prec);
+    arb_mul_2exp_si(t, t, -1);
+    arb_neg(t, t);
+    arb_exp(t, t, prec);
+    arb_div(t, t, W, prec);
+    arb_mul_2exp_si(u, Rh2, -1);
+    arb_neg(u, u);
+    arb_exp(u, u, prec);
+    arb_mul(u, u, Rh, prec);
+    arb_div(u, u, q, prec);
+    arb_add(t, t, u, prec);
+    arb_exp(u, logM, prec);
+    arb_mul(t, t, u, prec);
+    arb_mul_ui(t, t, 2 * K, prec);
+    arb_const_pi(u, prec);
+    arb_mul_2exp_si(u, u, 1);
+    arb_rsqrt(u, u, prec);
+    arb_mul(t, t, u, prec);
+
+    arb_add(E, E, t, prec);
+    ok = arb_is_finite(E);
+
+cleanup:
+    arb_clear(R); arb_clear(Vb); arb_clear(q); arb_clear(t); arb_clear(u);
+    arb_clear(Rh2); arb_clear(W); arb_clear(Rh);
+    return ok;
+}
+
+/* Rigorous.  err >= E1 + E3 (relative to the normalized integral) for
+   the series of a piece: log M from the moduli of the balls A, nu, and
+   Lam = 4 |A|. */
+static int
+sds_bound_trunc(mag_t err, const acb_t A, const acb_t nu, slong K, double r, double V)
+{
+    arb_t Lam, aA, anu, R, q, logM, t, u, E;
+    slong prec = 64;
+    int ok;
+
+    if (!(0.0 < V && V < r && r < 1.0))
+        return 0;
+
+    arb_init(Lam); arb_init(aA); arb_init(anu); arb_init(R);
+    arb_init(q); arb_init(logM); arb_init(t); arb_init(u); arb_init(E);
+
+    acb_abs(aA, A, prec);
+    acb_abs(anu, nu, prec);
+    arb_mul_2exp_si(Lam, aA, 2);
+    arb_set_d(R, r);
+
+    /* log M = -log(1 - r^2) + 2|A| r^4/(1 - r^2) + |nu| (4r^3/3 + 2r^5/(1 - r^2)) */
     arb_mul(q, R, R, prec);
     arb_sub_ui(q, q, 1, prec);
-    arb_neg(q, q);                           /* 1 - r^2 */
+    arb_neg(q, q);
     arb_log(logM, q, prec);
     arb_neg(logM, logM);
     arb_pow_ui(t, R, 4, prec);
@@ -687,64 +788,17 @@ sds_bound_trunc(mag_t err, const acb_t A, const acb_t nu, slong K, double r, dou
     arb_mul_2exp_si(u, u, 1);
     arb_div(u, u, q, prec);
     arb_add(t, t, u, prec);
-    arb_mul(t, t, anu, prec);
-    arb_add(logM, logM, t, prec);
+    arb_addmul(logM, t, anu, prec);
 
-    /* log E1 = log M + log (K-1)!! - log(1 - V/r) - (K/2) log(Lambda r^2) */
-    arb_set_ui(t, K + 1);
-    arb_lgamma(E, t, prec);
-    arb_set_ui(t, K / 2 + 1);
-    arb_lgamma(t, t, prec);
-    arb_sub(E, E, t, prec);
-    arb_const_log2(t, prec);
-    arb_mul_ui(t, t, K / 2, prec);
-    arb_sub(E, E, t, prec);
-    arb_div(t, Vb, R, prec);
-    arb_sub_ui(t, t, 1, prec);
-    arb_neg(t, t);
-    arb_log(t, t, prec);
-    arb_sub(E, E, t, prec);
-    arb_mul(t, R, R, prec);
-    arb_mul(t, t, Lam, prec);
-    arb_log(t, t, prec);
-    arb_mul_ui(t, t, K / 2, prec);
-    arb_sub(E, E, t, prec);
-    arb_add(E, E, logM, prec);
-    arb_exp(E, E, prec);
+    ok = _sd_series_e13(E, logM, Lam, K, r, V, prec);
+    if (ok)
+    {
+        arb_get_mag(err, E);
+        ok = mag_is_finite(err);
+    }
 
-    /* E3 = 2 K M / sqrt(2 pi) (e^(-W^2/2) / W + Rh e^(-Rh^2/2) / (Rh^2 - K + 1)) */
-    arb_sqrt(u, Lam, prec);
-    arb_mul(t, u, Vb, prec);                 /* W */
-    arb_mul(q, t, t, prec);
-    arb_mul_2exp_si(q, q, -1);
-    arb_neg(q, q);
-    arb_exp(q, q, prec);
-    arb_div(q, q, t, prec);                  /* e^(-W^2/2) / W */
-    arb_mul(t, u, R, prec);                  /* Rh */
-    arb_mul(u, t, t, prec);                  /* Rh^2 */
-    arb_sub_ui(R, u, K - 1, prec);           /* Rh^2 - K + 1 */
-    arb_mul_2exp_si(u, u, -1);
-    arb_neg(u, u);
-    arb_exp(u, u, prec);
-    arb_mul(u, u, t, prec);
-    arb_div(u, u, R, prec);
-    arb_add(q, q, u, prec);
-    arb_exp(t, logM, prec);
-    arb_mul(q, q, t, prec);
-    arb_mul_ui(q, q, 2 * K, prec);
-    arb_const_pi(t, prec);
-    arb_mul_2exp_si(t, t, 1);
-    arb_rsqrt(t, t, prec);
-    arb_mul(q, q, t, prec);
-
-    arb_add(E, E, q, prec);
-    arb_get_mag(err, E);
-    ok = mag_is_finite(err);
-
-cleanup:
-    arb_clear(Lam); arb_clear(aA); arb_clear(anu); arb_clear(R); arb_clear(Vb);
+    arb_clear(Lam); arb_clear(aA); arb_clear(anu); arb_clear(R);
     arb_clear(q); arb_clear(logM); arb_clear(t); arb_clear(u); arb_clear(E);
-    mag_clear(m);
     return ok;
 }
 
@@ -1135,6 +1189,20 @@ sds_sum_real(arb_t S, const arb_t A, const arb_t nu, slong K, slong wp)
     mag_clear(m);
 }
 
+void
+_sd_series_sum(acb_t S, const acb_t A, const acb_t nu, slong K, slong wp)
+{
+    if (acb_is_real(A) && acb_is_real(nu))
+    {
+        arb_zero(acb_imagref(S));
+        sds_sum_real(acb_realref(S), acb_realref(A), acb_realref(nu), K, wp);
+    }
+    else
+    {
+        sds_sum(S, A, nu, K, wp);
+    }
+}
+
 /* The series for one piece: res = the integral over the piece (in the
    order of its vertices), without the sign. */
 static int
@@ -1181,16 +1249,7 @@ sds_piece(acb_t res, const sds_plan * pl, const sd_problem * P, const sd_piece *
     acb_mul_arb(e, b1, u, bp);
 
     /* the normalized series and its truncation error */
-    if (acb_is_real(A) && acb_is_real(nu))
-    {
-        arb_zero(acb_imagref(S));
-        sds_sum_real(acb_realref(S), acb_realref(A), acb_realref(nu), pl->K,
-            FLINT_MIN(wp, prec + 14 + 2 * (slong) FLINT_BIT_COUNT(pl->K)));
-    }
-    else
-    {
-        sds_sum(S, A, nu, pl->K, FLINT_MIN(wp, prec + 14 + 2 * (slong) FLINT_BIT_COUNT(pl->K)));
-    }
+    _sd_series_sum(S, A, nu, pl->K, FLINT_MIN(wp, prec + 14 + 2 * (slong) FLINT_BIT_COUNT(pl->K)));
     if (!acb_is_finite(S))
         goto cleanup;
     if (!sds_bound_trunc(err, A, nu, pl->K, pl->r, pl->V))

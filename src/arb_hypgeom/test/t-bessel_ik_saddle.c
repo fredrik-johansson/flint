@@ -95,7 +95,7 @@ TEST_FUNCTION_START(arb_hypgeom_bessel_ik_saddle, state)
                 acb_init(c);
                 acb_set_arb(a, nu);
                 acb_set_arb(b, x);
-                ref_ok = _acb_hypgeom_bessel_integration(c, NULL,
+                ref_ok = _acb_hypgeom_bessel_integration_contour(c, NULL,
                     kind ? ACB_HYPGEOM_KIND_BESSEL_K : ACB_HYPGEOM_KIND_BESSEL_I,
                     a, b, scaled, prec + 30);
                 arb_set(s, acb_realref(c));

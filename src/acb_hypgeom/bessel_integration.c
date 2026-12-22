@@ -38,6 +38,7 @@
 #include "acb_hypgeom.h"
 #include "acb_hypgeom/impl.h"
 #include "acb_hypgeom/sd.h"
+#include "arb_hypgeom/impl.h"
 
 #define KIND_J ACB_HYPGEOM_KIND_BESSEL_J
 #define KIND_Y ACB_HYPGEOM_KIND_BESSEL_Y
@@ -381,7 +382,7 @@ bessel_func(acb_t res, acb_t res2, const acb_t nu, const acb_t z, int FLINT_UNUS
 }
 
 int
-_acb_hypgeom_bessel_integration(acb_t res, acb_t res2, int kind, const acb_t nu, const acb_t z, int scaled, slong prec)
+_acb_hypgeom_bessel_integration_contour(acb_t res, acb_t res2, int kind, const acb_t nu, const acb_t z, int scaled, slong prec)
 {
     acb_t t, t2;
     int ok;
@@ -401,7 +402,7 @@ _acb_hypgeom_bessel_integration(acb_t res, acb_t res2, int kind, const acb_t nu,
         int odd = acb_is_int(nu) && !arf_is_int_2exp_si(arb_midref(acb_realref(nu)), 1);
 
         acb_neg(t, nu);
-        ok = _acb_hypgeom_bessel_integration(res, res2, kind, t, z, scaled, prec);
+        ok = _acb_hypgeom_bessel_integration_contour(res, res2, kind, t, z, scaled, prec);
 
         if (ok && (kind == KIND_H1 || kind == KIND_H2))
         {
@@ -445,6 +446,40 @@ _acb_hypgeom_bessel_integration(acb_t res, acb_t res2, int kind, const acb_t nu,
     acb_clear(t);
     acb_clear(t2);
     return ok;
+}
+
+/* The integration along a contour planned in advance, except for I and
+   K with exact real nu and z > 0 where the series of
+   arb_hypgeom/bessel_ik_saddle.c applies. */
+int
+_acb_hypgeom_bessel_integration(acb_t res, acb_t res2, int kind, const acb_t nu, const acb_t z, int scaled, slong prec)
+{
+    int ok;
+
+    if (!acb_is_finite(nu) || !acb_is_finite(z) || acb_contains_zero(z))
+        return 0;
+
+    /* I and K by the saddle-point series on the circle, the vertical line
+       or the real line where it applies (arb_hypgeom/bessel_ik_saddle.c:
+       the series of sd_series.c along a contour known in advance, and
+       by binary splitting for dyadic input) */
+    if ((kind == KIND_I || kind == KIND_K) && res2 == NULL
+        && acb_is_real(nu) && acb_is_real(z) && acb_is_exact(nu) && acb_is_exact(z)
+        && arb_is_positive(acb_realref(z))
+        && _arb_hypgeom_bessel_ik_saddle_cost(acb_realref(nu), acb_realref(z), prec) < INFINITY)
+    {
+        arb_t r;
+        arb_init(r);
+        ok = _arb_hypgeom_bessel_ik_saddle(r, acb_realref(nu), acb_realref(z),
+                (kind == KIND_K), scaled, -1, prec + 5);
+        if (ok)
+            acb_set_round_arb(res, r, prec);
+        arb_clear(r);
+        if (ok)
+            return 1;
+    }
+
+    return _acb_hypgeom_bessel_integration_contour(res, res2, kind, nu, z, scaled, prec);
 }
 
 /* Bounds for sup |F|, sup |dF/dz|, sup |dF/dnu| over the input balls

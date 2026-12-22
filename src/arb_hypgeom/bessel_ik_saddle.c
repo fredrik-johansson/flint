@@ -124,6 +124,8 @@
 #include "thread_support.h"
 #include "arb_hypgeom.h"
 #include "arb_hypgeom/impl.h"
+#include "acb.h"
+#include "acb_hypgeom/sd.h"
 
 
 /* binary splitting engine (as in gamma_fmpq_saddle.c) **********************/
@@ -562,30 +564,25 @@ static double
 _bis_log_bound_d(const double * par, double K, double r, double V)
 {
     double Rp = par[0], nu = par[1], adelta = par[2];
-    double Lam, W, Rh2, Rh, logM, E1, E2, E3, Ec, t1, t2;
+    double Lam, logM, E13, E2, Ec;
 
     Lam = 4.0 * Rp;
-    W = sqrt(Lam) * V;
-    Rh2 = Lam * r * r;
-    Rh = sqrt(Rh2);
 
-    if (!(0.0 < V && V < r && r < 1.0 && Rh2 > K - 1 + 1.0))
+    if (!(0.0 < V && V < r && r < 1.0))
         return HUGE_VAL;
 
     logM = _bis_logM_d(Rp, nu, adelta, r);
 
-    E1 = logM + lgamma(K + 1) - 0.5 * K * log(2.0) - lgamma(0.5 * K + 1)
-        - log1p(-V / r) - 0.5 * K * log(Rh2);
+    E13 = _sd_series_log_e13_d(logM, Lam, K, r, V);
+    if (E13 == HUGE_VAL)
+        return HUGE_VAL;
 
     E2 = 0.5 * log(Lam / (2 * BIS_PI)) + log(2 * BIS_PI) - 2.0 * Rp * V * V / (1.0 + V * V);
 
-    t1 = -0.5 * W * W - log(W);
-    t2 = log(Rh) - 0.5 * Rh2 - log(Rh2 - K + 1);
-    E3 = logM + log(2.0 * K / sqrt(2 * BIS_PI)) + _bis_logaddexp(t1, t2);
 
     Ec = 0.5 * log(8 * BIS_PI * Rp) - 2.0 * Rp;
 
-    return _bis_logaddexp(_bis_logaddexp(E1, E2), _bis_logaddexp(E3, Ec));
+    return _bis_logaddexp(_bis_logaddexp(E13, E2), Ec);
 }
 
 /* K_nu in the variable tanh(s/2); par = (R', nu, delta) */
@@ -593,20 +590,18 @@ static double
 _bik_log_bound_d(const double * par, double K, double r, double V)
 {
     double Rp = par[0], nu = par[1], delta = par[2];
-    double Lam, W, Rh2, Rh, logM, E1, E2, E3, t1, t2, S, sh, ch, g, dg1, dg2, g2;
+    double Lam, logM, E13, E2, S, sh, ch, g, dg1, dg2, g2;
 
     Lam = 4.0 * Rp;
-    W = sqrt(Lam) * V;
-    Rh2 = Lam * r * r;
-    Rh = sqrt(Rh2);
 
-    if (!(0.0 < V && V < r && r < 1.0 && Rh2 > K - 1 + 1.0))
+    if (!(0.0 < V && V < r && r < 1.0))
         return HUGE_VAL;
 
     logM = _bis_logM_d(Rp, nu, fabs(delta), r);
 
-    E1 = logM + lgamma(K + 1) - 0.5 * K * log(2.0) - lgamma(0.5 * K + 1)
-        - log1p(-V / r) - 0.5 * K * log(Rh2);
+    E13 = _sd_series_log_e13_d(logM, Lam, K, r, V);
+    if (E13 == HUGE_VAL)
+        return HUGE_VAL;
 
     S = log((1.0 + V) / (1.0 - V));
     sh = sinh(S); ch = cosh(S);
@@ -618,175 +613,42 @@ _bik_log_bound_d(const double * par, double K, double r, double V)
         return HUGE_VAL;
     E2 = 0.5 * log(Lam / (2 * BIS_PI)) + _bis_logaddexp(g - log(dg1), g2 - log(dg2));
 
-    t1 = -0.5 * W * W - log(W);
-    t2 = log(Rh) - 0.5 * Rh2 - log(Rh2 - K + 1);
-    E3 = logM + log(2.0 * K / sqrt(2 * BIS_PI)) + _bis_logaddexp(t1, t2);
 
-    return _bis_logaddexp(_bis_logaddexp(E1, E2), E3);
+    return _bis_logaddexp(E13, E2);
 }
 
 typedef double (* _bis_logb_func)(const double * par, double K, double r, double V);
 
-/* the minimum over r, V of the log bound for K terms (a coarse grid in
-   r / (K/Lam)^(1/3) and V/r, refined by a pattern search) */
-static double
-_bis_best_rv(double * rbest, double * Vbest, _bis_logb_func f, const double * par,
-    double Lam, double K)
+/* the log bound as a callback for the shared search */
+typedef struct
 {
-    static const double ra[] = { 0.6, 1.0, 1.6, 2.6 };
-    static const double vb[] = { 0.35, 0.6, 0.85 };
-    double r0, a, v, b, best = HUGE_VAL, ab = 1.0, vbb = 0.6, sa, sv;
-    slong i, j, it;
+    _bis_logb_func f;
+    const double * par;
+}
+_bis_cb_struct;
 
-    r0 = pow(K / Lam, 1.0 / 3.0);
-
-    for (i = 0; i < 4; i++)
-    {
-        for (j = 0; j < 3; j++)
-        {
-            a = ra[i];
-            v = vb[j];
-            if (r0 * a >= 0.97)
-                continue;
-            b = f(par, K, r0 * a, r0 * a * v);
-            if (b < best)
-            {
-                best = b;
-                ab = a;
-                vbb = v;
-            }
-        }
-    }
-
-    if (best == HUGE_VAL)
-    {
-        /* r0 too large: try smaller radii */
-        for (a = 0.9 / r0; a > 0.01 / r0 && best == HUGE_VAL; a *= 0.7)
-        {
-            for (j = 0; j < 3; j++)
-            {
-                b = f(par, K, r0 * a, r0 * a * vb[j]);
-                if (b < best)
-                {
-                    best = b;
-                    ab = a;
-                    vbb = vb[j];
-                }
-            }
-        }
-        if (best == HUGE_VAL)
-            return best;
-    }
-
-    sa = 0.25;
-    sv = 0.12;
-    for (it = 0; it < 6; it++)
-    {
-        int moved = 0;
-        double cand[4][2];
-
-        cand[0][0] = ab * (1 + sa); cand[0][1] = vbb;
-        cand[1][0] = ab / (1 + sa); cand[1][1] = vbb;
-        cand[2][0] = ab; cand[2][1] = vbb + sv;
-        cand[3][0] = ab; cand[3][1] = vbb - sv;
-
-        for (i = 0; i < 4; i++)
-        {
-            a = cand[i][0];
-            v = cand[i][1];
-            if (r0 * a >= 0.97 || v <= 0.05 || v >= 0.97)
-                continue;
-            b = f(par, K, r0 * a, r0 * a * v);
-            if (b < best)
-            {
-                best = b;
-                ab = a;
-                vbb = v;
-                moved = 1;
-            }
-        }
-
-        if (!moved)
-        {
-            sa *= 0.5;
-            sv *= 0.5;
-        }
-    }
-
-    *rbest = r0 * ab;
-    *Vbest = r0 * ab * vbb;
-    return best;
+static double
+_bis_cb(const void * vctx, double K, double r, double V)
+{
+    const _bis_cb_struct * c = vctx;
+    return c->f(c->par, K, r, V);
 }
 
-/* the least even K (up to about 1%, and r, V) with bound below 2^-prec;
-   0 if none <= Kmax; Lam is the Gaussian parameter (for the scale of r) */
+/* the least even K (up to a few percent, and r, V) with bound below
+   2^-prec; 0 if none <= Kmax; Lam is the Gaussian parameter (the search
+   of acb_hypgeom/sd_series.c, with log M ~ c3 r^3 + c4 r^4 at small r:
+   c3 = 4 nu/3, c4 = 2 R' on the circle and in tanh(s/2), c3 = B + |nu +- 1|/3,
+   c4 = B in the z-lines) */
 static slong
 _bis_choose(double * rbest, double * Vbest, _bis_logb_func f, const double * par,
-    double Lam, slong prec, slong Kmax)
+    double Lam, double c3, double c4, slong prec, slong Kmax)
 {
-    double target = -(prec + 2) * log(2.0);
-    double r, V, rb = 0, Vb = 0, est;
-    slong lo, hi, K, tol;
+    _bis_cb_struct c;
 
-    /* initial estimate (residual of order q = 3):
-       K = 6 p log(2) / log(Lam / K), iterated */
-    est = (double) prec;
-    for (K = 0; K < 3; K++)
-        est = 6.0 * prec * log(2.0) / log(FLINT_MAX(Lam / est, 7.4));
-    est = FLINT_MAX(est, 2.0);
-    est = FLINT_MIN(est, (double) Kmax);
-
-    hi = 2 * (slong) (est / 2.0 + 0.5);
-    hi = FLINT_MAX(hi, 2);
-
-    if (_bis_best_rv(&r, &V, f, par, Lam, hi) <= target)
-    {
-        lo = hi;
-        while (1)
-        {
-            if (lo <= 2)
-            {
-                lo = 0;
-                break;
-            }
-            lo = 2 * ((lo * 3 / 4) / 2);
-            lo = FLINT_MAX(lo, 2);
-            if (_bis_best_rv(&r, &V, f, par, Lam, lo) > target)
-                break;
-            hi = lo;
-        }
-    }
-    else
-    {
-        lo = hi;
-        while (1)
-        {
-            hi = 2 * ((hi * 4 / 3) / 2 + 1);
-            if (hi > Kmax)
-                return 0;
-            if (_bis_best_rv(&r, &V, f, par, Lam, hi) <= target)
-                break;
-            lo = hi;
-        }
-    }
-
-    tol = FLINT_MAX(2, hi / 128);
-    while (hi - lo > tol)
-    {
-        K = 2 * ((lo + hi) / 4);
-        if (K <= lo)
-            break;
-        if (_bis_best_rv(&r, &V, f, par, Lam, K) <= target)
-            hi = K;
-        else
-            lo = K;
-    }
-
-    _bis_best_rv(&rb, &Vb, f, par, Lam, hi);
-
-    *rbest = rb;
-    *Vbest = Vb;
-    return hi;
+    c.f = f;
+    c.par = par;
+    return _sd_series_choose(rbest, Vbest, _bis_cb, &c, c3, c4, Lam, 1.0,
+        -(prec + 2) * log(2.0), Kmax);
 }
 
 
@@ -800,7 +662,7 @@ _bis_bound(mag_t res, const arb_t Rp, const arb_t nu, const arb_t delta,
 {
     arb_t Lam, r, V, q, W, Rh2, Rh, logM, E1, E2, E3, Ec, t, u, s, adelta;
     slong prec = 64;
-    int ok;
+    int ok, ok13;
 
     arb_init(Lam); arb_init(r); arb_init(V); arb_init(q); arb_init(W);
     arb_init(Rh2); arb_init(Rh); arb_init(logM); arb_init(E1); arb_init(E2);
@@ -842,18 +704,8 @@ _bis_bound(mag_t res, const arb_t Rp, const arb_t nu, const arb_t delta,
     arb_div(t, t, q, prec);
     arb_add(logM, logM, t, prec);
 
-    /* E1 = logM + log((K-1)!!) - log(1 - V/r) - (K/2) log(Lam r^2) */
-    arb_set_ui(t, K + 1); arb_hypgeom_lgamma(E1, t, prec);
-    arb_set_ui(t, K / 2 + 1); arb_hypgeom_lgamma(t, t, prec);
-    arb_sub(E1, E1, t, prec);
-    arb_const_log2(t, prec); arb_mul_ui(t, t, K / 2, prec);
-    arb_sub(E1, E1, t, prec);
-    arb_div(t, V, r, prec); arb_sub_ui(t, t, 1, prec); arb_neg(t, t);
-    arb_log(t, t, prec); arb_sub(E1, E1, t, prec);
-    arb_log(t, Rh2, prec); arb_mul_ui(t, t, K / 2, prec);
-    arb_sub(E1, E1, t, prec);
-    arb_add(E1, E1, logM, prec);
-    arb_exp(E1, E1, prec);
+    /* E1 + E3 (in E1) */
+    ok13 = _sd_series_e13(E1, logM, Lam, K, rd, Vd, prec);
 
     if (kind == 1)
     {
@@ -916,17 +768,7 @@ _bis_bound(mag_t res, const arb_t Rp, const arb_t nu, const arb_t delta,
     arb_mul(E2, E2, u, prec);
     }
 
-    /* E3 = 2 K M / sqrt(2 pi) (e^(-W^2/2)/W + Rh e^(-Rh^2/2)/(Rh^2 - K + 1)) */
-    arb_mul(t, W, W, prec); arb_mul_2exp_si(t, t, -1); arb_neg(t, t);
-    arb_exp(t, t, prec); arb_div(t, t, W, prec);
-    arb_mul_2exp_si(u, Rh2, -1); arb_neg(u, u); arb_exp(u, u, prec);
-    arb_mul(u, u, Rh, prec);
-    arb_sub_ui(s, Rh2, K - 1, prec); arb_div(u, u, s, prec);
-    arb_add(E3, t, u, prec);
-    arb_exp(t, logM, prec); arb_mul(E3, E3, t, prec);
-    arb_mul_ui(E3, E3, 2 * K, prec);
-    arb_const_pi(t, prec); arb_mul_2exp_si(t, t, 1); arb_rsqrt(t, t, prec);
-    arb_mul(E3, E3, t, prec);
+    arb_zero(E3);
 
     /* Ecut = sqrt(8 pi R') e^(-2R') */
     arb_const_pi(t, prec);
@@ -945,7 +787,7 @@ _bis_bound(mag_t res, const arb_t Rp, const arb_t nu, const arb_t delta,
     arb_add(t, t, Ec, prec);
 
     /* constraints: 0 < V < r < 1, Rh^2 > K - 1 */
-    ok = ok && arb_is_finite(t) && arb_is_positive(V) && arb_lt(V, r)
+    ok = ok && ok13 && arb_is_finite(t) && arb_is_positive(V) && arb_lt(V, r)
         && arf_cmp_si(arb_midref(r), 1) < 0;
     arb_sub_ui(s, Rh2, K - 1, prec);
     ok = ok && arb_is_positive(s);
@@ -999,28 +841,22 @@ static double
 _biv_log_bound_d(const double * par, double K, double r, double V)
 {
     double Lam = par[0], B = par[1], nu = par[2], adelta = par[3];
-    double W, Rh2, Rh, logM, E1, E2, E3, t1, t2;
+    double logM, E13, E2;
 
-    W = sqrt(Lam) * V;
-    Rh2 = Lam * r * r;
-    Rh = sqrt(Rh2);
-
-    if (!(0.0 < V && V < r && r < 1.0 && Rh2 > K - 1 + 1.0) || nu < 1.0)
+    if (!(0.0 < V && V < r && r < 1.0) || nu < 1.0)
         return HUGE_VAL;
 
     logM = adelta * r + B * r * r * r / (1.0 - r) + (nu + 1.0) * (-log1p(-r) - r - 0.5 * r * r);
 
-    E1 = logM + lgamma(K + 1) - 0.5 * K * log(2.0) - lgamma(0.5 * K + 1)
-        - log1p(-V / r) - 0.5 * K * log(Rh2);
+    E13 = _sd_series_log_e13_d(logM, Lam, K, r, V);
+    if (E13 == HUGE_VAL)
+        return HUGE_VAL;
 
     E2 = 0.5 * log(Lam / (2 * BIS_PI)) + log(BIS_PI) - B * V * V / (1.0 + V * V)
         - 0.5 * (nu - 1.0) * log1p(V * V);
 
-    t1 = -0.5 * W * W - log(W);
-    t2 = log(Rh) - 0.5 * Rh2 - log(Rh2 - K + 1);
-    E3 = logM + log(2.0 * K / sqrt(2 * BIS_PI)) + _bis_logaddexp(t1, t2);
 
-    return _bis_logaddexp(_bis_logaddexp(E1, E2), E3);
+    return _bis_logaddexp(E13, E2);
 }
 
 /* the same rigorously, for Lam, B, nu, |delta| in the given balls */
@@ -1030,7 +866,7 @@ _biv_bound(mag_t res, const arb_t Lam, const arb_t B, const arb_t nu, const arb_
 {
     arb_t r, V, W, Rh2, Rh, logM, E1, E2, E3, t, u, s;
     slong prec = 64;
-    int ok;
+    int ok, ok13;
 
     arb_init(r); arb_init(V); arb_init(W); arb_init(Rh2); arb_init(Rh);
     arb_init(logM); arb_init(E1); arb_init(E2); arb_init(E3);
@@ -1060,18 +896,8 @@ _biv_bound(mag_t res, const arb_t Lam, const arb_t B, const arb_t nu, const arb_
     arb_add_ui(u, nu, 1, prec);
     arb_addmul(logM, t, u, prec);
 
-    /* E1 */
-    arb_set_ui(t, K + 1); arb_hypgeom_lgamma(E1, t, prec);
-    arb_set_ui(t, K / 2 + 1); arb_hypgeom_lgamma(t, t, prec);
-    arb_sub(E1, E1, t, prec);
-    arb_const_log2(t, prec); arb_mul_ui(t, t, K / 2, prec);
-    arb_sub(E1, E1, t, prec);
-    arb_div(t, V, r, prec); arb_sub_ui(t, t, 1, prec); arb_neg(t, t);
-    arb_log(t, t, prec); arb_sub(E1, E1, t, prec);
-    arb_log(t, Rh2, prec); arb_mul_ui(t, t, K / 2, prec);
-    arb_sub(E1, E1, t, prec);
-    arb_add(E1, E1, logM, prec);
-    arb_exp(E1, E1, prec);
+    /* E1 + E3 (in E1) */
+    ok13 = _sd_series_e13(E1, logM, Lam, K, rd, Vd, prec);
 
     /* E2 = sqrt(Lam/(2pi)) pi exp(-B V^2/(1+V^2)) (1+V^2)^(-(nu-1)/2) */
     arb_mul(t, V, V, prec);
@@ -1092,23 +918,13 @@ _biv_bound(mag_t res, const arb_t Lam, const arb_t B, const arb_t nu, const arb_
     arb_mul(u, u, t, prec);
     arb_mul(E2, E2, u, prec);
 
-    /* E3 */
-    arb_mul(t, W, W, prec); arb_mul_2exp_si(t, t, -1); arb_neg(t, t);
-    arb_exp(t, t, prec); arb_div(t, t, W, prec);
-    arb_mul_2exp_si(u, Rh2, -1); arb_neg(u, u); arb_exp(u, u, prec);
-    arb_mul(u, u, Rh, prec);
-    arb_sub_ui(s, Rh2, K - 1, prec); arb_div(u, u, s, prec);
-    arb_add(E3, t, u, prec);
-    arb_exp(t, logM, prec); arb_mul(E3, E3, t, prec);
-    arb_mul_ui(E3, E3, 2 * K, prec);
-    arb_const_pi(t, prec); arb_mul_2exp_si(t, t, 1); arb_rsqrt(t, t, prec);
-    arb_mul(E3, E3, t, prec);
+    arb_zero(E3);
 
     arb_add(t, E1, E2, prec);
     arb_add(t, t, E3, prec);
 
     /* constraints: 0 < V < r < 1, Rh^2 > K - 1, nu >= 1 */
-    ok = arb_is_finite(t) && arb_is_positive(V) && arb_lt(V, r)
+    ok = ok13 && arb_is_finite(t) && arb_is_positive(V) && arb_lt(V, r)
         && arf_cmp_si(arb_midref(r), 1) < 0;
     arb_sub_ui(s, Rh2, K - 1, prec);
     ok = ok && arb_is_positive(s);
@@ -1275,22 +1091,19 @@ static double
 _bkz_log_bound_d(const double * par, double K, double r, double V)
 {
     double Lam = par[0], A = par[1], B = par[2], nu = par[3], delta = par[4];
-    double W, Rh2, Rh, logM, E1, E2, E3, t1, t2, fp, fm, dp, dm;
+    double logM, E13, E2, fp, fm, dp, dm;
 
     if (!(Lam > 0.0))
         return HUGE_VAL;
 
-    W = sqrt(Lam) * V;
-    Rh2 = Lam * r * r;
-    Rh = sqrt(Rh2);
-
-    if (!(0.0 < V && V < r && r < 1.0 && Rh2 > K - 1 + 1.0))
+    if (!(0.0 < V && V < r && r < 1.0))
         return HUGE_VAL;
 
     logM = fabs(delta) * r + B * r * r * r / (1.0 - r) + fabs(nu - 1.0) * (-log1p(-r) - r - 0.5 * r * r);
 
-    E1 = logM + lgamma(K + 1) - 0.5 * K * log(2.0) - lgamma(0.5 * K + 1)
-        - log1p(-V / r) - 0.5 * K * log(Rh2);
+    E13 = _sd_series_log_e13_d(logM, Lam, K, r, V);
+    if (E13 == HUGE_VAL)
+        return HUGE_VAL;
 
     dp = A * (1.0 + V) - B / (1.0 + V) - nu;      /* -phi'(s+) */
     dm = -A * (1.0 - V) + B / (1.0 - V) + nu;     /* phi'(s-) */
@@ -1300,11 +1113,8 @@ _bkz_log_bound_d(const double * par, double K, double r, double V)
     fm = (nu - 1.0) * log1p(-V) + A * V - B * (1.0 / (1.0 - V) - 1.0);
     E2 = 0.5 * log(Lam / (2 * BIS_PI)) + _bis_logaddexp(log1p(V) + fp - log(dp), log1p(-V) + fm - log(dm));
 
-    t1 = -0.5 * W * W - log(W);
-    t2 = log(Rh) - 0.5 * Rh2 - log(Rh2 - K + 1);
-    E3 = logM + log(2.0 * K / sqrt(2 * BIS_PI)) + _bis_logaddexp(t1, t2);
 
-    return _bis_logaddexp(_bis_logaddexp(E1, E2), E3);
+    return _bis_logaddexp(E13, E2);
 }
 
 static void
@@ -1313,7 +1123,7 @@ _bkz_bound(mag_t res, const arb_t Lam, const arb_t A, const arb_t B, const arb_t
 {
     arb_t r, V, W, Rh2, Rh, logM, E1, E2, E3, t, u, s, f, d;
     slong prec = 64;
-    int ok = 1, sgn;
+    int ok = 1, ok13, sgn;
 
     arb_init(r); arb_init(V); arb_init(W); arb_init(Rh2); arb_init(Rh);
     arb_init(logM); arb_init(E1); arb_init(E2); arb_init(E3);
@@ -1345,18 +1155,8 @@ _bkz_bound(mag_t res, const arb_t Lam, const arb_t A, const arb_t B, const arb_t
     arb_abs(u, u);
     arb_addmul(logM, t, u, prec);
 
-    /* E1 */
-    arb_set_ui(t, K + 1); arb_hypgeom_lgamma(E1, t, prec);
-    arb_set_ui(t, K / 2 + 1); arb_hypgeom_lgamma(t, t, prec);
-    arb_sub(E1, E1, t, prec);
-    arb_const_log2(t, prec); arb_mul_ui(t, t, K / 2, prec);
-    arb_sub(E1, E1, t, prec);
-    arb_div(t, V, r, prec); arb_sub_ui(t, t, 1, prec); arb_neg(t, t);
-    arb_log(t, t, prec); arb_sub(E1, E1, t, prec);
-    arb_log(t, Rh2, prec); arb_mul_ui(t, t, K / 2, prec);
-    arb_sub(E1, E1, t, prec);
-    arb_add(E1, E1, logM, prec);
-    arb_exp(E1, E1, prec);
+    /* E1 + E3 (in E1) */
+    ok13 = _sd_series_e13(E1, logM, Lam, K, rd, Vd, prec);
 
     /* E2: for v = +-V, (1+v) e^f(v) / |phi'(log(1+v))| */
     arb_zero(E2);
@@ -1392,22 +1192,12 @@ _bkz_bound(mag_t res, const arb_t Lam, const arb_t A, const arb_t B, const arb_t
     arb_sqrt(u, u, prec);
     arb_mul(E2, E2, u, prec);
 
-    /* E3 */
-    arb_mul(t, W, W, prec); arb_mul_2exp_si(t, t, -1); arb_neg(t, t);
-    arb_exp(t, t, prec); arb_div(t, t, W, prec);
-    arb_mul_2exp_si(u, Rh2, -1); arb_neg(u, u); arb_exp(u, u, prec);
-    arb_mul(u, u, Rh, prec);
-    arb_sub_ui(s, Rh2, K - 1, prec); arb_div(u, u, s, prec);
-    arb_add(E3, t, u, prec);
-    arb_exp(t, logM, prec); arb_mul(E3, E3, t, prec);
-    arb_mul_ui(E3, E3, 2 * K, prec);
-    arb_const_pi(t, prec); arb_mul_2exp_si(t, t, 1); arb_rsqrt(t, t, prec);
-    arb_mul(E3, E3, t, prec);
+    arb_zero(E3);
 
     arb_add(t, E1, E2, prec);
     arb_add(t, t, E3, prec);
 
-    ok = ok && arb_is_finite(t) && arb_is_positive(V) && arb_lt(V, r)
+    ok = ok && ok13 && arb_is_finite(t) && arb_is_positive(V) && arb_lt(V, r)
         && arf_cmp_si(arb_midref(r), 1) < 0 && arb_is_positive(Lam);
     arb_sub_ui(s, Rh2, K - 1, prec);
     ok = ok && arb_is_positive(s);
@@ -1505,7 +1295,8 @@ _bis_vert_fmpq(arb_t res, const fmpq_t nu, const fmpq_t x, slong prec, int plan_
         par[1] = fmpq_get_d(B);
         par[2] = fmpq_get_d(nu);
         par[3] = fabs(fmpq_get_d(delta));
-        K = _bis_choose(&rd, &Vd, _biv_log_bound_d, par, par[0], prec, 8 * prec + 200);
+        K = _bis_choose(&rd, &Vd, _biv_log_bound_d, par, par[0],
+            par[1] + (par[2] + 1.0) / 3.0, par[1], prec, 8 * prec + 200);
     }
     else
     {
@@ -1514,7 +1305,8 @@ _bis_vert_fmpq(arb_t res, const fmpq_t nu, const fmpq_t x, slong prec, int plan_
         par[2] = fmpq_get_d(B);
         par[3] = fmpq_get_d(nu);
         par[4] = fmpq_get_d(delta);
-        K = (par[0] > 0) ? _bis_choose(&rd, &Vd, _bkz_log_bound_d, par, par[0], prec, 8 * prec + 200) : 0;
+        K = (par[0] > 0) ? _bis_choose(&rd, &Vd, _bkz_log_bound_d, par, par[0],
+            par[2] + fabs(par[3] - 1.0) / 3.0, par[2], prec, 8 * prec + 200) : 0;
     }
     *Kout = K;
     if (K == 0 || plan_only)
@@ -1694,7 +1486,7 @@ _bis_circle_fmpq(arb_t res, const fmpq_t nu, const fmpq_t x, slong prec, int kin
         double par[3];
         par[0] = Rpd; par[1] = nud; par[2] = (kind == 0) ? fabs(add) : add;
         K = _bis_choose(&rd, &Vd, (kind == 0) ? _bis_log_bound_d : _bik_log_bound_d,
-            par, 4.0 * Rpd, prec, 8 * prec + 200);
+            par, 4.0 * Rpd, 4.0 / 3.0 * nud, 2.0 * Rpd, prec, 8 * prec + 200);
     }
     if (K == 0)
         goto cleanup;
@@ -1791,11 +1583,9 @@ cleanup:
 static int
 _bis_generic(arb_t res, const arb_t nu, const arb_t x, slong prec, int kind, int scaled)
 {
-    arb_t R, u, t, v, w, H, pre, adb;
-    arb_ptr r;
-    slong * wpk;
+    arb_t R, t, H, pre, adb;
     double Rd, nud, rd, Vd;
-    slong K, J, k, wp;
+    slong K, wp;
     mag_t err;
     int success = 0;
 
@@ -1803,7 +1593,7 @@ _bis_generic(arb_t res, const arb_t nu, const arb_t x, slong prec, int kind, int
         || !arb_is_nonnegative(nu) || !arb_is_positive(x))
         return 0;
 
-    arb_init(R); arb_init(u); arb_init(t); arb_init(v); arb_init(w);
+    arb_init(R); arb_init(t);
     arb_init(H); arb_init(pre); arb_init(adb);
     mag_init(err);
 
@@ -1817,7 +1607,7 @@ _bis_generic(arb_t res, const arb_t nu, const arb_t x, slong prec, int kind, int
         double par[3];
         par[0] = Rd * (1 - 1e-12); par[1] = nud * (1 + 1e-12); par[2] = 0.0;
         K = _bis_choose(&rd, &Vd, (kind == 0) ? _bis_log_bound_d : _bik_log_bound_d,
-            par, 4.0 * par[0], prec, 8 * prec + 200);
+            par, 4.0 * par[0], 4.0 / 3.0 * par[1], 2.0 * par[0], prec, 8 * prec + 200);
     }
     if (K == 0)
         goto cleanup;
@@ -1825,76 +1615,30 @@ _bis_generic(arb_t res, const arb_t nu, const arb_t x, slong prec, int kind, int
     if (mag_is_inf(err))
         goto cleanup;
 
-    J = K / 2;
     wp = prec + 2 * FLINT_BIT_COUNT(K) + 20;
 
     arb_hypot(R, x, nu, wp);
 
-    /* r_0 .. r_(K-2). The terms r_(2j) (2j-1)!! w^j of the sum decrease
-       (by about 2^-prec in all), and an error in r_k affects the sum through
-       this and later terms: the working precision for the steps after the
-       term j is lowered by the number of bits by which the recent terms are
-       below the largest term (heuristically; the result is an enclosure
-       whatever the precision). */
-    r = _arb_vec_init(K + 5);
-    r += 5;                       /* r[-5..-1] = 0 */
-    wpk = flint_malloc(sizeof(slong) * (K + 1));
-    arb_set_ui(r + 0, 2);
-    arb_mul_2exp_si(u, R, 2);     /* 4R for I_nu, -4R for K_nu */
-    if (kind == 1)
-        arb_neg(u, u);
-    arb_mul_2exp_si(v, nu, 2);    /* 4 nu */
+    /* S = sum_(j<J) r_(2j) (2j-1)!! w^j, w = -1/u, by the series of
+       acb_hypgeom/sd_series.c: its rho_k at A = R (I_nu) or -R (K_nu)
+       are r_k / 2 (its recurrence has +4nu, which leaves the even terms
+       unchanged) */
     {
-        double lw = -log2(4.0 * Rd), lfac = 0.0, top = 1.0, lt, recent[3];
-        slong cur = wp;
+        acb_t S, A, N;
 
-        recent[0] = recent[1] = recent[2] = 1.0;
-        wpk[0] = wp;
-
-        for (k = 0; k + 1 < K - 1; k++)
-        {
-            /* (k+1) r_(k+1) = 2k r_(k-1) + (1-k) r_(k-3) + 4R (2 r_(k-3) - r_(k-5)) - 4nu r_(k-2) */
-            arb_mul_2exp_si(t, r + k - 3, 1);
-            arb_sub(t, t, r + k - 5, cur);
-            arb_mul(r + k + 1, t, u, cur);
-            arb_submul(r + k + 1, r + k - 2, v, cur);
-            arb_addmul_si(r + k + 1, r + k - 1, 2 * k, cur);
-            arb_addmul_si(r + k + 1, r + k - 3, 1 - k, cur);
-            arb_div_ui(r + k + 1, r + k + 1, k + 1, cur);
-            wpk[k + 1] = cur;
-
-            if ((k + 1) % 2 == 0)
-            {
-                slong j = (k + 1) / 2;
-                lfac += log2(2.0 * j - 1.0);
-                if (arf_is_zero(arb_midref(r + k + 1)))
-                    lt = -1e300;
-                else
-                    lt = (double) arf_abs_bound_lt_2exp_si(arb_midref(r + k + 1)) + lfac + j * lw;
-                top = FLINT_MAX(top, lt);
-                recent[j % 3] = lt;
-                lt = FLINT_MAX(recent[0], FLINT_MAX(recent[1], recent[2]));
-                cur = wp - (slong) FLINT_MAX(top - lt - 10.0, 0.0);
-                cur = FLINT_MAX(cur, 64);
-                cur = FLINT_MIN(cur, wp);
-            }
-        }
+        acb_init(S);
+        acb_init(A);
+        acb_init(N);
+        acb_set_arb(A, R);
+        if (kind == 1)
+            acb_neg(A, A);
+        acb_set_arb(N, nu);
+        _sd_series_sum(S, A, N, K, wp);
+        arb_mul_2exp_si(H, acb_realref(S), 1);
+        acb_clear(S);
+        acb_clear(A);
+        acb_clear(N);
     }
-
-    /* Horner: S = sum_(j<J) r_(2j) (2j-1)!! w^j, w = -1/u, each step at
-       the precision of the term */
-    arb_inv(w, u, wp);
-    arb_neg(w, w);
-    arb_set(H, r + 2 * (J - 1));
-    for (k = J - 2; k >= 0; k--)
-    {
-        slong p2 = wpk[2 * k];
-        arb_mul(H, H, w, p2);
-        arb_mul_ui(H, H, 2 * k + 1, p2);
-        arb_add(H, H, r + 2 * k, p2);
-    }
-    flint_free(wpk);
-    _arb_vec_clear(r - 5, K + 5);
 
     arb_add_error_mag(H, err);
 
@@ -1928,7 +1672,7 @@ _bis_generic(arb_t res, const arb_t nu, const arb_t x, slong prec, int kind, int
     success = 1;
 
 cleanup:
-    arb_clear(R); arb_clear(u); arb_clear(t); arb_clear(v); arb_clear(w);
+    arb_clear(R); arb_clear(t);
     arb_clear(H); arb_clear(pre); arb_clear(adb);
     mag_clear(err);
     return success;
@@ -1967,7 +1711,7 @@ _bis_fmpq(arb_t res, const fmpq_t nu, const fmpq_t x, int kind, int scaled, int 
         par[1] = nud;
         par[2] = (kind == 0) ? 0.25 : 0.0;
         KC = _bis_choose(&rd, &Vd, (kind == 0) ? _bis_log_bound_d : _bik_log_bound_d,
-            par, 4.0 * par[0], prec, 8 * prec + 200);
+            par, 4.0 * par[0], 4.0 / 3.0 * par[1], 2.0 * par[0], prec, 8 * prec + 200);
 
         if (KL != 0 && (KC == 0 || KL < 2 * KC))
         {
