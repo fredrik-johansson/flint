@@ -458,6 +458,36 @@ and $\nu = 20p$, for example, $J_\nu(1.5\nu)$ takes 15 ms instead of
 60 ms, $Y_\nu(0.5\nu)$ 6 ms instead of 0.47 s, and $J_\nu(3\nu)$ 9 ms
 instead of 2.5 s.
 
+**From a starting point.** For the incomplete gamma functions
+($\alpha = -1$, $\beta = 0$, $\nu = -s$) the saddle is explicit,
+$e^{w_s} = \nu/\alpha$, and $A = \nu$, so that the pieces through a
+saddle are expanded as above. The piece from the starting point
+$w_0 = \operatorname{Log} z$ is expanded at the nearest saddle when
+$w_0$ is close to it (the transition region $z \approx s$ for large
+$|s|$): with $s_0 = \tanh((w_0 - w_s)/2)$ and $d = \pm e^{i\theta}$ the
+direction of the Gaussian line towards the valley of the piece,
+$$
+\int_{w_0} e^{\varphi - c} \, dw = 2 \sum_{k < K} \rho_k m_k + \ldots, \qquad
+m_k = \int_{s_0}^{d \infty} s^k e^{2 A s^2} \, ds,
+$$
+with $m_0 = \sqrt{\pi} \operatorname{erfc}(\kappa s_0)/(2\kappa)$,
+$\kappa = \sqrt{2|A|} \, \bar d$, and
+$m_k = -((k - 1) m_{k-2} + s_0^{k-1} e^{2 A s_0^2})/(4A)$. The Taylor
+polynomial is integrated from $s_0$ to its foot on the line, along the
+line to $dV$ and beyond; the truncation is bounded by Cauchy's
+inequality on that path (with $r > \max(|s_0|, V)$), and the rest from
+$w_s + 2 \operatorname{atanh}(dV)$ along the planned polygon as above.
+For a start well ahead of the saddle the terms $\rho_k m_k$ grow to
+about the Cauchy majorant at $|s_0|$, while the sum is about
+$\rho(s_0)$: the difference, about $\tfrac83 |\nu| |s_0|^3$, is added to the
+working precision, and the piece is left to the quadrature beyond
+$p/8$ bits (the series is then long and the radius of the starting
+point would be amplified as much; the series is taken at its midpoint,
+with its radius bounded separately). Over random transition-region
+cases at 64 to 2500 bits with $|s|$ from $5p$ to $2000p$, $\Gamma(s, z)$
+and $\gamma(s, z)$ are about four times faster than with the
+quadrature; at 4096 bits the integrals cost 4 to 20 times less.
+
 **Near turning points.** Close to a turning point ($|z| \approx |\nu|$
 for the Bessel functions) $A$ is small and the term $|\nu| r^3$ of
 $\log M$ prevents the Gaussian series from reaching the precision. The

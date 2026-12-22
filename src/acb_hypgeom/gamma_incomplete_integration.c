@@ -37,6 +37,12 @@
     progression, summing to Gamma(s)).  If the descent flow leads
     nowhere (s near 0), the upper function is integrated along a fixed
     polygon.
+
+    Where it is expected to be cheaper, the integral is computed by the
+    saddle-point series of sd_series.c instead of the quadrature (for
+    exact s; the piece from Log z is expanded at the saddle Log s + 2 pi i k
+    nearest to it, with incomplete Gaussian moments, when Log z is close
+    to the saddle: the transition region z ~ s for large s).
 */
 
 #include "acb.h"
@@ -175,7 +181,11 @@ gamma_nosplit(acb_t res, acb_t FLINT_UNUSED(res2), const acb_t s, const acb_t z,
     if (!gamma_ctx_init(&G, s, z, side, upper, tol, tol, QUAD_MAXDROP, wp))
         return 0;
 
-    ok = _sd_integrate(res, &G.C, &G.P, G.alpha, 0, G.nu, G.start, prec);
+    /* by the saddle-point series (sd_series.c: exact s, the piece from
+       the start expanded at a nearby saddle) where it is expected to
+       cost less than the quadrature, and otherwise by quadrature */
+    ok = _sd_series(res, &G.C, &G.P, G.alpha, 0, G.nu, prec, 0.9)
+        || _sd_integrate(res, &G.C, &G.P, G.alpha, 0, G.nu, G.start, prec);
     if (!G.upper)
         acb_neg(res, res);
 
