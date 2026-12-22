@@ -2087,11 +2087,8 @@ integration_cost(int kind, const bessel_model * B, double absA, slong prec, doub
        arithmetic is real where phi'' is: I and K, and J and Y for
        |nu| > |z| (real input).  (Not for I and K with real input, for
        which arb_hypgeom/bessel_ik_saddle.c is used: it needs no contour
-       and is faster; nor for Y with real input and |nu| > |z|, whose
-       contour runs through the two real saddles along half-paths, to
-       which the series does not apply.) */
-    if (!(real && (kind == KIND_I || kind == KIND_K))
-        && !(real && kind == KIND_Y && num > zn))
+       and is faster.) */
+    if (!(real && (kind == KIND_I || kind == KIND_K)))
     {
         int realA = real && num > zn;
 

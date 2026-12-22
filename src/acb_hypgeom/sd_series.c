@@ -418,13 +418,49 @@ _sd_series_cost(double absA, double q, int real, slong prec)
     return sds_cost(K, prec + 40, real);
 }
 
+/* The index of the saddle among the vertices of a piece: pc->mid for
+   the two descent paths of a simple saddle joined into one piece, and
+   otherwise (a piece through a saddle which continues to another
+   saddle, as between the two real saddles of J and Y for real nu > z)
+   the interior vertex of largest Re phi, if phi' vanishes there to the
+   accuracy of the doubles; -1 if there is none. */
+static int
+sds_mid(const sd_problem * P, const sd_piece * pc)
+{
+    cd phi, d1, d2;
+    double best = -HUGE_VAL;
+    int j, jb = -1;
+
+    if (pc->mid >= 0)
+        return pc->mid;
+
+    for (j = 1; j + 1 < pc->npts; j++)
+    {
+        _sd_phi(&phi, &d1, &d2, P, pc->fr, pc->pts[j]);
+        if (phi.re > best)
+        {
+            best = phi.re;
+            jb = j;
+        }
+    }
+
+    if (jb < 0)
+        return -1;
+
+    _sd_phi(&phi, &d1, &d2, P, pc->fr, pc->pts[jb]);
+    if (!(cd_abs(d1) * cd_abs(d1) <= 1e-12 * cd_abs(d2) * (1.0 + cd_abs(pc->pts[jb]))))
+        return -1;
+
+    return jb;
+}
+
 static int
 sds_prepare(sds_plan * pl, const sd_problem * P, const sd_piece * pc, double logL,
     slong prec, slong wp, int check, double maxcost)
 {
     cd phi, d1, d2, e, dir;
     double absA, tol, lead, top = pc->top, ctop = pc->c.re, g[2], lE, Vmax;
-    int side, iter, mid = pc->mid, npts = pc->npts, real;
+    int side, iter, mid = sds_mid(P, pc), npts = pc->npts, real;
 
     /* a piece below the tolerance is only bounded, as in sd_expand.c */
     tol = logL - ctop - (prec + 5.0) * SD_LN2;
@@ -1109,7 +1145,7 @@ sds_piece(acb_t res, const sds_plan * pl, const sd_problem * P, const sd_piece *
     arb_t u;
     mag_t err, e1;
     cd dir, phi, d1, d2;
-    int ok = 0, side, mid = pc->mid;
+    int ok = 0, side, mid = sds_mid(P, pc);
     slong bp = P->big ? P->bprec : 64;
 
     acb_init(w); acb_init(A); acb_init(c); acb_init(S);
@@ -1213,10 +1249,11 @@ _sd_series(acb_t res, const sd_contour * C, const sd_problem * P,
     for (i = 0; i < C->npieces; i++)
     {
         const sd_piece * pc = C->piece + i;
-        if (pc->mid < 0)
+        int mid = sds_mid(P, pc);
+        if (mid < 0)
             continue;
-        mag = fmax(mag, P->aal * exp(fabs(pc->pts[pc->mid].re)) * 2.0
-            + P->anu * cd_abs(pc->pts[pc->mid]) + cd_abs(pc->c) + 2.0);
+        mag = fmax(mag, P->aal * exp(fabs(pc->pts[mid].re)) * 2.0
+            + P->anu * cd_abs(pc->pts[mid]) + cd_abs(pc->c) + 2.0);
     }
     if (!(mag < 1e300))
         return 0;
