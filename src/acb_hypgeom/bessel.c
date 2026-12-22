@@ -2462,6 +2462,27 @@ bessel_slack(acb_t res, int kind, int scaled, const acb_t nu, const acb_t z, slo
     /* (inexact input where the saddle-point series applies: the
        integration, at the cost of one evaluation, see sd_series.c) */
 
+    /* Inexact input whose midpoint is close to a turning point: the
+       series with the cubic kernel (sd_cubic.c) applies to exact
+       parameters only, and the integration on the balls is then a
+       quadrature.  The evaluation at the midpoint with the propagated
+       error (the derivatives bounded along the contour) goes first if
+       its estimated cost is well below that of the quadrature. */
+    if (inexact && int_ok && mprec >= 400)
+    {
+        double c_mid = integration_cost(kind, &B, saddle_curvature(kind, nu, z), mprec, c_first,
+            acb_is_real(z) && arb_is_positive(acb_realref(z)), 0);
+
+        if (2.0 * c_mid + 200.0 < c_int)
+        {
+            mid_tried = 1;
+            midpoint_route(t, &mid_failed, kind, scaled, nu, z, mprec);
+            keep_best(best, &best_acc, t);
+            if (best_acc >= accept)
+                goto done;
+        }
+    }
+
     /* A half-integer order: the terminating expansions, if they cost
        less than the other methods with the bits that their terms lose
        (once more with the missing bits if the estimate was short). */
