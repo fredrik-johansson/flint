@@ -2099,6 +2099,18 @@ integration_cost(int kind, const bessel_model * B, double absA, slong prec, doub
             && npaths * 0.5 * (plan + _sd_series_cost_lower(absA, realA, prec))
                 < fmin(other, cq))
             cq = fmin(cq, npaths * 0.5 * (plan + _sd_series_cost(absA, num / absA, realA, prec)));
+
+        /* near a turning point (|z| close to |nu|), the series with the
+           cubic kernel (sd_cubic.c, exact parameters), where the
+           Gaussian one does not apply */
+        if (exact)
+        {
+            double cc = npaths * 0.5 * (plan + 50.0 + _sd_cubic_cost_est(absA, num, prec));
+
+            if (cc < cq && !(4.0 * absA > 0.3 * prec
+                    && _sd_series_cost(absA, num / fmax(absA, 1e-300), realA, prec) < INFINITY))
+                cq = cc;
+        }
     }
 
     return cq;

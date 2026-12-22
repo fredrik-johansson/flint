@@ -391,6 +391,37 @@ int _sd_series_line_real(arb_t res, int * m, int * imag, const acb_t alpha, cons
    precision of its sums */
 void _sd_series_majorant(double * lm, double aA, double anu, double adl, slong K);
 
+/* The series with the cubic kernel e^(2A s^2 + (4 nu/3) s^3) at a saddle
+   close to a turning point (sd_cubic.c): the plan (the descent paths of
+   the kernel from the saddle in double precision, K, r, and the ends of
+   the segment Gamma_V), and the sum with its error bound E1 + E3 (the
+   integral of the piece is e^(phi(w_s)) 2 (S +- err) plus the rest of
+   the contour from w_s + 2 atanh(sW[0]) and w_s + 2 atanh(sW[1])). */
+typedef struct
+{
+    cd A, nu, c;
+    cd * path[2];
+    double * re[2];
+    double * seg[2];
+    double * ls[2];
+    double * vmax[2];
+    double * out0[2];
+    int npath[2];
+    int valley[2];
+    cd dir[2];
+    int iW[2];
+    cd sW[2];
+    slong K, loss;
+    double r, V, logtol;
+}
+sdc_plan;
+
+double _sd_cubic_cost_est(double absA, double anu, slong prec);
+int _sd_cubic_plan(sdc_plan * pl, cd A, cd nu, cd e, double logtol, double Vmax, slong Kmax);
+void _sd_cubic_clear(sdc_plan * pl);
+slong _sd_cubic_loss(const sdc_plan * pl, const acb_t A, const acb_t nu);
+int _sd_cubic_sum(acb_t S, mag_t err, const sdc_plan * pl, const acb_t A, const acb_t nu, slong prec);
+
 /* The sum of the series at a point near the saddle with phi'' = a/D,
    nu = n/D, phi' = c/D (Gaussian integers a, n, c, D > 0): step by step
    or by binary splitting (sd_rational.c) */

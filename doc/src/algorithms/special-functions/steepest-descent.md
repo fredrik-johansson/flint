@@ -449,13 +449,57 @@ Below that, the quadrature is used, which in that range costs no more
 than the expansion in $\tau$ would. Pieces which pass through a saddle
 and continue to another one (between the two real saddles of $J$ and
 $Y$ for real $\nu > z$) are expanded at the higher saddle; near a
-turning point, where the two saddles coalesce, the series declines.
+turning point, where the two saddles coalesce, the series with a cubic
+kernel below takes over.
 
 It is implemented for the Bessel kernel with exact parameters, and
 replaces the quadrature where its estimated cost is lower: at 4096 bits
 and $\nu = 20p$, for example, $J_\nu(1.5\nu)$ takes 15 ms instead of
 60 ms, $Y_\nu(0.5\nu)$ 6 ms instead of 0.47 s, and $J_\nu(3\nu)$ 9 ms
 instead of 2.5 s.
+
+**Near turning points.** Close to a turning point ($|z| \approx |\nu|$
+for the Bessel functions) $A$ is small and the term $|\nu| r^3$ of
+$\log M$ prevents the Gaussian series from reaching the precision. The
+cubic term of the exponent is then kept in the kernel: with
+$c_3 = 4\nu/3$,
+$$
+e^{\varphi - c} \, dw = 2 \, e^{q(s)} \tilde\rho(s) \, ds, \qquad
+q(s) = 2 A s^2 + c_3 s^3,
+$$
+where $\log \tilde\rho = \log \rho - 4 \nu s^3 / 3$ satisfies
+$\log \max_{|s| = r} |\tilde\rho| \le 2|A| r^4/(1 - r^2) + 2|\nu| r^5/(1 - r^2) - \log(1 - r^2)$
+and its coefficients a recurrence of the same kind. The moments
+$M_k = \int s^k e^{q(s)} \, ds$ between two valleys of $c_3 s^3$ satisfy
+$3 c_3 M_{k+2} = -(k M_{k-1} + 4 A M_{k+1})$, and $M_0$, $M_1$ are
+values of $\operatorname{Ai}$ and $\operatorname{Ai}'$ at $\omega^j X$,
+$X = 4A^2 / (3 c_3)^{4/3}$, after the shift $s = t (3c_3)^{-1/3} - 2A/(3c_3)$
+which removes the quadratic term. The truncation error is bounded by
+Cauchy's inequality along the steepest-descent paths of $q$ from the
+saddle, traced in double precision up to deep in the valleys and
+continued by rays: on each segment of the path, the integral of
+$|s|^K |e^q|$ is bounded by the chord of its logarithm plus a bound for
+its curvature, so that a few tens of vertices suffice, and the same
+formula, with upper bounds for the values at the vertices, gives the
+rigorous bound. An expansion at the turning point itself would lose
+about $e^{|X|^{3/2}}$ in the oscillatory region; at the saddle there is
+no such loss.
+
+The series converges at about $\tfrac13 \log_2(|c_3| r^3 / K)$ bits per
+term, so that with $|z| = 20p$ it needs $K \approx p$ to $1.8 p$ terms,
+and the terms $\tilde\rho_k M_k$ grow far beyond the sum (the majorant
+$M$ is large while the integrand on the path is not), while the moments
+are a recessive solution of their recurrence: the sum loses from some
+tens of bits next to the turning point to about $p$ bits where the
+Gaussian series takes over. This loss is estimated beforehand by
+emulating the ball arithmetic of the sum in double precision (with the
+rectangular radii of complex balls), and added to the working precision.
+The series is used for exact parameters where its estimated cost is
+below that of the quadrature, in practice from about 500 bits: at
+$z = 20p$, $\nu = z(1 - \delta)$, $J_\nu(z)$ and $Y_\nu(z)$ take 7 and
+9 ms instead of 43 and 17 ms at 1024 bits ($\delta = 0.003$), and 27 and
+22 ms instead of 85 and 220 ms at 2048 bits; at 4096 bits the integrals
+cost 6 to 16 times less than by quadrature.
 
 **Contours known in advance.** For $\alpha$ real or imaginary and
 $\nu$ real, $A^2 = \nu^2 - 4 \alpha^2$ is real, and where it is

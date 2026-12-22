@@ -110,6 +110,84 @@ TEST_FUNCTION_START(acb_hypgeom_sd_series, state)
         flint_abort();
     }
 
+    /* close to a turning point (nu ~ z = 2 alpha), where the Gaussian
+       series does not reach the precision and the cubic kernel of
+       sd_cubic.c applies (exact parameters, also complex), for the
+       contours of H1, J and H2 */
+    nseries = 0;
+    for (iter = 0; iter < 100 * flint_test_multiplier(); iter++)
+    {
+        acb_t alpha, nu, r0, r1;
+        sd_problem P;
+        sd_work W;
+        sd_contour C;
+        sd_end a, b;
+        slong prec = 30 + n_randint(state, 600);
+        double x, delta, tol = prec * 0.6931471805599453 + 12.0;
+        int ok0, ok1, kind = n_randint(state, 3), cplx = n_randint(state, 4) == 0;
+
+        acb_init(alpha); acb_init(nu); acb_init(r0); acb_init(r1);
+
+        x = prec * (1.0 + n_randint(state, 600) / 10.0);
+        delta = 0.04 * sds_frnd(state);
+        acb_set_d_d(alpha, x / 2, cplx ? 0.01 * x * sds_frnd(state) : 0.0);
+        acb_set_d_d(nu, x * (1.0 - delta), cplx ? 0.01 * x * sds_frnd(state) : 0.0);
+
+        if (kind == 0)
+        {
+            a = sd_end_make(SD_MINUS, 0);
+            b = sd_end_make(SD_PLUS, 0);
+        }
+        else if (kind == 1)
+        {
+            a = sd_end_make(SD_PLUS, -1);
+            b = sd_end_make(SD_PLUS, 0);
+        }
+        else
+        {
+            a = sd_end_make(SD_PLUS, -1);
+            b = sd_end_make(SD_MINUS, 0);
+        }
+
+        if (_sd_problem_init(&P, alpha, 1, nu, NULL, tol, tol, 16.0))
+        {
+            _sd_work_init(&W, &P);
+            if (_sd_plan(&C, &W, &P, a, b, 1))
+            {
+                ok1 = _sd_series(r1, &C, &P, alpha, 1, nu, prec, 1e300);
+                if (ok1)
+                {
+                    nseries++;
+                    ok0 = _sd_integrate(r0, &C, &P, alpha, 1, nu, NULL, prec);
+
+                    if (ok0 && (!acb_overlaps(r0, r1)
+                        || (acb_rel_accuracy_bits(r0) > 20 &&
+                            acb_rel_accuracy_bits(r1) < FLINT_MIN(prec, acb_rel_accuracy_bits(r0)) - 12)))
+                    {
+                        flint_printf("FAIL: series against quadrature near a turning point\n\n");
+                        flint_printf("prec = %wd, kind = %d\n", prec, kind);
+                        flint_printf("alpha = "); acb_printd(alpha, 30); flint_printf("\n");
+                        flint_printf("nu = "); acb_printd(nu, 30); flint_printf("\n");
+                        flint_printf("r0 = "); acb_printd(r0, 30); flint_printf("\n");
+                        flint_printf("r1 = "); acb_printd(r1, 30); flint_printf("\n");
+                        flint_abort();
+                    }
+                }
+                _sd_contour_clear(&C);
+            }
+            _sd_work_clear(&W);
+        }
+
+        acb_clear(alpha); acb_clear(nu); acb_clear(r0); acb_clear(r1);
+    }
+
+    /* (the cubic kernel applies in most of these cases) */
+    if (nseries < 40 * flint_test_multiplier())
+    {
+        flint_printf("FAIL: the series near turning points was used in %wd cases\n", nseries);
+        flint_abort();
+    }
+
     /* the series along the contours known in advance (_sd_series_line)
        against the planned contours, for alpha real or imaginary and nu
        real: the configurations of K and I (alpha = -+ i z / 2) and of J
