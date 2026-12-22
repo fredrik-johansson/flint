@@ -227,13 +227,17 @@ sds_best_rv(double * rbest, double * Vbest, _sd_series_logb_func fb, const void 
     double r, f, df, lo, hi, x1, x2, f1, f2;
     int it;
 
-    /* Newton for g(r) = 4 c4 r^4 + 3 c3 r^3 - K from above */
+    /* Newton from above for g(r) = (4 c4 r^4 + 3 c3 r^3) / (1 - r^2)^2 - K
+       (r d/dr log M = K, where the factor (1 - r^2)^-2 models the
+       denominators of log M; within a few bits of the best r) */
     r = fmax(pow(K / (4.0 * c4 + 1e-300), 0.25), pow(K / (3.0 * c3 + 1e-300), 1.0 / 3.0));
     r = fmin(r, 0.97);
-    for (it = 0; it < 8; it++)
+    for (it = 0; it < 12; it++)
     {
-        f = 4.0 * c4 * r * r * r * r + 3.0 * c3 * r * r * r - K;
-        df = 16.0 * c4 * r * r * r + 9.0 * c3 * r * r;
+        double q = 1.0 - r * r, N = 4.0 * c4 * r * r * r * r + 3.0 * c3 * r * r * r;
+
+        f = N / (q * q) - K;
+        df = (16.0 * c4 * r * r * r + 9.0 * c3 * r * r) / (q * q) + 4.0 * r * N / (q * q * q);
         if (!(df > 0.0))
             break;
         r = r - f / df;
@@ -246,7 +250,7 @@ sds_best_rv(double * rbest, double * Vbest, _sd_series_logb_func fb, const void 
 
     /* golden section on V */
     lo = 0.0;
-    hi = fmin(Vmax, 0.97 * r);
+    hi = fmin(Vmax, 0.995 * r);
     x1 = hi - 0.618 * (hi - lo);
     x2 = lo + 0.618 * (hi - lo);
     f1 = fb(ctx, K, r, x1);
@@ -1982,6 +1986,394 @@ cleanup:
     acb_clear(b1); acb_clear(e); acb_clear(t); acb_clear(W);
     arb_clear(u);
     mag_clear(err); mag_clear(e1);
+    return ok;
+}
+
+/* Contours known in advance for a real saddle *****************************/
+
+/*
+    For alpha real or imaginary and nu real (the Bessel functions of real
+    order and real or imaginary argument), A^2 = nu^2 - 4 alpha^2 is real.
+    Where A^2 > 0, the descent paths of a saddle w_s are known without
+    planning, since phi(w_s + u) - c = P(u) = A (cosh u - 1) + nu (sinh u - u):
+
+    - for A < 0 and |A| > |nu|, the horizontal line w_s + u, u real, from
+      a valley SD_MINUS to a valley SD_PLUS: in s = tanh(u/2) it is the
+      segment (-1, 1) of the series; g(u) = -P(u) is convex (g'' >=
+      (|A| - |nu|) cosh u), so that the tail beyond U = 2 atanh V is at
+      most e^-g(U) / g'(U) on each side (with g of -u on the left);
+
+    - for A > 0, the vertical segment w_s + i y, |y| <= pi, in s = i t
+      the whole imaginary axis, where |e^P| = exp(-2 A t^2 / (1 + t^2)),
+      so that the part beyond |t| = V is at most 2 pi exp(-2 A V^2 / (1 +
+      V^2)); and from its ends w_s +- i pi the horizontal rays in the
+      direction of the sign of nu (to the right for nu = 0), on which
+      Re P = -A (cosh v + 1) - |nu| (sinh |v| + |v|) <= -2A - A v^2 / 2,
+      so that the two rays contribute at most 2 e^(-2A) sqrt(pi / (2A)).
+
+    These are the contours of I and K for real order nu >= 0 and argument
+    x > 0 and of J for real order nu > x > 0.  The integral is taken from
+    the valley a to the valley b if the contour joins them, and 0 is
+    returned otherwise (or if the series does not reach the precision).
+    With Im w_s = m pi / 2, e^c = e^(Re c) e^(-i pi nu m / 2), so that the
+    result is real up to that phase and a factor i for the vertical
+    segment (_sd_series_line_real).
+*/
+
+typedef struct
+{
+    double aA, anu;
+    int vertical;
+}
+sdl_ctx;
+
+/* the log of the tails beyond V, relative to |e^c| */
+static double
+sdl_log_tails(const sdl_ctx * c, double V)
+{
+    double aA = c->aA, nu = c->anu;
+
+    if (c->vertical)
+        return _sd_logaddexp(log(2.0 * SD_PI) - 2.0 * aA * V * V / (1.0 + V * V),
+            log(2.0 * sqrt(SD_PI / (2.0 * aA))) - 2.0 * aA);
+    else
+    {
+        double U = log((1.0 + V) / (1.0 - V)), sh = sinh(U), ch = cosh(U), g, dg, res = -HUGE_VAL;
+        int side;
+
+        for (side = 0; side < 2; side++)
+        {
+            double sn = side ? -nu : nu;
+            g = aA * (ch - 1.0) - sn * (sh - U);
+            dg = aA * sh - sn * (ch - 1.0);
+            if (!(dg > 0.0))
+                return HUGE_VAL;
+            res = _sd_logaddexp(res, -g - log(dg));
+        }
+        return res;
+    }
+}
+
+static double
+sdl_log_bound_cb(const void * vctx, double K, double r, double V)
+{
+    const sdl_ctx * c = vctx;
+    double t = sds_log_trunc(c->aA * (1.0 - SDS_SLACK), c->anu * (1.0 + SDS_SLACK), K, r, V);
+    if (t == HUGE_VAL)
+        return t;
+    return _sd_logaddexp(t, sdl_log_tails(c, V));
+}
+
+/* the index of the valley at height y: SD_PLUS(k) if cos(arg alpha + y)
+   < 0, SD_MINUS(k) if cos(arg alpha - y) > 0 (with a margin), else -1e9 */
+static int
+sdl_valley(int type, double y, double aarg)
+{
+    double k;
+
+    if (type == SD_PLUS)
+    {
+        if (!(cos(aarg + y) < -0.2))
+            return -1000000000;
+        k = floor((y - SD_PI + aarg) / (2.0 * SD_PI) + 0.5);
+    }
+    else
+    {
+        if (!(cos(aarg - y) > 0.2))
+            return -1000000000;
+        k = floor((y - aarg) / (2.0 * SD_PI) + 0.5);
+    }
+    return (fabs(k) < 1e6) ? (int) k : -1000000000;
+}
+
+static int
+sdl_match(sd_end e, int type, int k)
+{
+    return e.type == type && e.k == k;
+}
+
+int
+_sd_series_line_real(arb_t res, int * m, int * imag, const acb_t alpha, const acb_t nu,
+    sd_end a, sd_end b, slong prec)
+{
+    double ar, ai, aarg, aabs, nud, A2, Ad, y = 0.0, wre = 0.0, mag, r, V, lead, target;
+    int sA, kk, vertical = 0, sign = 0, found = 0, nusign = 1;
+    slong K, wp, mm = 0;
+    sdl_ctx ctx;
+
+    if (!acb_is_exact(alpha) || !acb_is_exact(nu) || !acb_is_real(nu))
+        return 0;
+    if (!arb_is_zero(acb_realref(alpha)) && !arb_is_zero(acb_imagref(alpha)))
+        return 0;
+    if ((a.type != SD_PLUS && a.type != SD_MINUS) || (b.type != SD_PLUS && b.type != SD_MINUS))
+        return 0;
+
+    ar = arf_get_d(arb_midref(acb_realref(alpha)), ARF_RND_NEAR);
+    ai = arf_get_d(arb_midref(acb_imagref(alpha)), ARF_RND_NEAR);
+    nud = arf_get_d(arb_midref(acb_realref(nu)), ARF_RND_NEAR);
+    aabs = hypot(ar, ai);
+    aarg = atan2(ai, ar);
+    if (!(aabs > 0.0) || !(aabs < 1e300) || !(fabs(nud) < 1e300))
+        return 0;
+
+    /* A^2 = nu^2 - 4 alpha^2, with alpha^2 = +- |alpha|^2 */
+    A2 = nud * nud - 4.0 * ((ai == 0.0) ? aabs * aabs : -aabs * aabs);
+    if (!(A2 > 1e-6 * (nud * nud + aabs * aabs)))
+        return 0;
+    Ad = sqrt(A2);
+    if (!(4.0 * Ad > 0.3 * prec))
+        return 0;
+
+    /* the saddles e^(w_s) = (nu + A) / (2 alpha), A = +- sqrt(A^2), on the
+       lines Im w = y = arg(nu + A) - arg(alpha) + 2 pi k, a multiple of
+       pi/2; the sign of nu + A from nu - A (the larger in absolute value)
+       if they differ much: (nu + A)(nu - A) = 4 alpha^2 */
+    for (sA = -1; sA <= 1 && !found; sA += 2)
+    {
+        double A = sA * Ad, yb;
+
+        if (fabs(nud + A) >= fabs(nud - A))
+            nusign = (nud + A > 0.0) ? 1 : -1;
+        else
+            nusign = (((ai == 0.0) ? 1.0 : -1.0) * (nud - A) > 0.0) ? 1 : -1;
+        wre = log(fabs(nud + A) >= fabs(nud - A) ? fabs(nud + A) / (2.0 * aabs) : 2.0 * aabs / fabs(nud - A));
+        yb = ((nusign > 0) ? 0.0 : SD_PI) - aarg;
+
+        vertical = (A > 0.0);
+        if (!vertical && !(Ad > fabs(nud) * (1.0 + 1e-6)))
+            continue;
+
+        for (kk = -3; kk <= 3 && !found; kk++)
+        {
+            y = yb + 2.0 * SD_PI * kk;
+
+            if (!vertical)
+            {
+                int kl = sdl_valley(SD_MINUS, y, aarg), kr = sdl_valley(SD_PLUS, y, aarg);
+                if (sdl_match(a, SD_MINUS, kl) && sdl_match(b, SD_PLUS, kr))
+                    found = 1, sign = 1;
+                else if (sdl_match(b, SD_MINUS, kl) && sdl_match(a, SD_PLUS, kr))
+                    found = 1, sign = -1;
+            }
+            else
+            {
+                /* the rays in the direction of the sign of nu */
+                int type = (nud >= 0.0) ? SD_PLUS : SD_MINUS, kb, kt;
+                kb = sdl_valley(type, y - SD_PI, aarg);
+                kt = sdl_valley(type, y + SD_PI, aarg);
+                if (kb != kt && kb > -1000000000 && kt > -1000000000)
+                {
+                    if (sdl_match(a, type, kb) && sdl_match(b, type, kt))
+                        found = 1, sign = 1;
+                    else if (sdl_match(b, type, kb) && sdl_match(a, type, kt))
+                        found = 1, sign = -1;
+                }
+            }
+        }
+    }
+
+    if (!found)
+        return 0;
+
+    mm = (slong) floor(2.0 * y / SD_PI + 0.5);
+    if (!(fabs(2.0 * y / SD_PI - mm) < 1e-9))
+        return 0;
+
+    /* the plan: K, r, V, with the tolerance relative to e^c as for a
+       piece (the first term is b_1 sqrt(pi)) */
+    ctx.aA = Ad;
+    ctx.anu = fabs(nud);
+    ctx.vertical = vertical;
+    lead = 0.5 * log(2.0 / Ad) + 0.5 * log(SD_PI);
+    target = lead - (prec + 5.0) * SD_LN2 - log(8.0);
+    K = _sd_series_choose(&r, &V, sdl_log_bound_cb, &ctx,
+        4.0 / 3.0 * fabs(nud) * (1.0 + SDS_SLACK), 2.0 * Ad * (1.0 - SDS_SLACK), 4.0 * Ad * (1.0 - SDS_SLACK),
+        0.97, target, 8 * prec + 200);
+    if (K == 0)
+        return 0;
+
+    /* (the absolute error of c = A - nu log|z_s|, of size up to mag, is
+       the relative error of e^c) */
+    mag = Ad + fabs(nud) * fabs(wre) + 2.0;
+    wp = prec + 10 + (slong) log2(mag) + 2 * FLINT_BIT_COUNT(K);
+
+    {
+        acb_t A, S, nuc;
+        arb_t t, u, U, g, dg, sh, ch, v, aA, c;
+        mag_t err, e1;
+        int ok = 0, side;
+
+        acb_init(A); acb_init(S); acb_init(nuc);
+        arb_init(t); arb_init(u); arb_init(U); arb_init(g); arb_init(dg); arb_init(sh); arb_init(ch);
+        arb_init(v); arb_init(aA); arb_init(c);
+        mag_init(err); mag_init(e1);
+
+        /* A = +- sqrt(nu^2 - 4 alpha^2) */
+        arb_mul(t, acb_realref(nu), acb_realref(nu), wp + 10);
+        if (ai == 0.0)
+            arb_mul(u, acb_realref(alpha), acb_realref(alpha), wp + 10);
+        else
+        {
+            arb_mul(u, acb_imagref(alpha), acb_imagref(alpha), wp + 10);
+            arb_neg(u, u);
+        }
+        arb_submul_ui(t, u, 4, wp + 10);
+        if (!arb_is_positive(t))
+            goto cleanup;
+        arb_sqrt(aA, t, wp + 10);
+        arb_set(acb_realref(A), aA);
+        if (!vertical)
+            arb_neg(acb_realref(A), acb_realref(A));
+
+        /* c = A - nu log |z_s|, |z_s| = |nu + A| / (2 |alpha|) = 2 |alpha| / |nu - A| */
+        arb_hypot(u, acb_realref(alpha), acb_imagref(alpha), wp + 10);
+        arb_mul_2exp_si(u, u, 1);
+        if (fabs(nud + (vertical ? Ad : -Ad)) >= fabs(nud - (vertical ? Ad : -Ad)))
+        {
+            arb_add(t, acb_realref(nu), acb_realref(A), wp + 10);
+            arb_abs(t, t);
+            arb_div(t, t, u, wp + 10);
+        }
+        else
+        {
+            arb_sub(t, acb_realref(nu), acb_realref(A), wp + 10);
+            arb_abs(t, t);
+            arb_div(t, u, t, wp + 10);
+        }
+        arb_log(t, t, wp + 10);
+        arb_mul(t, t, acb_realref(nu), wp + 10);
+        arb_sub(c, acb_realref(A), t, wp);
+
+        /* the normalized series and E1 + E3 */
+        acb_set_arb(nuc, acb_realref(nu));
+        _sd_series_sum(S, A, nuc, K, FLINT_MIN(wp, prec + 14 + 2 * FLINT_BIT_COUNT(K)));
+        if (!acb_is_finite(S) || !sds_bound_trunc(err, A, nuc, K, r, V))
+            goto cleanup;
+        arb_set(res, acb_realref(S));   /* (the value is real) */
+        arb_add_error_mag(res, err);
+
+        /* times sqrt(2 pi / |A|) (b_1 sqrt(pi), b_1 = sqrt(2/|A|) along
+           the contour from its first end: 1 (horizontal) or i (vertical)) */
+        arb_const_pi(t, wp);
+        arb_div(t, t, aA, wp);
+        arb_mul_2exp_si(t, t, 1);
+        arb_sqrt(t, t, wp);
+        arb_mul(res, res, t, wp);
+
+        /* the rest, relative to |e^c| */
+        mag_zero(err);
+        arb_set_d(v, V);
+        if (vertical)
+        {
+            /* 2 pi exp(-2 |A| V^2 / (1 + V^2)) + 2 e^(-2|A|) sqrt(pi / (2 |A|)) */
+            arb_mul(u, v, v, 30);
+            arb_add_ui(g, u, 1, 30);
+            arb_div(u, u, g, 30);
+            arb_mul(u, u, aA, 30);
+            arb_mul_2exp_si(u, u, 1);
+            arb_neg(u, u);
+            arb_exp(u, u, 30);
+            arb_const_pi(g, 30);
+            arb_mul_2exp_si(g, g, 1);
+            arb_mul(u, u, g, 30);
+            arb_get_mag(e1, u);
+            mag_add(err, err, e1);
+            arb_const_pi(g, 30);
+            arb_div(g, g, aA, 30);
+            arb_mul_2exp_si(g, g, -1);
+            arb_sqrt(g, g, 30);
+            arb_mul_2exp_si(u, aA, 1);
+            arb_neg(u, u);
+            arb_exp(u, u, 30);
+            arb_mul(u, u, g, 30);
+            arb_mul_2exp_si(u, u, 1);
+            arb_get_mag(e1, u);
+            mag_add(err, err, e1);
+        }
+        else
+        {
+            /* on each side e^-g(U) / g'(U), U = 2 atanh V,
+               g = |A| (cosh U - 1) -+ nu (sinh U - U),
+               g' = |A| sinh U -+ nu (cosh U - 1) */
+            arb_atanh(U, v, 30);
+            arb_mul_2exp_si(U, U, 1);
+            arb_sinh_cosh(sh, ch, U, 30);
+            for (side = 0; side < 2; side++)
+            {
+                arb_set_round(t, acb_realref(nu), 30);
+                if (side)
+                    arb_neg(t, t);
+                arb_sub_ui(u, ch, 1, 30);
+                arb_mul(g, aA, u, 30);
+                arb_mul(dg, aA, sh, 30);
+                arb_submul(dg, t, u, 30);
+                arb_sub(u, sh, U, 30);
+                arb_submul(g, t, u, 30);
+                if (!arb_is_positive(dg))
+                    goto cleanup;
+                arb_neg(g, g);
+                arb_exp(g, g, 30);
+                arb_div(g, g, dg, 30);
+                arb_get_mag(e1, g);
+                mag_add(err, err, e1);
+            }
+        }
+        arb_add_error_mag(res, err);
+
+        arb_exp(t, c, wp);
+        arb_mul(res, res, t, prec + 10);
+        if (sign < 0)
+            arb_neg(res, res);
+
+        /* e^(i Im c) = e^(-i nu y), y = m pi / 2 */
+        *m = (int) mm;
+        *imag = vertical;
+        ok = arb_is_finite(res);
+
+cleanup:
+        acb_clear(A); acb_clear(S); acb_clear(nuc);
+        arb_clear(t); arb_clear(u); arb_clear(U); arb_clear(g); arb_clear(dg); arb_clear(sh); arb_clear(ch);
+        arb_clear(v); arb_clear(aA); arb_clear(c);
+        mag_clear(err); mag_clear(e1);
+        return ok;
+    }
+}
+
+int
+_sd_series_line(acb_t res, const acb_t alpha, const acb_t nu, sd_end a, sd_end b, slong prec)
+{
+    arb_t t;
+    int m, imag, ok;
+
+    arb_init(t);
+    ok = _sd_series_line_real(t, &m, &imag, alpha, nu, a, b, prec);
+    if (ok)
+    {
+        acb_set_arb(res, t);
+        if (imag)
+            acb_mul_onei(res, res);
+        if (m % 4 != 0)
+        {
+            acb_t u;
+            acb_init(u);
+            /* e^(-i pi nu m / 2) */
+            acb_mul_si(u, nu, -m, prec + 10);
+            acb_mul_2exp_si(u, u, -1);
+            acb_exp_pi_i(u, u, prec + 10);
+            acb_mul(res, res, u, prec + 10);
+            acb_clear(u);
+        }
+        else if (m != 0)
+        {
+            acb_t u;
+            acb_init(u);
+            acb_mul_si(u, nu, -m / 2, prec + 10);
+            acb_exp_pi_i(u, u, prec + 10);
+            acb_mul(res, res, u, prec + 10);
+            acb_clear(u);
+        }
+    }
+    arb_clear(t);
     return ok;
 }
 

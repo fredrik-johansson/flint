@@ -90,6 +90,14 @@ crosses_cut(const acb_t z)
         && !arb_is_positive(acb_realref(z));
 }
 
+static double
+bessel_abs_d(const acb_t x)
+{
+    return hypot(arf_get_d(arb_midref(acb_realref(x)), ARF_RND_NEAR),
+                 arf_get_d(arb_midref(acb_imagref(x)), ARF_RND_NEAR));
+}
+
+/* (the planning problem is set up when first needed) */
 typedef struct
 {
     sd_problem P;
@@ -97,31 +105,41 @@ typedef struct
     acb_t alpha;
     acb_srcptr nu;
     slong prec;
+    int ready;
 }
 bessel_ctx;
 
 static int
 bessel_ctx_init(bessel_ctx * B, const acb_t nu, const acb_t z, int rot, slong prec)
 {
-    double tol = prec * SD_LN2 + 12.0;
-
     acb_init(B->alpha);
     bessel_alpha(B->alpha, z, rot);
     B->nu = nu;
     B->prec = prec;
-    if (!_sd_problem_init(&B->P, B->alpha, 1, nu, NULL, tol, tol, QUAD_MAXDROP))
-    {
-        acb_clear(B->alpha);
+    B->ready = 0;
+    return 1;
+}
+
+static int
+bessel_ctx_prepare(bessel_ctx * B)
+{
+    double tol = B->prec * SD_LN2 + 12.0;
+
+    if (B->ready)
+        return B->ready > 0;
+    B->ready = -1;
+    if (!_sd_problem_init(&B->P, B->alpha, 1, B->nu, NULL, tol, tol, QUAD_MAXDROP))
         return 0;
-    }
     _sd_work_init(&B->W, &B->P);
+    B->ready = 1;
     return 1;
 }
 
 static void
 bessel_ctx_clear(bessel_ctx * B)
 {
-    _sd_work_clear(&B->W);
+    if (B->ready > 0)
+        _sd_work_clear(&B->W);
     acb_clear(B->alpha);
 }
 
@@ -132,7 +150,12 @@ bessel_integral(acb_t res, bessel_ctx * B, sd_end a, sd_end b)
     sd_contour C;
     int ok;
 
-    if (!_sd_plan(&C, &B->W, &B->P, a, b, 1))
+    /* by the series along a contour known in advance (real order and
+       real or imaginary zeta), without planning */
+    if (_sd_series_line(res, B->alpha, B->nu, a, b, B->prec))
+        return 1;
+
+    if (!bessel_ctx_prepare(B) || !_sd_plan(&C, &B->W, &B->P, a, b, 1))
         return 0;
     /* by the saddle-point series (sd_series.c) if it applies and is
        expected to cost less than the quadrature (with a margin for the
@@ -168,7 +191,7 @@ bessel_jyh(acb_t res, acb_t res2, int kind, const acb_t nu, const acb_t z, slong
        (2 pi i) from these cancels where J is exponentially smaller than
        Y (|z| < |nu|); it is then integrated directly. */
     real = acb_is_real(nu) && acb_is_real(z) && arb_is_positive(acb_realref(z));
-    direct_j = want_j && !((real || want_y) && 2.0 * B.P.aal >= B.P.anu);
+    direct_j = want_j && !((real || want_y) && 2.0 * bessel_abs_d(B.alpha) >= bessel_abs_d(nu));
     need2 = !real && (kind == KIND_H2 || want_y || (want_j && !direct_j));
     need1 = (kind == KIND_H1 || want_y || (want_j && !direct_j) || (real && kind == KIND_H2));
 
@@ -263,6 +286,7 @@ bessel_ik(acb_t res, int kind, const acb_t nu, const acb_t z, int scaled, slong 
 {
     bessel_ctx B;
     acb_t t, u;
+    sd_end ea, eb;
     slong wp = prec + 20;
     int ok, rot = bessel_rot(kind, z);
 
@@ -273,9 +297,52 @@ bessel_ik(acb_t res, int kind, const acb_t nu, const acb_t z, int scaled, slong 
     acb_init(u);
 
     if (kind == KIND_K)
-        ok = bessel_integral(t, &B, sd_end_make(SD_MINUS, 0), sd_end_make(SD_PLUS, (rot == -1) ? -1 : 0));
+        ea = sd_end_make(SD_MINUS, 0), eb = sd_end_make(SD_PLUS, (rot == -1) ? -1 : 0);
     else
-        ok = bessel_integral(t, &B, sd_end_make(SD_PLUS, -1), sd_end_make(SD_PLUS, 0));
+        ea = sd_end_make(SD_PLUS, -1), eb = sd_end_make(SD_PLUS, 0);
+
+    /* real order and argument: the series along the known contour gives
+       r i^imag e^(-i pi nu m / 2) with r real, so that the phases cancel
+       exactly (in practice: m = -1, imag = (kind == KIND_I)) */
+    if (acb_is_real(nu) && acb_is_real(z))
+    {
+        arb_t r;
+        int m, imag, e, q;
+
+        arb_init(r);
+        if (_sd_series_line_real(r, &m, &imag, B.alpha, nu, ea, eb, prec))
+        {
+            /* the result is r i^e e^(i pi nu q / 2) / 2 (/ pi for I) */
+            e = imag - (kind == KIND_I);
+            q = -m + (((kind == KIND_I) == (rot == 1)) ? -1 : 1);
+            if (q == 0 && e == 0)
+            {
+                arb_mul_2exp_si(r, r, -1);
+                if (kind == KIND_I)
+                {
+                    arb_const_pi(acb_realref(u), wp);
+                    arb_div(r, r, acb_realref(u), wp);
+                }
+                if (scaled)
+                {
+                    arb_set(acb_realref(u), acb_realref(z));
+                    if (kind == KIND_I)
+                        arb_neg(acb_realref(u), acb_realref(u));
+                    arb_exp(acb_realref(u), acb_realref(u), wp + bessel_large_bits(z));
+                    arb_mul(r, r, acb_realref(u), wp);
+                }
+                acb_set_arb(res, r);
+                arb_clear(r);
+                bessel_ctx_clear(&B);
+                acb_clear(t);
+                acb_clear(u);
+                return 1;
+            }
+        }
+        arb_clear(r);
+    }
+
+    ok = bessel_integral(t, &B, ea, eb);
 
     if (ok)
     {
@@ -446,9 +513,11 @@ _acb_hypgeom_bessel_integration_contour(acb_t res, acb_t res2, int kind, const a
     return ok;
 }
 
-/* The integration along a contour planned in advance, except for I and
-   K with exact real nu and z > 0 where the series of
-   arb_hypgeom/bessel_ik_saddle.c applies. */
+/* The integration along a contour planned in advance, or known in advance
+   (sd_series.c) for real order and argument; for I and K with exact real
+   nu and z > 0 of few bits, by binary splitting where that is faster
+   (arb_hypgeom/bessel_ik_saddle.c), and I of negative order from
+   I_-a = I_a + (2/pi) sin(pi a) K_a (and I_-n = I_n). */
 int
 _acb_hypgeom_bessel_integration(acb_t res, acb_t res2, int kind, const acb_t nu, const acb_t z, int scaled, slong prec)
 {
@@ -457,24 +526,63 @@ _acb_hypgeom_bessel_integration(acb_t res, acb_t res2, int kind, const acb_t nu,
     if (!acb_is_finite(nu) || !acb_is_finite(z) || acb_contains_zero(z))
         return 0;
 
-    /* I and K by the saddle-point series on the circle, the vertical line
-       or the real line where it applies (arb_hypgeom/bessel_ik_saddle.c:
-       the series of sd_series.c along a contour known in advance, and
-       by binary splitting for dyadic input) */
     if ((kind == KIND_I || kind == KIND_K) && res2 == NULL
         && acb_is_real(nu) && acb_is_real(z) && acb_is_exact(nu) && acb_is_exact(z)
-        && arb_is_positive(acb_realref(z))
-        && _arb_hypgeom_bessel_ik_saddle_cost(acb_realref(nu), acb_realref(z), prec) < INFINITY)
+        && arb_is_positive(acb_realref(z)))
     {
-        arb_t r;
-        arb_init(r);
-        ok = _arb_hypgeom_bessel_ik_saddle(r, acb_realref(nu), acb_realref(z),
-                (kind == KIND_K), scaled, -1, prec + 5);
-        if (ok)
-            acb_set_round_arb(res, r, prec);
-        arb_clear(r);
-        if (ok)
-            return 1;
+        if (kind == KIND_I && arb_is_negative(acb_realref(nu)) && arb_is_int(acb_realref(nu)))
+        {
+            /* I_-n = I_n */
+            acb_t a;
+            acb_init(a);
+            acb_neg(a, nu);
+            ok = _acb_hypgeom_bessel_integration(res, NULL, KIND_I, a, z, scaled, prec);
+            acb_clear(a);
+            return ok;
+        }
+        else if (kind == KIND_I && arb_is_negative(acb_realref(nu)))
+        {
+            acb_t a, I, K, s;
+            slong wp = prec + 10;
+
+            acb_init(a); acb_init(I); acb_init(K); acb_init(s);
+            acb_neg(a, nu);
+            ok = _acb_hypgeom_bessel_integration(I, NULL, KIND_I, a, z, scaled, wp)
+                && _acb_hypgeom_bessel_integration(K, NULL, KIND_K, a, z, scaled, wp);
+            if (ok)
+            {
+                arb_sin_pi(acb_realref(s), acb_realref(a), wp);
+                arb_zero(acb_imagref(s));
+                acb_mul(K, K, s, wp);
+                acb_const_pi(s, wp);
+                acb_div(K, K, s, wp);
+                acb_mul_2exp_si(K, K, 1);
+                /* scaled: e^-z (2/pi) sin(pi a) K_a = (2/pi) sin(pi a) e^-2z (e^z K_a) */
+                if (scaled)
+                {
+                    acb_mul_2exp_si(s, z, 1);
+                    acb_neg(s, s);
+                    acb_exp(s, s, wp + bessel_large_bits(z));
+                    acb_mul(K, K, s, wp);
+                }
+                acb_add(res, I, K, prec);
+            }
+            acb_clear(a); acb_clear(I); acb_clear(K); acb_clear(s);
+            if (ok)
+                return 1;
+        }
+        else if (_arb_hypgeom_bessel_ik_saddle_cost(acb_realref(nu), acb_realref(z), prec) < INFINITY)
+        {
+            arb_t r;
+            arb_init(r);
+            ok = _arb_hypgeom_bessel_ik_saddle(r, acb_realref(nu), acb_realref(z),
+                    (kind == KIND_K), scaled, -2, prec + 5);
+            if (ok)
+                acb_set_round_arb(res, r, prec);
+            arb_clear(r);
+            if (ok)
+                return 1;
+        }
     }
 
     return _acb_hypgeom_bessel_integration_contour(res, res2, kind, nu, z, scaled, prec);

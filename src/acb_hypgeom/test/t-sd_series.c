@@ -106,5 +106,101 @@ TEST_FUNCTION_START(acb_hypgeom_sd_series, state)
         flint_abort();
     }
 
+    /* the series along the contours known in advance (_sd_series_line)
+       against the planned contours, for alpha real or imaginary and nu
+       real: the configurations of K and I (alpha = -+ i z / 2) and of J
+       (alpha = z / 2, nu > z), with the ends in either order and the
+       other ends declined */
+    nseries = 0;
+    for (iter = 0; iter < 200 * flint_test_multiplier(); iter++)
+    {
+        acb_t alpha, nu, r0, r1;
+        sd_problem P;
+        sd_work W;
+        sd_contour C;
+        sd_end a, b;
+        slong prec = 30 + n_randint(state, 800);
+        double s, zd, nud, tol = prec * 0.6931471805599453 + 12.0;
+        int cfg = n_randint(state, 4), ok0, ok1;
+
+        acb_init(alpha); acb_init(nu); acb_init(r0); acb_init(r1);
+
+        s = prec * exp(log(400.0) * n_randint(state, 1000) / 1000.0) / 4.0;
+        zd = s * (0.01 + n_randint(state, 1000) / 400.0);
+        nud = s * (n_randint(state, 2001) / 1000.0 - 1.0);
+        if (cfg == 2)
+            nud = fabs(nud) + zd * (1.0 + n_randint(state, 100) / 50.0);
+        acb_set_d(nu, nud);
+        acb_set_d(alpha, zd);
+        if (n_randint(state, 2))
+            acb_mul_2exp_si(alpha, alpha, -(slong) n_randint(state, 6));
+        acb_set_round(alpha, alpha, 20 + n_randint(state, 60));
+        acb_set_round(nu, nu, 20 + n_randint(state, 60));
+
+        if (cfg == 0)
+        {
+            acb_div_onei(alpha, alpha);
+            a = sd_end_make(SD_MINUS, 0); b = sd_end_make(SD_PLUS, -1);
+        }
+        else if (cfg == 1)
+        {
+            acb_mul_onei(alpha, alpha);
+            a = sd_end_make(SD_PLUS, -1); b = sd_end_make(SD_PLUS, 0);
+        }
+        else if (cfg == 2)
+        {
+            a = sd_end_make(SD_PLUS, -1); b = sd_end_make(SD_PLUS, 0);
+        }
+        else
+        {
+            if (n_randint(state, 2))
+                acb_mul_onei(alpha, alpha);
+            if (n_randint(state, 2))
+                acb_neg(alpha, alpha);
+            a = sd_end_make(n_randint(state, 2) ? SD_PLUS : SD_MINUS, (int) n_randint(state, 3) - 1);
+            do {
+                b = sd_end_make(n_randint(state, 2) ? SD_PLUS : SD_MINUS, (int) n_randint(state, 3) - 1);
+            } while (a.type == b.type && a.k == b.k);
+        }
+        acb_mul_2exp_si(alpha, alpha, -1);
+        if (n_randint(state, 2))
+        {
+            sd_end t = a; a = b; b = t;
+        }
+
+        ok1 = _sd_series_line(r1, alpha, nu, a, b, prec);
+        if (ok1 && _sd_problem_init(&P, alpha, 1, nu, NULL, tol, tol, 16.0))
+        {
+            nseries++;
+            _sd_work_init(&W, &P);
+            if (_sd_plan(&C, &W, &P, a, b, 1))
+            {
+                ok0 = _sd_series(r0, &C, &P, alpha, 1, nu, prec, 1e300)
+                    || _sd_integrate(r0, &C, &P, alpha, 1, nu, NULL, prec);
+
+                if (ok0 && (!acb_overlaps(r0, r1) || acb_rel_accuracy_bits(r1) < prec - 12))
+                {
+                    flint_printf("FAIL: series along the line against the planned contour\n\n");
+                    flint_printf("prec = %wd, ends (%d, %d), (%d, %d)\n", prec, a.type, a.k, b.type, b.k);
+                    flint_printf("alpha = "); acb_printd(alpha, 30); flint_printf("\n");
+                    flint_printf("nu = "); acb_printd(nu, 30); flint_printf("\n");
+                    flint_printf("r0 = "); acb_printd(r0, 30); flint_printf("\n");
+                    flint_printf("r1 = "); acb_printd(r1, 30); flint_printf("\n");
+                    flint_abort();
+                }
+                _sd_contour_clear(&C);
+            }
+            _sd_work_clear(&W);
+        }
+
+        acb_clear(alpha); acb_clear(nu); acb_clear(r0); acb_clear(r1);
+    }
+
+    if (nseries < 10 * flint_test_multiplier())
+    {
+        flint_printf("FAIL: the series along the line was used in %wd cases\n", nseries);
+        flint_abort();
+    }
+
     TEST_FUNCTION_END(state);
 }

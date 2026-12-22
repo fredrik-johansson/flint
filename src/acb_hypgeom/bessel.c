@@ -2083,14 +2083,17 @@ integration_cost(int kind, const bessel_model * B, double absA, slong prec, doub
        (Not for I and K with real input, for which the series of
        arb_hypgeom/bessel_ik_saddle.c is counted by the caller: it needs
        no contour and is faster.) */
+    /* (J with real input and |nu| > |z| along a contour known in
+       advance, which needs no planning) */
     if (!(real && (kind == KIND_I || kind == KIND_K)))
     {
         int realA = real && num > zn;
+        double plan = (realA && kind == KIND_J) ? 10.0 : 45.0 + 0.1 * bits;
 
         if (absA > 0.0
-            && npaths * 0.5 * (45.0 + 0.1 * bits + _sd_series_cost_lower(absA, realA, prec))
+            && npaths * 0.5 * (plan + _sd_series_cost_lower(absA, realA, prec))
                 < fmin(other, cq))
-            cq = fmin(cq, npaths * 0.5 * (45.0 + 0.1 * bits + _sd_series_cost(absA, num / absA, realA, prec)));
+            cq = fmin(cq, npaths * 0.5 * (plan + _sd_series_cost(absA, num / absA, realA, prec)));
     }
 
     return cq;

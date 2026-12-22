@@ -88,8 +88,9 @@
       matrices (_bis_eval), in O~(p) bit operations.
 
     - Otherwise the exact saddle point is used (delta = 0, R' = R,
-      z1 = e^u, u = asinh(nu/x)) and the recurrence is run step by step in
-      ball arithmetic with full-precision coefficients (_bis_generic).
+      z1 = e^u, u = asinh(nu/x)): this is the series along the vertical
+      line (I) or the real line (K) of acb_hypgeom/sd_series.c
+      (_sd_series_line_real, by way of _bis_generic).
 
     Both step-by-step evaluations cost O(p) arithmetic operations, and
     lower the working precision along with the size of the terms of the
@@ -125,6 +126,8 @@
 #include "arb_hypgeom.h"
 #include "arb_hypgeom/impl.h"
 #include "acb.h"
+#include "acb_hypgeom.h"
+#include "acb_hypgeom/impl.h"
 #include "acb_hypgeom/sd.h"
 
 
@@ -1579,103 +1582,24 @@ cleanup:
 }
 
 /* exact (floating-point) nu >= 0, x > 0: exact saddle point, step by step;
-   kind 0: I_nu, kind 1: K_nu */
+   kind 0: I_nu, kind 1: K_nu, by the series along the line known in
+   advance (acb_hypgeom/sd_series.c, _sd_series_line_real) */
 static int
 _bis_generic(arb_t res, const arb_t nu, const arb_t x, slong prec, int kind, int scaled)
 {
-    arb_t R, t, H, pre, adb;
-    double Rd, nud, rd, Vd;
-    slong K, wp;
-    mag_t err;
-    int success = 0;
+    acb_t r, n, z;
+    int ok;
 
-    if (!arb_is_exact(nu) || !arb_is_exact(x) || arb_is_negative(nu)
-        || !arb_is_nonnegative(nu) || !arb_is_positive(x))
-        return 0;
-
-    arb_init(R); arb_init(t);
-    arb_init(H); arb_init(pre); arb_init(adb);
-    mag_init(err);
-
-    arb_hypot(R, x, nu, 128);
-    if (arf_cmpabs_2exp_si(arb_midref(R), 40) > 0 || arf_cmpabs_2exp_si(arb_midref(R), -10) < 0)
-        goto cleanup;
-
-    Rd = arf_get_d(arb_midref(R), ARF_RND_DOWN);
-    nud = arf_get_d(arb_midref(nu), ARF_RND_UP);
-    {
-        double par[3];
-        par[0] = Rd * (1 - 1e-12); par[1] = nud * (1 + 1e-12); par[2] = 0.0;
-        K = _bis_choose(&rd, &Vd, (kind == 0) ? _bis_log_bound_d : _bik_log_bound_d,
-            par, 4.0 * par[0], 4.0 / 3.0 * par[1], 2.0 * par[0], prec, 8 * prec + 200);
-    }
-    if (K == 0)
-        goto cleanup;
-    _bis_bound(err, R, nu, adb, K, rd, Vd, kind);
-    if (mag_is_inf(err))
-        goto cleanup;
-
-    wp = prec + 2 * FLINT_BIT_COUNT(K) + 20;
-
-    arb_hypot(R, x, nu, wp);
-
-    /* S = sum_(j<J) r_(2j) (2j-1)!! w^j, w = -1/u, by the series of
-       acb_hypgeom/sd_series.c: its rho_k at A = R (I_nu) or -R (K_nu)
-       are r_k / 2 (its recurrence has +4nu, which leaves the even terms
-       unchanged) */
-    {
-        acb_t S, A, N;
-
-        acb_init(S);
-        acb_init(A);
-        acb_init(N);
-        acb_set_arb(A, R);
-        if (kind == 1)
-            acb_neg(A, A);
-        acb_set_arb(N, nu);
-        _sd_series_sum(S, A, N, K, wp);
-        arb_mul_2exp_si(H, acb_realref(S), 1);
-        acb_clear(S);
-        acb_clear(A);
-        acb_clear(N);
-    }
-
-    arb_add_error_mag(H, err);
-
-    /* prefactor exp(R - nu asinh(nu/x)) / sqrt(8 pi R) for I_nu,
-       exp(nu asinh(nu/x) - R) sqrt(pi/(8 R)) for K_nu */
-    {
-        slong wpe = wp + _bis_exp_bits(Rd);
-        arb_hypot(R, x, nu, wpe);
-        arb_div(t, nu, x, wpe);
-        arb_asinh(t, t, wpe);
-        arb_mul(t, t, nu, wpe);
-        arb_sub(t, R, t, wpe);
-        _bis_exp_prefactor(pre, t, x, kind, scaled, wpe);
-    }
-    arb_const_pi(t, wp);
-    if (kind == 0)
-    {
-        arb_mul(t, t, R, wp);
-        arb_mul_ui(t, t, 8, wp);
-        arb_rsqrt(t, t, wp);
-    }
-    else
-    {
-        arb_div(t, t, R, wp);
-        arb_mul_2exp_si(t, t, -3);
-        arb_sqrt(t, t, wp);
-    }
-    arb_mul(pre, pre, t, wp);
-
-    arb_mul(res, H, pre, prec);
-    success = 1;
-
-cleanup:
-    arb_clear(R); arb_clear(t);
-    arb_clear(H); arb_clear(pre); arb_clear(adb);
-    mag_clear(err);
-    return success;
+    acb_init(r); acb_init(n); acb_init(z);
+    acb_set_arb(n, nu);
+    acb_set_arb(z, x);
+    ok = _acb_hypgeom_bessel_integration_contour(r, NULL,
+        kind ? ACB_HYPGEOM_KIND_BESSEL_K : ACB_HYPGEOM_KIND_BESSEL_I, n, z, scaled, prec)
+        && arb_is_zero(acb_imagref(r));
+    if (ok)
+        arb_set(res, acb_realref(r));
+    acb_clear(r); acb_clear(n); acb_clear(z);
+    return ok;
 }
 
 /* the dispatch ***************************************************************/
@@ -1821,9 +1745,10 @@ _arb_hypgeom_bessel_ik_saddle_cost(const arb_t nu, const arb_t x, slong prec)
 /* I_nu(x) (kind 0) or K_nu(x) (kind 1) for real nu and x > 0, both exact,
    optionally scaled (e^-x I_nu(x), e^x K_nu(x)); returns 0 if the method
    does not apply (R = sqrt(x^2 + nu^2) too small for the precision, or out
-   of range). path -1: automatic, 0 and 1: the binary splitting paths of
-   _bis_fmpq, 2: the generic (step-by-step) evaluation, 3: binary splitting
-   with the automatic choice of the path. */
+   of range). path -1: automatic, -2: automatic among the binary splitting
+   paths only (0 if the generic evaluation would be chosen), 0 and 1: the
+   binary splitting paths of _bis_fmpq, 2: the generic (step-by-step)
+   evaluation, 3: binary splitting with the automatic choice of the path. */
 int
 _arb_hypgeom_bessel_ik_saddle(arb_t res, const arb_t nu, const arb_t x, int kind,
     int scaled, int path, slong prec)
@@ -1878,9 +1803,14 @@ _arb_hypgeom_bessel_ik_saddle(arb_t res, const arb_t nu, const arb_t x, int kind
     arb_init(anu);
     arb_abs(anu, nu);
 
-    if (path == -1)
+    if (path == -1 || path == -2)
     {
         h = FLINT_MAX(_bis_dyadic_height(arb_midref(anu)), _bis_dyadic_height(arb_midref(x)));
+        if (path == -2 && _bis_auto_path(h, prec) == 2)
+        {
+            arb_clear(anu);
+            return 0;
+        }
         path = _bis_auto_path(h, prec);
     }
 

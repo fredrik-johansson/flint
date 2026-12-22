@@ -372,6 +372,20 @@ int _sd_series(acb_t res, const sd_contour * C, const sd_problem * P,
 double _sd_series_cost(double absA, double q, int real, slong prec);
 double _sd_series_cost_lower(double absA, int real, slong prec);
 
+/* The integral from the valley a to the valley b by the saddle-point
+   series along a contour known in advance (no planning), for the
+   symmetric kernel with exact alpha real or imaginary and nu real, where
+   a real saddle with phi''^2 > 0 joins a and b (the horizontal line, or
+   the vertical segment with two horizontal rays): I and K of real order
+   and argument, J of real order nu > z > 0.  Returns 0 if this is not
+   the case or the series does not reach the precision. */
+int _sd_series_line(acb_t res, const acb_t alpha, const acb_t nu, sd_end a, sd_end b, slong prec);
+
+/* The same as res i^imag e^(-i pi nu m / 2) with res real (the phase
+   of e^c and of the direction of the contour factored out). */
+int _sd_series_line_real(arb_t res, int * m, int * imag, const acb_t alpha, const acb_t nu,
+    sd_end a, sd_end b, slong prec);
+
 /* Shared with arb_hypgeom/bessel_ik_saddle.c: E1 + E3 of Theorem 3.1
    of the saddle-point series given log M (in double precision, and
    rigorously for balls with K, r, V exact; 0 unless the constraints

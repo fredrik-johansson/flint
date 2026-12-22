@@ -410,9 +410,12 @@ bounded as in [](#bounds); the ends of the segment are kept within
 about twice the distance to which the polygon traces the descent path
 (within 1.3 times with frames), where the bound of that segment is sharp.
 The number of terms, $r$ and $V$ are chosen in double precision ($r$
-from the stationary point of the main part of $\log E_1$, $V$ by a
-golden-section search); the bound is then computed in ball arithmetic
-for the choice made.
+from the stationary point of the main part of $\log E_1$, with the
+denominators of $\log M$ modelled by a factor $(1 - r^2)^{-2}$, which
+puts it within a few bits of the best $r$; $V$ by a golden-section
+search up to $0.995 r$, since $E_3$ needs $V$ close to $r$ where
+$E_1$ grows only like $\log(1 - V/r)$); the bound is then computed in
+ball arithmetic for the choice made.
 
 **Summation.** The recurrence and Horner's scheme run on exact
 midpoints with the error bounded separately: rectangular complex balls
@@ -452,10 +455,43 @@ It is implemented for the Bessel kernel with exact parameters, and
 replaces the quadrature where its estimated cost is lower: at 4096 bits
 and $\nu = 20p$, for example, $J_\nu(1.5\nu)$ takes 15 ms instead of
 60 ms, $Y_\nu(0.5\nu)$ 6 ms instead of 0.47 s, and $J_\nu(3\nu)$ 9 ms
-instead of 2.5 s. For $I$ and $K$ with exact real input, the same
-series along contours known in advance (the circle or the vertical
-line for $I$, the real line for $K$, with binary splitting for dyadic
-input) is used first (`arb_hypgeom/bessel_ik_saddle.c`).
+instead of 2.5 s.
+
+**Contours known in advance.** For $\alpha$ real or imaginary and
+$\nu$ real, $A^2 = \nu^2 - 4 \alpha^2$ is real, and where it is
+positive the saddles lie on the lines $\operatorname{Im} w$ a multiple
+of $\pi/2$, with $P(u)$ real for real $u$ and for imaginary $u$. The
+descent paths are then known without planning:
+
+- for $A < 0$ and $|A| > |\nu|$, the horizontal line $w_s + u$, $u$
+  real, which is the segment $-1 < s < 1$; there
+  $g(u) = -P(u)$ is convex with
+  $g'' \ge (|A| - |\nu|) \cosh u$, so that the integral beyond
+  $U = 2 \operatorname{atanh} V$ is at most $e^{-g(U)} / g'(U)$ on
+  each side;
+- for $A > 0$, the vertical segment $w_s + i y$, $|y| \le \pi$, which
+  is the whole imaginary axis in $s$, where
+  $|e^P| = e^{-2 A t^2 / (1 + t^2)}$ for $s = i t$, so that the part
+  beyond $|t| = V$ is at most $2 \pi e^{-2 A V^2 / (1 + V^2)}$; then
+  from $w_s \pm i \pi$ the horizontal rays in the direction of the
+  sign of $\nu$, along which
+  $\operatorname{Re} P = -A (\cosh v + 1) - |\nu| (\sinh |v| + |v|) \le -2A - A v^2 / 2$,
+  which add at most $2 e^{-2A} \sqrt{\pi / (2A)}$.
+
+These are the contours of $K_\nu(x)$ (horizontal) and $I_\nu(x)$
+(vertical) for real $\nu \ge 0$ and $x > 0$, and of $J_\nu(x)$ for
+$\nu > x > 0$ (vertical). The valleys at the ends are identified from
+the lines, the bound is the theorem's with the tails above in place of
+the rest of the polygon, and $e^c$ has the phase
+$e^{-i \pi \nu m / 2}$ for $\operatorname{Im} w_s = m \pi / 2$, which
+for $I$ and $K$ cancels exactly against the factor
+$e^{\pm i \pi \nu / 2}$ of the integral representation, so that the
+whole computation is in real arithmetic. This skips the planning,
+which costs 25 to 60 µs at 64 bits. $I$ of negative order is computed
+from $I_{-a} = I_a + (2/\pi) \sin(\pi a) K_a$ (two series, against
+a contour through two saddles), and for dyadic input of few bits the
+sum is computed with rational coefficients, by binary splitting at
+high precision (`arb_hypgeom/bessel_ik_saddle.c`).
 
 ## Choice of method {#choice}
 
@@ -614,7 +650,9 @@ and $I_\nu$ with $\nu$ close to a negative integer.
   estimates, in double precision, and the frames for large
   parameters), `sd_bound.c` (the rigorous bounds),
   `sd_integrate.c` (quadrature), `sd_series.c` (the saddle-point
-  series, shared with `arb_hypgeom/bessel_ik_saddle.c`),
+  series, on planned pieces and on the contours known in advance;
+  shared with `arb_hypgeom/bessel_ik_saddle.c`, which adds the sums
+  with rational coefficients for dyadic input),
   `bessel_integration.c` and
   `gamma_incomplete_integration.c` (the two families), with the
   dispatchers in `bessel.c` and `gamma_incomplete.c`.
