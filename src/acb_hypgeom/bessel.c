@@ -2454,6 +2454,33 @@ bessel_slack(acb_t res, int kind, int scaled, const acb_t nu, const acb_t z, slo
         }
     }
 
+    /* Inexact input where the saddle-point series applies at the
+       midpoint: the corners of the box where I and K are monotone (the
+       optimal enclosure, see monotone_route), with exact input and so
+       by the saddle-point series, at the cost of two evaluations; the
+       other routes would evaluate on the input balls or at complex
+       orders, where it does not apply. */
+    if (inexact && monotone_applicable(kind, scaled, nu, z))
+    {
+        acb_t numid, zmid;
+        double c_sad;
+
+        acb_init(numid);
+        acb_init(zmid);
+        acb_get_mid(numid, nu);
+        acb_get_mid(zmid, z);
+        c_sad = 2.0 * _arb_hypgeom_bessel_ik_saddle_cost(acb_realref(numid), acb_realref(zmid), mprec);
+        acb_clear(numid);
+        acb_clear(zmid);
+
+        if (c_sad < c_first && (!int_ok || c_sad < c_int)
+            && monotone_route(t, kind, scaled, nu, z, mprec, prec))
+        {
+            keep_best(best, &best_acc, t);
+            goto done;
+        }
+    }
+
     /* A half-integer order: the terminating expansions, if they cost
        less than the other methods with the bits that their terms lose
        (once more with the missing bits if the estimate was short). */

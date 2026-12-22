@@ -134,6 +134,51 @@ TEST_FUNCTION_START(arb_hypgeom_bessel_ik_saddle, state)
             }
         }
 
+        /* the dispatcher with balls around nu and x (the corners of the
+           box, evaluated by this function): contains the value at the
+           midpoints */
+        if (ok && !scaled && n_randint(state, 4) == 0 && (kind == 1 || arf_sgn(arb_midref(nu)) >= 0))
+        {
+            acb_t a, b, c;
+            mag_t m;
+            slong q = n_randint(state, 2) ? prec / 2 : prec;
+
+            acb_init(a);
+            acb_init(b);
+            acb_init(c);
+            mag_init(m);
+
+            acb_set_arb(a, nu);
+            acb_set_arb(b, x);
+            arb_get_mag(m, nu);
+            mag_mul_2exp_si(m, m, -q);
+            arb_add_error_mag(acb_realref(a), m);
+            arb_get_mag(m, x);
+            mag_mul_2exp_si(m, m, -q);
+            arb_add_error_mag(acb_realref(b), m);
+
+            if (kind == 0)
+                acb_hypgeom_bessel_i(c, a, b, prec);
+            else
+                acb_hypgeom_bessel_k(c, a, b, prec);
+
+            if (!arb_contains(acb_realref(c), r) || !arb_contains_zero(acb_imagref(c)))
+            {
+                flint_printf("FAIL (ball input)\n\n");
+                flint_printf("kind = %d, prec = %wd, q = %wd\n\n", kind, prec, q);
+                flint_printf("nu = "); acb_printd(a, 30); flint_printf("\n\n");
+                flint_printf("x = "); acb_printd(b, 30); flint_printf("\n\n");
+                flint_printf("c = "); acb_printd(c, 30); flint_printf("\n\n");
+                flint_printf("r = "); arb_printd(r, 30); flint_printf("\n\n");
+                flint_abort();
+            }
+
+            acb_clear(a);
+            acb_clear(b);
+            acb_clear(c);
+            mag_clear(m);
+        }
+
         arb_clear(nu);
         arb_clear(x);
         arb_clear(r);
