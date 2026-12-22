@@ -356,20 +356,17 @@ int _sd_integrate(acb_t res, const sd_contour * C, const sd_problem * P,
 int _sd_integrate_pieces(acb_t res, const sd_contour * C, const sd_problem * P,
     const acb_t alpha, int sym, const acb_t nu, const acb_t start, slong prec, const char * sel);
 
-/* The same integral by the saddle-point expansions (sd_expand.c), for
-   the symmetric kernel (sym = 1) without a starting point, exact alpha
-   and nu, and a contour consisting of full descent paths through simple
-   saddles which are far enough from the other saddles for the
-   expansions to reach the precision.  Returns 0 without computing
-   anything if this is not the case, or if the estimated cost exceeds
-   maxratio times the estimated cost of the quadrature. */
-int _sd_expand(acb_t res, const sd_contour * C, const sd_problem * P,
-    const acb_t alpha, int sym, const acb_t nu, slong prec, double maxratio);
-
-/* The same by the Gaussian-factored saddle-point series (sd_series.c),
-   with O(1) operations per term, under the same conditions; and the
-   estimate of its cost at a saddle with |phi''| = absA and
-   |nu / phi''| = q (real: A and nu real), as for the expansion. */
+/* The same integral by the saddle-point series (sd_series.c), for the
+   symmetric kernel (sym = 1) without a starting point, exact alpha and
+   nu, and a contour whose pieces pass through simple saddles which are
+   far enough from the other saddles for the series to reach the
+   precision.  Returns 0 without computing anything if this is not the
+   case, or if the estimated cost exceeds maxratio times the estimated
+   cost of the quadrature.  Also the estimate of its cost at a saddle
+   with |phi''| = absA and |nu / phi''| = q (microseconds on a typical
+   machine; real: A and nu real, which costs less), infinite if it does
+   not reach the precision, and a lower bound for that estimate, which
+   is itself not free. */
 int _sd_series(acb_t res, const sd_contour * C, const sd_problem * P,
     const acb_t alpha, int sym, const acb_t nu, slong prec, double maxratio);
 double _sd_series_cost(double absA, double q, int real, slong prec);
@@ -388,15 +385,9 @@ slong _sd_series_choose(double * r, double * V, _sd_series_logb_func f, const vo
     double c3, double c4, double Lam, double Vmax, double target, slong Kmax);
 void _sd_series_sum(acb_t S, const acb_t A, const acb_t nu, slong K, slong wp);
 
-/* Estimates for choosing a method (microseconds on a typical machine):
-   the cost of the expansion at a saddle with |phi''| = absA and
-   |nu / phi''| = q at the given precision (infinite if it does not
-   reach the precision; real: with real variables, which cost less),
-   and the cost of the quadrature along the two descent paths of a
-   saddle with the given number of bits in the arithmetic. */
-double _sd_expand_cost(double absA, double q, int real, slong prec);
-/* a lower bound for that estimate, which is itself not free */
-double _sd_expand_cost_lower(double absA, int real, slong prec);
+/* The cost of the quadrature along the two descent paths of a saddle
+   with the given number of bits in the arithmetic (microseconds on a
+   typical machine). */
 double _sd_quad_cost(double bits);
 
 #ifdef __cplusplus

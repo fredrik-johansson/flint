@@ -2002,7 +2002,7 @@ bessel_model_init(bessel_model * B, int kind, const acb_t nu, const acb_t z,
 
 /* |phi''| = |sqrt(nu^2 -+ z^2)| at the saddles of the integrals for exact
    nu and z, where the integrals can be computed by the saddle-point
-   expansions (sd_expand.c), and 0 otherwise */
+   series (sd_series.c), and 0 otherwise */
 static double
 saddle_curvature(int kind, const acb_t nu, const acb_t z)
 {
@@ -2078,16 +2078,11 @@ integration_cost(int kind, const bessel_model * B, double absA, slong prec, doub
        thousands of bits, and is only computed if a cheap lower bound
        for it leaves the integration a chance against the other
        methods, of cost other); the expansion needs no nodes */
-    if (absA > 0.0 && bits > 4 * 53
-        && npaths * 0.5 * (45.0 + 0.1 * bits + _sd_expand_cost_lower(absA, real, prec))
-            < fmin(other, cq))
-        cq = fmin(cq, npaths * 0.5 * (45.0 + 0.1 * bits + _sd_expand_cost(absA, num / absA, real, prec)));
-
-    /* the same with the saddle-point series (sd_series.c), whose
-       arithmetic is real where phi'' is: I and K, and J and Y for
-       |nu| > |z| (real input).  (Not for I and K with real input, for
-       which arb_hypgeom/bessel_ik_saddle.c is used: it needs no contour
-       and is faster.) */
+    /* the saddle-point series (sd_series.c), whose arithmetic is real
+       where phi'' is: I and K, and J and Y for |nu| > |z| (real input).
+       (Not for I and K with real input, for which the series of
+       arb_hypgeom/bessel_ik_saddle.c is counted by the caller: it needs
+       no contour and is faster.) */
     if (!(real && (kind == KIND_I || kind == KIND_K)))
     {
         int realA = real && num > zn;

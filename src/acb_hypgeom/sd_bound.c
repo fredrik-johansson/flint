@@ -21,7 +21,7 @@
     The contours themselves, the choice of the quadrature rules and of
     the parameters of the expansions, and all tolerances are chosen
     heuristically in double precision elsewhere (sd_plan.c,
-    sd_integrate.c, sd_expand.c); since the integrand is entire, they
+    sd_integrate.c, sd_series.c); since the integrand is entire, they
     affect only the size of the bounds computed here, never their
     validity.  The only data taken over from the heuristic code are
     exact: the vertices of the polygons and the reference values c

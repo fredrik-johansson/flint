@@ -562,8 +562,9 @@ TEST_FUNCTION_START(acb_hypgeom_bessel_integration, state)
         acb_clear(r); acb_clear(f); acb_clear(f2);
     }
 
-    /* The saddle-point expansions against the quadrature on the same
-       contours, for the symmetric kernel with large parameters. */
+    /* The saddle-point series against the quadrature on the same
+       contours, for the symmetric kernel with large parameters
+       (including close to double saddles, where it must decline). */
     {
         slong nexp = 0, niter = 300 * 0.1 * flint_test_multiplier();
 
@@ -617,13 +618,13 @@ TEST_FUNCTION_START(acb_hypgeom_bessel_integration, state)
 
                 if (_sd_plan(&C, &W, &P, a, b, 1))
                 {
-                    ok1 = _sd_expand(r1, &C, &P, alpha, 1, nu, prec, D_INF);
+                    ok1 = _sd_series(r1, &C, &P, alpha, 1, nu, prec, D_INF);
                     ok2 = ok1 && _sd_integrate(r2, &C, &P, alpha, 1, nu, NULL, prec);
                     nexp += ok1;
 
                     if (ok1 && ok2 && !acb_overlaps(r1, r2))
                     {
-                        flint_printf("FAIL: expansion\n\n");
+                        flint_printf("FAIL: saddle-point series\n\n");
                         flint_printf("prec = %wd, ends = (%d, %d), (%d, %d)\n", prec, a.type, a.k, b.type, b.k);
                         flint_printf("alpha = "); acb_printd(alpha, 30); flint_printf("\n");
                         flint_printf("nu = "); acb_printd(nu, 30); flint_printf("\n");
@@ -643,7 +644,7 @@ TEST_FUNCTION_START(acb_hypgeom_bessel_integration, state)
 
         if (niter >= 300 && nexp < niter / 20)
         {
-            flint_printf("FAIL: the expansion was used %wd times of %wd\n", nexp, niter);
+            flint_printf("FAIL: the saddle-point series was used %wd times of %wd\n", nexp, niter);
             flint_abort();
         }
     }

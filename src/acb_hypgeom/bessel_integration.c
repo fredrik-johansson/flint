@@ -134,12 +134,10 @@ bessel_integral(acb_t res, bessel_ctx * B, sd_end a, sd_end b)
 
     if (!_sd_plan(&C, &B->W, &B->P, a, b, 1))
         return 0;
-    /* by the saddle-point series (sd_series.c, O(1) operations per
-       term) or the expansions (sd_expand.c) if they apply and are
+    /* by the saddle-point series (sd_series.c) if it applies and is
        expected to cost less than the quadrature (with a margin for the
        accuracy of the estimates), and otherwise by quadrature */
     ok = _sd_series(res, &C, &B->P, B->alpha, 1, B->nu, B->prec, 0.9)
-        || _sd_expand(res, &C, &B->P, B->alpha, 1, B->nu, B->prec, 0.9)
         || _sd_integrate(res, &C, &B->P, B->alpha, 1, B->nu, NULL, B->prec);
     _sd_contour_clear(&C);
     return ok;

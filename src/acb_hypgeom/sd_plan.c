@@ -41,7 +41,7 @@
     Along a steepest-descent path the integrand has constant phase, so
     the L1 norm is close to the absolute value of the integral for a
     single saddle, and the integral can be evaluated along the path
-    without cancellation (sd_integrate.c, sd_expand.c).
+    without cancellation (sd_integrate.c, sd_series.c).
 
     The contour is planned as follows: the saddle points of phi (the
     zeros of phi', given by a quadratic equation in e^w, with a pair of

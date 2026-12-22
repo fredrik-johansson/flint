@@ -1260,3 +1260,16 @@ _sd_integrate_pieces(acb_t res, const sd_contour * C, const sd_problem * P,
     arf_clear(u);
     return ok;
 }
+
+/* Cost of the quadrature for one piece (two descent paths) with the
+   given number of bits in the arithmetic, in microseconds on a typical
+   machine: in N-fold double precision up to N = 4. */
+double
+_sd_quad_cost(double bits)
+{
+    static const double dcost[4] = { 30.0, 45.0, 100.0, 200.0 };
+
+    if (bits <= 4 * 53)
+        return dcost[(int) ((fmax(bits, 2.0) - 1.0) / 53.0)];
+    return 650.0 * pow(bits / 256.0, 2.1);
+}

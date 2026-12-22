@@ -45,9 +45,16 @@
         e^c b_1 sqrt(pi) S_J,   S_J = sum_(j < J) rho_(2j) (2j - 1)!! (-1/(4A))^j,
 
     b_1 = sqrt(-2/A) = e^(i theta) sqrt(2/|A|), oriented along the
-    outgoing descent path (as in sd_expand.c, whose expansion this is
-    term by term: both are the expansion of the same integral in powers
-    of 1/A).
+    outgoing descent path.  Term by term this is the expansion of Debye
+    type of the same integral in powers of 1/A (in the steepest-descent
+    variable tau with P(u) = -tau^2, whose coefficients need a reversion
+    of O(n^2) operations), with O(1) operations per term instead; in the
+    variable tau it converges up to the other saddles, here up to the
+    singularities s = +-1 of the variable, so that the series needs a
+    larger |A| / prec for the same accuracy (about Lambda >= 8 to 20
+    prec, depending on |nu / A|).  Where it does not reach the
+    precision, the quadrature is used, which in that range costs no
+    more than the expansion in tau would.
 
     Error bound (Theorem 3.1 of the paper, with t real).  For
     0 < V < r < 1 with Lambda r^2 > K - 1 and
@@ -82,12 +89,16 @@
     whatever the precision).
 
     This is implemented for the symmetric kernel alpha (e^w - e^-w) -
-    nu w with exact parameters and without a starting point, as
-    sd_expand.c.
+    nu w with exact parameters and without a starting point.  At low
+    precision the sum runs in double-double or nfloat arithmetic with
+    a priori error bounds (see sds_sum_dw and sds_sum_nf).
 */
 
 #include <math.h>
 #include "acb.h"
+#include "gr.h"
+#include "nfloat.h"
+#include "dfloat.h"
 #include "acb_hypgeom/sd.h"
 
 /* the plan for one piece */
@@ -405,20 +416,28 @@ sds_choose(double * rbest, double * Vbest, cd A, cd nu, cd e, double target, slo
         4.0 / 3.0 * anu, 2.0 * aA, 4.0 * aA, Vmax, target, Kmax);
 }
 
-/* Cost estimate in microseconds (as for sd_expand.c): planning, the
-   saddle and the bounds, and K steps of the recurrence (with real or
-   complex arithmetic, according to A and nu) at the working precision
-   wp; fitted for 64 <= wp <= 8192. */
+/* Cost estimate in microseconds on a typical machine (in the units of
+   _sd_quad_cost, against which it is compared): planning, the saddle
+   and the bounds, and K steps of the recurrence, in double-double
+   arithmetic (wp <= 110, K <= 200), nfloat (wp <= 256) or ball
+   arithmetic, real or complex according to A and nu; fitted to the
+   measured ratios to the quadrature for 64 <= wp <= 8192. */
 static double
 sds_cost(slong K, slong wp, int real)
 {
     double p = (double) wp, step;
 
-    step = 0.4 + 1.7 * pow(p / 4096.0, 1.33);
+    if (wp <= 110 && K <= 200)
+        return 30.0 + (double) K * (real ? 0.12 : 0.15);
+
+    if (wp <= 256)
+        return 40.0 + (double) K * (real ? 0.2 : 0.4);
+
+    step = 0.7 * (0.4 + 1.7 * pow(p / 4096.0, 1.33));
     if (!real)
         step *= 3.0;
 
-    return (real ? 60.0 : 90.0) + 0.02 * p + (double) K * step;
+    return (real ? 42.0 : 63.0) + 0.014 * p + (double) K * step;
 }
 
 /* a lower bound for _sd_series_cost, at no cost */
@@ -502,7 +521,8 @@ sds_prepare(sds_plan * pl, const sd_problem * P, const sd_piece * pc, double log
     double absA, tol, lead, top = pc->top, ctop = pc->c.re, g[2], lE, Vmax;
     int side, iter, mid = sds_mid(P, pc), npts = pc->npts, real;
 
-    /* a piece below the tolerance is only bounded, as in sd_expand.c */
+    /* a piece estimated to be below the tolerance is only bounded:
+       sel[i] marks it for the quadrature (which bounds it as such) */
     tol = logL - ctop - (prec + 5.0) * SD_LN2;
     if (tol > -12.0 && !check)
     {
@@ -602,7 +622,13 @@ sds_prepare(sds_plan * pl, const sd_problem * P, const sd_piece * pc, double log
 /* rigorous parts **********************************************************/
 
 /* The saddle near the double w0, A = phi''(w_s) and c = phi(w_s) for
-   the kernel alpha (e^w - e^-w) - nu w (see sd_expand.c). */
+   the kernel alpha (e^w - e^-w) - nu w: with z = e^(w_s), alpha z^2 -
+   nu z + alpha = 0 (phi' = 0), so that z = (nu + A) / (2 alpha) =
+   2 alpha / (nu - A) for A = sqrt(nu^2 - 4 alpha^2) = alpha (z - 1/z)
+   = phi''(w_s), whichever of the two forms does not cancel, the sign
+   of A as in the double A0, w_s = log z + 2 pi i k for the k which
+   matches w0 (certified by the distance, compared with the spacing
+   2 pi of the branches), and c = alpha (z - 1/z) - nu w_s = A - nu w_s. */
 static int
 sds_saddle(acb_t w, acb_t A, acb_t c, const acb_t alpha, const acb_t nu,
     cd w0, cd A0, slong wp)
@@ -803,7 +829,10 @@ sds_bound_trunc(mag_t err, const acb_t A, const acb_t nu, slong K, double r, dou
 }
 
 /* Rigorous.  err >= the integral of |exp(phi - c)| over a path from the
-   ball W to the valley at the given end of the piece (see sd_expand.c). */
+   ball W to the valley at the given end of the piece: the segment from
+   W to the vertex j, and the polygon from there with its tail
+   (_sd_bound_end); with frames, the segment from the midpoint of W,
+   and a disk around it for the radius. */
 static int
 sds_bound_rest(mag_t err, const sd_problem * P, const sd_piece * pc,
     const acb_t alpha, const acb_t nu, const acb_t W, const acb_t c, int j, int end, double logtol)
@@ -1189,9 +1218,676 @@ sds_sum_real(arb_t S, const arb_t A, const arb_t nu, slong K, slong wp)
     mag_clear(m);
 }
 
+/* The same at low precision in nfloat arithmetic with P = 64 n bits
+   (n words), on midpoints, with the error bounded a priori: the
+   operations of the default mode err by at most 2 ulp (sums) or 1 ulp
+   (products, the division by an integer), and ulp(y) <= 2^(1-P) |y|.
+   One step of the recurrence (about ten operations on numbers bounded
+   by the size T of its terms, complex numbers as pairs) then errs by
+   at most C 2^-P T / (k + 1) with C = 48 (real) or 160 (complex), and
+   a step of the Horner scheme by at most 24 (real) or 80 (complex)
+   times 2^-P times the size of its terms.  Magnitudes are bounded by
+   2^e for an exponent e (|y| < 2^e).  Returns 0 (S undefined) if an
+   operation fails (out of the exponent range). */
+
+#define SDS_NF_MAXLIMBS 4
+
+static void
+sds_nf_mag(mag_t m, nfloat_srcptr x)
+{
+    if (NFLOAT_IS_ZERO(x))
+        mag_zero(m);
+    else
+    {
+        mag_one(m);
+        mag_mul_2exp_si(m, m, NFLOAT_EXP(x));
+    }
+}
+
+/* |re| + |im| from above */
+static void
+sds_nf_cmag(mag_t m, nfloat_srcptr re, nfloat_srcptr im, int real)
+{
+    sds_nf_mag(m, re);
+    if (!real && !NFLOAT_IS_ZERO(im))
+    {
+        mag_t t;
+        mag_init(t);
+        sds_nf_mag(t, im);
+        mag_add(m, m, t);
+        mag_clear(t);
+    }
+}
+
+static int
+sds_sum_nf(acb_t S, const acb_t A, const acb_t nu, slong K, slong nlimbs)
+{
+    gr_ctx_t ctx;
+    gr_ptr re, im, a4r, a4i, n4r, n4i, xr, xi, ur, ui, vr, vi, t1, t2, Sr, Si;
+    mag_ptr e;
+    mag_t rA, rnu, rx, aA4, anu4, ax, m, tm, em, T, ulp;
+    arf_t f;
+    acb_t a4, n4, x;
+    slong k, J = K / 2, sz;
+    int status = GR_SUCCESS, real, ok = 0;
+    double C;
+
+    real = acb_is_real(A) && acb_is_real(nu);
+    C = real ? 48.0 : 160.0;
+
+    if (nfloat_ctx_init(ctx, nlimbs * FLINT_BITS, 0) != GR_SUCCESS)
+        return 0;
+    sz = ctx->sizeof_elem;
+
+    re = flint_malloc(sz * (K + 5));
+    im = flint_malloc(sz * (K + 5));
+    GR_TMP_INIT_VEC(a4r, 14, ctx);
+    a4i = GR_ENTRY(a4r, 1, sz); n4r = GR_ENTRY(a4r, 2, sz); n4i = GR_ENTRY(a4r, 3, sz);
+    xr = GR_ENTRY(a4r, 4, sz); xi = GR_ENTRY(a4r, 5, sz); ur = GR_ENTRY(a4r, 6, sz);
+    ui = GR_ENTRY(a4r, 7, sz); vr = GR_ENTRY(a4r, 8, sz); vi = GR_ENTRY(a4r, 9, sz);
+    t1 = GR_ENTRY(a4r, 10, sz); t2 = GR_ENTRY(a4r, 11, sz); Sr = GR_ENTRY(a4r, 12, sz);
+    Si = GR_ENTRY(a4r, 13, sz);
+
+    e = _mag_vec_init(K + 5);
+    mag_init(rA); mag_init(rnu); mag_init(rx); mag_init(aA4); mag_init(anu4);
+    mag_init(ax); mag_init(m); mag_init(tm); mag_init(em); mag_init(T); mag_init(ulp);
+    arf_init(f);
+    acb_init(a4); acb_init(n4); acb_init(x);
+
+    /* ulp factor 2^-P */
+    mag_one(ulp);
+    mag_mul_2exp_si(ulp, ulp, -nlimbs * FLINT_BITS);
+
+#define RHO_R(i) GR_ENTRY(re, (i) + 5, sz)
+#define RHO_I(i) GR_ENTRY(im, (i) + 5, sz)
+
+    for (k = -5; k < K; k++)
+    {
+        status |= nfloat_zero(RHO_R(k), ctx);
+        status |= nfloat_zero(RHO_I(k), ctx);
+    }
+
+    /* 4A, 4nu, x = -1/(4A) as nfloat, the radii (with the rounding of
+       the conversion: at most 1 ulp) and the moduli from above */
+    acb_mul_2exp_si(a4, A, 2);
+    acb_mul_2exp_si(n4, nu, 2);
+    acb_inv(x, a4, nlimbs * FLINT_BITS + 10);
+    acb_neg(x, x);
+
+    status |= nfloat_set_arf(a4r, arb_midref(acb_realref(a4)), ctx);
+    status |= nfloat_set_arf(a4i, arb_midref(acb_imagref(a4)), ctx);
+    status |= nfloat_set_arf(n4r, arb_midref(acb_realref(n4)), ctx);
+    status |= nfloat_set_arf(n4i, arb_midref(acb_imagref(n4)), ctx);
+    status |= nfloat_set_arf(xr, arb_midref(acb_realref(x)), ctx);
+    status |= nfloat_set_arf(xi, arb_midref(acb_imagref(x)), ctx);
+    if (status != GR_SUCCESS)
+        goto cleanup;
+
+    mag_hypot(rA, arb_radref(acb_realref(a4)), arb_radref(acb_imagref(a4)));
+    sds_nf_cmag(m, a4r, a4i, 0);
+    mag_addmul(rA, m, ulp);
+    mag_mul_2exp_si(tm, rA, 1);
+    mag_add(rA, rA, tm);            /* (2 ulp per part, generously) */
+    mag_hypot(rnu, arb_radref(acb_realref(n4)), arb_radref(acb_imagref(n4)));
+    sds_nf_cmag(m, n4r, n4i, 0);
+    mag_mul(tm, m, ulp);
+    mag_mul_2exp_si(tm, tm, 2);
+    mag_add(rnu, rnu, tm);
+    mag_hypot(rx, arb_radref(acb_realref(x)), arb_radref(acb_imagref(x)));
+    sds_nf_cmag(m, xr, xi, 0);
+    mag_mul(tm, m, ulp);
+    mag_mul_2exp_si(tm, tm, 2);
+    mag_add(rx, rx, tm);
+
+    /* (tight upper bounds: these multiply the propagated error at
+       every step, so that a factor of 2 would compound) */
+    acb_get_mag(aA4, a4);
+    mag_add(aA4, aA4, rA);
+    acb_get_mag(anu4, n4);
+    mag_add(anu4, anu4, rnu);
+    acb_get_mag(ax, x);
+    mag_add(ax, ax, rx);
+
+    status |= nfloat_one(RHO_R(0), ctx);
+
+    for (k = 0; k + 1 < K - 1; k++)
+    {
+        mag_ptr ek = e + k + 5;
+
+        /* u = 2 rho_(k-3) - rho_(k-5) */
+        status |= nfloat_mul_2exp_si(t1, RHO_R(k - 3), 1, ctx);
+        status |= nfloat_sub(ur, t1, RHO_R(k - 5), ctx);
+        if (!real)
+        {
+            status |= nfloat_mul_2exp_si(t1, RHO_I(k - 3), 1, ctx);
+            status |= nfloat_sub(ui, t1, RHO_I(k - 5), ctx);
+        }
+
+        /* v = u 4A + rho_(k-2) 4nu */
+        if (real)
+        {
+            status |= nfloat_mul(vr, ur, a4r, ctx);
+            status |= nfloat_mul(t1, RHO_R(k - 2), n4r, ctx);
+            status |= nfloat_add(vr, vr, t1, ctx);
+        }
+        else
+        {
+            status |= nfloat_mul(vr, ur, a4r, ctx);
+            status |= nfloat_mul(t1, ui, a4i, ctx);
+            status |= nfloat_sub(vr, vr, t1, ctx);
+            status |= nfloat_mul(vi, ur, a4i, ctx);
+            status |= nfloat_mul(t1, ui, a4r, ctx);
+            status |= nfloat_add(vi, vi, t1, ctx);
+            status |= nfloat_mul(t1, RHO_R(k - 2), n4r, ctx);
+            status |= nfloat_mul(t2, RHO_I(k - 2), n4i, ctx);
+            status |= nfloat_sub(t1, t1, t2, ctx);
+            status |= nfloat_add(vr, vr, t1, ctx);
+            status |= nfloat_mul(t1, RHO_R(k - 2), n4i, ctx);
+            status |= nfloat_mul(t2, RHO_I(k - 2), n4r, ctx);
+            status |= nfloat_add(t1, t1, t2, ctx);
+            status |= nfloat_add(vi, vi, t1, ctx);
+        }
+
+        /* + 2k rho_(k-1) + (1-k) rho_(k-3), / (k+1) */
+        status |= gr_mul_si(t1, RHO_R(k - 1), 2 * k, ctx);
+        status |= nfloat_add(vr, vr, t1, ctx);
+        status |= gr_mul_si(t1, RHO_R(k - 3), 1 - k, ctx);
+        status |= nfloat_add(vr, vr, t1, ctx);
+        status |= nfloat_div_ui(RHO_R(k + 1), vr, k + 1, ctx);
+        if (!real)
+        {
+            status |= gr_mul_si(t1, RHO_I(k - 1), 2 * k, ctx);
+            status |= nfloat_add(vi, vi, t1, ctx);
+            status |= gr_mul_si(t1, RHO_I(k - 3), 1 - k, ctx);
+            status |= nfloat_add(vi, vi, t1, ctx);
+            status |= nfloat_div_ui(RHO_I(k + 1), vi, k + 1, ctx);
+        }
+
+        if (status != GR_SUCCESS)
+            goto cleanup;
+
+        /* the size T of the terms: |4A| (2|rho_(k-3)| + |rho_(k-5)|)
+           + |4nu| |rho_(k-2)| + 2k |rho_(k-1)| + |1-k| |rho_(k-3)| */
+        sds_nf_cmag(m, RHO_R(k - 3), RHO_I(k - 3), real);
+        mag_mul_2exp_si(tm, m, 1);
+        sds_nf_cmag(em, RHO_R(k - 5), RHO_I(k - 5), real);
+        mag_add(tm, tm, em);           /* |u| from above */
+        mag_mul(T, tm, aA4);
+        mag_mul(em, tm, rA);           /* the radius of A */
+        mag_mul_ui(tm, m, FLINT_ABS(1 - k));
+        mag_add(T, T, tm);
+        sds_nf_cmag(m, RHO_R(k - 2), RHO_I(k - 2), real);
+        mag_addmul(T, m, anu4);
+        mag_addmul(em, m, rnu);        /* the radius of nu */
+        sds_nf_cmag(m, RHO_R(k - 1), RHO_I(k - 1), real);
+        mag_mul_ui(tm, m, 2 * k);
+        mag_add(T, T, tm);
+
+        /* rounding: C 2^-P T */
+        mag_mul(tm, T, ulp);
+        mag_mul_ui(tm, tm, (ulong) C);
+        mag_add(em, em, tm);
+
+        /* propagated errors */
+        mag_mul_ui(tm, ek - 1, 2 * k);
+        mag_add(em, em, tm);
+        mag_addmul(em, ek - 2, anu4);
+        mag_mul_ui(tm, ek - 3, FLINT_ABS(1 - k));
+        mag_add(em, em, tm);
+        mag_mul_2exp_si(tm, ek - 3, 1);
+        mag_add(tm, tm, ek - 5);
+        mag_addmul(em, tm, aA4);
+        mag_div_ui(ek + 1, em, k + 1);
+    }
+
+    /* Horner on midpoints with the error eS */
+    status |= nfloat_set(Sr, RHO_R(2 * (J - 1)), ctx);
+    status |= nfloat_set(Si, RHO_I(2 * (J - 1)), ctx);
+    mag_set(em, e + 2 * (J - 1) + 5);
+
+    for (k = J - 2; k >= 0; k--)
+    {
+        /* eS <- (eS |x| + |S| rad(x)) (2k+1) + e_(2k) + rounding */
+        sds_nf_cmag(m, Sr, Si, real);
+        mag_mul(tm, em, ax);
+        mag_addmul(tm, m, rx);
+        mag_mul_ui(em, tm, 2 * k + 1);
+        mag_add(em, em, e + 2 * k + 5);
+
+        /* T = |S| |x| (2k+1) + |rho_(2k)| */
+        mag_mul(T, m, ax);
+        mag_mul_ui(T, T, 2 * k + 1);
+        sds_nf_cmag(m, RHO_R(2 * k), RHO_I(2 * k), real);
+        mag_add(T, T, m);
+        mag_mul(tm, T, ulp);
+        mag_mul_ui(tm, tm, real ? 24 : 80);
+        mag_add(em, em, tm);
+
+        if (real)
+        {
+            status |= nfloat_mul(t1, Sr, xr, ctx);
+            status |= gr_mul_ui(t1, t1, 2 * k + 1, ctx);
+            status |= nfloat_add(Sr, t1, RHO_R(2 * k), ctx);
+        }
+        else
+        {
+            status |= nfloat_mul(t1, Sr, xr, ctx);
+            status |= nfloat_mul(t2, Si, xi, ctx);
+            status |= nfloat_sub(ur, t1, t2, ctx);
+            status |= nfloat_mul(t1, Sr, xi, ctx);
+            status |= nfloat_mul(t2, Si, xr, ctx);
+            status |= nfloat_add(ui, t1, t2, ctx);
+            status |= gr_mul_ui(ur, ur, 2 * k + 1, ctx);
+            status |= gr_mul_ui(ui, ui, 2 * k + 1, ctx);
+            status |= nfloat_add(Sr, ur, RHO_R(2 * k), ctx);
+            status |= nfloat_add(Si, ui, RHO_I(2 * k), ctx);
+        }
+    }
+
+    if (status != GR_SUCCESS)
+        goto cleanup;
+
+    status |= nfloat_get_arf(f, Sr, ctx);
+    arb_set_arf(acb_realref(S), f);
+    status |= nfloat_get_arf(f, Si, ctx);
+    arb_set_arf(acb_imagref(S), f);
+    if (real)
+        arb_zero(acb_imagref(S));
+    acb_add_error_mag(S, em);
+    ok = (status == GR_SUCCESS) && acb_is_finite(S);
+
+#undef RHO_R
+#undef RHO_I
+
+cleanup:
+    flint_free(re);
+    flint_free(im);
+    GR_TMP_CLEAR_VEC(a4r, 14, ctx);
+    _mag_vec_clear(e, K + 5);
+    mag_clear(rA); mag_clear(rnu); mag_clear(rx); mag_clear(aA4); mag_clear(anu4);
+    mag_clear(ax); mag_clear(m); mag_clear(tm); mag_clear(em); mag_clear(T); mag_clear(ulp);
+    arf_clear(f);
+    acb_clear(a4); acb_clear(n4); acb_clear(x);
+    gr_ctx_clear(ctx);
+    return ok;
+}
+
+/* The same in double-double arithmetic (about 106 bits), with the
+   algorithms of Joldes, Muller and Popescu (2017) and their proven
+   bounds a priori (u = 2^-53): AccurateDWPlusDW within 3u^2/(1 - 4u)
+   of |a + b|, DWTimesDW1 within 7u^2, the product with a double
+   (DWTimesFP3) within 2u^2, the quotient by a double (DWDivFP3) within
+   3u^2.  To stay in the range of doubles, the recurrence is rescaled
+   exactly by a power of two 2^s close to sqrt(4 |A|): y_k = rho_k 2^-sk,
+   so that y_(2j) is about the term j of the sum divided by (2j-1)!!;
+   with K <= 200 the values stay within [2^-650, 2^10] unless the sum
+   is badly conditioned, and the function gives up (returns 0) if any
+   nonzero value leaves [2^-700, 2^700] or |A| > 2^78 (2^s <= 2^40), so
+   that the products of the values with the coefficients (at least
+   2^-6s) stay above 2^-969 where the error-free transformations need
+   no underflow, except for products of values which have cancelled
+   to below that.  A step of the recurrence then errs by at most
+   C u^2 T (C = 40 real, 120 complex) for the size T of its terms, and
+   a step of the Horner scheme by 16 (real) or 48 (complex) times u^2
+   times the size of its terms, plus an absolute 2^-1000 per step for
+   the products which may underflow (at most a few 2^-1074 each, and
+   multiplied by less than 2^90 before the next step).  The error
+   majorant is computed in double arithmetic from nonnegative numbers,
+   with fewer than 2^7 operations per step, and multiplied by
+   1 + 2^-45 at each step, which makes it an upper bound (as for the
+   radii of dfloat), and the 2^-1000 also keeps it away from subnormal
+   numbers. */
+
+typedef struct { double hi, lo; } sds_dw;
+
+FLINT_FORCE_INLINE sds_dw
+sds_dw_add(sds_dw a, sds_dw b)
+{
+    sds_dw r;
+    double s, e, t, f;
+    DFLOAT_TWO_SUM(s, e, a.hi, b.hi);
+    DFLOAT_TWO_SUM(t, f, a.lo, b.lo);
+    e += t;
+    DFLOAT_FAST_TWO_SUM(s, e, s, e);
+    e += f;
+    DFLOAT_FAST_TWO_SUM(r.hi, r.lo, s, e);
+    return r;
+}
+
+FLINT_FORCE_INLINE sds_dw
+sds_dw_neg(sds_dw a)
+{
+    a.hi = -a.hi;
+    a.lo = -a.lo;
+    return a;
+}
+
+FLINT_FORCE_INLINE sds_dw
+sds_dw_mul(sds_dw a, sds_dw b)
+{
+    sds_dw r;
+    double ch, cl1, tl, cl2;
+    DFLOAT_TWO_PROD(ch, cl1, a.hi, b.hi);
+    tl = a.hi * b.lo;
+    cl2 = fma(a.lo, b.hi, tl);
+    cl1 = cl1 + cl2;
+    DFLOAT_FAST_TWO_SUM(r.hi, r.lo, ch, cl1);
+    return r;
+}
+
+FLINT_FORCE_INLINE sds_dw
+sds_dw_mul_d(sds_dw a, double b)
+{
+    sds_dw r;
+    double ch, cl1;
+    DFLOAT_TWO_PROD(ch, cl1, a.hi, b);
+    cl1 = fma(a.lo, b, cl1);
+    DFLOAT_FAST_TWO_SUM(r.hi, r.lo, ch, cl1);
+    return r;
+}
+
+FLINT_FORCE_INLINE sds_dw
+sds_dw_div_d(sds_dw a, double b)
+{
+    sds_dw r;
+    double th, p, d, dh, dt, tl;
+    th = a.hi / b;
+    DFLOAT_TWO_PROD(p, d, th, b);
+    dh = a.hi - p;
+    dt = dh - d;
+    dt = dt + a.lo;
+    tl = dt / b;
+    DFLOAT_FAST_TWO_SUM(r.hi, r.lo, th, tl);
+    return r;
+}
+
+FLINT_FORCE_INLINE sds_dw
+sds_dw_ldexp(sds_dw a, int e)
+{
+    a.hi = ldexp(a.hi, e);
+    a.lo = ldexp(a.lo, e);
+    return a;
+}
+
+/* an upper bound for |a|, up to the factor 1 + 2^-50 absorbed by the
+   slack of the majorant */
+FLINT_FORCE_INLINE double
+sds_dw_abs(sds_dw a)
+{
+    return fabs(a.hi) + fabs(a.lo);
+}
+
+/* complex double-double: (re, im) */
+typedef struct { sds_dw re, im; } sds_cdw;
+
+FLINT_FORCE_INLINE sds_cdw
+sds_cdw_add(sds_cdw a, sds_cdw b)
+{
+    sds_cdw r;
+    r.re = sds_dw_add(a.re, b.re);
+    r.im = sds_dw_add(a.im, b.im);
+    return r;
+}
+
+FLINT_FORCE_INLINE sds_cdw
+sds_cdw_mul(sds_cdw a, sds_cdw b)
+{
+    sds_cdw r;
+    r.re = sds_dw_add(sds_dw_mul(a.re, b.re), sds_dw_neg(sds_dw_mul(a.im, b.im)));
+    r.im = sds_dw_add(sds_dw_mul(a.re, b.im), sds_dw_mul(a.im, b.re));
+    return r;
+}
+
+FLINT_FORCE_INLINE sds_cdw
+sds_cdw_mul_d(sds_cdw a, double b)
+{
+    sds_cdw r;
+    r.re = sds_dw_mul_d(a.re, b);
+    r.im = sds_dw_mul_d(a.im, b);
+    return r;
+}
+
+FLINT_FORCE_INLINE sds_cdw
+sds_cdw_ldexp(sds_cdw a, int e)
+{
+    a.re = sds_dw_ldexp(a.re, e);
+    a.im = sds_dw_ldexp(a.im, e);
+    return a;
+}
+
+FLINT_FORCE_INLINE double
+sds_cdw_abs(sds_cdw a)
+{
+    return sds_dw_abs(a.re) + sds_dw_abs(a.im);
+}
+
+/* the double-word nearest to the midpoint of x (truncated twice), and
+   an upper bound for the distance to any point of x */
+static sds_dw
+sds_dw_from_arb(double * err, const arb_t x)
+{
+    sds_dw r;
+    arf_t t;
+    mag_t m;
+
+    arf_init(t);
+    mag_init(m);
+    r.hi = arf_get_d(arb_midref(x), ARF_RND_NEAR);
+    arf_set_d(t, r.hi);
+    arf_sub(t, arb_midref(x), t, ARF_PREC_EXACT, ARF_RND_DOWN);
+    r.lo = arf_get_d(t, ARF_RND_NEAR);
+    {
+        arf_t v;
+        arf_init(v);
+        arf_set_d(v, r.lo);
+        arf_sub(t, t, v, ARF_PREC_EXACT, ARF_RND_DOWN);
+        arf_clear(v);
+    }
+    arf_get_mag(m, t);
+    mag_add(m, m, arb_radref(x));
+    *err = mag_get_d(m) * (1.0 + 1e-15);
+    arf_clear(t);
+    mag_clear(m);
+    return r;
+}
+
+#define SDS_DW_MAXK 200
+#define SDS_DW_SLACK (1.0 + 2.9e-14)     /* > 1 + 2^-45 */
+#define SDS_DW_FLOOR 9.33e-302           /* 2^-1000 */
+#define SDS_DW_U2 1.2325951644078310e-32 /* u^2 = 2^-106 */
+
+FLINT_FORCE_INLINE int
+sds_dw_ok(double a)
+{
+    a = fabs(a);
+    return a == 0.0 || (a > 1.9e-211 && a < 5.3e210);   /* [2^-700, 2^700] */
+}
+
+static int
+sds_sum_dw(acb_t S, const acb_t A, const acb_t nu, slong K)
+{
+    sds_cdw y[SDS_DW_MAXK + 6], a4, n4, x, u, v, Sm;
+    double e[SDS_DW_MAXK + 6], ra, rn, rx, aa, an, ax, c2, c4, c6, T, em, mu, err1, err2, Cs, Ch;
+    slong k, J = K / 2;
+    int s, real, ok = 1;
+    acb_t t;
+    mag_t m;
+
+    if (K > SDS_DW_MAXK || K < 4 || !dfloat_is_supported())
+        return 0;
+
+    real = acb_is_real(A) && acb_is_real(nu);
+    Cs = real ? 40.0 : 120.0;
+    Ch = real ? 16.0 : 48.0;
+
+    acb_init(t);
+    mag_init(m);
+
+    /* the scale 2^s ~ sqrt(4 |A|) */
+    acb_get_mag(m, A);
+    if (mag_cmp_2exp_si(m, 78) > 0 || mag_cmp_2exp_si(m, -20) < 0)
+    {
+        ok = 0;
+        goto cleanup;
+    }
+    s = (int) floor(0.5 * (log2(mag_get_d(m)) + 2.0) + 0.5);
+
+    /* 4A, 4 nu 2^-3s, x 2^2s with x = -1/(4A), as double-words with the
+       errors of the conversion (and the radii) */
+    acb_mul_2exp_si(t, A, 2);
+    a4.re = sds_dw_from_arb(&err1, acb_realref(t));
+    a4.im = sds_dw_from_arb(&err2, acb_imagref(t));
+    ra = (err1 + err2) * SDS_DW_SLACK;
+    acb_mul_2exp_si(t, nu, 2 - 3 * s);
+    n4.re = sds_dw_from_arb(&err1, acb_realref(t));
+    n4.im = sds_dw_from_arb(&err2, acb_imagref(t));
+    rn = (err1 + err2) * SDS_DW_SLACK;
+    acb_mul_2exp_si(t, A, 2);
+    acb_inv(t, t, 128);
+    acb_neg(t, t);
+    acb_mul_2exp_si(t, t, 2 * s);
+    x.re = sds_dw_from_arb(&err1, acb_realref(t));
+    x.im = sds_dw_from_arb(&err2, acb_imagref(t));
+    rx = (err1 + err2) * SDS_DW_SLACK;
+
+    /* (|z| from above, tight: these multiply the propagated error at
+       every step) */
+    aa = (hypot(sds_dw_abs(a4.re), sds_dw_abs(a4.im)) * (1.0 + 1e-15) + ra) * SDS_DW_SLACK;
+    an = (hypot(sds_dw_abs(n4.re), sds_dw_abs(n4.im)) * (1.0 + 1e-15) + rn) * SDS_DW_SLACK;
+    ax = (hypot(sds_dw_abs(x.re), sds_dw_abs(x.im)) * (1.0 + 1e-15) + rx) * SDS_DW_SLACK;
+    c2 = ldexp(1.0, -2 * s);
+    c4 = ldexp(1.0, -4 * s);
+    c6 = ldexp(1.0, -6 * s);
+
+    for (k = 0; k < K + 6; k++)
+    {
+        y[k].re.hi = y[k].re.lo = y[k].im.hi = y[k].im.lo = 0.0;
+        e[k] = 0.0;
+    }
+#define Y(i) y[(i) + 5]
+#define E(i) e[(i) + 5]
+    Y(0).re.hi = 1.0;
+
+    for (k = 0; k + 1 < K - 1; k++)
+    {
+        /* (k+1) y_(k+1) = 4A (2^(1-4s) y_(k-3) - 2^-6s y_(k-5)) + 4nu 2^-3s y_(k-2)
+                          + 2k 2^-2s y_(k-1) + (1-k) 2^-4s y_(k-3) */
+        u = sds_cdw_add(sds_cdw_ldexp(Y(k - 3), 1 - 4 * s),
+                real ? (sds_cdw) { sds_dw_neg(sds_dw_ldexp(Y(k - 5).re, -6 * s)), Y(k - 5).im }
+                     : (sds_cdw) { sds_dw_neg(sds_dw_ldexp(Y(k - 5).re, -6 * s)),
+                                   sds_dw_neg(sds_dw_ldexp(Y(k - 5).im, -6 * s)) });
+        if (real)
+        {
+            v.re = sds_dw_add(sds_dw_mul(u.re, a4.re), sds_dw_mul(Y(k - 2).re, n4.re));
+            v.re = sds_dw_add(v.re, sds_dw_mul_d(Y(k - 1).re, 2.0 * k * c2));
+            v.re = sds_dw_add(v.re, sds_dw_mul_d(Y(k - 3).re, (1.0 - k) * c4));
+            v.re = sds_dw_div_d(v.re, (double) (k + 1));
+            v.im.hi = v.im.lo = 0.0;
+        }
+        else
+        {
+            v = sds_cdw_add(sds_cdw_mul(u, a4), sds_cdw_mul(Y(k - 2), n4));
+            v = sds_cdw_add(v, sds_cdw_mul_d(Y(k - 1), 2.0 * k * c2));
+            v = sds_cdw_add(v, sds_cdw_mul_d(Y(k - 3), (1.0 - k) * c4));
+            v.re = sds_dw_div_d(v.re, (double) (k + 1));
+            v.im = sds_dw_div_d(v.im, (double) (k + 1));
+        }
+        Y(k + 1) = v;
+
+        mu = sds_cdw_abs(v);
+        if (!sds_dw_ok(v.re.hi) || !sds_dw_ok(v.im.hi) || !(mu < 6.7e270))
+        {
+            ok = 0;
+            goto cleanup;
+        }
+
+        /* the size of the terms and the error */
+        {
+            double a3 = sds_cdw_abs(Y(k - 3)), a5 = sds_cdw_abs(Y(k - 5)), a2 = sds_cdw_abs(Y(k - 2)),
+                a1 = sds_cdw_abs(Y(k - 1)), au;
+
+            au = 2.0 * c4 * a3 + c6 * a5;
+            T = aa * au + an * a2 + 2.0 * k * c2 * a1 + fabs(1.0 - k) * c4 * a3;
+            em = Cs * SDS_DW_U2 * T + ra * au + rn * a2
+                + 2.0 * k * c2 * E(k - 1) + an * E(k - 2) + fabs(1.0 - k) * c4 * E(k - 3)
+                + aa * (2.0 * c4 * E(k - 3) + c6 * E(k - 5));
+            em = em / (k + 1) * SDS_DW_SLACK + SDS_DW_FLOOR;
+            E(k + 1) = em;
+            if (!(em < 1e300))
+            {
+                ok = 0;
+                goto cleanup;
+            }
+        }
+    }
+
+    /* Horner with x 2^2s: S = sum y_(2j) (2j-1)!! (x 2^2s)^j */
+    Sm = Y(2 * (J - 1));
+    em = E(2 * (J - 1));
+    for (k = J - 2; k >= 0; k--)
+    {
+        double as = sds_cdw_abs(Sm);
+
+        T = as * ax * (2 * k + 1) + sds_cdw_abs(Y(2 * k));
+        em = ((em * ax + as * rx) * (2 * k + 1) + E(2 * k) + Ch * SDS_DW_U2 * T) * SDS_DW_SLACK
+            + SDS_DW_FLOOR;
+
+        if (real)
+        {
+            Sm.re = sds_dw_mul_d(sds_dw_mul(Sm.re, x.re), (double) (2 * k + 1));
+            Sm.re = sds_dw_add(Sm.re, Y(2 * k).re);
+        }
+        else
+        {
+            Sm = sds_cdw_mul_d(sds_cdw_mul(Sm, x), (double) (2 * k + 1));
+            Sm = sds_cdw_add(Sm, Y(2 * k));
+        }
+
+        if (!sds_dw_ok(Sm.re.hi) || !sds_dw_ok(Sm.im.hi) || !(em < 1e300))
+        {
+            ok = 0;
+            goto cleanup;
+        }
+    }
+#undef Y
+#undef E
+
+    /* S, exactly as hi + lo, with the error */
+    {
+        arf_t f;
+        arf_init(f);
+        arf_set_d(arb_midref(acb_realref(S)), Sm.re.hi);
+        arf_set_d(f, Sm.re.lo);
+        arf_add(arb_midref(acb_realref(S)), arb_midref(acb_realref(S)), f, ARF_PREC_EXACT, ARF_RND_DOWN);
+        mag_zero(arb_radref(acb_realref(S)));
+        arf_set_d(arb_midref(acb_imagref(S)), Sm.im.hi);
+        arf_set_d(f, Sm.im.lo);
+        arf_add(arb_midref(acb_imagref(S)), arb_midref(acb_imagref(S)), f, ARF_PREC_EXACT, ARF_RND_DOWN);
+        mag_zero(arb_radref(acb_imagref(S)));
+        arf_clear(f);
+        mag_set_d(m, em);
+        acb_add_error_mag(S, m);
+        ok = acb_is_finite(S);
+    }
+
+cleanup:
+    acb_clear(t);
+    mag_clear(m);
+    return ok;
+}
+
 void
 _sd_series_sum(acb_t S, const acb_t A, const acb_t nu, slong K, slong wp)
 {
+    /* at low precision in double-double arithmetic (about 106 bits,
+       K <= 200) or nfloat with up to four words, when they apply */
+    if (wp <= 110 && sds_sum_dw(S, A, nu, K))
+        return;
+
+    if (wp <= SDS_NF_MAXLIMBS * FLINT_BITS
+        && sds_sum_nf(S, A, nu, K, (wp + FLINT_BITS - 1) / FLINT_BITS))
+        return;
+
     if (acb_is_real(A) && acb_is_real(nu))
     {
         arb_zero(acb_imagref(S));
@@ -1304,7 +2000,8 @@ _sd_series(acb_t res, const sd_contour * C, const sd_problem * P,
         || P->has_start)
         return 0;
 
-    /* the cancellation in c = phi(w_s) (as in sd_expand.c) */
+    /* the cancellation in c = phi(w_s) = alpha (z - 1/z) - nu w_s:
+       the working precision allows for the size of the terms */
     for (i = 0; i < C->npieces; i++)
     {
         const sd_piece * pc = C->piece + i;
