@@ -526,6 +526,34 @@ example, $J_{40p}(20p)$ takes 42 ms instead of 114 ms at the saddle,
 $Y_{20p}(10p)$ 55 ms instead of 135 ms, and $J_{20p}(30p)$ 155 ms
 instead of 233 ms.
 
+**Inexact parameters.** For $\alpha$ and $\nu$ in balls, a piece
+through a simple saddle is
+$F(p) = e^{c(p)} [b_1(p) \sqrt{\pi} (S_K(p) + \varepsilon_1(p)) + \varepsilon_2(p)]$,
+with $|\varepsilon_1| \le E_1 + E_3$ and $|\varepsilon_2|$ bounded by
+the rest of the contour, both bounds evaluated on the balls. The main
+part is computed at the midpoints (exact, so with the fast sums), and
+it changes over the balls only by three factors, which are enclosed to
+the first order with derivatives evaluated on the balls:
+
+- $e^{c(p) - c(m)}$, where $\partial c / \partial \alpha = 2 \sinh w_s$
+  and $\partial c / \partial \nu = -w_s$ since $\varphi'(w_s) = 0$
+  (for the symmetric kernel): this is the propagated error proper;
+- $b_1(p) / b_1(m) = e^{-(\log A(p) - \log A(m))/2}$, with
+  $A \, dA = \nu \, d\nu - 4 \alpha \, d\alpha$;
+- $|S_K(p) - S_K(m)| \le \sigma (|dA| + |d\nu|) / r$ by Cauchy's
+  estimates in $(A, \nu)$ on polydisks of radius $r$, where
+  $\sigma \ge |S_K - 1|$ on the polydisk of radius $r + |d|$ comes
+  from the majorant of the recurrence in mag arithmetic (the least over
+  $r = |A| / 4, \ldots, |A| / 256$).
+
+This costs one series at the midpoint and $O(K)$ mag operations, and
+gives about the enclosure of the quadrature on the balls (within a bit
+on average in the tests). The same applies on the contours known in
+advance. In the dispatcher, the integration is then preferred for
+inexact input wherever the series applies, at the precision of the
+input; the evaluation at the corners of the box where $I$ and $K$ are
+monotone is no longer needed there.
+
 ## Choice of method {#choice}
 
 `acb_hypgeom_bessel_j`, `acb_hypgeom_bessel_y`, `acb_hypgeom_bessel_i`,

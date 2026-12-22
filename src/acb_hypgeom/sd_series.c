@@ -2114,35 +2114,156 @@ cleanup:
     return ok;
 }
 
+/* Inexact parameters.  For alpha, nu in balls around exact midpoints
+   (am, nm), a piece through a simple saddle is
+   F(p) = e^(c(p)) [b_1(p) sqrt(pi) (S_K(p) + eps_1(p)) + eps_2(p)], with
+   |eps_1| <= E1 + E3 and |eps_2| <= the rest (bounded on the balls), and
+   the main part changes over the balls only by the factors
+
+       e^(c(p) - c(m)),  c(p) - c(m) in 2 sinh(w_s) d alpha - w_s d nu,
+       b_1(p) / b_1(m) = e^(-(log A(p) - log A(m)) / 2),
+           log A(p) - log A(m) in (nu d nu - 4 alpha d alpha) / A^2,
+
+   (the derivatives evaluated on the balls: dc/d alpha = 2 sinh w_s and
+   dc/d nu = -w_s since phi'(w_s) = 0, and A^2 = nu^2 - 4 alpha^2), and
+   |S_K(p) - S_K(m)| <= sigma (|dA| + |d nu|) / r by the Cauchy estimates
+   in (A, nu) on polydisks of radius r, with sigma >= |S_K - 1| on the
+   polydisk of radius r + |d| around (A(m), nu(m)) from the majorant of
+   the recurrence (in mag arithmetic).  This costs one series at the
+   midpoint and O(K) mag operations, against a second series in ball
+   arithmetic. */
+
+/* sigma >= sum_(1 <= j < K/2) m_(2j) (2j-1)!! / (4 aAmin)^j, with the
+   majorant m_k of the recurrence for |A| <= aAmax, |nu| <= anumax */
+static void
+sds_sup_S1(mag_t sigma, const mag_t aAmax, const mag_t aAmin, const mag_t anumax, slong K)
+{
+    mag_ptr m;
+    mag_t t, u, a4, n4, x, f;
+    slong k;
+
+    m = _mag_vec_init(K + 6);
+    m += 5;
+    mag_init(t); mag_init(u); mag_init(a4); mag_init(n4); mag_init(x); mag_init(f);
+
+    mag_mul_2exp_si(a4, aAmax, 2);
+    mag_mul_2exp_si(n4, anumax, 2);
+    mag_one(m + 0);
+
+    for (k = 0; k + 1 < K; k++)
+    {
+        /* (k+1) m_(k+1) = 2k m_(k-1) + 4|nu| m_(k-2) + |1-k| m_(k-3) + 4|A| (2 m_(k-3) + m_(k-5)) */
+        mag_mul_ui(t, m + k - 1, 2 * k);
+        mag_addmul(t, m + k - 2, n4);
+        mag_mul_ui(u, m + k - 3, FLINT_ABS(1 - k));
+        mag_add(t, t, u);
+        mag_mul_2exp_si(u, m + k - 3, 1);
+        mag_add(u, u, m + k - 5);
+        mag_addmul(t, u, a4);
+        mag_div_ui(m + k + 1, t, k + 1);
+    }
+
+    /* x = 1 / (4 aAmin), f = (2j-1)!! x^j */
+    mag_mul_2exp_si(t, aAmin, 2);
+    mag_one(u);
+    mag_div(x, u, t);
+    mag_one(f);
+    mag_zero(sigma);
+    for (k = 1; 2 * k < K; k++)
+    {
+        mag_mul_ui(f, f, 2 * k - 1);
+        mag_mul(f, f, x);
+        mag_addmul(sigma, m + 2 * k, f);
+    }
+
+    _mag_vec_clear(m - 5, K + 6);
+    mag_clear(t); mag_clear(u); mag_clear(a4); mag_clear(n4); mag_clear(x); mag_clear(f);
+}
+
+/* tau >= |S_K(p) - S_K(m)| for p in the balls (Am: A at the midpoint,
+   dA >= |A(p) - A(m)|, dnu >= |nu(p) - nu(m)|): the least over a few
+   radii r of sigma(r) (dA + dnu) / r */
+static void
+sds_inexact_tau(mag_t tau, const acb_t Am, const acb_t nm, const mag_t dA, const mag_t dnu, slong K)
+{
+    mag_t alo, ahi, anu, r, hi, lo, nhi, sig, t;
+    int i;
+
+    mag_init(alo); mag_init(ahi); mag_init(anu); mag_init(r); mag_init(hi); mag_init(lo);
+    mag_init(nhi); mag_init(sig); mag_init(t);
+
+    acb_get_mag_lower(alo, Am);
+    acb_get_mag(ahi, Am);
+    acb_get_mag(anu, nm);
+    mag_inf(tau);
+
+    for (i = 2; i <= 8; i += 2)
+    {
+        /* r = |A| / 2^i (from below: any r will do) */
+        mag_mul_2exp_si(r, alo, -i);
+        mag_add(t, r, dA);
+        mag_add(hi, ahi, t);
+        mag_sub_lower(lo, alo, t);
+        if (mag_is_zero(lo))
+            continue;
+        mag_add(nhi, anu, r);
+        mag_add(nhi, nhi, dnu);
+        sds_sup_S1(sig, hi, lo, nhi, K);
+        mag_add(t, dA, dnu);
+        mag_mul(t, t, sig);
+        mag_div(t, t, r);
+        if (mag_cmp(t, tau) < 0)
+            mag_set(tau, t);
+    }
+
+    mag_clear(alo); mag_clear(ahi); mag_clear(anu); mag_clear(r); mag_clear(hi); mag_clear(lo);
+    mag_clear(nhi); mag_clear(sig); mag_clear(t);
+}
+
 static int
 sds_piece(acb_t res, const sds_plan * pl, const sd_problem * P, const sd_piece * pc,
     const acb_t alpha, const acb_t nu, slong prec, slong wp)
 {
-    acb_t w, A, c, S, b1, e, t, W, dlt;
+    acb_t w, A, c, S, b1, e, t, W, dlt, am, nm, wb, Ab, cb, b1b, eb, G;
     arb_t u;
-    mag_t err, e1;
+    mag_t err, e1, tau;
     cd dir, phi, d1, d2;
     fmpzi_t ra, rn, rc;
     fmpz_t rD;
     int ok = 0, side, mid = sds_mid(P, pc), rat = 0;
+    int inexact = !acb_is_exact(alpha) || !acb_is_exact(nu);
     slong bp = P->big ? P->bprec : 64;
 
     acb_init(w); acb_init(A); acb_init(c); acb_init(S);
     acb_init(b1); acb_init(e); acb_init(t); acb_init(W); acb_init(dlt);
+    acb_init(am); acb_init(nm); acb_init(wb); acb_init(Ab); acb_init(cb);
+    acb_init(b1b); acb_init(eb); acb_init(G);
     arb_init(u);
-    mag_init(err); mag_init(e1);
+    mag_init(err); mag_init(e1); mag_init(tau);
     fmpzi_init(ra); fmpzi_init(rn); fmpzi_init(rc);
     fmpz_init(rD);
 
     _sd_phi(&phi, &d1, &d2, P, pc->fr, pc->pts[mid]);
 
-    if (!sds_saddle(w, A, c, alpha, nu, cd_add(pc->fr->w0, pc->pts[mid]), d2, wp + 30))
+    /* (inexact parameters: the series at the midpoints, the bounds on
+       the balls, and the factors above) */
+    acb_get_mid(am, alpha);
+    acb_get_mid(nm, nu);
+
+    if (!sds_saddle(w, A, c, am, nm, cd_add(pc->fr->w0, pc->pts[mid]), d2, wp + 30))
         goto cleanup;
+
+    if (inexact)
+    {
+        if (!sds_saddle(wb, Ab, cb, alpha, nu, cd_add(pc->fr->w0, pc->pts[mid]), d2,
+                FLINT_MAX(bp, 64) + 30))
+            goto cleanup;
+    }
 
     /* or at a Gaussian rational point near it (the saddle point w is
        replaced by w~, A and c by phi''(w~) and phi(w~), with delta =
        phi'(w~) in the bound) */
-    if (pl->rat)
+    if (pl->rat && !inexact)
     {
         acb_t t2;
         acb_init(t2);
@@ -2183,34 +2304,125 @@ sds_piece(acb_t res, const sds_plan * pl, const sd_problem * P, const sd_piece *
     arb_sqrt(u, u, bp);
     acb_mul_arb(e, b1, u, bp);
 
+    /* the same on the balls (with the sign of the midpoint) */
+    if (inexact)
+    {
+        acb_inv(b1b, Ab, bp);
+        acb_mul_si(b1b, b1b, -2, bp);
+        acb_sqrt(b1b, b1b, bp);
+        acb_sub(t, b1b, b1, bp);
+        acb_add(G, b1b, b1, bp);
+        if (acb_contains_zero(b1b))
+            goto cleanup;
+        {
+            mag_t m1, m2;
+            mag_init(m1); mag_init(m2);
+            acb_get_mag(m1, t);
+            acb_get_mag(m2, G);
+            if (mag_cmp(m1, m2) > 0)
+                acb_neg(b1b, b1b);
+            mag_clear(m1); mag_clear(m2);
+        }
+        acb_abs(u, Ab, bp);
+        arb_mul_2exp_si(u, u, -1);
+        arb_sqrt(u, u, bp);
+        acb_mul_arb(eb, b1b, u, bp);
+    }
+
     /* the normalized series and its truncation error */
     if (rat)
         _sd_series_sum_rational(S, ra, rn, rc, rD, pl->K,
             FLINT_MIN(wp, prec + 14 + 2 * (slong) FLINT_BIT_COUNT(pl->K)), pl->rat == 2);
     else
-        _sd_series_sum(S, A, nu, pl->K, FLINT_MIN(wp, prec + 14 + 2 * (slong) FLINT_BIT_COUNT(pl->K)));
+        _sd_series_sum(S, A, nm, pl->K, FLINT_MIN(wp, prec + 14 + 2 * (slong) FLINT_BIT_COUNT(pl->K)));
     if (!acb_is_finite(S))
         goto cleanup;
-    if (!sds_bound_trunc(err, A, nu, rat ? dlt : NULL, pl->K, pl->r, pl->V))
-        goto cleanup;
-    acb_add_error_mag(S, err);
 
-    /* times b_1 sqrt(pi) */
-    arb_const_sqrt_pi(u, wp);
-    acb_mul_arb(t, b1, u, wp);
-    acb_mul(S, S, t, wp);
+    if (!inexact)
+    {
+        if (!sds_bound_trunc(err, A, nu, rat ? dlt : NULL, pl->K, pl->r, pl->V))
+            goto cleanup;
+        acb_add_error_mag(S, err);
+
+        /* times b_1 sqrt(pi) */
+        arb_const_sqrt_pi(u, wp);
+        acb_mul_arb(t, b1, u, wp);
+        acb_mul(S, S, t, wp);
+    }
+    else
+    {
+        mag_t dA, dnu;
+        acb_t g, h;
+
+        mag_init(dA); mag_init(dnu);
+        acb_init(g); acb_init(h);
+
+        /* A(p) - A(m) in (nu d nu - 4 alpha d alpha) / A on the balls
+           (a ball at the low precision bp around 0, not the difference
+           of two balls, whose radii are rounding errors) */
+        acb_sub(g, alpha, am, bp);
+        acb_mul(g, g, alpha, bp);
+        acb_mul_2exp_si(g, g, 2);
+        acb_sub(h, nu, nm, bp);
+        acb_mul(h, h, nu, bp);
+        acb_sub(g, h, g, bp);
+        acb_div(g, g, Ab, bp);
+        acb_get_mag(dA, g);
+
+        /* S_K(p) in S_K(m) +- tau */
+        mag_hypot(dnu, arb_radref(acb_realref(nu)), arb_radref(acb_imagref(nu)));
+        sds_inexact_tau(tau, A, nm, dA, dnu, pl->K);
+        acb_add_error_mag(S, tau);
+
+        /* times b_1(m) sqrt(pi) e^(Gamma_b), Gamma_b = -(A(p) - A(m)) / (2 A)
+           on the balls */
+        acb_div(g, g, Ab, bp);
+        acb_mul_2exp_si(g, g, -1);
+        acb_neg(g, g);
+        acb_exp(g, g, wp);
+        arb_const_sqrt_pi(u, wp);
+        acb_mul_arb(t, b1, u, wp);
+        acb_mul(t, t, g, wp);
+        acb_mul(S, S, t, wp);
+
+        /* + b_1(p) sqrt(pi) eps_1, with E1 + E3 on the balls */
+        if (!sds_bound_trunc(err, Ab, nu, NULL, pl->K, pl->r, pl->V))
+        {
+            mag_clear(dA); mag_clear(dnu);
+            acb_clear(g); acb_clear(h);
+            goto cleanup;
+        }
+        acb_get_mag(e1, b1b);
+        mag_mul(err, err, e1);
+        arb_const_sqrt_pi(u, bp);
+        arb_get_mag(e1, u);
+        mag_mul(err, err, e1);
+        acb_add_error_mag(S, err);
+
+        /* G = c(p) - c(m) in 2 sinh(w_s) d alpha - w_s d nu on the balls */
+        acb_sub(g, alpha, am, bp);
+        acb_sinh(h, wb, bp);
+        acb_mul_2exp_si(h, h, 1);
+        acb_mul(G, h, g, bp);
+        acb_sub(g, nu, nm, bp);
+        acb_mul(h, wb, g, bp);
+        acb_sub(G, G, h, bp);
+
+        mag_clear(dA); mag_clear(dnu);
+        acb_clear(g); acb_clear(h);
+    }
 
     /* the rest of the contour on both sides */
     mag_zero(err);
     for (side = 0; side < 2; side++)
     {
         arb_set_d(u, side ? pl->V : -pl->V);
-        acb_mul_arb(t, e, u, bp);
+        acb_mul_arb(t, inexact ? eb : e, u, bp);
         acb_atanh(t, t, bp);
         acb_mul_2exp_si(t, t, 1);
-        acb_add(W, w, t, bp);
+        acb_add(W, inexact ? wb : w, t, bp);
 
-        if (!sds_bound_rest(e1, P, pc, alpha, nu, W, c, pl->j[side], side, pl->logtol))
+        if (!sds_bound_rest(e1, P, pc, alpha, nu, W, inexact ? cb : c, pl->j[side], side, pl->logtol))
             goto cleanup;
         mag_add(err, err, e1);
     }
@@ -2218,13 +2430,22 @@ sds_piece(acb_t res, const sds_plan * pl, const sd_problem * P, const sd_piece *
 
     acb_exp(t, c, P->big ? FLINT_MAX(wp, P->bprec) : wp);
     acb_mul(res, S, t, wp);
+
+    /* times e^(c(p) - c(m)) */
+    if (inexact)
+    {
+        acb_exp(t, G, wp);
+        acb_mul(res, res, t, wp);
+    }
     ok = acb_is_finite(res);
 
 cleanup:
     acb_clear(w); acb_clear(A); acb_clear(c); acb_clear(S);
     acb_clear(b1); acb_clear(e); acb_clear(t); acb_clear(W); acb_clear(dlt);
+    acb_clear(am); acb_clear(nm); acb_clear(wb); acb_clear(Ab); acb_clear(cb);
+    acb_clear(b1b); acb_clear(eb); acb_clear(G);
     arb_clear(u);
-    mag_clear(err); mag_clear(e1);
+    mag_clear(err); mag_clear(e1); mag_clear(tau);
     fmpzi_clear(ra); fmpzi_clear(rn); fmpzi_clear(rc);
     fmpz_clear(rD);
     return ok;
@@ -2338,6 +2559,58 @@ sdl_match(sd_end e, int type, int k)
     return e.type == type && e.k == k;
 }
 
+/* A = +- sqrt(nu^2 - 4 alpha^2) (sign: + for the vertical segment),
+   |A|, A^2 and log |z_s|, |z_s| = |nu + A| / (2 |alpha|) = 2 |alpha| / |nu - A|
+   (whichever does not cancel), for alpha real or imaginary and nu real */
+static int
+sdl_A_lq(arb_t A, arb_t aA, arb_t A2, arb_t lq, const acb_t alpha, const acb_t nu,
+    int vertical, int alpha_real, double nud, double Ad, slong prec)
+{
+    arb_t t, u;
+    int ok = 0;
+
+    arb_init(t);
+    arb_init(u);
+
+    arb_mul(A2, acb_realref(nu), acb_realref(nu), prec);
+    if (alpha_real)
+        arb_mul(u, acb_realref(alpha), acb_realref(alpha), prec);
+    else
+    {
+        arb_mul(u, acb_imagref(alpha), acb_imagref(alpha), prec);
+        arb_neg(u, u);
+    }
+    arb_submul_ui(A2, u, 4, prec);
+    if (!arb_is_positive(A2))
+        goto cleanup;
+    arb_sqrt(aA, A2, prec);
+    arb_set(A, aA);
+    if (!vertical)
+        arb_neg(A, A);
+
+    arb_hypot(u, acb_realref(alpha), acb_imagref(alpha), prec);
+    arb_mul_2exp_si(u, u, 1);
+    if (fabs(nud + (vertical ? Ad : -Ad)) >= fabs(nud - (vertical ? Ad : -Ad)))
+    {
+        arb_add(t, acb_realref(nu), A, prec);
+        arb_abs(t, t);
+        arb_div(lq, t, u, prec);
+    }
+    else
+    {
+        arb_sub(t, acb_realref(nu), A, prec);
+        arb_abs(t, t);
+        arb_div(lq, u, t, prec);
+    }
+    arb_log(lq, lq, prec);
+    ok = arb_is_finite(lq);
+
+cleanup:
+    arb_clear(t);
+    arb_clear(u);
+    return ok;
+}
+
 int
 _sd_series_line_real(arb_t res, int * m, int * imag, const acb_t alpha, const acb_t nu,
     sd_end a, sd_end b, slong prec)
@@ -2347,7 +2620,7 @@ _sd_series_line_real(arb_t res, int * m, int * imag, const acb_t alpha, const ac
     slong K, wp, mm = 0;
     sdl_ctx ctx;
 
-    if (!acb_is_exact(alpha) || !acb_is_exact(nu) || !acb_is_real(nu))
+    if (!acb_is_real(nu) || !acb_is_finite(alpha) || !acb_is_finite(nu))
         return 0;
     if (!arb_is_zero(acb_realref(alpha)) && !arb_is_zero(acb_imagref(alpha)))
         return 0;
@@ -2426,16 +2699,25 @@ _sd_series_line_real(arb_t res, int * m, int * imag, const acb_t alpha, const ac
         return 0;
 
     {
-        acb_t A, S, nuc, dlc, ka;
-        arb_t t, u, U, g, dg, sh, ch, v, aA, c, lq;
+        acb_t A, S, nuc, dlc, ka, am, nm, Ab;
+        arb_t t, u, U, g, dg, sh, ch, v, aA, c, lq, aAb, A2b, lqb, Gb, Gc;
         fmpq_t q, kq, nq, Aq, dq;
-        mag_t err, e1;
+        mag_t err, e1, tau;
         int ok = 0, side, rat;
+        int inexact = !acb_is_exact(alpha) || !acb_is_exact(nu);
         double dld = 0.0;
 
         acb_init(A); acb_init(S); acb_init(nuc); acb_init(dlc); acb_init(ka);
+        acb_init(am); acb_init(nm); acb_init(Ab);
         arb_init(t); arb_init(u); arb_init(U); arb_init(g); arb_init(dg); arb_init(sh); arb_init(ch);
         arb_init(v); arb_init(aA); arb_init(c); arb_init(lq);
+        arb_init(aAb); arb_init(A2b); arb_init(lqb); arb_init(Gb); arb_init(Gc);
+        mag_init(tau);
+
+        /* (inexact alpha and nu: the series at the midpoints, the bounds
+           on the balls, and the propagated error as in sds_piece) */
+        acb_get_mid(am, alpha);
+        acb_get_mid(nm, nu);
         fmpq_init(q); fmpq_init(kq); fmpq_init(nq); fmpq_init(Aq); fmpq_init(dq);
         mag_init(err); mag_init(e1);
 
@@ -2445,7 +2727,7 @@ _sd_series_line_real(arb_t res, int * m, int * imag, const acb_t alpha, const ac
            alpha i^m (real), A = phi''(w~) = kappa (q - (-1)^m / q) and
            delta = phi'(w~) = kappa (q + (-1)^m / q) - nu, which the
            convergent makes |delta| <= 1/4 or so */
-        rat = sdl_rational_choice(alpha, nu, prec, 1);
+        rat = inexact ? 0 : sdl_rational_choice(alpha, nu, prec, 1);
         if (rat)
         {
             arb_t z0, xs;
@@ -2510,7 +2792,7 @@ _sd_series_line_real(arb_t res, int * m, int * imag, const acb_t alpha, const ac
         mag = Ad + fabs(nud) * fabs(wre) + 2.0;
         wp = prec + 10 + (slong) log2(mag) + 2 * FLINT_BIT_COUNT(K);
 
-        acb_set_arb(nuc, acb_realref(nu));
+        acb_set_arb(nuc, acb_realref(nm));
 
         if (rat)
         {
@@ -2523,50 +2805,68 @@ _sd_series_line_real(arb_t res, int * m, int * imag, const acb_t alpha, const ac
         }
         else
         {
-            /* A = +- sqrt(nu^2 - 4 alpha^2) */
-            arb_mul(t, acb_realref(nu), acb_realref(nu), wp + 10);
-            if (ai == 0.0)
-                arb_mul(u, acb_realref(alpha), acb_realref(alpha), wp + 10);
-            else
-            {
-                arb_mul(u, acb_imagref(alpha), acb_imagref(alpha), wp + 10);
-                arb_neg(u, u);
-            }
-            arb_submul_ui(t, u, 4, wp + 10);
-            if (!arb_is_positive(t))
+            if (!sdl_A_lq(acb_realref(A), aA, t, lq, am, nm, vertical, ai == 0.0, nud, Ad, wp + 10))
                 goto cleanup;
-            arb_sqrt(aA, t, wp + 10);
-            arb_set(acb_realref(A), aA);
-            if (!vertical)
-                arb_neg(acb_realref(A), acb_realref(A));
-
-            /* log |z_s|, |z_s| = |nu + A| / (2 |alpha|) = 2 |alpha| / |nu - A| */
-            arb_hypot(u, acb_realref(alpha), acb_imagref(alpha), wp + 10);
-            arb_mul_2exp_si(u, u, 1);
-            if (fabs(nud + (vertical ? Ad : -Ad)) >= fabs(nud - (vertical ? Ad : -Ad)))
-            {
-                arb_add(t, acb_realref(nu), acb_realref(A), wp + 10);
-                arb_abs(t, t);
-                arb_div(lq, t, u, wp + 10);
-            }
-            else
-            {
-                arb_sub(t, acb_realref(nu), acb_realref(A), wp + 10);
-                arb_abs(t, t);
-                arb_div(lq, u, t, wp + 10);
-            }
-            arb_log(lq, lq, wp + 10);
         }
 
         /* c = A - nu log |z| */
-        arb_mul(t, lq, acb_realref(nu), wp + 10);
+        arb_mul(t, lq, acb_realref(nm), wp + 10);
         arb_sub(c, acb_realref(A), t, wp);
+
+        /* on the balls: |A|, the derivatives of Re c, and of log b_1 */
+        if (inexact)
+        {
+            acb_t da, dn, h;
+
+            acb_init(da); acb_init(dn); acb_init(h);
+            if (!sdl_A_lq(acb_realref(Ab), aAb, A2b, lqb, alpha, nu, vertical, ai == 0.0, nud, Ad, 64))
+            {
+                acb_clear(da); acb_clear(dn); acb_clear(h);
+                goto cleanup;
+            }
+            acb_sub(da, alpha, am, 64);
+            acb_sub(dn, nu, nm, 64);
+
+            /* (A(p) - A(m)) A = nu d nu - 4 alpha d alpha (real) */
+            acb_mul(h, alpha, da, 64);
+            acb_mul_2exp_si(h, h, 2);
+            acb_neg(h, h);
+            acb_addmul(h, nu, dn, 64);
+            arb_div(g, acb_realref(h), acb_realref(Ab), 64);
+            arb_get_mag(e1, g);
+            mag_hypot(err, arb_radref(acb_realref(nu)), arb_radref(acb_imagref(nu)));
+            sds_inexact_tau(tau, A, nm, e1, err, K);
+
+            /* Gamma_b = -(A(p) - A(m)) / (2A) */
+            arb_div(Gb, acb_realref(h), A2b, 64);
+            arb_mul_2exp_si(Gb, Gb, -1);
+            arb_neg(Gb, Gb);
+
+            /* Re (c(p) - c(m)) in Re (2 sinh(w_s) d alpha) - log |z_s| d nu,
+               w_s = log |z_s| + i m pi / 2 */
+            arb_set(acb_realref(h), lqb);
+            arb_const_pi(acb_imagref(h), 64);
+            arb_mul_si(acb_imagref(h), acb_imagref(h), mm, 64);
+            arb_mul_2exp_si(acb_imagref(h), acb_imagref(h), -1);
+            acb_sinh(h, h, 64);
+            acb_mul(h, h, da, 64);
+            acb_mul_2exp_si(h, h, 1);
+            arb_set(Gc, acb_realref(h));
+            arb_submul(Gc, lqb, acb_realref(dn), 64);
+
+            acb_clear(da); acb_clear(dn); acb_clear(h);
+        }
+        else
+        {
+            arb_set(acb_realref(Ab), acb_realref(A));
+            arb_set(aAb, aA);
+        }
 
         /* (the contour: |A| > |nu + delta| for the convexity on the line,
            |A| > |delta| for the rays) */
         arb_add(t, acb_realref(nu), acb_realref(dlc), 30);
         arb_abs(t, vertical ? acb_realref(dlc) : t);
-        arb_sub(t, aA, t, 30);
+        arb_sub(t, aAb, t, 30);
         if (!arb_is_positive(t))
             goto cleanup;
 
@@ -2595,18 +2895,43 @@ _sd_series_line_real(arb_t res, int * m, int * imag, const acb_t alpha, const ac
         {
             _sd_series_sum(S, A, nuc, K, FLINT_MIN(wp, prec + 14 + 2 * FLINT_BIT_COUNT(K)));
         }
-        if (!acb_is_finite(S) || !sds_bound_trunc(err, A, nuc, rat ? dlc : NULL, K, r, V))
+        if (!acb_is_finite(S))
             goto cleanup;
+        {
+            acb_t nub;
+            acb_init(nub);
+            acb_set_arb(nub, acb_realref(nu));
+            ok = sds_bound_trunc(err, Ab, nub, rat ? dlc : NULL, K, r, V);
+            acb_clear(nub);
+            if (!ok)
+                goto cleanup;
+            ok = 0;
+        }
         arb_set(res, acb_realref(S));   /* (the value is real) */
-        arb_add_error_mag(res, err);
+        arb_add_error_mag(res, tau);
 
         /* times sqrt(2 pi / |A|) (b_1 sqrt(pi), b_1 = sqrt(2/|A|) along
-           the contour from its first end: 1 (horizontal) or i (vertical)) */
+           the contour from its first end: 1 (horizontal) or i (vertical)),
+           and e^(Gamma_b) */
         arb_const_pi(t, wp);
         arb_div(t, t, aA, wp);
         arb_mul_2exp_si(t, t, 1);
         arb_sqrt(t, t, wp);
         arb_mul(res, res, t, wp);
+        if (inexact)
+        {
+            arb_exp(t, Gb, wp);
+            arb_mul(res, res, t, wp);
+        }
+
+        /* + sqrt(2 pi / |A|) (E1 + E3) on the balls */
+        arb_const_pi(t, 30);
+        arb_div(t, t, aAb, 30);
+        arb_mul_2exp_si(t, t, 1);
+        arb_sqrt(t, t, 30);
+        arb_get_mag(e1, t);
+        mag_mul(err, err, e1);
+        arb_add_error_mag(res, err);
 
         /* the rest, relative to |e^c| */
         mag_zero(err);
@@ -2618,7 +2943,7 @@ _sd_series_line_real(arb_t res, int * m, int * imag, const acb_t alpha, const ac
             arb_mul(u, v, v, 30);
             arb_add_ui(g, u, 1, 30);
             arb_div(u, u, g, 30);
-            arb_mul(u, u, aA, 30);
+            arb_mul(u, u, aAb, 30);
             arb_mul_2exp_si(u, u, 1);
             arb_neg(u, u);
             arb_exp(u, u, 30);
@@ -2628,12 +2953,12 @@ _sd_series_line_real(arb_t res, int * m, int * imag, const acb_t alpha, const ac
             arb_get_mag(e1, u);
             mag_add(err, err, e1);
             arb_abs(dg, acb_realref(dlc));
-            arb_sub(g, aA, dg, 30);
+            arb_sub(g, aAb, dg, 30);
             arb_mul_2exp_si(g, g, 1);
             arb_const_pi(u, 30);
             arb_div(g, u, g, 30);
             arb_sqrt(g, g, 30);
-            arb_mul_2exp_si(u, aA, 1);
+            arb_mul_2exp_si(u, aAb, 1);
             arb_sub(u, dg, u, 30);
             arb_exp(u, u, 30);
             arb_mul(u, u, g, 30);
@@ -2661,8 +2986,8 @@ _sd_series_line_real(arb_t res, int * m, int * imag, const acb_t alpha, const ac
                     arb_neg(dd, dd);
                 }
                 arb_sub_ui(u, ch, 1, 30);
-                arb_mul(g, aA, u, 30);
-                arb_mul(dg, aA, sh, 30);
+                arb_mul(g, aAb, u, 30);
+                arb_mul(dg, aAb, sh, 30);
                 arb_submul(dg, t, u, 30);
                 arb_submul(dg, dd, ch, 30);
                 arb_sub(u, sh, U, 30);
@@ -2682,6 +3007,11 @@ _sd_series_line_real(arb_t res, int * m, int * imag, const acb_t alpha, const ac
 
         arb_exp(t, c, wp);
         arb_mul(res, res, t, prec + 10);
+        if (inexact)
+        {
+            arb_exp(t, Gc, wp);
+            arb_mul(res, res, t, prec + 10);
+        }
         if (sign < 0)
             arb_neg(res, res);
 
@@ -2692,8 +3022,11 @@ _sd_series_line_real(arb_t res, int * m, int * imag, const acb_t alpha, const ac
 
 cleanup:
         acb_clear(A); acb_clear(S); acb_clear(nuc); acb_clear(dlc); acb_clear(ka);
+        acb_clear(am); acb_clear(nm); acb_clear(Ab);
         arb_clear(t); arb_clear(u); arb_clear(U); arb_clear(g); arb_clear(dg); arb_clear(sh); arb_clear(ch);
         arb_clear(v); arb_clear(aA); arb_clear(c); arb_clear(lq);
+        arb_clear(aAb); arb_clear(A2b); arb_clear(lqb); arb_clear(Gb); arb_clear(Gc);
+        mag_clear(tau);
         fmpq_clear(q); fmpq_clear(kq); fmpq_clear(nq); fmpq_clear(Aq); fmpq_clear(dq);
         mag_clear(err); mag_clear(e1);
         return ok;
@@ -2749,13 +3082,15 @@ _sd_series(acb_t res, const sd_contour * C, const sd_problem * P,
     int i, pass, ok = 1, nsel = 0, rat;
     char sel[SD_MAXPIECES];
 
-    if (!sym || C->npieces == 0 || !acb_is_exact(alpha) || !acb_is_exact(nu)
-        || P->has_start)
+    if (!sym || C->npieces == 0 || P->has_start)
         return 0;
 
     /* for alpha and nu of few bits at high precision, the expansions at
-       Gaussian rational points near the saddles (sd_rational.c) */
-    rat = C->big ? 0 : (sdl_rational_choice(alpha, nu, prec, 1) | (sdl_rational_choice(alpha, nu, prec, 0) << 2));
+       Gaussian rational points near the saddles (sd_rational.c); (inexact
+       alpha and nu: at the midpoints, with the propagated error from the
+       balls, see sds_piece) */
+    rat = (C->big || !acb_is_exact(alpha) || !acb_is_exact(nu)) ? 0
+        : (sdl_rational_choice(alpha, nu, prec, 1) | (sdl_rational_choice(alpha, nu, prec, 0) << 2));
 
     /* the cancellation in c = phi(w_s) = alpha (z - 1/z) - nu w_s:
        the working precision allows for the size of the terms */

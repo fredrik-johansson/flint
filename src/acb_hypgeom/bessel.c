@@ -66,6 +66,12 @@
        which is as accurate as the precision, up to 1000 bits, a first
        result which is a few more bits short of the target is accepted.
 
+     * Where the saddle-point series applies (sd_series.c), the
+       integration on the input balls: the series at the midpoints and
+       the propagated error to the first order from the derivatives of
+       the critical value phi(w_s) (dphi/dnu = -w_s, dphi/dalpha =
+       2 sinh w_s), at the cost of one evaluation with exact input.
+
      * For an inexact z and exact nu, evaluation at the midpoint of z
        with the propagated error bounded through the differential
        equation (see midpoint_route_ode), at little more than the cost
@@ -2000,16 +2006,13 @@ bessel_model_init(bessel_model * B, int kind, const acb_t nu, const acb_t z,
     asymp_model(B, kind);
 }
 
-/* |phi''| = |sqrt(nu^2 -+ z^2)| at the saddles of the integrals for exact
-   nu and z, where the integrals can be computed by the saddle-point
-   series (sd_series.c), and 0 otherwise */
+/* |phi''| = |sqrt(nu^2 -+ z^2)| at the saddles of the integrals (at the
+   midpoints), for the cost of the saddle-point series (sd_series.c; for
+   inexact nu and z at the midpoints, with the propagated error) */
 static double
 saddle_curvature(int kind, const acb_t nu, const acb_t z)
 {
     double nr, ni, zr, zi, ar, ai;
-
-    if (!acb_is_exact(nu) || !acb_is_exact(z))
-        return 0.0;
 
     nr = arf_get_d(arb_midref(acb_realref(nu)), ARF_RND_NEAR);
     ni = arf_get_d(arb_midref(acb_imagref(nu)), ARF_RND_NEAR);
@@ -2431,7 +2434,7 @@ bessel_slack(acb_t res, int kind, int scaled, const acb_t nu, const acb_t z, slo
     cancel = fmin(B.cancel, 1e9);
     c_first = first_cost(&asymp_first, kind, &B, series_plausible, goal);
     c_int = integration_cost(kind, &B, saddle_curvature(kind, nu, z), FLINT_MIN(prec, mprec), c_first,
-        !inexact && acb_is_real(z) && arb_is_positive(acb_realref(z)));
+        acb_is_real(z) && arb_is_positive(acb_realref(z)));
 
     int_first = int_ok && (c_int < c_first);
 
@@ -2439,39 +2442,8 @@ bessel_slack(acb_t res, int kind, int scaled, const acb_t nu, const acb_t z, slo
     acb_init(t);
     acb_indeterminate(best);
 
-    /* Inexact input where the saddle-point series applies at the
-       midpoint: the corners of the box where I and K are monotone (the
-       optimal enclosure, see monotone_route), with exact input and so
-       by the saddle-point series, at the cost of two evaluations; the
-       other routes would evaluate on the input balls or at complex
-       orders, where it does not apply. */
-    if (inexact && monotone_applicable(kind, scaled, nu, z))
-    {
-        acb_t numid, zmid;
-        double c_sad;
-
-        acb_init(numid);
-        acb_init(zmid);
-        acb_get_mid(numid, nu);
-        acb_get_mid(zmid, z);
-        {
-            double nd = arf_get_d(arb_midref(acb_realref(numid)), ARF_RND_NEAR);
-            double zd = arf_get_d(arb_midref(acb_realref(zmid)), ARF_RND_NEAR);
-            double Ad = hypot(nd, zd);
-
-            /* the series along the known contour at the two corners */
-            c_sad = 2.0 * (10.0 + _sd_series_cost_quick(Ad, 1, mprec));
-        }
-        acb_clear(numid);
-        acb_clear(zmid);
-
-        if (c_sad < c_first && (!int_ok || c_sad < c_int)
-            && monotone_route(t, kind, scaled, nu, z, mprec, prec))
-        {
-            keep_best(best, &best_acc, t);
-            goto done;
-        }
-    }
+    /* (inexact input where the saddle-point series applies: the
+       integration, at the cost of one evaluation, see sd_series.c) */
 
     /* A half-integer order: the terminating expansions, if they cost
        less than the other methods with the bits that their terms lose
@@ -2728,7 +2700,7 @@ bessel_slack(acb_t res, int kind, int scaled, const acb_t nu, const acb_t z, slo
             && (int_first || c_int <= (series_first ? series_cost(kind, &B, wp) : asymp_cost(kind, &B, wp))))
         {
             int_tried = 1;
-            if (_acb_hypgeom_bessel_integration(t, NULL, kind, nu, z, scaled, prec))
+            if (_acb_hypgeom_bessel_integration(t, NULL, kind, nu, z, scaled, inexact ? mprec : prec))
             {
                 int_done = 1;
                 /* (this is as good as it gets for inexact input) */
@@ -2751,7 +2723,7 @@ bessel_slack(acb_t res, int kind, int scaled, const acb_t nu, const acb_t z, slo
             if (int_ok && !int_tried && c_int <= 1.5 * (c_first + 150.0))
             {
                 int_tried = 1;
-                if (_acb_hypgeom_bessel_integration(t, NULL, kind, nu, z, scaled, prec))
+                if (_acb_hypgeom_bessel_integration(t, NULL, kind, nu, z, scaled, inexact ? mprec : prec))
                 {
                     int_done = 1;
                     /* (this is as good as it gets for inexact input) */
@@ -2848,7 +2820,7 @@ bessel_slack(acb_t res, int kind, int scaled, const acb_t nu, const acb_t z, slo
     }
 
     if (best_acc < accept && int_ok && !int_tried && !mid_failed
-        && _acb_hypgeom_bessel_integration(t, NULL, kind, nu, z, scaled, prec))
+        && _acb_hypgeom_bessel_integration(t, NULL, kind, nu, z, scaled, inexact ? mprec : prec))
     {
         int_done = 1;
         keep_best(best, &best_acc, t);

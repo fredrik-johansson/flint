@@ -140,6 +140,8 @@ TEST_FUNCTION_START(acb_hypgeom_sd_series, state)
             acb_mul_2exp_si(alpha, alpha, -(slong) n_randint(state, 6));
         acb_set_round(alpha, alpha, 20 + n_randint(state, 60));
         acb_set_round(nu, nu, 20 + n_randint(state, 60));
+        acb_get_mid(alpha, alpha);     /* (exact parameters of few bits) */
+        acb_get_mid(nu, nu);
 
         if (cfg == 0)
         {
@@ -205,6 +207,145 @@ TEST_FUNCTION_START(acb_hypgeom_sd_series, state)
     if (nseries < 10 * flint_test_multiplier())
     {
         flint_printf("FAIL: the series along the line was used in %wd cases\n", nseries);
+        flint_abort();
+    }
+
+    /* inexact alpha and nu (planned contours and the lines): the
+       result contains the series at an exact point of the balls, and
+       overlaps the quadrature on the balls */
+    nseries = 0;
+    for (iter = 0; iter < 150 * flint_test_multiplier(); iter++)
+    {
+        acb_t alpha, nu, r0, r1, r2, ap, np;
+        sd_problem P;
+        sd_work W;
+        sd_contour C;
+        sd_end a, b;
+        slong prec = 30 + n_randint(state, 500), q;
+        double s, tol = prec * 0.6931471805599453 + 12.0;
+        int line = n_randint(state, 2), cfg = n_randint(state, 3), ok1, ok2, k;
+        mag_t m;
+        arf_t x;
+
+        acb_init(alpha); acb_init(nu); acb_init(r0); acb_init(r1); acb_init(r2);
+        acb_init(ap); acb_init(np);
+        mag_init(m);
+        arf_init(x);
+
+        s = prec * exp(log(300.0) * n_randint(state, 1000) / 1000.0) / 2.0;
+        if (line)
+        {
+            /* K (alpha = -i z / 2), I (i z / 2), J (z / 2, nu > z) */
+            double zd = s * (0.05 + n_randint(state, 1000) / 400.0);
+            double nud = s * n_randint(state, 1001) / 1000.0;
+            if (cfg == 2)
+                nud += zd * (1.0 + n_randint(state, 100) / 50.0);
+            acb_set_d(nu, nud);
+            acb_set_d(alpha, zd / 2);
+            if (cfg == 0)
+            {
+                acb_div_onei(alpha, alpha);
+                a = sd_end_make(SD_MINUS, 0); b = sd_end_make(SD_PLUS, -1);
+            }
+            else
+            {
+                if (cfg == 1)
+                    acb_mul_onei(alpha, alpha);
+                a = sd_end_make(SD_PLUS, -1); b = sd_end_make(SD_PLUS, 0);
+            }
+        }
+        else
+        {
+            acb_set_d_d(alpha, s * sds_frnd(state), s * sds_frnd(state));
+            acb_set_d_d(nu, s * sds_frnd(state), n_randint(state, 2) ? 0.0 : s * sds_frnd(state));
+            a = sd_end_make(n_randint(state, 2) ? SD_PLUS : SD_MINUS, (int) n_randint(state, 3) - 1);
+            do {
+                b = sd_end_make(n_randint(state, 2) ? SD_PLUS : SD_MINUS, (int) n_randint(state, 3) - 1);
+            } while (a.type == b.type && a.k == b.k);
+        }
+
+        /* relative radii 2^-q, q from prec/4 to 3 prec/2 */
+        q = prec / 4 + n_randint(state, 5 * prec / 4 + 1);
+        acb_get_mag(m, alpha);
+        mag_mul_2exp_si(m, m, -q);
+        if (!arb_is_zero(acb_realref(alpha)))
+            arb_add_error_mag(acb_realref(alpha), m);
+        if (!arb_is_zero(acb_imagref(alpha)))
+            arb_add_error_mag(acb_imagref(alpha), m);
+        acb_get_mag(m, nu);
+        mag_mul_2exp_si(m, m, -q);
+        if (n_randint(state, 2))
+        {
+            arb_add_error_mag(acb_realref(nu), m);
+            if (!arb_is_zero(acb_imagref(nu)))
+                arb_add_error_mag(acb_imagref(nu), m);
+        }
+
+        /* an exact point of the balls */
+        acb_set(ap, alpha);
+        acb_set(np, nu);
+        for (k = 0; k < 4; k++)
+        {
+            arb_ptr y = (k == 0) ? acb_realref(ap) : (k == 1) ? acb_imagref(ap)
+                : (k == 2) ? acb_realref(np) : acb_imagref(np);
+            arf_set_mag(x, arb_radref(y));
+            arf_mul_si(x, x, (slong) n_randint(state, 2001) - 1000, 64, ARF_RND_DOWN);
+            arf_div_ui(x, x, 1000, 64, ARF_RND_DOWN);
+            arf_add(arb_midref(y), arb_midref(y), x, ARF_PREC_EXACT, ARF_RND_DOWN);
+            mag_zero(arb_radref(y));
+        }
+
+        if (line)
+        {
+            ok1 = _sd_series_line(r1, alpha, nu, a, b, prec);
+            ok2 = ok1 && _sd_series_line(r2, ap, np, a, b, prec + 20);
+        }
+        else
+            ok1 = ok2 = 0;
+
+        if (_sd_problem_init(&P, alpha, 1, nu, NULL, tol, tol, 16.0))
+        {
+            _sd_work_init(&W, &P);
+            if (_sd_plan(&C, &W, &P, a, b, 1))
+            {
+                if (!line)
+                {
+                    ok1 = _sd_series(r1, &C, &P, alpha, 1, nu, prec, 1e300);
+                    ok2 = ok1 && _sd_series(r2, &C, &P, ap, 1, np, prec + 20, 1e300);
+                }
+
+                if (ok1)
+                {
+                    nseries++;
+                    if ((ok2 && !acb_overlaps(r1, r2))
+                        || (_sd_integrate(r0, &C, &P, alpha, 1, nu, NULL, prec)
+                            && (!acb_overlaps(r0, r1)
+                                || acb_rel_accuracy_bits(r1) < FLINT_MIN(prec, acb_rel_accuracy_bits(r0)) - 12)))
+                    {
+                        flint_printf("FAIL: inexact parameters (line = %d)\n\n", line);
+                        flint_printf("prec = %wd, ends (%d, %d), (%d, %d)\n", prec, a.type, a.k, b.type, b.k);
+                        flint_printf("alpha = "); acb_printd(alpha, 30); flint_printf("\n");
+                        flint_printf("nu = "); acb_printd(nu, 30); flint_printf("\n");
+                        flint_printf("r0 = "); acb_printd(r0, 30); flint_printf("\n");
+                        flint_printf("r1 = "); acb_printd(r1, 30); flint_printf("\n");
+                        flint_printf("r2 = "); acb_printd(r2, 30); flint_printf("\n");
+                        flint_abort();
+                    }
+                }
+                _sd_contour_clear(&C);
+            }
+            _sd_work_clear(&W);
+        }
+
+        acb_clear(alpha); acb_clear(nu); acb_clear(r0); acb_clear(r1); acb_clear(r2);
+        acb_clear(ap); acb_clear(np);
+        mag_clear(m);
+        arf_clear(x);
+    }
+
+    if (nseries < 15 * flint_test_multiplier())
+    {
+        flint_printf("FAIL: the series on balls was used in %wd cases\n", nseries);
         flint_abort();
     }
 

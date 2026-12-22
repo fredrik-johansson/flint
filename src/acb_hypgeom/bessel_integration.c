@@ -524,8 +524,7 @@ _acb_hypgeom_bessel_integration(acb_t res, acb_t res2, int kind, const acb_t nu,
         return 0;
 
     if (kind == KIND_I && res2 == NULL && acb_is_real(nu) && acb_is_real(z)
-        && acb_is_exact(nu) && acb_is_exact(z) && arb_is_positive(acb_realref(z))
-        && arb_is_negative(acb_realref(nu)))
+        && arb_is_positive(acb_realref(z)) && arb_is_negative(acb_realref(nu)))
     {
         if (arb_is_int(acb_realref(nu)))
         {
