@@ -3427,6 +3427,7 @@ _sd_series_line_real(arb_t res, int * m, int * imag, const acb_t alpha, const ac
         arb_t t, u, U, g, dg, sh, ch, v, aA, c, lq, aAb, A2b, lqb, Gb, Gc;
         fmpq_t q, kq, nq, Aq, dq;
         mag_t err, e1, tau;
+        slong bpr;
         int ok = 0, side, rat;
         int inexact = !acb_is_exact(alpha) || !acb_is_exact(nu);
         double dld = 0.0;
@@ -3657,35 +3658,38 @@ _sd_series_line_real(arb_t res, int * m, int * imag, const acb_t alpha, const ac
         mag_mul(err, err, e1);
         arb_add_error_mag(res, err);
 
-        /* the rest, relative to |e^c| */
+        /* the rest, relative to |e^c| (g is computed to an absolute
+           accuracy of about 2^-30, its terms being of the size of |A| and
+           |nu|: an error of 1 in g is a factor e in the bound) */
+        bpr = 30 + (slong) log2(fabs(nud) + Ad + 2.0);
         mag_zero(err);
         arb_set_d(v, V);
         if (vertical)
         {
             /* 2 pi exp(-2 |A| V^2 / (1 + V^2))
                + 2 e^(-2|A| + |delta|) sqrt(pi / (2 (|A| - |delta|))) */
-            arb_mul(u, v, v, 30);
-            arb_add_ui(g, u, 1, 30);
-            arb_div(u, u, g, 30);
-            arb_mul(u, u, aAb, 30);
+            arb_mul(u, v, v, bpr);
+            arb_add_ui(g, u, 1, bpr);
+            arb_div(u, u, g, bpr);
+            arb_mul(u, u, aAb, bpr);
             arb_mul_2exp_si(u, u, 1);
             arb_neg(u, u);
-            arb_exp(u, u, 30);
-            arb_const_pi(g, 30);
+            arb_exp(u, u, bpr);
+            arb_const_pi(g, bpr);
             arb_mul_2exp_si(g, g, 1);
-            arb_mul(u, u, g, 30);
+            arb_mul(u, u, g, bpr);
             arb_get_mag(e1, u);
             mag_add(err, err, e1);
             arb_abs(dg, acb_realref(dlc));
-            arb_sub(g, aAb, dg, 30);
+            arb_sub(g, aAb, dg, bpr);
             arb_mul_2exp_si(g, g, 1);
-            arb_const_pi(u, 30);
-            arb_div(g, u, g, 30);
-            arb_sqrt(g, g, 30);
+            arb_const_pi(u, bpr);
+            arb_div(g, u, g, bpr);
+            arb_sqrt(g, g, bpr);
             arb_mul_2exp_si(u, aAb, 1);
-            arb_sub(u, dg, u, 30);
-            arb_exp(u, u, 30);
-            arb_mul(u, u, g, 30);
+            arb_sub(u, dg, u, bpr);
+            arb_exp(u, u, bpr);
+            arb_mul(u, u, g, bpr);
             arb_mul_2exp_si(u, u, 1);
             arb_get_mag(e1, u);
             mag_add(err, err, e1);
@@ -3695,34 +3699,34 @@ _sd_series_line_real(arb_t res, int * m, int * imag, const acb_t alpha, const ac
             /* on each side e^-g(U) / g'(U), U = 2 atanh V,
                g = |A| (cosh U - 1) -+ nu (sinh U - U) -+ delta sinh U,
                g' = |A| sinh U -+ nu (cosh U - 1) -+ delta cosh U */
-            arb_atanh(U, v, 30);
+            arb_atanh(U, v, bpr);
             arb_mul_2exp_si(U, U, 1);
-            arb_sinh_cosh(sh, ch, U, 30);
+            arb_sinh_cosh(sh, ch, U, bpr);
             for (side = 0; side < 2; side++)
             {
                 arb_t dd;
                 arb_init(dd);
-                arb_set_round(t, acb_realref(nu), 30);
-                arb_set_round(dd, acb_realref(dlc), 30);
+                arb_set_round(t, acb_realref(nu), bpr);
+                arb_set_round(dd, acb_realref(dlc), bpr);
                 if (side)
                 {
                     arb_neg(t, t);
                     arb_neg(dd, dd);
                 }
-                arb_sub_ui(u, ch, 1, 30);
-                arb_mul(g, aAb, u, 30);
-                arb_mul(dg, aAb, sh, 30);
-                arb_submul(dg, t, u, 30);
-                arb_submul(dg, dd, ch, 30);
-                arb_sub(u, sh, U, 30);
-                arb_submul(g, t, u, 30);
-                arb_submul(g, dd, sh, 30);
+                arb_sub_ui(u, ch, 1, bpr);
+                arb_mul(g, aAb, u, bpr);
+                arb_mul(dg, aAb, sh, bpr);
+                arb_submul(dg, t, u, bpr);
+                arb_submul(dg, dd, ch, bpr);
+                arb_sub(u, sh, U, bpr);
+                arb_submul(g, t, u, bpr);
+                arb_submul(g, dd, sh, bpr);
                 arb_clear(dd);
                 if (!arb_is_positive(dg))
                     goto cleanup;
                 arb_neg(g, g);
-                arb_exp(g, g, 30);
-                arb_div(g, g, dg, 30);
+                arb_exp(g, g, bpr);
+                arb_div(g, g, dg, bpr);
                 arb_get_mag(e1, g);
                 mag_add(err, err, e1);
             }

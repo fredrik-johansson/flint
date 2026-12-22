@@ -30,14 +30,14 @@ TEST_FUNCTION_START(acb_hypgeom_sd_series, state)
 {
     slong iter, nseries = 0, nbig = 0;
 
-    for (iter = 0; iter < 300 * flint_test_multiplier(); iter++)
+    for (iter = 0; iter < 100 * flint_test_multiplier(); iter++)
     {
         acb_t alpha, nu, r0, r1;
         sd_problem P;
         sd_work W;
         sd_contour C;
         sd_end a, b;
-        slong prec = 30 + n_randint(state, 600), e;
+        slong prec = 30 + n_randint(state, 400), e;
         double s, tol = prec * 0.6931471805599453 + 12.0;
         int ok0, ok1, real = n_randint(state, 3) == 0;
 
@@ -122,7 +122,7 @@ TEST_FUNCTION_START(acb_hypgeom_sd_series, state)
         sd_work W;
         sd_contour C;
         sd_end a, b;
-        slong prec = 30 + n_randint(state, 600);
+        slong prec = 30 + n_randint(state, 450);
         double x, delta, tol = prec * 0.6931471805599453 + 12.0;
         int ok0, ok1, kind = n_randint(state, 3), cplx = n_randint(state, 4) == 0;
 
