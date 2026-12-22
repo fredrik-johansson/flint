@@ -2035,9 +2035,10 @@ saddle_curvature(int kind, const acb_t nu, const acb_t z)
     return sqrt(hypot(ar, ai));
 }
 
-/* absA: saddle_curvature() */
+/* absA: saddle_curvature(); realz: z real and positive (with nu real, a
+   contour known in advance); inexact: inexact nu or z */
 static double
-integration_cost(int kind, const bessel_model * B, double absA, slong prec, double other, int exact)
+integration_cost(int kind, const bessel_model * B, double absA, slong prec, double other, int realz, int inexact)
 {
     double num = B->num, zn = B->zn;
     int real = B->real;
@@ -2087,7 +2088,7 @@ integration_cost(int kind, const bessel_model * B, double absA, slong prec, doub
        contour known in advance, which needs no planning */
     {
         int realA = real && (kind == KIND_I || kind == KIND_K || num > zn);
-        int known = exact && realA && kind != KIND_Y;
+        int known = realz && realA && kind != KIND_Y;
         double plan = known ? 10.0 : 45.0 + 0.1 * bits;
 
         /* (the search for the number of terms in _sd_series_cost costs
@@ -2095,6 +2096,10 @@ integration_cost(int kind, const bessel_model * B, double absA, slong prec, doub
            estimate where the contour is known) */
         if (known)
             cq = fmin(cq, npaths * 0.5 * (plan + _sd_series_cost_quick(absA, realA, prec)));
+        /* (the planned series is not used for inexact parameters at low
+           precision, see bessel_integral) */
+        else if (inexact && prec < 192)
+            ;
         else if (absA > 0.0
             && npaths * 0.5 * (plan + _sd_series_cost_lower(absA, realA, prec))
                 < fmin(other, cq))
@@ -2103,7 +2108,7 @@ integration_cost(int kind, const bessel_model * B, double absA, slong prec, doub
         /* near a turning point (|z| close to |nu|), the series with the
            cubic kernel (sd_cubic.c, exact parameters), where the
            Gaussian one does not apply */
-        if (exact)
+        if (!inexact)
         {
             double cc = npaths * 0.5 * (plan + 50.0 + _sd_cubic_cost_est(absA, num, prec));
 
@@ -2446,7 +2451,7 @@ bessel_slack(acb_t res, int kind, int scaled, const acb_t nu, const acb_t z, slo
     cancel = fmin(B.cancel, 1e9);
     c_first = first_cost(&asymp_first, kind, &B, series_plausible, goal);
     c_int = integration_cost(kind, &B, saddle_curvature(kind, nu, z), FLINT_MIN(prec, mprec), c_first,
-        acb_is_real(z) && arb_is_positive(acb_realref(z)));
+        acb_is_real(z) && arb_is_positive(acb_realref(z)), inexact);
 
     int_first = int_ok && (c_int < c_first);
 
@@ -2983,7 +2988,8 @@ acb_hypgeom_bessel_jy(acb_t res1, acb_t res2, const acb_t nu, const acb_t z,
 
         double c_first = first_cost(&asymp_first, KIND_Y, &B, series_plausible, goal);
 
-        if (integration_cost(KIND_Y, &B, saddle_curvature(KIND_Y, nu, z), goal, c_first, 0) < c_first
+        if (integration_cost(KIND_Y, &B, saddle_curvature(KIND_Y, nu, z), goal, c_first, 0,
+                !acb_is_exact(nu) || !acb_is_exact(z)) < c_first
             && _acb_hypgeom_bessel_integration(t, u, ACB_HYPGEOM_KIND_BESSEL_JY, nu, z, 0, prec)
             && acb_rel_accuracy_bits(t) >= accept
             && acb_rel_accuracy_bits(u) >= accept)

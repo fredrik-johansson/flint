@@ -290,6 +290,8 @@ sds_best_rv(double * rbest, double * Vbest, _sd_series_logb_func fb, const void 
         r = r - f / df;
         if (!(r > 0.0))
             return HUGE_VAL;
+        if (fabs(f) < 1e-6 * K)
+            break;
     }
     /* (E1 also needs Lambda r^2 > K - 1, and 1 - r^2 not too small) */
     r = fmax(r, sqrt((K + 1.0) / Lam));
