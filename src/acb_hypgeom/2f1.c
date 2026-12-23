@@ -1032,11 +1032,66 @@ f_poly_terms(const acb_t a, const acb_t b, const acb_t c, slong prec)
    microseconds; see f_poly_budget).  The precision is limited as well,
    since a polynomial which vanishes at z is not accurate at any
    precision (and by maxwp, for inexact input which is that accurate). */
+/* The number of terms of the series at z, |z| < 1/2, which are needed
+   at wp bits: until the terms have decreased by wp + 10 bits from the
+   largest (in double arithmetic, roughly), at most nmax. For a
+   polynomial with a small argument this is far fewer than its length:
+   2F1(-1000, 1001; 1; 10^-4) at 128 bits needs some 50 of its 1001
+   terms. At larger |z|, or beyond 1024 terms, nmax. */
+static double
+f_series_terms(const acb_t a, const acb_t b, const acb_t c, const acb_t z, double wp,
+    double nmax)
+{
+    double ar, ai, br, bi, cr, ci, lz, L, M, r;
+    slong k;
+
+    lz = arf_get_d(arb_midref(acb_realref(z)), ARF_RND_NEAR);
+    r = arf_get_d(arb_midref(acb_imagref(z)), ARF_RND_NEAR);
+    lz = sqrt(lz * lz + r * r);
+
+    if (!(lz < 0.5) || !(nmax < 1e7))
+        return nmax;
+    if (lz == 0.0)
+        return FLINT_MIN(nmax, 1.0);
+
+    ar = arf_get_d(arb_midref(acb_realref(a)), ARF_RND_NEAR);
+    ai = arf_get_d(arb_midref(acb_imagref(a)), ARF_RND_NEAR);
+    br = arf_get_d(arb_midref(acb_realref(b)), ARF_RND_NEAR);
+    bi = arf_get_d(arb_midref(acb_imagref(b)), ARF_RND_NEAR);
+    cr = arf_get_d(arb_midref(acb_realref(c)), ARF_RND_NEAR);
+    ci = arf_get_d(arb_midref(acb_imagref(c)), ARF_RND_NEAR);
+
+    if (!(fabs(ar) + fabs(ai) + fabs(br) + fabs(bi) + fabs(cr) + fabs(ci) < 1e15))
+        return nmax;
+
+    lz = log2(lz);
+    L = M = 0.0;
+
+    /* (at most 1024 terms are examined: the estimate is made several
+       times per evaluation, and a longer series costs more than that) */
+    for (k = 0; k < nmax && k < 1024; k++)
+    {
+        double num, den;
+
+        if (L < M - wp - 10.0)
+            return (double) k;
+
+        num = ((ar + k) * (ar + k) + ai * ai) * ((br + k) * (br + k) + bi * bi);
+        den = ((cr + k) * (cr + k) + ci * ci) * (k + 1.0) * (k + 1.0);
+        L += lz + 0.5 * log2(fmax(num, 1e-300) / fmax(den, 1e-300));
+        M = fmax(M, L);
+    }
+
+    return nmax;
+}
+
 static double
 f_poly_cost(const acb_t a, const acb_t b, const acb_t c, const acb_t z, double wp,
     double nterms, int real)
 {
     double pbits, zterm;
+
+    nterms = f_series_terms(a, b, c, z, wp, nterms);
 
     pbits = acb_bits(a);
     pbits = fmax(pbits, acb_bits(b));
