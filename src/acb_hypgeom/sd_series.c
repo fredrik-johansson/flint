@@ -513,14 +513,21 @@ _sd_series_cost_lower(double absA, int real, slong prec)
 }
 
 /* a quick estimate (without the search for K), for contours known in
-   advance, where an underestimate costs little: the planned contour
-   follows if the series does not reach the precision */
+   advance (_sd_series_line), with q = |nu| / |A|.  Where the series does
+   not reach the precision, the planned contour follows, at the cost of
+   the quadrature and its nodes (computed on the first use at each
+   precision: a second at 4000 bits), so the estimate must say where it
+   applies.  The least |A| for which the search for K succeeds, measured
+   from 64 to 4096 bits (I and K: q < 1, from 2.4 prec at q = 0.1 to 4.9
+   prec at q = 0.99; J: from 5.0 prec at q = 1 to 35 prec at q = 5),
+   is within 5 percent below (2.2 + 1.9 q + 0.95 q^2) (prec + 12). */
 double
-_sd_series_cost_quick(double absA, int real, slong prec)
+_sd_series_cost_quick(double absA, double q, int real, slong prec)
 {
     double K;
 
-    if (!(absA > 0.0) || !(absA < 1e300) || !(4.0 * absA > 6.0 * prec))
+    if (!(absA > 0.0) || !(absA < 1e300) || !(q < 1e100)
+        || !(absA >= (2.2 + 1.9 * q + 0.95 * q * q) * (prec + 12.0)))
         return INFINITY;
     K = 6.0 * prec * SD_LN2 / log(fmax(4.0 * absA / prec, 7.4));
     return sds_cost((slong) K, prec + 40, real);
@@ -556,7 +563,14 @@ _sd_series_cost(double absA, double q, int real, slong prec)
    plan: K and the loss as measured for |z| = 20 prec, as functions of
    the closeness t = |A|^2 / (2 |nu|^2) / 0.09 to the turning point
    (|A|^2 = |z^2 - nu^2| for the Bessel functions): K = prec (1.8 - 0.9 t),
-   loss = prec min(1, 1.2 t) */
+   loss = prec min(1, 1.2 t).  Infinite where the plan does not succeed
+   (_sd_cubic_plan finds no K, with the segment limited by the planned
+   contour), as measured from 1024 to 4096 bits: on both sides of the
+   turning point for |nu| >= 12 prec and |A|^2 >= 0.12 |nu| prec, that is
+   |z - nu| >= 0.06 prec (the least |A| / prec grows from 1 at
+   |nu| = 12 prec to 3 at 80 prec); below 12 prec on one side at most,
+   and nowhere below 6 prec.  (Otherwise the integration falls back to
+   the quadrature, at many times this estimate.) */
 double
 _sd_cubic_cost_est(double absA, double anu, slong prec)
 {
@@ -564,11 +578,18 @@ _sd_cubic_cost_est(double absA, double anu, slong prec)
 
     if (!(anu > 0.0) || !(absA >= 0.0) || !(anu < 1e300))
         return INFINITY;
+    if (!(anu >= 12.0 * prec) || !(absA * absA >= 0.12 * anu * prec))
+        return INFINITY;
     t = fmin(1.0, absA * absA / (2.0 * anu * anu) / 0.09);
     K = prec * (1.8 - 0.9 * t);
     loss = prec * fmin(1.0, 1.2 * t);
-    return SDC_COSTF * sds_cost((slong) K, prec + 40, 0)
-        * pow((prec + 40 + loss) / (prec + 40.0), 2) + 150.0;
+    /* (measured against the integration of J, 1024 to 4096 bits, |nu|
+       from 12 to 80 prec: right within a factor 1.4 at 1024 bits and
+       from 40 prec, but low by up to 3 (median) at 12 prec and 4096
+       bits, where K and the loss grow faster: the factor below) */
+    return (1.0 + 0.5 * fmax(0.0, log2(prec / 1024.0)) * fmax(0.0, 40.0 * prec / anu - 1.0))
+        * (SDC_COSTF * sds_cost((slong) K, prec + 40, 0)
+            * pow((prec + 40 + loss) / (prec + 40.0), 2) + 150.0);
 }
 
 /* The index of the saddle among the vertices of a piece: pc->mid for
@@ -3364,6 +3385,14 @@ _sd_series_line_real(arb_t res, int * m, int * imag, const acb_t alpha, const ac
     if (!(A2 > 1e-6 * (nud * nud + aabs * aabs)))
         return 0;
     Ad = sqrt(A2);
+    /* (where the search for K fails, as measured: see
+       _sd_series_cost_quick, here with a margin of 10 percent; the
+       failed search costs as much as the series at 64 bits) */
+    {
+        double q = fabs(nud) / Ad;
+        if (!(Ad >= 0.9 * (2.2 + 1.9 * q + 0.95 * q * q) * (prec + 12.0)))
+            return 0;
+    }
     if (!(4.0 * Ad > 0.3 * prec))
         return 0;
 

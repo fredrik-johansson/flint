@@ -1649,7 +1649,10 @@ series_terms(const bessel_model * B, slong wp)
    With exact nu and z of few bits the series are summed by binary
    splitting, and a term costs less at a high working precision
    (measured from 400 to 140000 bits, for series of up to 10^5 terms:
-   0.3 to 1.8 microseconds, a half to a fifth of the other estimate). */
+   0.3 to 1.8 microseconds, a half to a fifth of the other estimate;
+   for real z, measured again from 4600 to 272000 bits with up to
+   2 10^5 terms, J near its turning point: 0.44 to 0.92 microseconds,
+   flat beyond 70000 bits). */
 static double
 series_term_cost(const bessel_model * B, double wp)
 {
@@ -1657,7 +1660,7 @@ series_term_cost(const bessel_model * B, double wp)
 
     /* (not the limit formulas of Y and K at integer orders) */
     if (B->shortin && B->hp && !B->intorder)
-        c = fmin(c, B->real ? 0.25 + 0.0045 * sqrt(wp) : 0.35 + 0.006 * sqrt(wp));
+        c = fmin(c, B->real ? fmin(0.3 + 0.0025 * sqrt(wp), 1.0) : 0.35 + 0.006 * sqrt(wp));
 
     return c;
 }
@@ -1948,7 +1951,18 @@ asymp_cost(int kind, const bessel_model * B, slong wp)
     N = asymp_terms(B, wp);
     wpe = fmax((double) wp + B->aloss, 0.11 * N);
 
-    return 5.0 + (N + 20.0) * asymp_term_cost(wpe) * ((kind == KIND_K) ? 0.45 : 1.0);
+    /* (measured with |nu| = 2 prec, |z| = 2 to 8 |nu|, 1024 and 4096
+       bits, against the expansion: with exact nu and z of few bits, summed
+       by binary splitting, 0.2 to 0.45 of the estimate at 1000 to 4000
+       bits for J and K (not for I: 1.7 times the estimate at 4096 bits,
+       |z| = 2 |nu|).  With full-precision nu and z it is 1.3 to 2.4 times it, but
+       raising it sends J and Y at |z| = 2 |nu| and 4096 bits to the
+       integration, 6 to 10 times slower on a first call with the
+       quadrature nodes: left as it is.) */
+    {
+        double f = (B->shortin && kind != KIND_I) ? fmin(1.0, 0.4 * pow(1024.0 / wpe, 0.4)) : 1.0;
+        return 5.0 + (N + 20.0) * f * asymp_term_cost(wpe) * ((kind == KIND_K) ? 0.45 : 1.0);
+    }
 }
 
 static void
@@ -2095,7 +2109,7 @@ integration_cost(int kind, const bessel_model * B, double absA, slong prec, doub
            about 20 us, as much as the series at 64 bits: a quick
            estimate where the contour is known) */
         if (known)
-            cq = fmin(cq, npaths * 0.5 * (plan + _sd_series_cost_quick(absA, realA, prec)));
+            cq = fmin(cq, npaths * 0.5 * (plan + _sd_series_cost_quick(absA, num / fmax(absA, 1e-300), realA, prec)));
         /* (the planned series is not used for inexact parameters at low
            precision, see bessel_integral) */
         else if (inexact && prec < 192)
@@ -2518,7 +2532,7 @@ bessel_slack(acb_t res, int kind, int scaled, const acb_t nu, const acb_t z, slo
        below would not get there (they limit the precision to five
        times the goal and the peak of the terms to the index 4 prec),
        if it costs less than the asymptotic expansion and less than
-       half of the integration.  For J_nu(nu) at
+       three quarters of the integration.  For J_nu(nu) at
        nu = 10^5 and 3333 bits the series loses 78000 bits and takes 65
        milliseconds, the integration 300 with the nodes at hand. */
     if (!inexact && B.shortin && B.hp && series_plausible && kind != KIND_Y && !asymp_first
@@ -2527,7 +2541,7 @@ bessel_slack(acb_t res, int kind, int scaled, const acb_t nu, const acb_t z, slo
     {
         slong swp = goal + 30 + (slong) cancel;
 
-        if (1.2 * series_cost(kind, &B, swp) < 0.5 * (int_ok ? c_int : INFINITY))
+        if (1.2 * series_cost(kind, &B, swp) < 0.75 * (int_ok ? c_int : INFINITY))
         {
             method_series(t, kind, scaled, nu, z, swp);
             keep_best(best, &best_acc, t);

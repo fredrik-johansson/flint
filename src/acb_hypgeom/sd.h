@@ -371,7 +371,7 @@ int _sd_series(acb_t res, const sd_contour * C, const sd_problem * P,
     const acb_t alpha, int sym, const acb_t nu, slong prec, double maxratio);
 double _sd_series_cost(double absA, double q, int real, slong prec);
 double _sd_series_cost_lower(double absA, int real, slong prec);
-double _sd_series_cost_quick(double absA, int real, slong prec);
+double _sd_series_cost_quick(double absA, double q, int real, slong prec);
 
 /* The integral from the valley a to the valley b by the saddle-point
    series along a contour known in advance (no planning), for the
