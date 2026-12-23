@@ -387,6 +387,109 @@ els_majorant_log2(acb_srcptr P, slong nP, acb_srcptr W, slong nW, double R, doub
     return best;
 }
 
+/* The same with real coefficients and x, in ball arithmetic on
+   midpoints (no complex products) */
+static void
+els_sum_real(arb_t A, mag_t err, acb_srcptr p, slong np, acb_srcptr w, slong nw,
+    const acb_t x, slong K, slong wp)
+{
+    slong L = FLINT_MAX(np, nw + 1) + 2, k, i;
+    arb_ptr g, pm, wm;
+    mag_ptr ge, rp, rw, ap, aw;
+    mag_t t, u, s;
+    arb_t v, mom, xr;
+
+    g = _arb_vec_init(L);
+    pm = _arb_vec_init(np);
+    wm = _arb_vec_init(nw + 1);
+    ge = _mag_vec_init(L);
+    rp = _mag_vec_init(np);
+    rw = _mag_vec_init(nw + 1);
+    ap = _mag_vec_init(np);
+    aw = _mag_vec_init(nw + 1);
+    mag_init(t); mag_init(u); mag_init(s);
+    arb_init(v); arb_init(mom); arb_init(xr);
+
+    for (i = 0; i < np; i++)
+    {
+        arb_get_mid_arb(pm + i, acb_realref(p + i));
+        mag_set(rp + i, arb_radref(acb_realref(p + i)));
+        arb_get_mag(ap + i, acb_realref(p + i));
+    }
+    for (i = 1; i <= nw; i++)
+    {
+        arb_get_mid_arb(wm + i, acb_realref(w + i - 1));
+        mag_set(rw + i, arb_radref(acb_realref(w + i - 1)));
+        arb_get_mag(aw + i, acb_realref(w + i - 1));
+    }
+    arb_set(xr, acb_realref(x));
+
+    arb_one(g + 0);
+    mag_zero(ge + 0);
+    arb_one(A);
+    mag_zero(err);
+    arb_one(mom);
+
+    for (k = 0; k + 1 < K; k++)
+    {
+        slong kk = (k + 1) % L;
+
+        arb_zero(v);
+        mag_zero(s);
+
+        for (i = 0; i < np && i <= k; i++)
+        {
+            slong j = (k - i) % L;
+            arb_addmul(v, pm + i, g + j, wp);
+            mag_mul(t, ap + i, ge + j);
+            mag_add(s, s, t);
+            arb_get_mag(u, g + j);
+            mag_addmul(s, u, rp + i);
+        }
+
+        for (i = 1; i <= nw && i <= k + 1; i++)
+        {
+            slong j = (k + 1 - i) % L;
+            arb_mul_ui(g + kk, g + j, k + 1 - i, wp);
+            arb_submul(v, wm + i, g + kk, wp);
+            mag_mul(t, aw + i, ge + j);
+            arb_get_mag(u, g + j);
+            mag_addmul(t, u, rw + i);
+            mag_mul_ui(t, t, k + 1 - i);
+            mag_add(s, s, t);
+        }
+
+        arb_div_ui(v, v, k + 1, wp);
+        mag_div_ui(s, s, k + 1);
+        mag_add(ge + kk, s, arb_radref(v));
+        arb_get_mid_arb(g + kk, v);
+
+        if ((k + 1) % 2 == 0)
+        {
+            arb_mul(mom, mom, xr, wp);
+            arb_mul_ui(mom, mom, k, wp);
+            arb_addmul(A, g + kk, mom, wp);
+            arb_get_mag(t, mom);
+            mag_mul(t, t, ge + kk);
+            mag_add(err, err, t);
+        }
+    }
+
+    mag_add(err, err, arb_radref(A));
+    arb_get_mid_arb(A, A);
+
+    _arb_vec_clear(g, L);
+    _arb_vec_clear(pm, np);
+    _arb_vec_clear(wm, nw + 1);
+    _mag_vec_clear(ge, L);
+    _mag_vec_clear(rp, np);
+    _mag_vec_clear(rw, nw + 1);
+    _mag_vec_clear(ap, np);
+    _mag_vec_clear(aw, nw + 1);
+    mag_clear(t); mag_clear(u); mag_clear(s);
+    arb_clear(v); arb_clear(mom); arb_clear(xr);
+}
+
 /* res = x rounded to a multiple of 2^ex (exact) */
 static void
 els_round_abs(arf_t res, const arf_t x, slong ex)
@@ -773,7 +876,20 @@ _acb_hypgeom_exp_log_series_segment(acb_t res, acb_t Wm, acb_t Wp, const acb_t l
             }
         }
 
-        els_sum(A, err, ph, nt + 2, wh, nt, x, K, wp);
+        {
+            int real = arb_is_zero(acb_imagref(x));
+            for (k = 0; k <= nt + 1 && real; k++)
+                real = arb_is_zero(acb_imagref(ph + k));
+            for (k = 0; k < nt && real; k++)
+                real = arb_is_zero(acb_imagref(wh + k));
+            if (real)
+            {
+                els_sum_real(acb_realref(A), err, ph, nt + 2, wh, nt, x, K, wp);
+                arb_zero(acb_imagref(A));
+            }
+            else
+                els_sum(A, err, ph, nt + 2, wh, nt, x, K, wp);
+        }
         acb_add_error_mag(A, err);
         acb_mul(A, A, pre, wp);
 
