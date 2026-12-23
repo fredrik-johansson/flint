@@ -158,11 +158,13 @@ bessel_integral(acb_t res, bessel_ctx * B, sd_end a, sd_end b)
         return 0;
     /* by the saddle-point series (sd_series.c) if it applies and is
        expected to cost less than the quadrature (with a margin for the
-       accuracy of the estimates), and otherwise by quadrature; not for
-       inexact parameters at low precision, where it seldom wins and
-       its plan (the search for the number of terms, some 20 us per
-       saddle) costs as much as a quarter of the quadrature */
-    ok = ((B->prec >= 192 || (acb_is_exact(B->alpha) && acb_is_exact(B->nu)))
+       accuracy of the estimates), and otherwise by quadrature; not below
+       192 bits, where it seldom wins against the quadrature in double
+       arithmetic and its plan (the search for the number of terms, some
+       20 us per saddle) costs as much as a quarter to a half of it (J and
+       Y of order 100 to 1000 at |z| = 1.1 to 2 |nu|, 30 to 128 bits: 1.2
+       to 1.8 times slower) */
+    ok = (B->prec >= 192
             && _sd_series(res, &C, &B->P, B->alpha, 1, B->nu, B->prec, 0.9))
         || _sd_integrate(res, &C, &B->P, B->alpha, 1, B->nu, NULL, B->prec);
     _sd_contour_clear(&C);

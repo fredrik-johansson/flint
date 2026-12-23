@@ -761,7 +761,11 @@ sds_prepare(sds_plan * pl, const sd_problem * P, const sd_piece * pc, double log
        choices for real and for complex data) */
     pl->rat = real ? (rat & 3) : (rat >> 2);
     pl->K = 0;
-    if (4.0 * absA > 0.3 * prec)
+    /* (below 128 bits, not under the threshold of _sd_series_cost_quick,
+       where the search for K mostly fails and costs a quarter of the
+       quadrature: K_{100 + 1/3}(110) at 30 bits) */
+    if (4.0 * absA > 0.3 * prec && !(prec < 128 && absA < (2.2 + 1.9 * fmin(cd_abs(P->nu) / absA, 1.0)
+            + 0.95 * fmin(cd_abs(P->nu) / absA, 1.0) * fmin(cd_abs(P->nu) / absA, 1.0)) * (prec + 12.0)))
         pl->K = sds_choose(&pl->r, &pl->V, d2, P->nu, pl->rat ? SDS_RAT_DELTA : 0.0, e, pl->logtol, 8 * pl->prec + 200, Vmax);
 
     if (pl->K != 0)
@@ -3466,7 +3470,10 @@ _sd_series_line_real(arb_t res, int * m, int * imag, const acb_t alpha, const ac
        failed search costs as much as the series at 64 bits) */
     {
         double q = fabs(nud) / Ad;
-        if (!(Ad >= 0.9 * (2.2 + 1.9 * q + 0.95 * q * q) * (prec + 12.0)))
+        /* (no margin below 128 bits, where the failed search for K
+           costs as much as the quadrature: K_{100 + 1/3}(110) at 30
+           bits, 146 us against 60) */
+        if (!(Ad >= ((prec < 128) ? 1.0 : 0.9) * (2.2 + 1.9 * q + 0.95 * q * q) * (prec + 12.0)))
             return 0;
     }
     if (!(4.0 * Ad > 0.3 * prec))
