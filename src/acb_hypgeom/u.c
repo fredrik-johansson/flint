@@ -1727,8 +1727,12 @@ inexact_input:
             }
 
             /* a bound that is not close to the function: the integral
-               on the input, if that is not out of proportion */
-            if (status == 1 && bestacc < accept && int_ok && (!lazy || cint <= 1.5 * cmain))
+               on the input, if that is not out of proportion
+               (or whatever it costs, if the bound has lost more than half
+               the bits away from a zero of the function) */
+            if (status == 1 && bestacc < accept && int_ok
+                && (!lazy || cint <= 1.5 * cmain
+                    || (bestacc < goal / 2 && !acb_contains_zero(best))))
                 u_integrate(best, &bestacc, a, b, z,
                     (goal < prec - 30) ? goal + 30 : prec, FLINT_MIN(accept, goal - 20));
 
