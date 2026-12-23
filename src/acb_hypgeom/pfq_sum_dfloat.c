@@ -12,6 +12,7 @@
 
 #include <math.h>
 #include <string.h>
+#include <stdint.h>
 #include "acb.h"
 #include "acb_hypgeom.h"
 #include "dfloat.h"
@@ -72,7 +73,7 @@
 static inline slong
 _d_exp(double x)
 {
-    ulong b;
+    uint64_t b;
     memcpy(&b, &x, sizeof(double));
     return (slong) ((b >> 52) & 0x7ff) - 1022;
 }
@@ -257,6 +258,12 @@ _pfq_sum_d2_real(acb_t s, acb_t t, acb_srcptr a, slong p, acb_srcptr b,
            vanish later are not taken; as acb_hypgeom_pfq_sum_forward) */
         if (rb_is_exact_zero(&u))
         {
+            /* (a denominator vanishing at the same step, as for a = b =
+               -m: the forward recurrence gives an indeterminate result;
+               declined) */
+            if (fabs(v.m.d[0]) + fabs(v.m.d[1]) <= 2.0 * v.r)
+                return 0;
+
             rb_add(&w, &U, &N);
             U = w;
             d2_zero(&N.m);
@@ -489,11 +496,13 @@ _pfq_sum_d2_complex(acb_t s, acb_t t, acb_srcptr a, slong p, acb_srcptr b,
             || (!cb_head_zero(&v) && !EXP_OK(cb_exp(&v))))
             return 0;
 
-        /* (an exactly vanishing factor terminates the series: the
-           remaining terms are zero, and the denominators which might
-           vanish later are not taken; as acb_hypgeom_pfq_sum_forward) */
+        /* (an exactly vanishing factor terminates the series, as in
+           the real case) */
         if (cb_is_exact_zero(&u))
         {
+            if (fmax(fabs(v.m.re.d[0]), fabs(v.m.im.d[0])) <= 2.0 * v.r)
+                return 0;
+
             cb_add(&w, &U, &N);
             U = w;
             d2c_zero(&N.m);

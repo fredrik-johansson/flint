@@ -315,7 +315,7 @@ _pfq_sum_bgs(acb_t s, acb_t t,
     _ext_struct E;
 
     if (p > ACB_HYPGEOM_PFQ_SUM_BGS_MAX || q > ACB_HYPGEOM_PFQ_SUM_BGS_MAX
-        || n < 16 || n > (WORD(1) << 40))
+        || n < 16 || (double) n > 1e12)
         return 0;
 
     if (!acb_is_finite(z) || !_acb_vec_is_finite(a, p) || !_acb_vec_is_finite(b, q))
@@ -602,7 +602,7 @@ _propagation_bounds(mag_t es, mag_t et, acb_srcptr a, slong p,
     }
 
     R = mag_is_zero(rmax) ? 0 : MAG_EXP(rmax);
-    if (R > 0 || R < -(WORD(1) << 40))
+    if (R > 0 || (double) R < -1e12)
     {
         mag_clear(m);
         mag_clear(rmax);

@@ -11,6 +11,7 @@
 */
 
 #include <math.h>
+#include <stdint.h>
 #include "acb.h"
 #include "acb_hypgeom.h"
 #include "gr.h"
@@ -81,8 +82,8 @@ _pfqn_val;
 static inline double
 _pow2(slong s)
 {
-    union { ulong u; double d; } b;
-    b.u = (ulong) (1023 + s) << 52;
+    union { uint64_t u; double d; } b;
+    b.u = (uint64_t) (1023 + s) << 52;
     return b.d;
 }
 
@@ -106,7 +107,11 @@ static inline double
 _part_hat(nfloat_srcptr x, const _pfqn_ctx * C)
 {
     ulong d = NFLOAT_D(x)[C->nlimbs - 1];
+#if FLINT_BITS == 64
     return (double) ((d >> 11) + 1) * 0x1p-53;
+#else
+    return ((double) d + 1.0) * 0x1p-32;
+#endif
 }
 
 /* the exponent e(X) (largest of the parts) and an upper bound for
@@ -154,6 +159,23 @@ static inline int
 _val_is_exact_zero(const _pfqn_val * x, const _pfqn_ctx * C)
 {
     return x->rho == 0.0 && _val_is_zero(x, C);
+}
+
+/* whether the ball x may contain zero (an upper bound for the radius
+   against a lower bound 2^(e-1) for the midpoint) */
+static inline int
+_val_may_contain_zero(const _pfqn_val * x, const _pfqn_ctx * C)
+{
+    double h;
+    slong e = _val_exp_hat(&h, x, C);
+
+    if (e == WORD_MIN)
+        return 1;
+    if (x->rho == 0.0)
+        return 0;
+    if (x->er - e > 0)
+        return 1;
+    return x->er - e >= -1000 && x->rho * _pow2(x->er - e) >= 0.5;
 }
 
 /* the exponent of reference for the radius of a result with midpoint z
@@ -419,7 +441,7 @@ acb_hypgeom_pfq_sum_nfloat(acb_t s, acb_t t, acb_srcptr a, slong p,
     acb_t x, y;
 
     if (p > ACB_HYPGEOM_PFQ_SUM_DFLOAT_MAX || q > ACB_HYPGEOM_PFQ_SUM_DFLOAT_MAX
-        || n < 1 || n > (WORD(1) << 40))
+        || n < 1 || (double) n > 1e12)
         return 0;
 
     real = acb_is_real(z);
@@ -520,9 +542,17 @@ acb_hypgeom_pfq_sum_nfloat(acb_t s, acb_t t, acb_srcptr a, slong p,
             v->er = 0;
         }
 
-        /* (an exactly vanishing factor terminates the series) */
+        /* (an exactly vanishing factor terminates the series; where a
+           denominator vanishes at the same step, as for a = b = -m, the
+           forward recurrence gives an indeterminate result: declined) */
         if (_val_is_exact_zero(u, &C))
         {
+            if (_val_may_contain_zero(v, &C))
+            {
+                status = GR_UNABLE;
+                break;
+            }
+
             status |= _val_add(w, U, N, &C);
             status |= nfloat_set(U->re, w->re, ctx);
             status |= nfloat_set(U->im, w->im, ctx);

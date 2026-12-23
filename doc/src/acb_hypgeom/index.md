@@ -1863,7 +1863,7 @@ The outputs must not alias the inputs. No truncation error is added.
 int acb_hypgeom_pfq_sum_dfloat(acb_t s, acb_t t, acb_srcptr a, slong p, acb_srcptr b, slong q, const acb_t z, slong n, slong prec)
 
 The same as `acb_hypgeom_pfq_sum_forward`, in double-double arithmetic
-(the plain `d2` format of [dfloat](../dfloat/index.md)) with a priori
+(the plain `d2` format of [dfloat](dfloat)) with a priori
 error bounds: some 106 bits of working precision independently of
 *prec*, which only sets the precision of the two final divisions.
 Returns 1 on success, and 0 without setting the outputs if the
@@ -1892,14 +1892,14 @@ conversions.
 ::: function
 int acb_hypgeom_pfq_sum_nfloat(acb_t s, acb_t t, acb_srcptr a, slong p, acb_srcptr b, slong q, const acb_t z, slong n, slong prec)
 
-The same as `acb_hypgeom_pfq_sum_dfloat`, in [nfloat](../nfloat/index.md)
+The same as `acb_hypgeom_pfq_sum_dfloat`, in [nfloat](nfloat)
 arithmetic with $P$ bits ($\mathit{prec} + \log_2 n + 4$ rounded up to
 a whole number of words) and a priori error bounds from the nfloat
 rounding (at most two units in the last place per sum or product).
 The radii are doubles relative to the exponents of the values, which
 limits $P$ to 896 bits; it returns 0 beyond, and for more than
 `ACB_HYPGEOM_PFQ_SUM_DFLOAT_MAX` parameters of either kind, nonfinite
-input or $n > 2^{40}$. A shift $a_i + k$ which cancels is formed
+input or $n > 10^{12}$. A shift $a_i + k$ which cancels is formed
 exactly and rounded once. Per term it is 2 to 3 times faster than the
 ball arithmetic up to 256 bits (1.5 to 2.5 times for complex numbers)
 and 1.1 to 2 times from 300 to 600 bits.
@@ -1930,7 +1930,7 @@ separately, by $\sum_{k<n} |T(k)| \rho_k e^{\rho_k}$ where $\rho_k$
 bounds the relative perturbation of the factors of $T(k)$, evaluated in
 double arithmetic. Returns 0, leaving the output undefined, for more than
 `ACB_HYPGEOM_PFQ_SUM_BGS_MAX` parameters of either kind, too few terms
-($n < 16$ or about $4 \max(p, q)$), $n > 2^{40}$,
+($n < 16$ or about $4 \max(p, q)$), $n > 10^{12}$,
 nonfinite input, a parameter $a_i$ which is an integer in $(-n, 0]$
 (the other algorithms stop exactly), a $b_i + k$ ($0 \le k < n$) whose
 ball contains zero, and input whose radii are not small (relative
