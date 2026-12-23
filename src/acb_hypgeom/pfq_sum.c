@@ -51,10 +51,20 @@ _pfq_sum_wraps(acb_srcptr a, slong p, acb_srcptr b, slong q, slong n, slong prec
     return 0.5 * loss * 1.4426950408889634 > 0.1 * prec + 30.0;
 }
 
+/* The forward recurrence in double-double arithmetic with a priori
+   error bounds (pfq_sum_dfloat.c): about 106 bits, as accurate as the
+   ball arithmetic up to 96 bits; 4 to 6 times faster per term, with a
+   fixed cost of the conversions (0.5 us, 1.5 us for complex numbers)
+   which some 5 terms recover. */
+#define PFQ_SUM_DFLOAT(n, prec) ((n) >= 6 && (prec) <= 96)
+
 void
 acb_hypgeom_pfq_sum(acb_t s, acb_t t, acb_srcptr a, slong p,
     acb_srcptr b, slong q, const acb_t z, slong n, slong prec)
 {
+    if (PFQ_SUM_DFLOAT(n, prec) && acb_hypgeom_pfq_sum_dfloat(s, t, a, p, b, q, z, n, prec))
+        return;
+
     if (n > 4 && prec >= 128
         && _acb_vec_bits(a, p) * p + _acb_vec_bits(b, q) * q + 10 < prec / 2)
     {
@@ -89,6 +99,9 @@ void
 acb_hypgeom_pfq_sum_invz(acb_t s, acb_t t, acb_srcptr a, slong p,
     acb_srcptr b, slong q, const acb_t z, const acb_t zinv, slong n, slong prec)
 {
+    if (PFQ_SUM_DFLOAT(n, prec) && acb_hypgeom_pfq_sum_dfloat(s, t, a, p, b, q, z, n, prec))
+        return;
+
     if (n > 4 && prec >= 128
         && _acb_vec_bits(a, p) * p + _acb_vec_bits(b, q) * q + 10 < prec / 2)
     {

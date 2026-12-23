@@ -1840,7 +1840,9 @@ The outputs must not alias the inputs. No truncation error is added.
 - `acb_hypgeom_pfq_sum_fme` uses baby-step giant-step summation with
   fast multipoint evaluation of the matrix polynomials, for $p, q \le
   3$ (otherwise it falls back to the forward recurrence).
-- `acb_hypgeom_pfq_sum` uses rectangular splitting if $n > 4$, $\mathit{prec}
+- `acb_hypgeom_pfq_sum` uses `acb_hypgeom_pfq_sum_dfloat` (below) if
+  $n \ge 6$ and $\mathit{prec} \le 96$, where it applies; otherwise
+  rectangular splitting if $n > 4$, $\mathit{prec}
   \ge 128$ and the parameters have few bits (and binary splitting if
   in addition $\mathit{prec} \ge 256$ and $z$ has fewer than
   $\mathit{prec}/100$ bits, or if the parameters are complex and large
@@ -1848,6 +1850,36 @@ The outputs must not alias the inputs. No truncation error is added.
   from 1500 bits when $n \ge 30 + 100000/(\mathit{prec} - 1000)$, and
   otherwise binary splitting for $n > 8$ and the forward recurrence
   for $n \le 8$.
+:::
+:::
+
+::: function
+int acb_hypgeom_pfq_sum_dfloat(acb_t s, acb_t t, acb_srcptr a, slong p, acb_srcptr b, slong q, const acb_t z, slong n, slong prec)
+
+The same as `acb_hypgeom_pfq_sum_forward`, in double-double arithmetic
+(the plain `d2` format of [dfloat](../dfloat/index.md)) with a priori
+error bounds: some 106 bits of working precision independently of
+*prec*, which only sets the precision of the two final divisions.
+Returns 1 on success, and 0 without setting the outputs if the
+method does not apply: more than `ACB_HYPGEOM_PFQ_SUM_DFLOAT_MAX`
+(8) parameters of either kind, a parameter or *z* with a midpoint
+of more than $2^{50}$ (respectively $2^{300}$), $n > 2^{30}$, factors
+$z \prod (a_i + k)$ or $\prod (b_i + k)$ outside $[2^{-400}, 2^{400}]$,
+or no hardware support for the double-double arithmetic.
+
+::: details
+The term and the partial sum are kept over a common denominator,
+$T(k) = N_k / D_k$ and $S(k) = U_k / D_k$, updated by products and
+sums only; *N* and *U* on the one hand and *D* on the other are
+rescaled by powers of two. Every value carries a single error bound
+(a disk for complex numbers, which avoids the growth of complex boxes
+under repeated multiplication), which accounts for the input radii and
+the rounding errors of the double-double products and sums; the shifts
+$a_i + k$, $b_i + k$ are computed with their exact errors, so that a
+series which terminates stops as in `acb_hypgeom_pfq_sum_forward`. Per
+term this is 4 to 6 times faster than the ball arithmetic at 64 bits,
+with a fixed cost of about 0.5 us (1.5 us for complex numbers) for the
+conversions.
 :::
 :::
 
