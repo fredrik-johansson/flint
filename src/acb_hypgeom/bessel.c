@@ -1307,6 +1307,9 @@ typedef struct
     double cancel_pos, cancel_neg;  /* for Y at noninteger order (see series_cancellation) */
     double areach;      /* bits which the asymptotic expansion can reach */
     double aloss;       /* bits lost by the asymptotic expansion */
+    double asumloss;    /* the part of aloss from terms beyond the sum
+                           (not the rounding of the phase of J and Y),
+                           which also inflates the radii of the input */
     double apen;        /* bits by which its error bound exceeds the first omitted term */
     double apeak;       /* size of its largest term, in bits */
     int real;
@@ -1876,6 +1879,7 @@ static void
 asymp_model(bessel_model * B, int kind)
 {
     asymp_model_sum(B, kind);
+    B->asumloss = B->aloss;
 
     if ((kind == KIND_J || kind == KIND_Y) && fabs(B->zr) > 2.0 && fabs(B->zr) < 1e300)
         B->aloss += log2(fabs(B->zr));
@@ -2017,8 +2021,10 @@ asymp_cost(int kind, const bessel_model * B, slong wp)
            the sums in double-double arithmetic, acb_hypgeom_pfq_sum_dfloat:
            measured with |nu| = 10 to 1000,
            |z| = 10 |nu|, 0.085 us per term for K, 0.23 for I and 0.33
-           for J and Y, which take two complex sums and the phase) */
-        if ((double) wp + ((kind == KIND_K) ? 0.0 : (B->aloss > 0.0) ? B->aloss : 0.72 * t) <= 96.0)
+           for J and Y, which take two complex sums and the phase; for K
+           at the precision of the direct call, asymp_prec) */
+        if (((kind == KIND_K) ? (double) asymp_prec(B, wp)
+                : (double) wp + ((B->aloss > 0.0) ? B->aloss : 0.72 * t)) <= 96.0)
             return (kind == KIND_K) ? 1.0 + 0.085 * (0.4 * (double) wp + 1.4 * t)
                  : (kind == KIND_I) ? 2.0 + 0.23 * (0.4 * (double) wp + 1.4 * t)
                  : 3.0 + 0.33 * (0.4 * (double) wp + 1.4 * t);
@@ -2568,7 +2574,7 @@ bessel_slack(acb_t res, int kind, int scaled, const acb_t nu, const acb_t z, slo
        evaluations of the midpoint route; Y_{10^4 + 1/3}(10^5) at 3333
        bits, 45 ms that way and 9 ms by the integration) */
     if (asymp_first && inexact && !acb_is_exact(nu) && B.hp
-        && B.aloss >= 16.0 + 0.1 * (double) goal)
+        && B.asumloss >= 16.0 + 0.1 * (double) goal)
         c_first *= (acb_is_exact(z) ? 2.0 : 4.0) * (real_case ? 1.0 : 3.0);
 
     int_first = int_ok && (c_int < c_first);
@@ -2708,8 +2714,8 @@ bessel_slack(acb_t res, int kind, int scaled, const acb_t nu, const acb_t z, slo
                1000, 82 bits, which costs about ten at 1000 bits and is
                allowed). */
             conv = asymp_converges(&B, goal);
-            direct = conv && (kind == KIND_K || (B.hp && asymp_first && !(inexact && B.aloss >= 16.0 + 0.1 * (double) goal))
-                    || (inexact && zn > 1.9 * num + 2.0 && B.aloss < 16.0 + 0.1 * (double) goal))
+            direct = conv && (kind == KIND_K || (B.hp && asymp_first && !(inexact && B.asumloss >= 16.0 + 0.1 * (double) goal))
+                    || (inexact && zn > 1.9 * num + 2.0 && B.asumloss < 16.0 + 0.1 * (double) goal))
                 && !(kind == KIND_Y && !arb_is_positive(acb_realref(z)));
 
             /* With exact input, when the series is the choice: the
@@ -2736,7 +2742,7 @@ bessel_slack(acb_t res, int kind, int scaled, const acb_t nu, const acb_t z, slo
                orders, with a bound for the derivative which is of the
                right size where the function oscillates) */
             if (easy || !(inexact && cancel >= (acb_is_exact(nu) ? 4.0 : 16.0)
-                    && !(asymp_converges(&B, goal) && zn > 1.9 * num + 2.0 && B.aloss < 16.0 + 0.1 * (double) goal)
+                    && !(asymp_converges(&B, goal) && zn > 1.9 * num + 2.0 && B.asumloss < 16.0 + 0.1 * (double) goal)
                     && !(kind == KIND_J && zn >= 8.0 && zn > num && acb_is_int(nu))))
             {
                 if (easy)

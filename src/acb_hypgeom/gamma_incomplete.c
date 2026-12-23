@@ -1039,6 +1039,11 @@ series_cancellation(int upper, int by_lower, double sre, double sn, double zn, d
     return c;
 }
 
+/* a lower bound for the cost 1.5 c + 50 of the saddle-point series as
+   estimated by _sd_series_cost_start (c >= 2 sds_cost0 + 100, sds_cost0
+   >= 40) */
+#define SD_START_COST_MIN 320.0
+
 static void gamma_incomplete_core_u(acb_t res, const acb_t s, const acb_t z,
     int upper, slong prec, slong uprec);
 
@@ -1198,32 +1203,6 @@ gamma_incomplete_core_u(acb_t res, const acb_t s, const acb_t z, int upper,
         && zn > 1e-270 && !acb_contains_zero(z);
     c_int = integration_cost(num, zn, acb_is_real(s) && acb_is_real(z), upper, (acc_in < prec - 30) ? acc_in + 30 : prec);
 
-    /* the saddle-point series of the integration (sd_series.c: exact s,
-       with Log z close to the saddle Log s, the transition region z ~ s
-       for large s), which costs much less than the quadrature there; with
-       the complete piece through the saddle when the contour passes it */
-    if (int_ok && acb_is_exact(s) && prec >= 128 && num > 0.0 && zn > 0.0)
-    {
-        double sr = arf_get_d(arb_midref(acb_realref(s)), ARF_RND_NEAR);
-        double si = arf_get_d(arb_midref(acb_imagref(s)), ARF_RND_NEAR);
-        double zr = arf_get_d(arb_midref(acb_realref(z)), ARF_RND_NEAR);
-        double zi = arf_get_d(arb_midref(acb_imagref(z)), ARF_RND_NEAR);
-        double ur, ui, ch, sh, cs, ss, as0, c;
-
-        /* |s_0| = |tanh(u / 2)|, u = log(z / s) (principal) */
-        ur = log(zn / num);
-        ui = atan2(zi, zr) - atan2(si, sr);
-        ui = remainder(ui, 2.0 * 3.141592653589793);
-        /* |tanh(x + iy)|^2 = (cosh 2x - cos 2y) / (cosh 2x + cos 2y) */
-        ch = cosh(ur);
-        sh = cos(ui);
-        cs = ch - sh;
-        ss = ch + sh;
-        as0 = (ss > 0.0) ? sqrt(cs / ss) : 1.0;
-        c = _sd_series_cost_start(num, as0, (acc_in < prec - 30) ? acc_in + 30 : prec);
-        if (c < INFINITY)
-            c_int = fmin(c_int, 1.5 * c + 50.0);
-    }
     intpar = acb_is_exact(s) && acb_is_int(s);
     /* (and the form of the series, see series_cost) */
     if ((!upper || upper_by_lower_series(s))
@@ -1330,6 +1309,36 @@ gamma_incomplete_core_u(acb_t res, const acb_t s, const acb_t z, int upper,
             c_first = ca;
             asymp_first = 1;
         }
+    }
+    /* the saddle-point series of the integration (sd_series.c: exact s,
+       with Log z close to the saddle Log s, the transition region z ~ s
+       for large s), which costs much less than the quadrature there; with
+       the complete piece through the saddle when the contour passes it.
+       Its estimate takes some 25 us; it is skipped where the other
+       methods cost less than the least it can cost (1.5 (2 * 40 + 100) +
+       50 with sds_cost0 >= 40) */
+    if (int_ok && acb_is_exact(s) && prec >= 128 && num > 0.0 && zn > 0.0
+        && fmin(c_int, c_first) > SD_START_COST_MIN)
+    {
+        double sr = arf_get_d(arb_midref(acb_realref(s)), ARF_RND_NEAR);
+        double si = arf_get_d(arb_midref(acb_imagref(s)), ARF_RND_NEAR);
+        double zr = arf_get_d(arb_midref(acb_realref(z)), ARF_RND_NEAR);
+        double zi = arf_get_d(arb_midref(acb_imagref(z)), ARF_RND_NEAR);
+        double ur, ui, ch, sh, cs, ss, as0, c;
+
+        /* |s_0| = |tanh(u / 2)|, u = log(z / s) (principal) */
+        ur = log(zn / num);
+        ui = atan2(zi, zr) - atan2(si, sr);
+        ui = remainder(ui, 2.0 * 3.141592653589793);
+        /* |tanh(x + iy)|^2 = (cosh 2x - cos 2y) / (cosh 2x + cos 2y) */
+        ch = cosh(ur);
+        sh = cos(ui);
+        cs = ch - sh;
+        ss = ch + sh;
+        as0 = (ss > 0.0) ? sqrt(cs / ss) : 1.0;
+        c = _sd_series_cost_start(num, as0, (acc_in < prec - 30) ? acc_in + 30 : prec);
+        if (c < INFINITY)
+            c_int = fmin(c_int, 1.5 * c + 50.0);
     }
     int_first = int_ok && (c_int < c_first);
     /* (elementary closed forms) */
