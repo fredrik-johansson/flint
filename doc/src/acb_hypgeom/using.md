@@ -85,9 +85,9 @@ int main(void)
 ```output
 J0(10)        = [-0.245935764451348335 +/- 2.11e-19]
 J0(10^6)      = [0.000331043013739873741 +/- 4.49e-23]
-J0(10+-1e-6)  = [-0.2459358 +/- 7.94e-8]
+J0(10+-1e-6)  = [-0.245936 +/- 3.05e-7]
 1F1(1/2,-1,2) = nan
-M(1/2,-1,2)   = [8.41930946082163841 +/- 9.04e-18]
+M(1/2,-1,2)   = [8.41930946082163841 +/- 3.01e-18]
 Ai(-5)        = [0.350761009024114320 +/- 2.62e-19]
 [t^0] erf(1+t) = [0.842700792949714869 +/- 3.69e-19]
 [t^1] erf(1+t) = [0.415107497420594703 +/- 4.44e-19]
@@ -115,11 +115,12 @@ functions is dominated by the last evaluation.
 ## Inexact input {#inexact}
 
 If the input is a ball of positive radius, the output contains the
-image of the whole ball. Most functions evaluate at the midpoint and
-add a bound for the propagated error, obtained from a bound for the
-derivative on the ball, as in the third line above (the bound for
-$|J_0'|$ used there is crude, so the radius is larger than $|J_1(10)|
-\cdot 10^{-6}$). The functions also reduce their working precision to
+image of the whole ball. The functions evaluate on the ball directly
+where that loses little, and otherwise at the midpoint with a bound for
+the propagated error, obtained from a bound for the derivative on the
+ball; a result whose radius is within a few bits of the image of the
+ball is accepted, as in the third line above (whose radius is some
+seven times $|J_1(10)| \cdot 10^{-6}$). The functions also reduce their working precision to
 what the input accuracy justifies, so a wide input is cheap. A very
 wide input gives a correct but possibly very pessimistic enclosure; to
 evaluate a function on a large interval, subdivide it.
