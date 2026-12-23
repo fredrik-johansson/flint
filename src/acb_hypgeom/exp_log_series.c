@@ -335,6 +335,58 @@ els_sum(acb_t A, mag_t err, acb_srcptr p, slong np, acb_srcptr w, slong nw,
     acb_clear(v); acb_clear(mom);
 }
 
+/* log2 max_(j >= 1) m_(2j) (2j - 1)!! Lam^(-j), for the solution m of
+   the recurrence with the absolute values of the coefficients in the
+   variable v = delta / (e R): (k + 1) m_(k+1) = sum_i |a_i| m_(k-i)
+   + sum_(i >= 1) |b_i| (k + 1 - i) m_(k+1-i), m_0 = 1, with
+   |a_i| = |P_i| R^(i+1) / |W_0|, |b_i| = |W_i| R^i / |W_0|.  The rounding
+   errors of the sum propagate like m (the error majorant of els_sum),
+   so that this, not the Cauchy bound M, sets the working precision. */
+static double
+els_majorant_log2(acb_srcptr P, slong nP, acb_srcptr W, slong nW, double R, double Lam, slong K)
+{
+    double a[ELS_MAXT + 2], b[ELS_MAXT + 2], w0, *m, best = -HUGE_VAL, sc = 0.0, lmom = 0.0;
+    slong k, i;
+
+    w0 = cd_abs(els_get(W + 0));
+    if (!(w0 > 0.0))
+        return HUGE_VAL;
+    for (i = 0; i < nP; i++)
+        a[i] = cd_abs(els_get(P + i)) * pow(R, i + 1) / w0;
+    for (i = 1; i < nW; i++)
+        b[i] = cd_abs(els_get(W + i)) * pow(R, i) / w0;
+
+    m = flint_malloc(sizeof(double) * K);
+    m[0] = 1.0;
+    for (k = 0; k + 1 < K; k++)
+    {
+        double v = 0.0;
+        for (i = 0; i < nP && i <= k; i++)
+            v += a[i] * m[k - i];
+        for (i = 1; i < nW && i <= k + 1; i++)
+            v += b[i] * (k + 1 - i) * m[k + 1 - i];
+        m[k + 1] = v / (k + 1);
+        if (!(m[k + 1] < 1e200))
+        {
+            if (!(m[k + 1] < HUGE_VAL))
+            {
+                flint_free(m);
+                return HUGE_VAL;
+            }
+            for (i = 0; i <= k + 1; i++)
+                m[i] *= 1e-200;
+            sc += 200.0 * 3.321928094887362;
+        }
+        if ((k + 1) % 2 == 0)
+        {
+            lmom += log2((double) k) - log2(Lam);
+            best = fmax(best, log2(m[k + 1]) + sc + lmom);
+        }
+    }
+    flint_free(m);
+    return best;
+}
+
 /* res = x rounded to a multiple of 2^ex (exact) */
 static void
 els_round_abs(arf_t res, const arf_t x, slong ex)
@@ -708,6 +760,18 @@ _acb_hypgeom_exp_log_series_segment(acb_t res, acb_t Wm, acb_t Wp, const acb_t l
     {
         mag_t eE;
         mag_init(eE);
+
+        /* the working precision: the target, the rounding errors of K
+           steps carried to K terms, and the size of the terms of the
+           majorant (planned guard bits) */
+        {
+            double lmaj = els_majorant_log2(Pt, nt + 2, Wt, nt + 1, R, Lam, K);
+            if (lmaj < HUGE_VAL)
+            {
+                slong wq = (slong) (-target / ELS_LN2 + 2.0 * log2((double) K) + fmax(lmaj, 0.0)) + 15;
+                wp = FLINT_MIN(wp, FLINT_MAX(wq, 30));
+            }
+        }
 
         els_sum(A, err, ph, nt + 2, wh, nt, x, K, wp);
         acb_add_error_mag(A, err);
