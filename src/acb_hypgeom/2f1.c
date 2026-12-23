@@ -944,18 +944,52 @@ f_integral_domain(const acb_t a, const acb_t b, const acb_t c, const acb_t z,
     return res;
 }
 
-/* (the cost of the integrals, in microseconds) */
+/* (the cost of the integrals, in microseconds; in the domain of the
+   Euler integral of t^(b-1) (1 - t)^(c-b-1) (1 - z t)^(-a), with the
+   saddle-point series where that applies, exp_log_series.c) */
 static double
-f_integral_cost(int domain, slong prec, int real)
+f_euler_cost(const acb_t a, const acb_t b, const acb_t c, const acb_t z, slong prec, int real)
+{
+    acb_struct mu[3], bev[3];
+    acb_t lam;
+    double al[6] = { 0.0, 0.0, 1.0, 0.0, 1.0, 0.0 }, be[6] = { 1.0, 0.0, -1.0, 0.0, 0.0, 0.0 }, cst;
+    int j;
+
+    for (j = 0; j < 3; j++)
+    {
+        acb_init(mu + j);
+        acb_init(bev + j);
+        acb_indeterminate(bev + j);
+    }
+    acb_init(lam);
+    acb_sub_ui(mu + 0, b, 1, 53);
+    acb_sub(mu + 1, c, b, 53);
+    acb_sub_ui(mu + 1, mu + 1, 1, 53);
+    acb_neg(mu + 2, a);
+    acb_neg(bev + 2, z);
+    cst = _acb_hypgeom_exp_log_series_cost_d(lam, mu, al, be, bev, 3, prec, real);
+    for (j = 0; j < 3; j++)
+    {
+        acb_clear(mu + j);
+        acb_clear(bev + j);
+    }
+    acb_clear(lam);
+    return cst;
+}
+
+static double
+f_integral_cost(int domain, slong prec, int real, const acb_t a, const acb_t b,
+    const acb_t c, const acb_t z)
 {
     if (domain == 1)
-        return 1.3 * _acb_hypgeom_est_integration_cost(prec, real);
+        return 1.3 * f_euler_cost(a, b, c, z, prec, real);
     if (domain == 2 || domain == 3)
         return (real ? 1.3 : 2.6) * _acb_hypgeom_est_integration_cost(prec, 0);
     if (domain == 4)
         return 1.3 * _acb_hypgeom_est_integration_cost(prec, 0);
     return 1e300;
 }
+
 
 /* The number of terms of the shortest of the series that terminate (a,
    b, c - a or c - b a nonpositive integer), or 0. */
@@ -1667,7 +1701,7 @@ acb_hypgeom_2f1(acb_t res, const acb_t a, const acb_t b,
                        costs less than a few attempts with more
                        precision; the polynomial with more precision;
                        the integral if that has failed. */
-                    double cint = f_integral_cost(int_ok, iprec, real);
+                    double cint = f_integral_cost(int_ok, iprec, real, a, b, c, z);
                     int tried = 0;
 
                     if (bestacc < goal / 2
@@ -1720,7 +1754,7 @@ acb_hypgeom_2f1(acb_t res, const acb_t a, const acb_t b,
                             }
                         }
 
-                        if (bestacc < goal / 2 && f_integral_cost(int_ok, iprec, real) < 4.0 * cpoly)
+                        if (bestacc < goal / 2 && f_integral_cost(int_ok, iprec, real, a, b, c, z) < 4.0 * cpoly)
                         {
                             f_integrate(best, &bestacc, a, b, c, z, flags, iprec,
                                 FLINT_MIN(accept, goal - 20));
@@ -1968,7 +2002,7 @@ inexact_input:
         if (cmain >= 1e300)
             cmain = 9.0 * wp * 1.6 * _acb_hypgeom_est_series_term_cost(wp, M.pbits, real);
 
-        cint = f_integral_cost(int_ok, wp, real);
+        cint = f_integral_cost(int_ok, wp, real, a, b, c, z);
 
         /* (the reference for the cost of an integral below) */
         cref = cmain;
@@ -2110,7 +2144,7 @@ methods:
             && (exact || spare >= (accept - std_acc) + 30.0))
             cost[F_RETRY] = 0.0;
 
-        cost[F_INTEGRAL] = tried_int ? 1e300 : f_integral_cost(int_ok, FLINT_MIN(prec, goal + 30), real);
+        cost[F_INTEGRAL] = tried_int ? 1e300 : f_integral_cost(int_ok, FLINT_MIN(prec, goal + 30), real, a, b, c, z);
 
         /* (for inexact input that is as accurate as the precision:
            no integral at many times the cost of the series, whose

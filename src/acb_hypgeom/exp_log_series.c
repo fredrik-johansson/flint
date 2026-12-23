@@ -70,6 +70,7 @@
 */
 
 #include <math.h>
+#include <string.h>
 #include "acb.h"
 #include "acb_hypgeom.h"
 #include "acb_hypgeom/impl.h"
@@ -846,4 +847,165 @@ _acb_hypgeom_exp_log_series(acb_t res, const acb_t lambda, acb_srcptr mu,
 
     acb_clear(S); acb_clear(Wm); acb_clear(Wp); acb_clear(dir); acb_clear(t);
     return ok;
+}
+
+/* An estimate of the cost (microseconds, as _acb_hypgeom_est_integration_cost)
+   of the integral of exp(lambda t + sum_j mu_j Log(al_j + be_j t)) with
+   the series at the saddle points: for each root of phi' (a polynomial
+   equation of degree at most m), Lam = 2 |phi''| R^2 / 2 with R the
+   distance to the nearest singular point; the series where Lam is large
+   (the number of terms and the working precision as measured: K =
+   6 prec log 2 / log(Lam / prec), about 1.45 prec), the quadrature (half
+   of its estimate per saddle) elsewhere, and a tenth of the quadrature
+   for the rest of the path.  At most the estimate of the quadrature. */
+double
+_acb_hypgeom_exp_log_series_cost(const acb_t lambda, acb_srcptr mu, acb_srcptr al,
+    acb_srcptr be, int m, slong prec, int real)
+{
+    cd lam, u[ELS_MAXT], a[ELS_MAXT], b[ELS_MAXT], N[ELS_MAXT + 1], F[ELS_MAXT + 1], roots[ELS_MAXT];
+    double quad = _acb_hypgeom_est_integration_cost((double) prec, real), total, K, L;
+    int j, i, k, deg, nr = 0, nt = 0;
+
+    if (_acb_hypgeom_exp_log_series_mode < 0 || m > ELS_MAXT
+        || (_acb_hypgeom_exp_log_series_mode == 0 && prec < 384))
+        return quad;
+
+    lam = els_get(lambda);
+    for (j = 0; j < m; j++)
+    {
+        if (acb_is_zero(mu + j) || acb_is_zero(be + j))
+            continue;
+        u[nt] = els_get(mu + j);
+        a[nt] = els_get(al + j);
+        b[nt] = els_get(be + j);
+        if (!(cd_abs(u[nt]) < 1e300) || !(cd_abs(a[nt]) < 1e300) || !(cd_abs(b[nt]) < 1e300))
+            return quad;
+        nt++;
+    }
+    if (nt == 0 || !(cd_abs(lam) < 1e300))
+        return quad;
+
+    /* N(t) = lambda prod_j w_j + sum_j mu_j be_j prod_(i != j) w_i */
+    for (k = 0; k <= nt; k++)
+        N[k] = cd_make(0.0, 0.0);
+    for (j = -1; j < nt; j++)
+    {
+        cd c = (j < 0) ? lam : cd_mul(u[j], b[j]);
+        int dg = 0;
+
+        F[0] = cd_make(1.0, 0.0);
+        for (i = 0; i < nt; i++)
+        {
+            if (i == j)
+                continue;
+            F[dg + 1] = cd_make(0.0, 0.0);
+            for (k = dg + 1; k >= 1; k--)
+                F[k] = cd_add(cd_mul(F[k], a[i]), cd_mul(F[k - 1], b[i]));
+            F[0] = cd_mul(F[0], a[i]);
+            dg++;
+        }
+        for (k = 0; k <= dg; k++)
+            N[k] = cd_add(N[k], cd_mul(c, F[k]));
+    }
+
+    for (deg = nt; deg > 0 && cd_abs(N[deg]) <= 1e-14 * (cd_abs(N[0]) + cd_abs(N[1 < deg ? 1 : 0])); deg--) ;
+    if (deg == 0)
+        return quad;
+
+    /* the roots, by the Durand-Kerner iteration */
+    {
+        cd z[ELS_MAXT], lead = N[deg];
+        int it;
+
+        for (i = 0; i < deg; i++)
+            z[i] = cd_mul(cd_make(0.4, 0.9), cd_expi(2.0 * ELS_PI * i / deg));
+        for (it = 0; it < 200; it++)
+        {
+            double change = 0.0;
+            for (i = 0; i < deg; i++)
+            {
+                cd p = N[deg], q = cd_make(1.0, 0.0), w;
+                for (k = deg - 1; k >= 0; k--)
+                    p = cd_add(cd_mul(p, z[i]), N[k]);
+                q = lead;
+                for (k = 0; k < deg; k++)
+                    if (k != i)
+                        q = cd_mul(q, cd_sub(z[i], z[k]));
+                if (!(cd_abs(q) > 0.0))
+                    return quad;
+                w = els_div(p, q);
+                z[i] = cd_sub(z[i], w);
+                change = fmax(change, cd_abs(w) / (1.0 + cd_abs(z[i])));
+            }
+            if (change < 1e-14)
+                break;
+        }
+        for (i = 0; i < deg; i++)
+            roots[nr++] = z[i];
+    }
+
+    total = 0.1 * quad;
+    for (i = 0; i < nr; i++)
+    {
+        cd Q = cd_make(0.0, 0.0);
+        double R = HUGE_VAL;
+
+        for (j = 0; j < nt; j++)
+        {
+            cd w = cd_add(a[j], cd_mul(b[j], roots[i]));
+            if (!(cd_abs(w) > 0.0))
+                return quad;
+            Q = cd_sub(Q, cd_scale(els_div(cd_mul(u[j], cd_mul(b[j], b[j])), cd_mul(w, w)), 0.5));
+            R = fmin(R, cd_abs(w) / cd_abs(b[j]));
+        }
+
+        L = 2.0 * cd_abs(Q) * R * R;
+        if (L >= 4.0 * (prec + 12.0) && L < 1e100)
+        {
+            K = 6.0 * prec * ELS_LN2 / log(fmax(L / prec, 7.4));
+            total += _sd_series_sum_cost((slong) K, (slong) (1.45 * prec + 40.0), real) + 150.0;
+        }
+        else
+            total += 0.5 * quad;
+    }
+
+    return fmin(total, quad);
+}
+
+/* The same for a kernel given by m <= 3 terms with mu_j and the exact
+   numbers al_j, be_j as (re, im) pairs of doubles (be_j = NULL: from
+   bev), for the dispatchers. */
+double
+_acb_hypgeom_exp_log_series_cost_d(const acb_t lambda, acb_srcptr mu, const double * alri,
+    const double * beri, acb_srcptr bev, int m, slong prec, int real)
+{
+    acb_t al[ELS_MAXT], be[ELS_MAXT];
+    acb_struct alv[ELS_MAXT], bevv[ELS_MAXT];
+    double c;
+    int j;
+
+    memset(alv, 0, sizeof(alv));
+    memset(bevv, 0, sizeof(bevv));
+    if (m > ELS_MAXT || m <= 0)
+        return _acb_hypgeom_est_integration_cost((double) prec, real);
+
+    for (j = 0; j < m; j++)
+    {
+        acb_init(al[j]);
+        acb_init(be[j]);
+        acb_set_d_d(al[j], alri[2 * j], alri[2 * j + 1]);
+        if (beri != NULL && (bev == NULL || !acb_is_finite(bev + j)))
+            acb_set_d_d(be[j], beri[2 * j], beri[2 * j + 1]);
+        else
+            acb_set(be[j], bev + j);
+        alv[j] = *al[j];
+        bevv[j] = *be[j];
+    }
+    c = _acb_hypgeom_exp_log_series_cost(lambda, mu, alv, bevv, m, prec, real);
+    for (j = 0; j < m; j++)
+    {
+        acb_clear(al[j]);
+        acb_clear(be[j]);
+    }
+    return c;
 }

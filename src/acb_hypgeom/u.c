@@ -1297,6 +1297,28 @@ u_poly_refine(acb_t best, slong * bestacc, const acb_t a, const acb_t b, const a
     acb_clear(t);
 }
 
+
+/* the integral of t^(a-1) (1 + t)^(b-a-1) e^(-z t) over (0, inf): the
+   quadrature, or the saddle-point series where that applies
+   (exp_log_series.c) */
+static double
+u_euler_cost(const acb_t a, const acb_t b, const acb_t z, slong prec, int real)
+{
+    acb_struct mu[2];
+    acb_t lam;
+    static const double al[4] = { 0.0, 0.0, 1.0, 0.0 }, be[4] = { 1.0, 0.0, 1.0, 0.0 };
+    double c;
+
+    acb_init(mu + 0); acb_init(mu + 1); acb_init(lam);
+    acb_sub_ui(mu + 0, a, 1, 53);
+    acb_sub(mu + 1, b, a, 53);
+    acb_sub_ui(mu + 1, mu + 1, 1, 53);
+    acb_neg(lam, z);
+    c = _acb_hypgeom_exp_log_series_cost_d(lam, mu, al, be, NULL, 2, prec, real);
+    acb_clear(mu + 0); acb_clear(mu + 1); acb_clear(lam);
+    return c;
+}
+
 void
 acb_hypgeom_u(acb_t res, const acb_t a, const acb_t b, const acb_t z, slong prec)
 {
@@ -1623,7 +1645,7 @@ inexact_input:
                         * (intb ? limit_factor : 1.0) + 40.0 + 0.01 * pow(tw, 1.5));
 
         cint = (int_ok == 0) ? 1e300
-            : (int_ok == 1) ? _acb_hypgeom_est_integration_cost(wp, real)
+            : (int_ok == 1) ? u_euler_cost(a, b, z, wp, real)
             : (real ? 1.0 : 2.0) * _acb_hypgeom_est_integration_cost(wp, 0);
 
         /* (the reference for the cost of an integral below) */
@@ -1779,7 +1801,7 @@ methods:
 
         cost[U_ASYMP] = (tried_asymp >= 3 || c_asymp > budget - spent) ? 1e300 : c_asymp;
         cost[U_INTEGRATION] = (tried_int || !int_ok) ? 1e300
-                    : (int_ok == 1) ? _acb_hypgeom_est_integration_cost(FLINT_MIN(prec, goal + 30), real)
+                    : (int_ok == 1) ? u_euler_cost(a, b, z, FLINT_MIN(prec, goal + 30), real)
                     : (real ? 1.0 : 2.0) * _acb_hypgeom_est_integration_cost(FLINT_MIN(prec, goal + 30), 0);
 
         /* (for inexact input that is as accurate as the precision:

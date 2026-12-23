@@ -267,6 +267,10 @@ int _acb_hypgeom_exp_log_series(acb_t res, const acb_t lambda, acb_srcptr mu,
 int _acb_hypgeom_exp_log_series_segment(acb_t res, acb_t Wm, acb_t Wp, const acb_t lambda,
     acb_srcptr mu, acb_srcptr bal, acb_srcptr be, const acb_t konst, const acb_t base, int m,
     const acb_t dir, double Vabs, const acb_t c, double logtol, slong prec);
+double _acb_hypgeom_exp_log_series_cost(const acb_t lambda, acb_srcptr mu, acb_srcptr al,
+    acb_srcptr be, int m, slong prec, int real);
+double _acb_hypgeom_exp_log_series_cost_d(const acb_t lambda, acb_srcptr mu, const double * alri,
+    const double * beri, acb_srcptr bev, int m, slong prec, int real);
 FLINT_DLL extern int _acb_hypgeom_exp_log_series_mode;
 FLINT_DLL extern slong _acb_hypgeom_exp_log_series_count;
 

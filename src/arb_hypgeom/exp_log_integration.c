@@ -1510,11 +1510,42 @@ el_quick_max(const arb_t lambda, arb_srcptr mu, arb_srcptr al, arb_srcptr be, in
     return best;
 }
 
-/* The integral over (0, 1) as the sum of the integrals over (0, 1/2)
-   of the kernel (lambda, mu, al, be) in t and of the kernel
+/* The point of [0, 1] where phi (the kernel in t) is largest, on a grid
+   (for the choice of the split below) */
+static double
+el_peak_loc(const arb_t lambda, arb_srcptr mu, arb_srcptr al, arb_srcptr be, int m)
+{
+    double lam = arf_get_d(arb_midref(lambda), ARF_RND_NEAR), best = -HUGE_VAL, tb = 0.5;
+    int k, j;
+
+    for (k = 1; k < 256; k++)
+    {
+        double t = k / 256.0, phi = lam * t;
+        for (j = 0; j < m; j++)
+        {
+            double w = arf_get_d(arb_midref(al + j), ARF_RND_NEAR)
+                + arf_get_d(arb_midref(be + j), ARF_RND_NEAR) * t;
+            double u = arf_get_d(arb_midref(mu + j), ARF_RND_NEAR);
+            if (u != 0.0)
+                phi += u * log(fabs(w) + 1e-300);
+        }
+        if (phi > best)
+        {
+            best = phi;
+            tb = t;
+        }
+    }
+    return tb;
+}
+
+/* The integral over (0, 1) as the sum of the integrals over (0, s) of
+   the kernel (lambda, mu, al, be) in t and over (0, 1 - s) of the kernel
    (lambda2, mu2, al2, be2) in 1 - t, the latter times exp(shift); the
-   term 0 of each vanishes at 0.  The half with the larger integrand
-   is computed first, and sets the tolerance of the other. */
+   term 0 of each vanishes at 0.  The part with the larger integrand is
+   computed first, and sets the tolerance of the other.  The split is
+   s = 1/2, or 1/4 or 3/4 if the integrand peaks within 0.2 of 1/2, so
+   that the peak is well inside one part (where the saddle-point series
+   can take the segment around it). */
 static int
 el_two_halves(arb_t res, const arb_t lambda, arb_srcptr mu, arb_srcptr al, arb_srcptr be,
     const arb_t lambda2, arb_srcptr mu2, arb_srcptr al2, arb_srcptr be2, const arb_t shift,
@@ -1522,25 +1553,30 @@ el_two_halves(arb_t res, const arb_t lambda, arb_srcptr mu, arb_srcptr al, arb_s
 {
     arb_t r1, r2, e;
     double sh = arb_is_zero(shift) ? 0.0 : arf_get_d(arb_midref(shift), ARF_RND_NEAR);
+    double split = 0.5, tp;
     int ok, first2;
 
     arb_init(r1);
     arb_init(r2);
     arb_init(e);
 
-    first2 = el_quick_max(lambda2, mu2, al2, be2, m, 0.5) + sh
-        > el_quick_max(lambda, mu, al, be, m, 0.5);
+    tp = el_peak_loc(lambda, mu, al, be, m);
+    if (fabs(tp - 0.5) < 0.2)
+        split = (tp < 0.5) ? 0.75 : 0.25;
+
+    first2 = el_quick_max(lambda2, mu2, al2, be2, m, 1.0 - split) + sh
+        > el_quick_max(lambda, mu, al, be, m, split);
 
     if (!first2)
     {
-        ok = _arb_hypgeom_integrate_exp_log(r1, lambda, mu, al, be, m, 0, 0.5, -INFINITY, prec)
-            && _arb_hypgeom_integrate_exp_log(r2, lambda2, mu2, al2, be2, m, 0, 0.5,
+        ok = _arb_hypgeom_integrate_exp_log(r1, lambda, mu, al, be, m, 0, split, -INFINITY, prec)
+            && _arb_hypgeom_integrate_exp_log(r2, lambda2, mu2, al2, be2, m, 0, 1.0 - split,
                 el_log_abs(r1) - sh, prec);
     }
     else
     {
-        ok = _arb_hypgeom_integrate_exp_log(r2, lambda2, mu2, al2, be2, m, 0, 0.5, -INFINITY, prec)
-            && _arb_hypgeom_integrate_exp_log(r1, lambda, mu, al, be, m, 0, 0.5,
+        ok = _arb_hypgeom_integrate_exp_log(r2, lambda2, mu2, al2, be2, m, 0, 1.0 - split, -INFINITY, prec)
+            && _arb_hypgeom_integrate_exp_log(r1, lambda, mu, al, be, m, 0, split,
                 el_log_abs(r2) + sh, prec);
     }
 

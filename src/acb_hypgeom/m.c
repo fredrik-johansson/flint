@@ -344,6 +344,44 @@ typedef _acb_hypgeom_cd m_cd;
 #define m_series_term_cost _acb_hypgeom_est_series_term_cost
 #define m_integration_cost _acb_hypgeom_est_integration_cost
 
+/* the Euler integral of t^(a-1) (1 - t)^(b-a-1) e^(z t): the quadrature,
+   or the saddle-point series where that applies (exp_log_series.c) */
+static double
+m_euler_cost(const acb_t a, const acb_t b, const acb_t z, slong prec, int real)
+{
+    acb_t mu[2], al[2], be[2];
+    acb_struct muv[2], alv[2], bev[2];
+    double c;
+    int j;
+
+    for (j = 0; j < 2; j++)
+    {
+        acb_init(mu[j]);
+        acb_init(al[j]);
+        acb_init(be[j]);
+    }
+    acb_sub_ui(mu[0], a, 1, 53);
+    acb_sub(mu[1], b, a, 53);
+    acb_sub_ui(mu[1], mu[1], 1, 53);
+    acb_one(be[0]);
+    acb_one(al[1]);
+    acb_set_si(be[1], -1);
+    for (j = 0; j < 2; j++)
+    {
+        muv[j] = *mu[j];
+        alv[j] = *al[j];
+        bev[j] = *be[j];
+    }
+    c = _acb_hypgeom_exp_log_series_cost(z, muv, alv, bev, 2, prec, real);
+    for (j = 0; j < 2; j++)
+    {
+        acb_clear(mu[j]);
+        acb_clear(al[j]);
+        acb_clear(be[j]);
+    }
+    return c;
+}
+
 /* ------------------------------------------------------------------------- */
 /* Inexact input                                                               */
 /* ------------------------------------------------------------------------- */
@@ -1126,7 +1164,7 @@ inexact_input:
         }
 
         cint = (int_ok == 0) ? 1e300
-            : (int_ok == 1) ? m_integration_cost(wp, real)
+            : (int_ok == 1) ? m_euler_cost(a, b, z, wp, real)
             : (real ? 1.0 : 2.0) * m_integration_cost(wp, 0);
 
         /* (the reference for the cost of an integral below) */
@@ -1303,7 +1341,7 @@ methods:
 
         cost[M_ASYMP] = (tried_asymp >= 2 || c_asymp > budget - spent) ? 1e300 : c_asymp;
         cost[M_INTEGRATION] = (tried_int || !int_ok) ? 1e300
-                    : (int_ok == 1) ? m_integration_cost(FLINT_MIN(prec, goal + 30), real)
+                    : (int_ok == 1) ? m_euler_cost(a, b, z, FLINT_MIN(prec, goal + 30), real)
                     : (real ? 1.0 : 2.0) * m_integration_cost(FLINT_MIN(prec, goal + 30), 0);
 
         /* (for inexact input that is as accurate as the precision:
