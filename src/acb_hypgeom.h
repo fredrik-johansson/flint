@@ -72,6 +72,9 @@ void acb_hypgeom_pfq_sum_fme(acb_t s, acb_t t, acb_srcptr a, slong p, acb_srcptr
 int acb_hypgeom_pfq_sum_dfloat(acb_t s, acb_t t, acb_srcptr a, slong p, acb_srcptr b, slong q,
     const acb_t z, slong n, slong prec);
 
+int acb_hypgeom_pfq_sum_nfloat(acb_t s, acb_t t, acb_srcptr a, slong p, acb_srcptr b, slong q,
+    const acb_t z, slong n, slong prec);
+
 void acb_hypgeom_pfq_sum(acb_t s, acb_t t, acb_srcptr a, slong p, acb_srcptr b, slong q,
     const acb_t z, slong n, slong prec);
 

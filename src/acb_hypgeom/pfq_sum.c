@@ -58,11 +58,30 @@ _pfq_sum_wraps(acb_srcptr a, slong p, acb_srcptr b, slong q, slong n, slong prec
    which some 5 terms recover. */
 #define PFQ_SUM_DFLOAT(n, prec) ((n) >= 6 && (prec) <= 96)
 
+/* The same in nfloat arithmetic (pfq_sum_nfloat.c), 2 to 3 times faster
+   per term than the ball arithmetic up to 256 bits (1.5 to 2.5 for
+   complex numbers), less beyond: up to 192 bits, and up to 640 bits with
+   full-precision parameters (against binary splitting: 0.2 to 0.5 of
+   its time at 333 and 448 bits, 0.4 to 0.9 at 512 and 576); with short
+   parameters, rectangular splitting is faster from 256 bits. */
+#define PFQ_SUM_NFLOAT(n, prec, shortpar) ((n) >= 6 && (prec) > 96 \
+    && ((prec) <= 192 || ((prec) <= 640 && !(shortpar))))
+
+static int
+_pfq_short_params(acb_srcptr a, slong p, acb_srcptr b, slong q, slong prec)
+{
+    return _acb_vec_bits(a, p) * p + _acb_vec_bits(b, q) * q + 10 < prec / 2;
+}
+
 void
 acb_hypgeom_pfq_sum(acb_t s, acb_t t, acb_srcptr a, slong p,
     acb_srcptr b, slong q, const acb_t z, slong n, slong prec)
 {
     if (PFQ_SUM_DFLOAT(n, prec) && acb_hypgeom_pfq_sum_dfloat(s, t, a, p, b, q, z, n, prec))
+        return;
+
+    if (PFQ_SUM_NFLOAT(n, prec, prec > 192 && _pfq_short_params(a, p, b, q, prec))
+        && acb_hypgeom_pfq_sum_nfloat(s, t, a, p, b, q, z, n, prec))
         return;
 
     if (n > 4 && prec >= 128
@@ -100,6 +119,10 @@ acb_hypgeom_pfq_sum_invz(acb_t s, acb_t t, acb_srcptr a, slong p,
     acb_srcptr b, slong q, const acb_t z, const acb_t zinv, slong n, slong prec)
 {
     if (PFQ_SUM_DFLOAT(n, prec) && acb_hypgeom_pfq_sum_dfloat(s, t, a, p, b, q, z, n, prec))
+        return;
+
+    if (PFQ_SUM_NFLOAT(n, prec, prec > 192 && _pfq_short_params(a, p, b, q, prec))
+        && acb_hypgeom_pfq_sum_nfloat(s, t, a, p, b, q, z, n, prec))
         return;
 
     if (n > 4 && prec >= 128

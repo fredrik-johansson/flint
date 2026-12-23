@@ -1841,7 +1841,9 @@ The outputs must not alias the inputs. No truncation error is added.
   fast multipoint evaluation of the matrix polynomials, for $p, q \le
   3$ (otherwise it falls back to the forward recurrence).
 - `acb_hypgeom_pfq_sum` uses `acb_hypgeom_pfq_sum_dfloat` (below) if
-  $n \ge 6$ and $\mathit{prec} \le 96$, where it applies; otherwise
+  $n \ge 6$ and $\mathit{prec} \le 96$, and `acb_hypgeom_pfq_sum_nfloat`
+  if $n \ge 6$ and $96 < \mathit{prec} \le 192$, or $\mathit{prec} \le
+  640$ for parameters with many bits, where they apply; otherwise
   rectangular splitting if $n > 4$, $\mathit{prec}
   \ge 128$ and the parameters have few bits (and binary splitting if
   in addition $\mathit{prec} \ge 256$ and $z$ has fewer than
@@ -1881,6 +1883,22 @@ term this is 4 to 6 times faster than the ball arithmetic at 64 bits,
 with a fixed cost of about 0.5 us (1.5 us for complex numbers) for the
 conversions.
 :::
+:::
+
+::: function
+int acb_hypgeom_pfq_sum_nfloat(acb_t s, acb_t t, acb_srcptr a, slong p, acb_srcptr b, slong q, const acb_t z, slong n, slong prec)
+
+The same as `acb_hypgeom_pfq_sum_dfloat`, in [nfloat](../nfloat/index.md)
+arithmetic with $P$ bits ($\mathit{prec} + \log_2 n + 4$ rounded up to
+a whole number of words) and a priori error bounds from the nfloat
+rounding (at most two units in the last place per sum or product).
+The radii are doubles relative to the exponents of the values, which
+limits $P$ to 896 bits; it returns 0 beyond, and for more than
+`ACB_HYPGEOM_PFQ_SUM_DFLOAT_MAX` parameters of either kind, nonfinite
+input or $n > 2^{40}$. A shift $a_i + k$ which cancels is formed
+exactly and rounded once. Per term it is 2 to 3 times faster than the
+ball arithmetic up to 256 bits (1.5 to 2.5 times for complex numbers)
+and 1.1 to 2 times from 300 to 600 bits.
 :::
 
 ::: function

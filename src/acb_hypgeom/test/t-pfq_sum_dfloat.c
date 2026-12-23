@@ -41,6 +41,8 @@ randparam(acb_t x, flint_rand_t state, int real)
                 arb_set_ui(e, 1 + n_randint(state, 100));
                 arb_sqrt(e, e, 200);
                 arb_mul_2exp_si(e, e, -(slong) n_randint(state, 60));
+                if (n_randint(state, 2))
+                    arb_neg(e, e);
                 arb_add(acb_realref(x), acb_realref(x), e, 200);
                 arb_clear(e);
             }
