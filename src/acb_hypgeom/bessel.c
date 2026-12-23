@@ -2735,13 +2735,17 @@ bessel_slack(acb_t res, int kind, int scaled, const acb_t nu, const acb_t z, slo
                 p0 += (slong) FLINT_MIN(cancel, 4.0 * (double) goal);
 
             /* (with an inexact z, the cancellation of the series
-               inflates the radius regardless of the precision, and so
+               inflates the radius regardless of the precision (for Y
+               at a noninteger order, that of the series with -nu, which
+               is of the size of Y, as well), and so
                does the expansion close to where it stops converging;
                the evaluation at the midpoint is then better: the
                implementation of J does that by itself at integer
                orders, with a bound for the derivative which is of the
                right size where the function oscillates) */
-            if (easy || !(inexact && cancel >= (acb_is_exact(nu) ? 4.0 : 16.0)
+            if (easy || !(inexact && ((kind == KIND_Y && !B.intorder)
+                        ? fmax(cancel, B.cancel_neg) : cancel)
+                        >= (acb_is_exact(nu) ? 4.0 : 16.0)
                     && !(asymp_converges(&B, goal) && zn > 1.9 * num + 2.0 && B.asumloss < 16.0 + 0.1 * (double) goal)
                     && !(kind == KIND_J && zn >= 8.0 && zn > num && acb_is_int(nu))))
             {
