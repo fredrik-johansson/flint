@@ -587,7 +587,7 @@ sd_step(const sd_frame * F, double xlo, double xhi, cd d2)
 static void
 sd_half_push(sd_half * H, cd w)
 {
-    if (H->npts < SD_MAXSTEPS + 2)
+    if (H->npts < H->alloc)
         H->pts[H->npts++] = w;
 }
 
@@ -613,7 +613,9 @@ sd_trace(sd_half * H, const sd_problem * P, const sd_work * W, int self, cd dir)
     cd w = S[self].d0, phi, d1, d2, d = dir, wm, wn, pos[SD_MAXSADDLES];
     double acc[3] = { 0.0, 0.0, 0.0 }, top = S[self].top, h, S3, drop;
     double reach[SD_MAXSADDLES];
-    int ntest = -100, step, i, j;
+    int ntest = -100, step, i, j, maxsteps;
+
+    maxsteps = SD_MAXSTEPS + (int) fmin(2.0 * P->drop / fmax(P->maxdrop, 1.0), 1e6);
 
     /* the other saddles in the frame, and the distances within which
        the path is taken to end in them (if they are lower) */
@@ -643,18 +645,19 @@ sd_trace(sd_half * H, const sd_problem * P, const sd_work * W, int self, cd dir)
 
     H->saddle = self;
     H->label = sd_end_make(0, 0);
-    H->pts = flint_malloc(sizeof(cd) * (SD_MAXSTEPS + 2));
+    H->pts = flint_malloc(sizeof(cd) * (maxsteps + 2));
+    H->alloc = maxsteps + 2;
     H->npts = 0;
     sd_half_push(H, w);
 
     _sd_phi(&phi, &d1, &d2, P, F, w);
 
-    for (step = 0; step < SD_MAXSTEPS; step++)
+    for (step = 0; step < maxsteps; step++)
     {
         /* give up outside the range of double precision, or when the
            descent is too slow to get anywhere */
         if (fabs(w.re + F->w0.re) > SD_XMAX || fabs(w.im + F->w0.im) > 1e6 || !(acc[1] < 1e280)
-            || (step >= 50 && (top - phi.re) * SD_MAXSTEPS < P->drop * step))
+            || (step >= 50 && (top - phi.re) * maxsteps < P->drop * step))
             return;
 
         if (step != 0 && cd_abs(d1) > 0)

@@ -35,6 +35,9 @@
 extern "C" {
 #endif
 
+/* the steps of a descent path: SD_MAXSTEPS, plus as many as the drop
+   to the depth of the tolerance takes at the largest drop per step
+   (at high precision: some tol / maxdrop steps) */
 #define SD_MAXSTEPS 3000
 #define SD_MAXSADDLES 13       /* including the starting point */
 #define SD_MAXHALF (3 * SD_MAXSADDLES)
@@ -161,6 +164,7 @@ typedef struct
     double logtail[3];       /* the tail estimates alone */
     cd * pts;                /* the vertices, from the saddle */
     int npts;
+    int alloc;               /* the room for vertices in pts */
 }
 sd_half;
 

@@ -150,6 +150,8 @@ typedef struct
     int rat;              /* expand at a Gaussian rational point near the
                              saddle (1: step by step, 2: binary splitting) */
     sdc_plan * cub;       /* or the cubic kernel (sd_cubic.c), if not NULL */
+    int quad;             /* a piece without a saddle, left to the
+                             quadrature (K = 0), with its cost in cost */
     int start;            /* the piece from the starting point (sds_piece_start), */
     cd ws, d;             /* with the saddle and the direction of the line, */
     slong loss;           /* and the bits lost in the sum */
@@ -221,12 +223,30 @@ sds_P(cd A, cd nu, cd s)
     cd num, den;
 
     iq = cd_make(q.re / d, -q.im / d);
-    num = cd_add(cd_make(1.0, 0.0), s);
-    den = cd_sub(cd_make(1.0, 0.0), s);
-    d = den.re * den.re + den.im * den.im;
-    t = cd_mul(num, cd_make(den.re / d, -den.im / d));
-    l = cd_make(log(cd_abs(t)), cd_arg(t));
-    t = cd_sub(cd_scale(cd_mul(s, iq), 2.0), l);
+    if (cd_abs(s) < 0.25)
+    {
+        /* 2 s / (1 - s^2) - 2 atanh s = sum_(k >= 1) 2 (1 - 1/(2k+1)) s^(2k+1),
+           without the cancellation of the two terms (for large nu, |s| is
+           as small as 2^-50); |s|^2 <= 1/16: 16 terms for 2^-64 */
+        cd p = s;
+        int k;
+
+        t = cd_make(0.0, 0.0);
+        for (k = 1; k <= 16; k++)
+        {
+            p = cd_mul(p, s2);
+            t = cd_add(t, cd_scale(p, 2.0 - 2.0 / (2.0 * k + 1.0)));
+        }
+    }
+    else
+    {
+        num = cd_add(cd_make(1.0, 0.0), s);
+        den = cd_sub(cd_make(1.0, 0.0), s);
+        d = den.re * den.re + den.im * den.im;
+        t = cd_mul(num, cd_make(den.re / d, -den.im / d));
+        l = cd_make(log(cd_abs(t)), cd_arg(t));
+        t = cd_sub(cd_scale(cd_mul(s, iq), 2.0), l);
+    }
     return cd_add(cd_scale(cd_mul(cd_mul(A, s2), iq), 2.0), cd_mul(nu, t));
 }
 
@@ -685,6 +705,7 @@ sds_prepare(sds_plan * pl, const sd_problem * P, const sd_piece * pc, double log
     int side, iter, mid = sds_mid(P, pc), npts = pc->npts, real;
 
     pl->rat = 0;
+    pl->quad = 0;
     if (pl->cub != NULL)
     {
         _sd_cubic_clear(pl->cub);
@@ -716,7 +737,29 @@ sds_prepare(sds_plan * pl, const sd_problem * P, const sd_piece * pc, double log
     }
 
     if (mid < 1 || mid > npts - 2)
-        return 0;
+    {
+        /* a piece without a saddle (such as the short piece which joins
+           two frames next to a saddle, for large parameters): left to
+           the quadrature, at a cost estimated from its length in units
+           of the scale |phi''|^(-1/2) of the integrand at its ends */
+        double len = 0.0, sc = 0.0;
+        int jj;
+
+        for (jj = 0; jj + 1 < npts; jj++)
+            len += cd_abs(cd_sub(pc->pts[jj + 1], pc->pts[jj]));
+        for (jj = 0; jj < npts; jj += FLINT_MAX(npts - 1, 1))
+        {
+            _sd_phi(&phi, &d1, &d2, P, pc->fr, pc->pts[jj]);
+            sc = fmax(sc, sqrt(cd_abs(d2)) + cd_abs(d1) / fmax(1.0, sqrt(cd_abs(d2))));
+        }
+        if (!(len * sc < 1e300))
+            return 0;
+        pl->K = 0;
+        pl->prec = prec;
+        pl->quad = 1;
+        pl->cost = 15.0 + _sd_quad_cost(prec + 17.0) * fmin(1.0, len * sc + 0.01);
+        return 1;
+    }
 
     _sd_phi(&phi, &d1, &d2, P, pc->fr, pc->pts[mid]);
     absA = cd_abs(d2);
@@ -825,7 +868,7 @@ sds_prepare(sds_plan * pl, const sd_problem * P, const sd_piece * pc, double log
     for (side = 0; side < 2; side++)
     {
         int jj, step = side ? 1 : -1;
-        double dW = log((1.0 + pl->V) / (1.0 - pl->V));
+        double dW = 2.0 * atanh(pl->V);
 
         /* (the cubic kernel: |W - w_s| = |2 atanh(sW)|) */
         if (pl->cub != NULL)
@@ -2923,7 +2966,7 @@ sds_prepare_start(sds_plan * pl, const sd_problem * P, const sd_piece * pc, doub
 
     /* the first vertex at least as far from w_s as W, or the last one */
     {
-        double dW = log((1.0 + V) / (1.0 - V));
+        double dW = 2.0 * atanh(V);
 
         for (jj = 1; jj < pc->npts; jj++)
             if (cd_abs(cd_sub(cd_add(pc->fr->w0, pc->pts[jj]), ws)) >= dW)
@@ -3314,6 +3357,29 @@ typedef struct
 }
 sdl_ctx;
 
+/* sinh x - x for real x, without cancellation for small |x| */
+static double
+_sd_sinh_minus_d(double x)
+{
+    double x2, t, s;
+    int k;
+
+    if (fabs(x) >= 0.5)
+        return sinh(x) - x;
+
+    /* x^3/3! + x^5/5! + ... (|x| < 1/2: below 2^-60 relative after
+       the 10th term) */
+    x2 = x * x;
+    t = x * x2 / 6.0;
+    s = t;
+    for (k = 2; k <= 10; k++)
+    {
+        t *= x2 / ((2.0 * k) * (2.0 * k + 1.0));
+        s += t;
+    }
+    return s;
+}
+
 /* the log of the tails beyond V, relative to |e^c| (nu and delta
    signed; anu = |nu|, adl = |delta|) */
 static double
@@ -3330,14 +3396,20 @@ sdl_log_tails(const sdl_ctx * c, double V)
     }
     else
     {
-        double U = log((1.0 + V) / (1.0 - V)), sh = sinh(U), ch = cosh(U), g, dg, res = -HUGE_VAL;
+        /* (cosh U - 1 and sinh U - U without cancellation: V is as
+           small as 2^-50 for large |A|) */
+        double U = 2.0 * atanh(V), sh = sinh(U), ch = cosh(U), h, chm1, shmu, g, dg, res = -HUGE_VAL;
         int side;
+
+        h = sinh(0.5 * U);
+        chm1 = 2.0 * h * h;
+        shmu = _sd_sinh_minus_d(U);
 
         for (side = 0; side < 2; side++)
         {
             double sn = side ? -c->nu : c->nu, sd = side ? -c->dl : c->dl;
-            g = aA * (ch - 1.0) - sn * (sh - U) - sd * sh;
-            dg = aA * sh - sn * (ch - 1.0) - sd * ch;
+            g = aA * chm1 - sn * shmu - sd * sh;
+            dg = aA * sh - sn * chm1 - sd * ch;
             if (!(dg > 0.0))
                 return HUGE_VAL;
             res = _sd_logaddexp(res, -g - log(dg));
@@ -3575,8 +3647,18 @@ _sd_series_line_real(arb_t res, int * m, int * imag, const acb_t alpha, const ac
             arf_get_fmpq(kq, arb_midref(acb_realref(ka)));
             arf_get_fmpq(nq, arb_midref(acb_realref(nu)));
 
-            /* |z_s| and xs = |kappa| (1 + 1/|z_s|^2) (|d delta / dq|) */
-            arb_set_d(z0, exp(wre));
+            /* |z_s| and xs = |kappa| (1 + 1/|z_s|^2) (|d delta / dq|);
+               |z_s| as a ball accurate to 2^-64 / xs, so that the
+               convergent gives |delta| <= 1/4 also for large alpha and
+               nu (a double approximation of |z_s| would leave delta of
+               the size of 2^-53 xs) */
+            {
+                slong zp = 64 + 2 * (slong) log2(fabs(nud) + Ad + 2.0);
+                if (sdl_A_lq(g, dg, sh, ch, alpha, nu, vertical, ai == 0.0, nud, Ad, zp))
+                    arb_exp(z0, ch, zp);
+                else
+                    arb_indeterminate(z0);
+            }
             arb_one(xs);
             arb_div(xs, xs, z0, 64);
             arb_sqr(xs, xs, 64);
@@ -3933,6 +4015,7 @@ _sd_series(acb_t res, const sd_contour * C, const sd_problem * P,
     {
         pl[i].cub = NULL;
         pl[i].start = 0;
+        pl[i].quad = 0;
     }
 
     /* for alpha and nu of few bits at high precision, the expansions at
@@ -4001,7 +4084,8 @@ _sd_series(acb_t res, const sd_contour * C, const sd_problem * P,
                 goto cleanup;
             }
             cost += pl[i].cost;
-            qcost += (pl[i].K <= 0) ? 15.0 : _sd_quad_cost(pl[i].prec + 12.0 + log2(mag));
+            qcost += pl[i].quad ? pl[i].cost
+                : (pl[i].K <= 0) ? 15.0 : _sd_quad_cost(pl[i].prec + 12.0 + log2(mag));
         }
 
         if (cost > maxratio * qcost)
