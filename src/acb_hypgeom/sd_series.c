@@ -181,10 +181,7 @@ sds_logM(double aA, double anu, double adl, double r)
        E3 = 2 K M / sqrt(2 pi) (e^(-W^2/2) / W + Rh e^(-Rh^2/2) / (Rh^2 - K + 1)),
 
    W = sqrt(Lam) V, Rh = sqrt(Lam) r. */
-/* a log bound f(K, r, V) for the search of K, r, V */
-typedef double (* _sd_series_logb_func)(const void * ctx, double K, double r, double V);
-
-static double
+double
 _sd_series_log_e13_d(double logM, double Lam, double K, double r, double V)
 {
     double W, Rh2, Rh, E1, E3, t1, t2;
@@ -335,7 +332,7 @@ sds_best_rv(double * rbest, double * Vbest, _sd_series_logb_func fb, const void 
 /* The least even K (up to about 3%, with r, V) whose bound f is below
    e^target; 0 if none <= Kmax (see sds_best_rv for c3, c4).  The bound as a function of K decreases
    to a minimum (the attainable accuracy) and then increases. */
-static slong
+slong
 _sd_series_choose(double * rbest, double * Vbest, _sd_series_logb_func fb, const void * ctx,
     double c3, double c4, double Lam, double Vmax, double target, slong Kmax)
 {
@@ -498,6 +495,12 @@ sds_cost(slong K, slong wp, int real)
         step *= 3.0;
 
     return (real ? 42.0 : 63.0) + 0.014 * p + (double) K * step;
+}
+
+double
+_sd_series_sum_cost(slong K, slong wp, int real)
+{
+    return sds_cost(K, wp, real);
 }
 
 /* a lower bound for _sd_series_cost, at no cost */
@@ -893,7 +896,7 @@ cleanup:
    numbers r, V, with log M and Lam in the given balls (E1 and E3 are
    increasing in M; the balls are evaluated as such).  Returns 0 unless
    0 < V < r < 1 and Lam r^2 > K - 1 are certified. */
-static int
+int
 _sd_series_e13(arb_t E, const arb_t logM, const arb_t Lam, slong K, double r, double V, slong prec)
 {
     arb_t R, Vb, q, t, u, Rh2, W, Rh;

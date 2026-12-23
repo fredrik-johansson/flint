@@ -3460,9 +3460,17 @@ cel_integrate(acb_t res, const acb_t dir, const acb_t lambda, acb_srcptr mu,
             arb_sub(x, vmax, acb_realref(cs + i), wp0);
             logtol = arf_get_d(arb_midref(x), ARF_RND_NEAR) + logIrel - (prec + 5.0) * CEL_LN2 - log(32.0);
 
-            ok = _acb_hypgeom_exp_log_path(t, lambda, mu, tal, bbe, tk + i, Fr->g1, m,
-                (pc->e0 && i == 0) ? end0 : -1, (pc->e1 && i == nbest - 1 && !infinite) ? end1 : -1,
-                pts[i], npts[i], cs + i, logtol, prec);
+            /* (through a saddle point: the segment through it by the
+               saddle-point series, where that applies) */
+            if (pc->saddle && _acb_hypgeom_exp_log_series(t, lambda, mu, bal, bbe, konst, Fr->base,
+                    tal, tk + i, Fr->g1, m,
+                    (pc->e0 && i == 0) ? end0 : -1, (pc->e1 && i == nbest - 1 && !infinite) ? end1 : -1,
+                    pts[i], npts[i], cs + i, logtol, prec))
+                ok = 1;
+            else
+                ok = _acb_hypgeom_exp_log_path(t, lambda, mu, tal, bbe, tk + i, Fr->g1, m,
+                    (pc->e0 && i == 0) ? end0 : -1, (pc->e1 && i == nbest - 1 && !infinite) ? end1 : -1,
+                    pts[i], npts[i], cs + i, logtol, prec);
             if (ok)
                 acb_add(total, total, t, prec + 30);
         }

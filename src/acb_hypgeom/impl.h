@@ -254,6 +254,22 @@ int _acb_hypgeom_exp_log_path(acb_t res, const acb_t lambda, acb_srcptr mu, acb_
     acb_srcptr be, const acb_t konst, const acb_t g1, int m, int end0, int end1, acb_srcptr pts,
     slong np, const acb_t c, double logtol, slong prec);
 
+/* The same for a polygon through a saddle point (close to 0, the base of
+   the frame: t = base + delta, tal = bal + be base, tk = konst + lambda
+   base), with the segment through it by the saddle-point series
+   (exp_log_series.c) and the rest by the quadrature; returns 0 if the
+   series does not apply (or the integral is not computed).  The mode
+   is for testing (1: wherever it applies, -1: never). */
+int _acb_hypgeom_exp_log_series(acb_t res, const acb_t lambda, acb_srcptr mu,
+    acb_srcptr bal, acb_srcptr be, const acb_t konst, const acb_t base,
+    acb_srcptr tal, const acb_t tk, const acb_t g1in, int m,
+    int end0, int end1, acb_srcptr pts, slong np, const acb_t c, double logtol, slong prec);
+int _acb_hypgeom_exp_log_series_segment(acb_t res, acb_t Wm, acb_t Wp, const acb_t lambda,
+    acb_srcptr mu, acb_srcptr bal, acb_srcptr be, const acb_t konst, const acb_t base, int m,
+    const acb_t dir, double Vabs, const acb_t c, double logtol, slong prec);
+FLINT_DLL extern int _acb_hypgeom_exp_log_series_mode;
+FLINT_DLL extern slong _acb_hypgeom_exp_log_series_count;
+
 /* The integral of exp(lambda t + sum_j mu_j Log(al_j + be_j t)) over
    [0, 1], or over the ray from 0 in the direction dir (a Gaussian
    integer) if infinite, along a path of steepest descent.  Returns 0 if

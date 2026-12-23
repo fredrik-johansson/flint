@@ -70,6 +70,8 @@
 #include "arb.h"
 #include "arb_hypgeom.h"
 #include "arb_hypgeom/impl.h"
+#include "acb.h"
+#include "acb_hypgeom/impl.h"
 #include "acb_calc/impl.h"
 #include "dfloat.h"
 
@@ -1283,13 +1285,124 @@ _arb_hypgeom_integrate_exp_log(arb_t res, const arb_t lambda, arb_srcptr mu,
         arb_clear(d);
     }
 
-    for (k = 0; k + 1 < np && ok; k++)
+    /* At an interior peak with a large curvature, the segment through it
+       by the saddle-point series (acb_hypgeom/exp_log_series.c), and the
+       cells on the rest: nseg segments [sa_i, sb_i] (exact), sorted. */
     {
-        if (!(pts[k + 1] > pts[k]))
-            continue;
-        arf_set_d(u, pts[k]);
-        arf_set_d(v, pts[k + 1]);
-        ok = el_cell(&ctx, u, v, 0);
+        arf_ptr sa = NULL, sb = NULL, br;
+        slong nseg = 0, nb, i2;
+
+        if (ok && npk > 0)
+        {
+            acb_ptr cmu, cal, cbe;
+            acb_t clam, ck, cb, cdir, cc, S, Wm, Wp;
+
+            sa = _arf_vec_init(npk);
+            sb = _arf_vec_init(npk);
+            cmu = _acb_vec_init(m); cal = _acb_vec_init(m); cbe = _acb_vec_init(m);
+            acb_init(clam); acb_init(ck); acb_init(cb); acb_init(cdir); acb_init(cc);
+            acb_init(S); acb_init(Wm); acb_init(Wp);
+
+            acb_set_arb(clam, lambda);
+            for (j = 0; j < m; j++)
+            {
+                acb_set_arb(cmu + j, mu + j);
+                acb_set_arb(cal + j, al + j);
+                acb_set_arb(cbe + j, be + j);
+            }
+            acb_one(cdir);
+            acb_set_arb(cc, ctx.c);
+
+            for (k = 0; k < npk && ok; k++)
+            {
+                double lo = 0.0, hi = infinite ? HUGE_VAL : K.B, Vabs;
+                int i3;
+
+                if (pk[k] == 0.0 || pk[k] == K.B)
+                    continue;
+                el_phi(&phi, &d1, &d2, &K, pk[k], -1);
+                if (!(d2 < 0.0))
+                    continue;
+                /* (halfway to the neighbouring peaks, and inside the interval) */
+                for (i3 = 0; i3 < npk; i3++)
+                {
+                    if (pk[i3] < pk[k])
+                        lo = fmax(lo, 0.5 * (pk[i3] + pk[k]));
+                    else if (pk[i3] > pk[k])
+                        hi = fmin(hi, 0.5 * (pk[i3] + pk[k]));
+                }
+                Vabs = 0.99 * fmin(pk[k] - lo, hi - pk[k]);
+
+                arb_set_d(acb_realref(cb), pk[k]);
+                arb_zero(acb_imagref(cb));
+                if (_acb_hypgeom_exp_log_series_segment(S, Wm, Wp, clam, cmu, cal, cbe, ck, cb, m,
+                    cdir, Vabs, cc, ctx.logtol, prec))
+                {
+                    if (arb_is_zero(acb_imagref(Wm)) && arb_is_zero(acb_imagref(Wp))
+                        && arf_cmp(arb_midref(acb_realref(Wm)), arb_midref(acb_realref(Wp))) < 0
+                        && arf_sgn(arb_midref(acb_realref(Wm))) > 0
+                        && (infinite || arf_cmp_d(arb_midref(acb_realref(Wp)), K.B) < 0))
+                    {
+                        mag_t e;
+                        mag_init(e);
+                        arb_get_mag(e, acb_imagref(S));
+                        arb_add(ctx.sum, ctx.sum, acb_realref(S), prec + 30);
+                        arb_add_error_mag(ctx.sum, e);
+                        arf_set(sa + nseg, arb_midref(acb_realref(Wm)));
+                        arf_set(sb + nseg, arb_midref(acb_realref(Wp)));
+                        nseg++;
+                        mag_clear(e);
+                    }
+                }
+            }
+
+            _acb_vec_clear(cmu, m); _acb_vec_clear(cal, m); _acb_vec_clear(cbe, m);
+            acb_clear(clam); acb_clear(ck); acb_clear(cb); acb_clear(cdir); acb_clear(cc);
+            acb_clear(S); acb_clear(Wm); acb_clear(Wp);
+        }
+
+        /* the breakpoints: pts and the ends of the segments, sorted; the
+           cells between them, except inside a segment */
+        nb = np + 2 * nseg;
+        br = _arf_vec_init(nb);
+        for (k = 0; k < np; k++)
+            arf_set_d(br + k, pts[k]);
+        for (i2 = 0; i2 < nseg; i2++)
+        {
+            arf_set(br + np + 2 * i2, sa + i2);
+            arf_set(br + np + 2 * i2 + 1, sb + i2);
+        }
+        /* (insertion sort: few points) */
+        for (i2 = 1; i2 < nb; i2++)
+        {
+            slong i4 = i2;
+            while (i4 > 0 && arf_cmp(br + i4 - 1, br + i4) > 0)
+            {
+                arf_swap(br + i4 - 1, br + i4);
+                i4--;
+            }
+        }
+
+        for (k = 0; k + 1 < nb && ok; k++)
+        {
+            int inside = 0;
+
+            if (!(arf_cmp(br + k + 1, br + k) > 0))
+                continue;
+            for (i2 = 0; i2 < nseg; i2++)
+                if (arf_cmp(br + k, sa + i2) >= 0 && arf_cmp(br + k + 1, sb + i2) <= 0)
+                    inside = 1;
+            if (inside)
+                continue;
+            ok = el_cell(&ctx, br + k, br + k + 1, 0);
+        }
+
+        _arf_vec_clear(br, nb);
+        if (sa != NULL)
+        {
+            _arf_vec_clear(sa, npk);
+            _arf_vec_clear(sb, npk);
+        }
     }
 
     /* the tail: phi' <= lambda + sum_{mu_j be_j > 0} mu_j be_j / (al_j + be_j T)
