@@ -379,7 +379,8 @@ int _sd_series(acb_t res, const sd_contour * C, const sd_problem * P,
    whose log bound fb(ctx, K, r, V) is below target, for log M ~ c3 r^3
    + c4 r^4 at small r, V <= Vmax; 0 if none up to Kmax.
    _sd_series_sum_cost: the cost (microseconds, see _sd_quad_cost) of the
-   sum of K terms at the working precision wp. */
+   sum of K terms at the working precision wp, by the earlier estimate
+   (to which the cost of the exp-log series was fitted). */
 typedef double (* _sd_series_logb_func)(const void * ctx, double K, double r, double V);
 double _sd_series_log_e13_d(double logM, double Lam, double K, double r, double V);
 int _sd_series_e13(arb_t E, const arb_t logM, const arb_t Lam, slong K, double r, double V, slong prec);

@@ -480,7 +480,7 @@ sds_choose(double * rbest, double * Vbest, cd A, cd nu, double adl, cd e, double
 #define SDC_COSTF 2.2
 
 static double
-sds_cost(slong K, slong wp, int real)
+sds_cost0(slong K, slong wp, int real)
 {
     double p = (double) wp, step;
 
@@ -497,10 +497,37 @@ sds_cost(slong K, slong wp, int real)
     return (real ? 42.0 : 63.0) + 0.014 * p + (double) K * step;
 }
 
+/* The sum of the Gaussian series (_sd_series_sum) alone, as measured
+   for 128 <= wp <= 4000 and 100 <= K <= 3000 against the quadrature
+   (the steps after the first thousand cost less, at the precision
+   lowered with the size of the terms; complex steps cost 2.8 times as
+   much).  sds_cost0 is the earlier estimate, relative to which the
+   costs of the cubic kernel and of the series at an end point were
+   fitted. */
+static double
+sds_cost(slong K, slong wp, int real)
+{
+    double p = (double) wp, step;
+
+    if (wp <= 110 && K <= 200)
+        return 30.0 + (double) K * (real ? 0.12 : 0.15);
+
+    if (wp <= 256)
+        return 40.0 + (double) K * (real ? 0.38 : 0.75);
+
+    step = 0.5 + 1.5 * pow(p / 4096.0, 1.54);
+    if (K > 1000)
+        step *= pow(1000.0 / (double) K, 0.25);
+    if (!real)
+        step *= 2.8;
+
+    return (real ? 42.0 : 63.0) + 0.014 * p + (double) K * step;
+}
+
 double
 _sd_series_sum_cost(slong K, slong wp, int real)
 {
-    return sds_cost(K, wp, real);
+    return sds_cost0(K, wp, real);
 }
 
 /* a lower bound for _sd_series_cost, at no cost */
@@ -527,12 +554,30 @@ _sd_series_cost_lower(double absA, int real, slong prec)
 double
 _sd_series_cost_quick(double absA, double q, int real, slong prec)
 {
-    double K;
+    /* K / prec measured along the real line (I and K at 333 and 1000
+       bits) at q = 0.1 as a function of f = |A| / (T (prec + 12)),
+       T the threshold below; it grows by about a quarter towards q = 1,
+       and decreases like 1 / log(|A| / prec) beyond f = 10 */
+    static const double fs[6] = { 1.0, 1.2, 1.5, 2.0, 4.0, 10.0 };
+    static const double ks[6] = { 1.82, 1.38, 1.13, 0.94, 0.715, 0.555 };
+    double K, T, f, g;
+    int i;
 
+    T = 2.2 + 1.9 * q + 0.95 * q * q;
     if (!(absA > 0.0) || !(absA < 1e300) || !(q < 1e100)
-        || !(absA >= (2.2 + 1.9 * q + 0.95 * q * q) * (prec + 12.0)))
+        || !(absA >= T * (prec + 12.0)))
         return INFINITY;
-    K = 6.0 * prec * SD_LN2 / log(fmax(4.0 * absA / prec, 7.4));
+
+    f = absA / (T * (prec + 12.0));
+    if (f >= 10.0)
+        g = ks[5] * log(96.0) / log(9.6 * f);
+    else
+    {
+        for (i = 0; f > fs[i + 1]; i++) ;
+        g = ks[i] + (ks[i + 1] - ks[i]) * log(f / fs[i]) / log(fs[i + 1] / fs[i]);
+    }
+
+    K = prec * g * (1.0 + 0.25 * (FLINT_MIN(q, 1.0) - 0.1));
     return sds_cost((slong) K, prec + 40, real);
 }
 
@@ -591,7 +636,7 @@ _sd_cubic_cost_est(double absA, double anu, slong prec)
        from 40 prec, but low by up to 3 (median) at 12 prec and 4096
        bits, where K and the loss grow faster: the factor below) */
     return (1.0 + 0.5 * fmax(0.0, log2(prec / 1024.0)) * fmax(0.0, 40.0 * prec / anu - 1.0))
-        * (SDC_COSTF * sds_cost((slong) K, prec + 40, 0)
+        * (SDC_COSTF * sds_cost0((slong) K, prec + 40, 0)
             * pow((prec + 40 + loss) / (prec + 40.0), 2) + 150.0);
 }
 
@@ -735,7 +780,7 @@ sds_prepare(sds_plan * pl, const sd_problem * P, const sd_piece * pc, double log
         /* (not planned if the cost with K >= 0.9 prec, as measured, and
            without the loss exceeds the quadrature, or the quick estimate
            exceeds it by far) */
-        if (SDC_COSTF * sds_cost((slong) (0.9 * pl->prec), wp - (prec - pl->prec), 0) + 150.0 > maxcost
+        if (SDC_COSTF * sds_cost0((slong) (0.9 * pl->prec), wp - (prec - pl->prec), 0) + 150.0 > maxcost
             || _sd_cubic_cost_est(absA, P->anu, pl->prec) > 1.5 * maxcost)
             return 0;
         pl->cub = flint_malloc(sizeof(sdc_plan));
@@ -763,7 +808,7 @@ sds_prepare(sds_plan * pl, const sd_problem * P, const sd_piece * pc, double log
            tracing and bounds; see SDC_COSTF) */
         {
             double w0 = wp - (prec - pl->prec), w1 = w0 + pl->cub->loss;
-            pl->cost = SDC_COSTF * sds_cost(pl->K, w0, 0) * (w1 / w0) * (w1 / w0) + 150.0;
+            pl->cost = SDC_COSTF * sds_cost0(pl->K, w0, 0) * (w1 / w0) * (w1 / w0) + 150.0;
         }
         if (pl->cost > maxcost)
             return 0;
@@ -1122,6 +1167,34 @@ lfac_dfac(slong j)
     return (j <= 0) ? 0.0 : (lgamma(2.0 * j + 1.0) - lgamma(j + 1.0)) / SD_LN2 - j;
 }
 
+/* An upper bound (by a few bits) for log2 of the size of the terms of
+   step k of the recurrence, from the sizes 2^lr[j] of the earlier
+   coefficients: only the working precision of the step depends on it
+   (the balls, or the error majorant, carry the error), so no logarithm
+   is computed per step.  lnu4 = log2(4 |nu|), laA4 = log2(4 |A|),
+   laA8 = log2(8 |A|). */
+static double
+sds_ilog2_up(ulong n)
+{
+    return (n == 0) ? -1e300 : (double) FLINT_BIT_COUNT(n);
+}
+
+static double
+sds_step_log2(const double * lr, slong k, double lnu4, double laA4, double laA8)
+{
+    double t, l1k;
+
+    l1k = sds_ilog2_up(FLINT_ABS(1 - k));
+    l1k = FLINT_MAX(l1k, laA8) + 1.0;
+
+    t = FLINT_MAX(lr[k - 1] + sds_ilog2_up(2 * k), lr[k - 2] + lnu4);
+    t = FLINT_MAX(t, lr[k - 3] + l1k);
+    t = FLINT_MAX(t, lr[k - 5] + laA4);
+
+    /* (four terms; the division by k + 1 >= 2^(bits(k + 1) - 1)) */
+    return t + 2.0 - (double) (FLINT_BIT_COUNT(k + 1) - 1);
+}
+
 /* S = sum_(j < K/2) rho_(2j) (2j-1)!! x^j, x = -1/(4A), to an absolute
    accuracy of about 2^-wp (the first term is 1).
 
@@ -1151,7 +1224,7 @@ sds_sum(acb_t S, const acb_t A, const acb_t nu, slong K, slong wp)
     mag_t rA, rnu, rx, aA4, anu4, ax, m, tm, em;
     double * lm, * smax, * lr;
     slong k, J = K / 2, cur;
-    double lx, aA, anu;
+    double lx, aA, anu, lnu4, laA4, laA8;
 
     rho = _acb_vec_init(K + 5);
     rho += 5;                     /* rho[-5..-1] = 0 */
@@ -1191,6 +1264,9 @@ sds_sum(acb_t S, const acb_t A, const acb_t nu, slong K, slong wp)
     aA = 0.25 * mag_get_d(aA4);
     anu = 0.25 * mag_get_d(anu4);
     lx = log2(mag_get_d(ax));
+    lnu4 = (anu > 0.0) ? log2(4.0 * anu) : -1e300;
+    laA4 = (aA > 0.0) ? log2(4.0 * aA) : -1e300;
+    laA8 = laA4 + 1.0;
 
     /* the majorant and the suffix maxima of m_k' c_k' (even k') */
     _sd_series_majorant(lm, aA, anu, 0.0, K);
@@ -1213,10 +1289,7 @@ sds_sum(acb_t S, const acb_t A, const acb_t nu, slong K, slong wp)
         double lsum;
 
         /* the size of the terms of the step, and the precision for it */
-        lsum = _sd_logaddexp(_sd_logaddexp(lr[k - 1] * SD_LN2 + log(2.0 * k + 1e-300),
-                    lr[k - 2] * SD_LN2 + log(4.0 * anu + 1e-300)),
-                _sd_logaddexp(lr[k - 3] * SD_LN2 + log(fabs(1.0 - k) + 8.0 * aA),
-                    lr[k - 5] * SD_LN2 + log(4.0 * aA + 1e-300))) / SD_LN2 - log2(k + 1.0);
+        lsum = sds_step_log2(lr, k, lnu4, laA4, laA8);
         if (lsum < -1e100 || smax[k + 1] < -1e100 || lm[k + 1] < -1e100)
             cur = 64;
         else
@@ -1324,7 +1397,7 @@ sds_sum_real(arb_t S, const arb_t A, const arb_t nu, slong K, slong wp)
     slong * wpk;
     double * lm, * smax, * lr;
     slong k, J = K / 2, cur;
-    double lx, aA, anu, ltmax;
+    double lx, aA, anu, ltmax, lnu4, laA4, laA8;
     mag_t m;
 
     rho = _arb_vec_init(K + 5);
@@ -1348,6 +1421,9 @@ sds_sum_real(arb_t S, const arb_t A, const arb_t nu, slong K, slong wp)
     anu = mag_get_d(m);
     arb_get_mag(m, x);
     lx = log2(mag_get_d(m));
+    lnu4 = (anu > 0.0) ? log2(4.0 * anu) : -1e300;
+    laA4 = (aA > 0.0) ? log2(4.0 * aA) : -1e300;
+    laA8 = laA4 + 1.0;
 
     _sd_series_majorant(lm, aA, anu, 0.0, K);
     smax[K] = smax[K + 1] = -1e300;
@@ -1369,10 +1445,7 @@ sds_sum_real(arb_t S, const arb_t A, const arb_t nu, slong K, slong wp)
     {
         double lsum;
 
-        lsum = _sd_logaddexp(_sd_logaddexp(lr[k - 1] * SD_LN2 + log(2.0 * k + 1e-300),
-                    lr[k - 2] * SD_LN2 + log(4.0 * anu + 1e-300)),
-                _sd_logaddexp(lr[k - 3] * SD_LN2 + log(fabs(1.0 - k) + 8.0 * aA),
-                    lr[k - 5] * SD_LN2 + log(4.0 * aA + 1e-300))) / SD_LN2 - log2(k + 1.0);
+        lsum = sds_step_log2(lr, k, lnu4, laA4, laA8);
         if (lsum < -1e100 || smax[k + 1] < -1e100 || lm[k + 1] < -1e100)
             cur = 64;
         else
@@ -2717,7 +2790,7 @@ sds_prepare_start(sds_plan * pl, const sd_problem * P, const sd_piece * pc, doub
         return 0;
 
     /* (not at a precision where even two terms cost more than the quadrature) */
-    if (2.0 * sds_cost(2, wp, 0) + 100.0 > maxcost)
+    if (2.0 * sds_cost0(2, wp, 0) + 100.0 > maxcost)
         return 0;
 
     /* the saddle e^(w_s) = nu / alpha nearest to the start (by Im w) */
@@ -2839,7 +2912,7 @@ sds_prepare_start(sds_plan * pl, const sd_problem * P, const sd_piece * pc, doub
        error function and the bounds) */
     {
         double w0 = wp - (prec - pl->prec), w1 = w0 + pl->loss;
-        pl->cost = 2.0 * sds_cost(pl->K, w0, 0) * (w1 / w0) * (w1 / w0) + 100.0;
+        pl->cost = 2.0 * sds_cost0(pl->K, w0, 0) * (w1 / w0) * (w1 / w0) + 100.0;
     }
     if (pl->cost > maxcost)
         return 0;
@@ -2918,7 +2991,7 @@ _sd_series_cost_start(double absA, double as0, slong prec)
 
     w0 = prec + 40.0;
     w1 = w0 + loss;
-    return 2.0 * sds_cost(K, w0, 0) * (w1 / w0) * (w1 / w0) + 100.0;
+    return 2.0 * sds_cost0(K, w0, 0) * (w1 / w0) * (w1 / w0) + 100.0;
 }
 
 /* rigorous: |E| of the comment above */

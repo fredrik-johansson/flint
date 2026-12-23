@@ -1679,6 +1679,9 @@ series_cost(int kind, const bessel_model * B, slong wp)
         double p = (double) wp + ((kind == KIND_Y && !B->intorder) ? B->cancel_pos : 0.0);
 
         terms = 1.4 * B->zn + p / 10.0 + 10.0;
+        /* (far fewer where |nu| damps the terms) */
+        if (B->num > B->zn)
+            terms = fmin(terms, series_terms(B, (slong) p));
         if ((kind == KIND_Y || kind == KIND_K) && B->zn > 0.5 * B->num)
             terms += 1.5 * B->num;
         c = terms * (0.3 + 0.001 * p);
@@ -1721,6 +1724,21 @@ series_cost(int kind, const bessel_model * B, slong wp)
     if (B->intorder)
         c += 10.0 + 0.1 * (double) wp + 2.0 * (1.4 * B->zn + 10.0 + B->num) * per_term;
     return c;
+}
+
+/* the same as asymp_log_term for a complex order nr + i ni:
+   prod_{j <= k} |4 nu^2 - (2j-1)^2|
+     = 4^k |Gamma(k + 1/2 + nu) Gamma(k + 1/2 - nu) / (Gamma(1/2 + nu) Gamma(1/2 - nu))| */
+static double
+asymp_log_term_complex(double k, double nr, double ni, double zn)
+{
+    if (k <= 0.0)
+        return 0.0;
+
+    return k * 1.3862943611198906
+        + d_lgamma_re(k + 0.5 + nr, ni, 0) + d_lgamma_re(k + 0.5 - nr, -ni, 0)
+        - d_lgamma_re(0.5 + nr, ni, 0) - d_lgamma_re(0.5 - nr, -ni, 0)
+        - d_lgamma(k + 1.0) - k * log(8.0 * zn);
 }
 
 /* log of the absolute value of the k-th term
@@ -1786,12 +1804,39 @@ asymp_model_sum(bessel_model * B, int kind)
         return;
     }
 
-    /* (complex orders: the simpler criterion and estimates) */
+    /* (complex orders: the terms grow while |k^2 - nu^2| > 2 |z| k,
+       roughly, that is, outside the roots k1 < k2 of
+       k^4 - (2 Re(nu^2) + 4 |z|^2) k^2 + |nu|^4; with no real roots,
+       they grow throughout.  J_{1000 i}(2000) reaches 1614 bits, not the
+       2.885 |z| of real orders.) */
     if (fabs(B->ni) > 0.05 * num)
     {
+        double Bq, disc, k1, k2;
+
         B->apen = 1.45 * num * num / zn;
-        B->aloss = B->apeak = 0.72 * num * num / zn;
-        B->areach = (zn > 1.9 * num + 2.0) ? 2.885 * zn - B->apen : 0.0;
+        Bq = 2.0 * (B->nr - B->ni) * (B->nr + B->ni) + 4.0 * zn * zn;
+        disc = 0.25 * Bq * Bq - num * num * num * num;
+
+        if (!(Bq > 0.0) || !(disc >= 0.0))
+        {
+            B->aloss = B->apeak = 0.72 * num * num / zn;
+            B->areach = 0.0;
+            return;
+        }
+
+        k2 = sqrt(0.5 * Bq + sqrt(disc));
+        k1 = num * num / k2;
+        peak = fmax(asymp_log_term_complex(k1, B->nr, B->ni, zn), 0.0);
+        low = asymp_log_term_complex(k2, B->nr, B->ni, zn);
+
+        if (kind == KIND_K)
+            lsum = fmin(B->zr - B->xi, peak);
+        else
+            lsum = -fabs(fabs(B->xi) - fabs((kind == KIND_I) ? B->zr : B->zi));
+
+        B->apeak = 1.45 * peak;
+        B->aloss = 1.45 * fmax(peak - lsum, 0.0);
+        B->areach = fmax(1.45 * (lsum - low) - B->apen, 0.0);
         return;
     }
 
@@ -1945,6 +1990,17 @@ asymp_cost(int kind, const bessel_model * B, slong wp)
     if (!B->hp)
     {
         double t = fmin(B->num * B->num / B->zn, 1e9);
+
+        /* (|z| far beyond |nu|^2 and the precision: the terms decrease
+           by about 2 |z| / k from the first, and a few of them do; the
+           whole evaluation takes a few microseconds, which matters
+           against the estimate of the integration) */
+        if (B->zn >= 16.0 * (B->num * B->num + (double) wp + 1.0))
+        {
+            double N = 0.6931471805599453 * (double) wp / log(2.0 * B->zn / ((double) wp + B->num * B->num + 1.0)) + 3.0;
+            return 3.0 + N * (0.3 + 0.001 * (double) wp);
+        }
+
         return 30.0 + (0.4 * (double) wp + 1.4 * t) * (0.3 + 0.001 * ((double) wp + 0.72 * t));
     }
 
@@ -2103,13 +2159,18 @@ integration_cost(int kind, const bessel_model * B, double absA, slong prec, doub
     {
         int realA = real && (kind == KIND_I || kind == KIND_K || num > zn);
         int known = realz && realA && kind != KIND_Y;
-        double plan = known ? 10.0 : 45.0 + 0.1 * bits;
+        /* (planning, measured: the contour in double precision, the
+           choice of the number of terms and the bounds; for inexact
+           input the series in ball arithmetic costs about 1.4 times as
+           much) */
+        double plan = known ? 10.0 : 120.0 + 0.35 * bits;
+        double inex = inexact ? 1.4 : 1.0;
 
         /* (the search for the number of terms in _sd_series_cost costs
            about 20 us, as much as the series at 64 bits: a quick
            estimate where the contour is known) */
         if (known)
-            cq = fmin(cq, npaths * 0.5 * (plan + _sd_series_cost_quick(absA, num / fmax(absA, 1e-300), realA, prec)));
+            cq = fmin(cq, npaths * 0.5 * (plan + inex * _sd_series_cost_quick(absA, num / fmax(absA, 1e-300), realA, prec)));
         /* (the planned series is not used for inexact parameters at low
            precision, see bessel_integral) */
         else if (inexact && prec < 192)
@@ -2117,7 +2178,7 @@ integration_cost(int kind, const bessel_model * B, double absA, slong prec, doub
         else if (absA > 0.0
             && npaths * 0.5 * (plan + _sd_series_cost_lower(absA, realA, prec))
                 < fmin(other, cq))
-            cq = fmin(cq, npaths * 0.5 * (plan + _sd_series_cost(absA, num / absA, realA, prec)));
+            cq = fmin(cq, npaths * 0.5 * (plan + inex * _sd_series_cost(absA, num / absA, realA, prec)));
 
         /* near a turning point (|z| close to |nu|), the series with the
            cubic kernel (sd_cubic.c, exact parameters), where the
@@ -2597,10 +2658,13 @@ bessel_slack(acb_t res, int kind, int scaled, const acb_t nu, const acb_t z, slo
                simpler estimates are used, the implementations of J and
                I switch from the series by themselves instead); and for
                inexact input well beyond the turning point, where there
-               is no cancellation to inflate the input radii. */
+               is no cancellation to inflate the input radii (with inexact
+               input, never where the terms grow far beyond the sum, which
+               inflates the radii as much: Y_nu(10 nu) with an inexact
+               nu = 10^4 + 1/3 at 3333 bits loses 735 bits). */
             conv = asymp_converges(&B, goal);
-            direct = conv && (kind == KIND_K || (B.hp && asymp_first)
-                    || (inexact && zn > 1.9 * num + 2.0))
+            direct = conv && (kind == KIND_K || (B.hp && asymp_first && !(inexact && B.aloss >= 16.0))
+                    || (inexact && zn > 1.9 * num + 2.0 && B.aloss < 16.0))
                 && !(kind == KIND_Y && !arb_is_positive(acb_realref(z)));
 
             /* With exact input, when the series is the choice: the
@@ -2627,7 +2691,7 @@ bessel_slack(acb_t res, int kind, int scaled, const acb_t nu, const acb_t z, slo
                orders, with a bound for the derivative which is of the
                right size where the function oscillates) */
             if (easy || !(inexact && cancel >= (acb_is_exact(nu) ? 4.0 : 16.0)
-                    && !(asymp_converges(&B, goal) && zn > 1.9 * num + 2.0)
+                    && !(asymp_converges(&B, goal) && zn > 1.9 * num + 2.0 && B.aloss < 16.0)
                     && !(kind == KIND_J && zn >= 8.0 && zn > num && acb_is_int(nu))))
             {
                 if (easy)
