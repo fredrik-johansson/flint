@@ -753,7 +753,8 @@ sdq_chord(acb_t res, sdq_ctx * ctx, const sd_piece * pc, int i, int j, int gi, d
             mag_init(v);
             acb_init(c0);
 
-            mag_set_d(t, wmax);
+            /* (wmax from above: hypot may round down by an ulp) */
+            mag_set_d(t, wmax * (1.0 + 1e-15));
             acb_get_mag(u, &ctx->kd);
             mag_mul(u, u, t);
             acb_get_mag(v, &ctx->ks);

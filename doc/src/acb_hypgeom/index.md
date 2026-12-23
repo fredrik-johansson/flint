@@ -1843,7 +1843,7 @@ The outputs must not alias the inputs. No truncation error is added.
 - `acb_hypgeom_pfq_sum` uses `acb_hypgeom_pfq_sum_dfloat` (below) if
   $n \ge 6$ and $\mathit{prec} \le 96$; for parameters with many bits,
   `acb_hypgeom_pfq_sum_bgs` (below) if $\mathit{prec} \ge 256$ and $n \ge
-  30 + 160 (640 / \mathit{prec})^3$; `acb_hypgeom_pfq_sum_nfloat`
+  30 + 160 (640 / \mathit{prec})^3$ (and $n \ge 60$ for $q = 0$); `acb_hypgeom_pfq_sum_nfloat`
   if $n \ge 6$ and $96 < \mathit{prec} \le 192$, or $\mathit{prec} \le
   640$ for parameters with many bits; each where it applies; otherwise
   rectangular splitting if $n > 4$, $\mathit{prec}
@@ -1916,11 +1916,16 @@ at most $\max(p, q) d$ in $x$; their values on the progression $x = i
 d$ are extended by Lagrange interpolation (a middle product of the
 samples in fixed point with an exact integer kernel, with error bounds
 from window sums of the kernel) and multiplied pointwise to give the
-values of $P_{2d}$, up to a block length $D \approx \sqrt{n / (4 \max(p,
-q))}$, and the about $n / D$ values of $P_D$ are applied to the vector
-of the sum. This costs $O(\sqrt n)$ multiplications and $O(\log n)$
-middle products of length $O(\sqrt n)$; it is 2 to 3 times faster than
-`acb_hypgeom_pfq_sum_fme` and more accurate. The extrapolation amplifies
+values of $P_{2d}$, up to a block length $D$ (chosen by a model of the
+cost; about $\sqrt{n / (4 \max(p, q))}$ for large $n$), and the about
+$n / D$ values of $P_D$ are applied to the vector of the sum. A
+terminating series ($a_i = -m$, $m < n - 1$) is summed to its last
+term, with $t = 0$. This costs $O(\sqrt n)$ multiplications and $O(\log n)$
+middle products of length $O(\sqrt n)$. Against
+`acb_hypgeom_pfq_sum_fme` ($p, q \le 3$, $n = 30$ to $10^4$, 1000 to
+$10^5$ bits) it takes a median 0.62 of the time (0.75 at $n = 30$, 0.42
+at $n = 10^4$), more only for ${}_2F_0$ with 30 terms (1.1 to 1.7
+times), and it is more accurate (by 3 to 470 bits). The extrapolation amplifies
 the errors of the samples by about $3.5 \max(p, q) D$ bits (up to twice
 that with parameters large compared to $\max(p, q) D^2$), which the
 working precision covers; any further loss shows in the radius. To keep
@@ -1931,9 +1936,9 @@ bounds the relative perturbation of the factors of $T(k)$, evaluated in
 double arithmetic. Returns 0, leaving the output undefined, for more than
 `ACB_HYPGEOM_PFQ_SUM_BGS_MAX` parameters of either kind, too few terms
 ($n < 16$ or about $4 \max(p, q)$), $n > 10^{12}$,
-nonfinite input, a parameter $a_i$ which is an integer in $(-n, 0]$
-(the other algorithms stop exactly), a $b_i + k$ ($0 \le k < n$) whose
-ball contains zero, and input whose radii are not small (relative
+nonfinite input, a $b_i + k$ whose ball contains zero among the terms
+that are taken, values out of the range of the fixed-point arithmetic,
+and input whose radii are not small (relative
 perturbations of the terms over $1/16$) or too large for the double
 arithmetic of the bounds.
 :::

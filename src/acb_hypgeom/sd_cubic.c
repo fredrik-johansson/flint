@@ -643,11 +643,17 @@ _sd_cubic_clear(sdc_plan * pl)
 
 /* rigorous parts **********************************************************/
 
-/* res = e^x from above */
+/* res = e^x from above (inf for a NaN, which the double arithmetic of
+   the bounds may produce from inf - inf) */
 static void
 sdc_mag_exp_d(mag_t res, double x)
 {
     mag_t t;
+    if (x != x)
+    {
+        mag_inf(res);
+        return;
+    }
     mag_init(t);
     if (x >= 0.0)
     {

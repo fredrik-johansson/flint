@@ -71,16 +71,21 @@ _pfq_sum_wraps(acb_srcptr a, slong p, acb_srcptr b, slong q, slong n, slong prec
    full-precision parameters: faster than the nfloat forward recurrence
    from about 1000 terms at 333 bits and 200 at 640 bits, and than binary
    splitting and pfq_sum_fme from about 70 terms at 1000 bits and 30 from
-   2000 bits; 2 to 3 times faster than pfq_sum_fme at high precision, and
-   more accurate. With short parameters, rectangular splitting and binary
+   2000 bits; against pfq_sum_fme a median 0.62 of the time (except 2F0
+   with few terms) and more accurate. pfq_sum_fme remains for the input
+   it declines (imprecise input, more than 8 parameters, poles). With
+   short parameters, rectangular splitting and binary
    splitting remain about as fast, except where the wrapping effect calls
    for binary splitting or fme. */
 static int
-_pfq_sum_bgs_ok(slong n, slong prec)
+_pfq_sum_bgs_ok(slong n, slong q, slong prec)
 {
     double r;
 
-    if (prec < 256 || n < 30)
+    /* (for q = 0, below some 60 terms the fixed costs of the doubling
+       do not pay: 2F0 with 30 terms at 10^4 to 10^5 bits takes 1.3 to
+       1.7 times as long as pfq_sum_fme) */
+    if (prec < 256 || n < ((q == 0) ? 60 : 30))
         return 0;
 
     r = 640.0 / prec;
@@ -104,7 +109,7 @@ acb_hypgeom_pfq_sum(acb_t s, acb_t t, acb_srcptr a, slong p,
 
     shortpar = (prec >= 128) && _pfq_short_params(a, p, b, q, prec);
 
-    if (!shortpar && _pfq_sum_bgs_ok(n, prec)
+    if (!shortpar && _pfq_sum_bgs_ok(n, q, prec)
         && acb_hypgeom_pfq_sum_bgs(s, t, a, p, b, q, z, n, prec))
         return;
 
@@ -118,7 +123,7 @@ acb_hypgeom_pfq_sum(acb_t s, acb_t t, acb_srcptr a, slong p,
             acb_hypgeom_pfq_sum_bs(s, t, a, p, b, q, z, n, prec);
         else if (_pfq_sum_wraps(a, p, b, q, n, prec))
         {
-            if (_pfq_sum_bgs_ok(n, prec) && acb_hypgeom_pfq_sum_bgs(s, t, a, p, b, q, z, n, prec))
+            if (_pfq_sum_bgs_ok(n, q, prec) && acb_hypgeom_pfq_sum_bgs(s, t, a, p, b, q, z, n, prec))
                 return;
             else if (prec >= 1500 && n >= 30 + 100000 / (prec - 1000))
                 acb_hypgeom_pfq_sum_fme(s, t, a, p, b, q, z, n, prec);
@@ -154,7 +159,7 @@ acb_hypgeom_pfq_sum_invz(acb_t s, acb_t t, acb_srcptr a, slong p,
 
     shortpar = (prec >= 128) && _pfq_short_params(a, p, b, q, prec);
 
-    if (!shortpar && _pfq_sum_bgs_ok(n, prec)
+    if (!shortpar && _pfq_sum_bgs_ok(n, q, prec)
         && acb_hypgeom_pfq_sum_bgs(s, t, a, p, b, q, z, n, prec))
         return;
 
@@ -168,7 +173,7 @@ acb_hypgeom_pfq_sum_invz(acb_t s, acb_t t, acb_srcptr a, slong p,
             acb_hypgeom_pfq_sum_bs_invz(s, t, a, p, b, q, zinv, n, prec);
         else if (_pfq_sum_wraps(a, p, b, q, n, prec))
         {
-            if (_pfq_sum_bgs_ok(n, prec) && acb_hypgeom_pfq_sum_bgs(s, t, a, p, b, q, z, n, prec))
+            if (_pfq_sum_bgs_ok(n, q, prec) && acb_hypgeom_pfq_sum_bgs(s, t, a, p, b, q, z, n, prec))
                 return;
             else if (prec >= 1500 && n >= 30 + 100000 / (prec - 1000))
                 acb_hypgeom_pfq_sum_fme(s, t, a, p, b, q, z, n, prec);

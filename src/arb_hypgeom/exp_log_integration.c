@@ -392,7 +392,9 @@ el_bound(mag_t M, const el_kernel * K, const arb_t c, const arb_t m, const mag_t
             mag_sub_lower(z, z, x);
             mag_mul_ui_lower(z, z, 3);
             mag_div(z, x, z);
-            mag_set_d(M, 0.5 * q);
+            /* (q from above: it may come from double arithmetic, as
+               1 - 1/X^2, within a few ulp) */
+            mag_set_d(M, 0.5 * q * (1.0 + 1e-14));
             mag_add(z, z, M);
             mag_mul(z, z, x);
             mag_mul(z, z, x);

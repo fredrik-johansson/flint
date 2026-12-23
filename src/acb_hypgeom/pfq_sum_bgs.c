@@ -47,31 +47,44 @@
 #define NE 3    /* A, B, C */
 
 /* fixed point: X_i = (M_i + i M'_i + err) 2^e, |err| 2^e <= u in both
-   parts; returns e */
-static slong
-_to_fixed(fmpz * Mre, fmpz * Mim, mag_t u, acb_srcptr X, slong len, slong prec)
+   parts; sets e and returns 1, or returns 0 if a value is not finite or
+   its exponent is out of the range of a word (less a margin) */
+static int
+_to_fixed(slong * ep, fmpz * Mre, fmpz * Mim, mag_t u, acb_srcptr X, slong len, slong prec)
 {
     slong i, emax = WORD_MIN, e;
-    mag_t t;
+    mag_t t, mx;
 
     mag_init(t);
+    mag_init(mx);
 
     for (i = 0; i < len; i++)
     {
-        if (!arb_is_zero(acb_realref(X + i)))
+        if (!acb_is_finite(X + i))
         {
-            arb_get_mag(t, acb_realref(X + i));
-            emax = FLINT_MAX(emax, MAG_EXP(t));
+            mag_clear(t);
+            mag_clear(mx);
+            return 0;
         }
-        if (!arb_is_zero(acb_imagref(X + i)))
-        {
-            arb_get_mag(t, acb_imagref(X + i));
-            emax = FLINT_MAX(emax, MAG_EXP(t));
-        }
+        arb_get_mag(t, acb_realref(X + i));
+        mag_max(mx, mx, t);
+        arb_get_mag(t, acb_imagref(X + i));
+        mag_max(mx, mx, t);
     }
 
-    if (emax == WORD_MIN)
+    if (!mag_is_zero(mx))
+    {
+        if (!fmpz_fits_si(MAG_EXPREF(mx)) || MAG_EXP(mx) > (WORD_MAX >> 2) || MAG_EXP(mx) < -(WORD_MAX >> 2))
+        {
+            mag_clear(t);
+            mag_clear(mx);
+            return 0;
+        }
+        emax = MAG_EXP(mx);
+    }
+    else
         emax = 0;
+    mag_clear(mx);
 
     e = emax - prec - 4;
     mag_zero(u);
@@ -91,7 +104,8 @@ _to_fixed(fmpz * Mre, fmpz * Mim, mag_t u, acb_srcptr X, slong len, slong prec)
     mag_add(u, u, t);
     mag_clear(t);
 
-    return e;
+    *ep = e;
+    return 1;
 }
 
 /* Lagrange extension on the progression: from f(0..n) of a polynomial of
@@ -180,11 +194,13 @@ _ext_clear(_ext_struct * S)
     fmpz_clear(S->Den);
 }
 
-/* out[k] = f(n+1+k) * Den, k < m, from the samples f(0..n) */
-static void
+/* out[k] = f(n+1+k) * Den, k < m, from the samples f(0..n); returns 0
+   (with indeterminate output) if the samples are out of range */
+static int
 _ext_apply(acb_ptr out, acb_srcptr f, const _ext_struct * S, slong prec)
 {
     slong n = S->n, m = S->m, i, k, e;
+    int ok;
     fmpz *Gr, *Gi, *Cr, *Ci;
     acb_ptr g;
     fmpz_t ws;
@@ -198,11 +214,19 @@ _ext_apply(acb_ptr out, acb_srcptr f, const _ext_struct * S, slong prec)
     fmpz_init(ws);
     mag_init(u);
     mag_init(t);
+    ok = 1;
 
     for (i = 0; i <= n; i++)
         acb_mul_fmpz(g + i, f + i, S->binom + i, prec);
 
-    e = _to_fixed(Gr, Gi, u, g, n + 1, prec);
+    if (!_to_fixed(&e, Gr, Gi, u, g, n + 1, prec))
+    {
+        /* (out of range: no information) */
+        for (k = 0; k < m; k++)
+            acb_indeterminate(out + k);
+        ok = 0;
+        goto cleanup;
+    }
 
     _fmpz_poly_mulmid(Cr, S->K, S->lenK, Gr, n + 1, n, n + m);
     if (!_fmpz_vec_is_zero(Gi, n + 1))
@@ -225,6 +249,7 @@ _ext_apply(acb_ptr out, acb_srcptr f, const _ext_struct * S, slong prec)
         arb_add_error_mag(acb_imagref(out + k), t);
     }
 
+cleanup:
     _fmpz_vec_clear(Gr, n + 1);
     _fmpz_vec_clear(Gi, n + 1);
     _fmpz_vec_clear(Cr, m);
@@ -233,6 +258,7 @@ _ext_apply(acb_ptr out, acb_srcptr f, const _ext_struct * S, slong prec)
     fmpz_clear(ws);
     mag_clear(u);
     mag_clear(t);
+    return ok;
 }
 
 /* u(k) = z prod (a_i + k), v(k) = prod (b_j + k) */
@@ -277,24 +303,47 @@ _step(acb_t T, acb_t S, acb_t B, const acb_t u, const acb_t v, slong prec)
     acb_mul(B, B, v, prec);
 }
 
-/* block length D = r 2^m (r odd, small) near target */
-static void
-_choose_D(slong * D, slong * r, double target)
+/* The block length D = r 2^m (P_r computed directly at the delta r + 1
+   first samples, then m doublings), minimizing a model of the cost in
+   full multiplications: (delta r + 1) r (p + q + 3) for the first
+   samples; per doubling at d, 4 (2 delta d + 1) for the products and
+   about 0.6 per sample for the extensions of the three entries (from the
+   measured time of the middle products); 0.6 c for the last extension,
+   4 c for the c = floor(n / D) steps of the combination and (n - c D)
+   (p + q + 3) for the remaining terms; times (wp / prec)^1.5 for the
+   guard bits, about 3.5 delta D.  (Choosing D near sqrt(n / (4 delta))
+   alone gave r = 3 with no doubling for n = 100, p = q = 3, at twice the
+   cost of r = 1, D = 4, and slower than pfq_sum_fme at high precision.)
+   Returns 0 if no D >= 2 leaves c >= delta D + 1. */
+static int
+_choose_D(slong * D, slong * r, slong n, slong p, slong q, slong delta, slong prec)
 {
-    slong rr, m, best_D = 1, best_r = 1;
-    double best = HUGE_VAL;
+    slong rr, m, DD, c, d, best_D = 0, best_r = 0;
+    double best = HUGE_VAL, cost, wp;
+    double cm = 4.0;
 
-    for (rr = 1; rr <= 7; rr += 2)
+    for (rr = 1; rr <= 8; rr++)
     {
-        for (m = 0; rr * (double) (WORD(1) << m) <= 4 * target + 2; m++)
+        for (m = 0; m < FLINT_BITS - 2; m++)
         {
-            double DD = rr * (double) (WORD(1) << m);
-            double dev = fabs(log(DD / target));
+            DD = rr << m;
+            if (DD < 2)
+                continue;
+            c = n / DD;
+            if (c < delta * DD + 1)
+                break;
 
-            if (dev < best)
+            cost = (double) (delta * rr + 1) * rr * (p + q + 3);
+            for (d = rr; d < DD; d *= 2)
+                cost += cm * (2 * delta * d + 1) + 0.6 * 3 * (4 * delta * d + 2);
+            cost += 0.6 * 3 * c + cm * c + (double) (n - c * DD) * (p + q + 3);
+            wp = prec + 3.5 * delta * DD + 2 * FLINT_BIT_COUNT(n) + 20;
+            cost *= pow(wp / prec, 1.5);
+
+            if (cost < best)
             {
-                best = dev;
-                best_D = rr << m;
+                best = cost;
+                best_D = DD;
                 best_r = rr;
             }
         }
@@ -302,6 +351,7 @@ _choose_D(slong * D, slong * r, double target)
 
     *D = best_D;
     *r = best_r;
+    return best_D >= 2;
 }
 
 static int
@@ -310,6 +360,7 @@ _pfq_sum_bgs(acb_t s, acb_t t,
     const acb_t z, slong n, slong prec)
 {
     slong delta, D, r, c, i, j, k, e, d, nn, mext, cap, xcap, wp;
+    int ok = 1, tzero = 0;
     acb_ptr F[NE], X;
     acb_t T, S, B, u, v;
     _ext_struct E;
@@ -321,14 +372,23 @@ _pfq_sum_bgs(acb_t s, acb_t t,
     if (!acb_is_finite(z) || !_acb_vec_is_finite(a, p) || !_acb_vec_is_finite(b, q))
         return 0;
 
-    /* a terminating series stops exactly in the other algorithms; a pole
-       b_j + k = 0, k < n, has no finite value */
+    /* a terminating series (a_i = -m, m < n - 1): the terms k > m vanish,
+       so the sum has m + 1 terms and t = 0 exactly, as in the forward
+       recurrence (which stops there); a pole b_j + k = 0 among the terms
+       that are taken has no finite value (as for a = b = -m) */
     for (i = 0; i < p; i++)
     {
         if (acb_is_int(a + i) && arf_sgn(arb_midref(acb_realref(a + i))) <= 0
-            && arf_cmpabs_ui(arb_midref(acb_realref(a + i)), n) < 0)
-            return 0;
+            && arf_cmpabs_ui(arb_midref(acb_realref(a + i)), n - 1) < 0)
+        {
+            n = arf_get_si(arb_midref(acb_realref(a + i)), ARF_RND_DOWN);
+            n = -n + 1;
+            tzero = 1;
+        }
     }
+
+    if (n < 16)
+        return 0;
 
     for (i = 0; i < q; i++)
     {
@@ -352,11 +412,9 @@ _pfq_sum_bgs(acb_t s, acb_t t,
     }
 
     delta = FLINT_MAX(1, FLINT_MAX(p, q));
-    _choose_D(&D, &r, sqrt(n / (4.0 * delta)));
-    c = n / D;
-
-    if (c < delta * D + 1 || D < 2)
+    if (!_choose_D(&D, &r, n, p, q, delta, prec))
         return 0;
+    c = n / D;
 
     /* the extrapolations lose about 3.5 delta D bits in total when the
        entries grow over the sample range (parameters small compared to
@@ -476,7 +534,8 @@ _pfq_sum_bgs(acb_t s, acb_t t,
                     acb_ptr Y = _acb_vec_init(m2);
 
                     _ext_init(&E, deg[e], m2);
-                    _ext_apply(Y, F[e], &E, wp);
+                    if (!_ext_apply(Y, F[e], &E, wp))
+                        ok = 0;
                     for (k = 0; k < mext; k++)
                         acb_swap(Xe + k, Y + nn - deg[e] + k);
                     _ext_clear(&E);
@@ -544,7 +603,12 @@ _pfq_sum_bgs(acb_t s, acb_t t,
     }
 
     acb_div(s, S, B, prec);
-    acb_div(t, T, B, prec);
+    if (tzero)
+        acb_zero(t);
+    else
+        acb_div(t, T, B, prec);
+
+    /* (values out of the range of the fixed-point extension: declined) */
 
     for (e = 0; e < NE; e++)
         _acb_vec_clear(F[e], cap);
@@ -555,7 +619,7 @@ _pfq_sum_bgs(acb_t s, acb_t t,
     acb_clear(u);
     acb_clear(v);
 
-    return 1;
+    return ok;
 }
 
 /* Upper bounds for |s(a', b', z') - s(a, b, z)| and |t(a', b', z') -
@@ -768,12 +832,15 @@ _propagation_bounds(mag_t es, mag_t et, acb_srcptr a, slong p,
         T *= (1 + 4 * (p + q + 2) * eps);
         rho *= (1 + eps);
 
+        if (!(T < HUGE_VAL) || !(T > 0.0))
+            goto fail;
         T = frexp(T, &ee);
         Texp += ee;
 
         /* the bound is meant for small relative perturbations (it is
-           loose when rho_k is not small); otherwise decline */
-        if (!(rho * rscale < 0.0625) || !(T > 0.0))
+           loose when rho_k is not small); otherwise decline, as for a
+           magnitude out of the range of doubles in one step */
+        if (!(rho * rscale < 0.0625) || !(T > 0.0) || !(T < 1.0))
             goto fail;
     }
 

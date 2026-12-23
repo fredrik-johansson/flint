@@ -326,11 +326,26 @@ typedef struct
 }
 cb_struct;
 
-/* |X|_1 and an upper bound for |X| (up to the slack factor) */
+/* |X|_1 */
 static inline double
 cb_abs1(const cb_struct * x)
 {
     return fabs(x->m.re.d[0]) + fabs(x->m.re.d[1]) + fabs(x->m.im.d[0]) + fabs(x->m.im.d[1]);
+}
+
+/* sqrt(a^2 + c^2) for a, c >= 0, within a few ulp (covered by the slack
+   of the radii), without the underflow of the squares (which would give
+   0 for a nonzero value below 2^-538, and so drop terms of the radii) or
+   their overflow; subnormal results err by at most 2^-1075 absolutely */
+static inline double
+_d_norm2(double a, double c)
+{
+    double m = fmax(a, c), l = fmin(a, c), r;
+
+    if (m == 0.0)
+        return 0.0;
+    r = l / m;
+    return m * sqrt(1.0 + r * r);
 }
 
 static inline double
@@ -338,7 +353,7 @@ cb_abs(const cb_struct * x)
 {
     double a = fabs(x->m.re.d[0]) + fabs(x->m.re.d[1]);
     double c = fabs(x->m.im.d[0]) + fabs(x->m.im.d[1]);
-    return sqrt(a * a + c * c);
+    return _d_norm2(a, c);
 }
 
 static inline int
@@ -401,7 +416,7 @@ cb_set_acb(cb_struct * z, const acb_t x)
     z->m.re.d[1] = t->re.d[1];
     z->m.im.d[0] = t->im.d[0];
     z->m.im.d[1] = t->im.d[1];
-    z->r = _dfloat_rad_finish(sqrt(t->re.rad * t->re.rad + t->im.rad * t->im.rad));
+    z->r = _dfloat_rad_finish(_d_norm2(t->re.rad, t->im.rad));
     if (t->re.rad != 0.0 || t->im.rad != 0.0)
         z->r = _dfloat_rad_finish(z->r + 0x1p-1070);
 }

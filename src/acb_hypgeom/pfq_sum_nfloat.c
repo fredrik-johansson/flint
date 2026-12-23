@@ -179,13 +179,17 @@ _val_may_contain_zero(const _pfqn_val * x, const _pfqn_ctx * C)
 }
 
 /* the exponent of reference for the radius of a result with midpoint z
-   (its exponent, or E if it is zero) */
+   (its exponent, or E if it is zero, clamped to the exponent range of
+   nfloat, so that the sums of three exponents below do not overflow a
+   word) */
 static inline slong
 _val_ref(const _pfqn_val * z, slong E, const _pfqn_ctx * C)
 {
     double h;
     slong e = _val_exp_hat(&h, z, C);
-    return (e == WORD_MIN) ? E : e;
+    if (e != WORD_MIN)
+        return e;
+    return FLINT_MAX(NFLOAT_MIN_EXP, FLINT_MIN(E, NFLOAT_MAX_EXP));
 }
 
 static int
@@ -377,14 +381,26 @@ _val_set_acb(_pfqn_val * z, const acb_t x, const _pfqn_ctx * C)
     }
     else
     {
-        if (E == WORD_MIN)
-            E = MAG_EXP(r);
-        if (!fmpz_fits_si(MAG_EXPREF(r)) || MAG_EXP(r) - E > 1000 || MAG_EXP(r) - E < -1000)
+        if (!fmpz_fits_si(MAG_EXPREF(r)) || MAG_EXP(r) < NFLOAT_MIN_EXP || MAG_EXP(r) > NFLOAT_MAX_EXP)
             status |= GR_UNABLE;
         else
         {
-            z->rho = ldexp((double) MAG_MAN(r) * (1.0 + 0x1p-40), (int) (MAG_EXP(r) - E - MAG_BITS));
-            z->er = E;
+            if (E == WORD_MIN)
+                E = MAG_EXP(r);
+            if (MAG_EXP(r) - E > 1000)
+                status |= GR_UNABLE;
+            else if (MAG_EXP(r) - E < -900)
+            {
+                /* (below the roundings at P <= 896 bits: rounded up) */
+                z->rho = 0x1p-900;
+                z->er = E;
+            }
+            else
+            {
+                /* (a normal double: the exponent is at least -930) */
+                z->rho = ldexp((double) MAG_MAN(r) * (1.0 + 0x1p-40), (int) (MAG_EXP(r) - E - MAG_BITS));
+                z->er = E;
+            }
         }
     }
 
