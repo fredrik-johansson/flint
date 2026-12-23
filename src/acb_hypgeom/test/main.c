@@ -79,6 +79,7 @@
 #include "t-pfq_sum_fme.c"
 #include "t-pfq_sum_dfloat.c"
 #include "t-pfq_sum_nfloat.c"
+#include "t-pfq_sum_bgs.c"
 #include "t-pfq_sum_invz.c"
 #include "t-pfq_sum_rs.c"
 #include "t-rising_ui.c"
@@ -168,6 +169,7 @@ test_struct tests[] =
     TEST_FUNCTION(acb_hypgeom_pfq_sum_fme),
     TEST_FUNCTION(acb_hypgeom_pfq_sum_dfloat),
     TEST_FUNCTION(acb_hypgeom_pfq_sum_nfloat),
+    TEST_FUNCTION(acb_hypgeom_pfq_sum_bgs),
     TEST_FUNCTION(acb_hypgeom_pfq_sum_invz),
     TEST_FUNCTION(acb_hypgeom_pfq_sum_rs),
     TEST_FUNCTION(acb_hypgeom_rising_ui),

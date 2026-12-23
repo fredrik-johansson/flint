@@ -1841,14 +1841,18 @@ The outputs must not alias the inputs. No truncation error is added.
   fast multipoint evaluation of the matrix polynomials, for $p, q \le
   3$ (otherwise it falls back to the forward recurrence).
 - `acb_hypgeom_pfq_sum` uses `acb_hypgeom_pfq_sum_dfloat` (below) if
-  $n \ge 6$ and $\mathit{prec} \le 96$, and `acb_hypgeom_pfq_sum_nfloat`
+  $n \ge 6$ and $\mathit{prec} \le 96$; for parameters with many bits,
+  `acb_hypgeom_pfq_sum_bgs` (below) if $\mathit{prec} \ge 256$ and $n \ge
+  30 + 160 (640 / \mathit{prec})^3$; `acb_hypgeom_pfq_sum_nfloat`
   if $n \ge 6$ and $96 < \mathit{prec} \le 192$, or $\mathit{prec} \le
-  640$ for parameters with many bits, where they apply; otherwise
+  640$ for parameters with many bits; each where it applies; otherwise
   rectangular splitting if $n > 4$, $\mathit{prec}
   \ge 128$ and the parameters have few bits (and binary splitting if
   in addition $\mathit{prec} \ge 256$ and $z$ has fewer than
   $\mathit{prec}/100$ bits, or if the parameters are complex and large
-  enough for the radii of rectangular splitting to grow), fast multipoint evaluation
+  enough for the radii of rectangular splitting to grow; there
+  `acb_hypgeom_pfq_sum_bgs` first, under the same condition as above),
+  fast multipoint evaluation
   from 1500 bits when $n \ge 30 + 100000/(\mathit{prec} - 1000)$, and
   otherwise binary splitting for $n > 8$ and the forward recurrence
   for $n \le 8$.
@@ -1899,6 +1903,39 @@ input or $n > 2^{40}$. A shift $a_i + k$ which cancels is formed
 exactly and rounded once. Per term it is 2 to 3 times faster than the
 ball arithmetic up to 256 bits (1.5 to 2.5 times for complex numbers)
 and 1.1 to 2 times from 300 to 600 bits.
+:::
+
+::: function
+int acb_hypgeom_pfq_sum_bgs(acb_t s, acb_t t, acb_srcptr a, slong p, acb_srcptr b, slong q, const acb_t z, slong n, slong prec)
+
+The same sum by baby-step giant-step in the value domain
+(Bostan-Gaudry-Schost doubling). The product $P_d(x)$ of $d$
+consecutive $2 \times 2$ matrices of the recurrence (with the common
+denominator $\prod (b_i + k)$ taken out) has polynomial entries of degree
+at most $\max(p, q) d$ in $x$; their values on the progression $x = i
+d$ are extended by Lagrange interpolation (a middle product of the
+samples in fixed point with an exact integer kernel, with error bounds
+from window sums of the kernel) and multiplied pointwise to give the
+values of $P_{2d}$, up to a block length $D \approx \sqrt{n / (4 \max(p,
+q))}$, and the about $n / D$ values of $P_D$ are applied to the vector
+of the sum. This costs $O(\sqrt n)$ multiplications and $O(\log n)$
+middle products of length $O(\sqrt n)$; it is 2 to 3 times faster than
+`acb_hypgeom_pfq_sum_fme` and more accurate. The extrapolation amplifies
+the errors of the samples by about $3.5 \max(p, q) D$ bits (up to twice
+that with parameters large compared to $\max(p, q) D^2$), which the
+working precision covers; any further loss shows in the radius. To keep
+the radii of the input from being amplified in the same way, inexact
+input is replaced by its midpoint and the effect of the radii is bounded
+separately, by $\sum_{k<n} |T(k)| \rho_k e^{\rho_k}$ where $\rho_k$
+bounds the relative perturbation of the factors of $T(k)$, evaluated in
+double arithmetic. Returns 0, leaving the output undefined, for more than
+`ACB_HYPGEOM_PFQ_SUM_BGS_MAX` parameters of either kind, too few terms
+($n < 16$ or about $4 \max(p, q)$), $n > 2^{40}$,
+nonfinite input, a parameter $a_i$ which is an integer in $(-n, 0]$
+(the other algorithms stop exactly), a $b_i + k$ ($0 \le k < n$) whose
+ball contains zero, and input whose radii are not small (relative
+perturbations of the terms over $1/16$) or too large for the double
+arithmetic of the bounds.
 :::
 
 ::: function

@@ -1,0 +1,867 @@
+/*
+    Copyright (C) 2026 Fredrik Johansson
+    Developed using Claude Opus 5.5
+
+    This file is part of FLINT.
+
+    FLINT is free software: you can redistribute it and/or modify it under
+    the terms of the GNU Lesser General Public License (LGPL) as published
+    by the Free Software Foundation; either version 3 of the License, or
+    (at your option) any later version.  See <https://www.gnu.org/licenses/>.
+*/
+
+#include <math.h>
+#include "fmpz.h"
+#include "fmpz_vec.h"
+#include "fmpz_poly.h"
+#include "acb.h"
+#include "acb_hypgeom.h"
+
+/*
+    The truncated hypergeometric series s = sum_(k<n) t_k, t_(k+1) = t_k
+    u(k) / v(k), u(k) = z prod (a_i + k), v(k) = prod (b_j + k), by
+    baby-step giant-step in the value domain (Bostan-Gaudry-Schost
+    doubling, as in arb_hypgeom/gamma_saddle_bsgs.c).
+
+    With M(k) = [[u(k), 0], [v(k), v(k)]], (t_(k+1), s_(k+1)) v(k) =
+    M(k) (t_k, s_k), and P_d(x) = M(x+d-1) ... M(x) = [[A, 0], [C, B]]
+    has entries of degree <= delta d in x, delta = max(p, q, 1). The
+    values of P_d at x = i d, i = 0..delta d, are extended to i = delta d +
+    1 .. 4 delta d + 1 by Lagrange interpolation on the progression (a
+    middle product of the weighted samples in fixed point with an exact
+    integer kernel, with error bounds from window sums of the kernel),
+    and P_2d(2 d j) = P_d((2j+1) d) P_d(2 j d). At the last level d = D,
+    the samples of P_D are extended to the c = floor(n / D) points needed
+    and applied to (T, S, B) = (t, s, 1) times a common factor; the last
+    n - c D < D terms are added by the forward recurrence. The cost is
+    O(sqrt(n)) full multiplications and O(log n) middle products of
+    length O(sqrt(n)), against O(n) multiplications for the forward
+    recurrence and O(sqrt(n) log(n)^2) for the polynomial version
+    (pfq_sum_fme).
+
+    The extrapolation amplifies the errors of the samples; the working
+    precision has a measured allowance for it, and any further loss shows
+    in the radius of the result.
+*/
+
+#define NE 3    /* A, B, C */
+
+/* fixed point: X_i = (M_i + i M'_i + err) 2^e, |err| 2^e <= u in both
+   parts; returns e */
+static slong
+_to_fixed(fmpz * Mre, fmpz * Mim, mag_t u, acb_srcptr X, slong len, slong prec)
+{
+    slong i, emax = WORD_MIN, e;
+    mag_t t;
+
+    mag_init(t);
+
+    for (i = 0; i < len; i++)
+    {
+        if (!arb_is_zero(acb_realref(X + i)))
+        {
+            arb_get_mag(t, acb_realref(X + i));
+            emax = FLINT_MAX(emax, MAG_EXP(t));
+        }
+        if (!arb_is_zero(acb_imagref(X + i)))
+        {
+            arb_get_mag(t, acb_imagref(X + i));
+            emax = FLINT_MAX(emax, MAG_EXP(t));
+        }
+    }
+
+    if (emax == WORD_MIN)
+        emax = 0;
+
+    e = emax - prec - 4;
+    mag_zero(u);
+
+    for (i = 0; i < len; i++)
+    {
+        arf_get_fmpz_fixed_si(Mre + i, arb_midref(acb_realref(X + i)), e);
+        arf_get_fmpz_fixed_si(Mim + i, arb_midref(acb_imagref(X + i)), e);
+        if (mag_cmp(u, arb_radref(acb_realref(X + i))) < 0)
+            mag_set(u, arb_radref(acb_realref(X + i)));
+        if (mag_cmp(u, arb_radref(acb_imagref(X + i))) < 0)
+            mag_set(u, arb_radref(acb_imagref(X + i)));
+    }
+
+    mag_one(t);
+    mag_mul_2exp_si(t, t, e);
+    mag_add(u, u, t);
+    mag_clear(t);
+
+    return e;
+}
+
+/* Lagrange extension on the progression: from f(0..n) of a polynomial of
+   degree <= n, f(n + 1 + k), k < m, as
+
+       f(n+1+k) = Num_k / Den * sum_i g_i K_(k-i+n),
+       g_i = f(i) binom(n, i) (-1)^(n-i),
+       K_t = L / (t + 1), t = 0..n+m-1, L = lcm(1, ..., n + m),
+       Num_k = (k+1)_(n+1) / n!,  Den = L. */
+typedef struct
+{
+    slong n, m, lenK;
+    fmpz * K;
+    fmpz * Ksum;    /* prefix sums of K */
+    fmpz * Num;
+    fmpz * binom;
+    fmpz_t Den;
+}
+_ext_struct;
+
+static void
+_lcm_upto(fmpz_t L, slong N)
+{
+    fmpz_t v;
+    slong t;
+
+    fmpz_init(v);
+    fmpz_one(L);
+    for (t = 2; t <= N; t++)
+    {
+        fmpz_set_ui(v, t);
+        fmpz_lcm(L, L, v);
+    }
+    fmpz_clear(v);
+}
+
+static void
+_ext_init(_ext_struct * S, slong n, slong m)
+{
+    slong t, k, i;
+
+    S->n = n;
+    S->m = m;
+    S->lenK = n + m;
+    S->K = _fmpz_vec_init(S->lenK);
+    S->Ksum = _fmpz_vec_init(S->lenK + 1);
+    S->Num = _fmpz_vec_init(m);
+    S->binom = _fmpz_vec_init(n + 1);
+    fmpz_init(S->Den);
+
+    _lcm_upto(S->Den, S->lenK);
+
+    for (t = 0; t < S->lenK; t++)
+    {
+        fmpz_divexact_ui(S->K + t, S->Den, t + 1);
+        fmpz_add(S->Ksum + t + 1, S->Ksum + t, S->K + t);
+    }
+
+    /* Num_0 = n + 1, Num_(k+1) = Num_k (k + n + 2) / (k + 1) */
+    fmpz_set_ui(S->Num, n + 1);
+    for (k = 0; k + 1 < m; k++)
+    {
+        fmpz_mul_ui(S->Num + k + 1, S->Num + k, k + n + 2);
+        fmpz_divexact_ui(S->Num + k + 1, S->Num + k + 1, k + 1);
+    }
+
+    /* binom(n, i) (-1)^(n-i) */
+    fmpz_one(S->binom);
+    for (i = 0; i < n; i++)
+    {
+        fmpz_mul_ui(S->binom + i + 1, S->binom + i, n - i);
+        fmpz_divexact_ui(S->binom + i + 1, S->binom + i + 1, i + 1);
+    }
+    for (i = 0; i <= n; i++)
+        if ((n - i) & 1)
+            fmpz_neg(S->binom + i, S->binom + i);
+}
+
+static void
+_ext_clear(_ext_struct * S)
+{
+    _fmpz_vec_clear(S->K, S->lenK);
+    _fmpz_vec_clear(S->Ksum, S->lenK + 1);
+    _fmpz_vec_clear(S->Num, S->m);
+    _fmpz_vec_clear(S->binom, S->n + 1);
+    fmpz_clear(S->Den);
+}
+
+/* out[k] = f(n+1+k) * Den, k < m, from the samples f(0..n) */
+static void
+_ext_apply(acb_ptr out, acb_srcptr f, const _ext_struct * S, slong prec)
+{
+    slong n = S->n, m = S->m, i, k, e;
+    fmpz *Gr, *Gi, *Cr, *Ci;
+    acb_ptr g;
+    fmpz_t ws;
+    mag_t u, t;
+
+    Gr = _fmpz_vec_init(n + 1);
+    Gi = _fmpz_vec_init(n + 1);
+    Cr = _fmpz_vec_init(m);
+    Ci = _fmpz_vec_init(m);
+    g = _acb_vec_init(n + 1);
+    fmpz_init(ws);
+    mag_init(u);
+    mag_init(t);
+
+    for (i = 0; i <= n; i++)
+        acb_mul_fmpz(g + i, f + i, S->binom + i, prec);
+
+    e = _to_fixed(Gr, Gi, u, g, n + 1, prec);
+
+    _fmpz_poly_mulmid(Cr, S->K, S->lenK, Gr, n + 1, n, n + m);
+    if (!_fmpz_vec_is_zero(Gi, n + 1))
+        _fmpz_poly_mulmid(Ci, S->K, S->lenK, Gi, n + 1, n, n + m);
+
+    for (k = 0; k < m; k++)
+    {
+        /* the window of K for output k: t = k-i+n, i = 0..n */
+        fmpz_sub(ws, S->Ksum + FLINT_MIN(k + n + 1, S->lenK), S->Ksum + k);
+        mag_set_fmpz(t, ws);
+        mag_mul(t, t, u);
+        mag_mul_fmpz(t, t, S->Num + k);
+
+        fmpz_mul(Cr + k, Cr + k, S->Num + k);
+        fmpz_mul(Ci + k, Ci + k, S->Num + k);
+        arb_set_round_fmpz(acb_realref(out + k), Cr + k, prec);
+        arb_set_round_fmpz(acb_imagref(out + k), Ci + k, prec);
+        acb_mul_2exp_si(out + k, out + k, e);
+        arb_add_error_mag(acb_realref(out + k), t);
+        arb_add_error_mag(acb_imagref(out + k), t);
+    }
+
+    _fmpz_vec_clear(Gr, n + 1);
+    _fmpz_vec_clear(Gi, n + 1);
+    _fmpz_vec_clear(Cr, m);
+    _fmpz_vec_clear(Ci, m);
+    _acb_vec_clear(g, n + 1);
+    fmpz_clear(ws);
+    mag_clear(u);
+    mag_clear(t);
+}
+
+/* u(k) = z prod (a_i + k), v(k) = prod (b_j + k) */
+static void
+_uv(acb_t u, acb_t v, acb_srcptr a, slong p, acb_srcptr b, slong q,
+    const acb_t z, slong k, slong prec)
+{
+    acb_t w;
+    slong i;
+
+    acb_init(w);
+
+    acb_set(u, z);
+    for (i = 0; i < p; i++)
+    {
+        acb_add_ui(w, a + i, k, prec);
+        acb_mul(u, u, w, prec);
+    }
+
+    acb_one(v);
+    for (i = 0; i < q; i++)
+    {
+        if (i == 0)
+            acb_add_ui(v, b, k, prec);
+        else
+        {
+            acb_add_ui(w, b + i, k, prec);
+            acb_mul(v, v, w, prec);
+        }
+    }
+
+    acb_clear(w);
+}
+
+/* (T, S, B) <- (u T, v (S + T), v B) */
+static void
+_step(acb_t T, acb_t S, acb_t B, const acb_t u, const acb_t v, slong prec)
+{
+    acb_add(S, S, T, prec);
+    acb_mul(S, S, v, prec);
+    acb_mul(T, T, u, prec);
+    acb_mul(B, B, v, prec);
+}
+
+/* block length D = r 2^m (r odd, small) near target */
+static void
+_choose_D(slong * D, slong * r, double target)
+{
+    slong rr, m, best_D = 1, best_r = 1;
+    double best = HUGE_VAL;
+
+    for (rr = 1; rr <= 7; rr += 2)
+    {
+        for (m = 0; rr * (double) (WORD(1) << m) <= 4 * target + 2; m++)
+        {
+            double DD = rr * (double) (WORD(1) << m);
+            double dev = fabs(log(DD / target));
+
+            if (dev < best)
+            {
+                best = dev;
+                best_D = rr << m;
+                best_r = rr;
+            }
+        }
+    }
+
+    *D = best_D;
+    *r = best_r;
+}
+
+static int
+_pfq_sum_bgs(acb_t s, acb_t t,
+    acb_srcptr a, slong p, acb_srcptr b, slong q,
+    const acb_t z, slong n, slong prec)
+{
+    slong delta, D, r, c, i, j, k, e, d, nn, mext, cap, xcap, wp;
+    acb_ptr F[NE], X;
+    acb_t T, S, B, u, v;
+    _ext_struct E;
+
+    if (p > ACB_HYPGEOM_PFQ_SUM_BGS_MAX || q > ACB_HYPGEOM_PFQ_SUM_BGS_MAX
+        || n < 16 || n > (WORD(1) << 40))
+        return 0;
+
+    if (!acb_is_finite(z) || !_acb_vec_is_finite(a, p) || !_acb_vec_is_finite(b, q))
+        return 0;
+
+    /* a terminating series stops exactly in the other algorithms; a pole
+       b_j + k = 0, k < n, has no finite value */
+    for (i = 0; i < p; i++)
+    {
+        if (acb_is_int(a + i) && arf_sgn(arb_midref(acb_realref(a + i))) <= 0
+            && arf_cmpabs_ui(arb_midref(acb_realref(a + i)), n) < 0)
+            return 0;
+    }
+
+    for (i = 0; i < q; i++)
+    {
+        acb_t w;
+        double x;
+        int bad;
+
+        x = arf_get_d(arb_midref(acb_realref(b + i)), ARF_RND_NEAR);
+        if (x > 0.5)
+            continue;
+        if (x < -(double) n)
+            continue;
+
+        acb_init(w);
+        acb_add_si(w, b + i, (slong) floor(-x + 0.5), prec);
+        bad = acb_contains_zero(w);
+        acb_clear(w);
+
+        if (bad)
+            return 0;
+    }
+
+    delta = FLINT_MAX(1, FLINT_MAX(p, q));
+    _choose_D(&D, &r, sqrt(n / (4.0 * delta)));
+    c = n / D;
+
+    if (c < delta * D + 1 || D < 2)
+        return 0;
+
+    /* the extrapolations lose about 3.5 delta D bits in total when the
+       entries grow over the sample range (parameters small compared to
+       delta D^2, the roots of the entries near the samples), and up to
+       about 7.5 delta D bits when they are nearly constant there (large
+       parameters); measured, with an interpolation in rho = max
+       |parameter| / (delta D^2) */
+    {
+        double rho = 0.0, g;
+
+        for (i = 0; i < p + q; i++)
+        {
+            acb_srcptr x = (i < p) ? a + i : b + i - p;
+            g = arf_get_d(arb_midref(acb_realref(x)), ARF_RND_UP);
+            rho = FLINT_MAX(rho, fabs(g));
+            g = arf_get_d(arb_midref(acb_imagref(x)), ARF_RND_UP);
+            rho = FLINT_MAX(rho, fabs(g));
+        }
+
+        rho = rho / ((double) delta * D * D);
+        g = delta * D * (3.5 + 4.0 * rho / (rho + 0.5));
+
+        /* a parameter c near -m, 0 <= m < n: the entries are small at
+           the sample containing the step m, with an error relative to
+           the larger samples where it was extrapolated */
+        for (i = 0; i < p + q; i++)
+        {
+            acb_srcptr x = (i < p) ? a + i : b + i - p;
+            double xr = arf_get_d(arb_midref(acb_realref(x)), ARF_RND_NEAR);
+
+            if (xr < 0.5 && xr > -(double) n)
+            {
+                acb_t w;
+                acb_init(w);
+                acb_get_mid(w, x);
+                acb_add_si(w, w, (slong) floor(-xr + 0.5), 64);
+                if (arf_cmpabs_2exp_si(arb_midref(acb_realref(w)), -2) < 0 &&
+                    arf_cmpabs_2exp_si(arb_midref(acb_imagref(w)), -2) < 0)
+                {
+                    slong e = FLINT_MAX(arf_abs_bound_lt_2exp_si(arb_midref(acb_realref(w))),
+                        arf_abs_bound_lt_2exp_si(arb_midref(acb_imagref(w))));
+                    if (e != -ARF_PREC_EXACT)
+                        g += FLINT_MIN(-e, prec);
+                }
+                acb_clear(w);
+            }
+        }
+        wp = prec + 2 * FLINT_BIT_COUNT(n) + 20 + (slong) g;
+    }
+
+    cap = FLINT_MAX(2 * delta * D + 2, c) + 1;
+    xcap = FLINT_MAX(3 * delta * D + 2, c) + 1;
+
+    for (e = 0; e < NE; e++)
+        F[e] = _acb_vec_init(cap);
+    X = _acb_vec_init(NE * xcap);
+    acb_init(T);
+    acb_init(S);
+    acb_init(B);
+    acb_init(u);
+    acb_init(v);
+
+    /* P_r at x = i r, i = 0..delta r, directly */
+    for (i = 0; i <= delta * r; i++)
+    {
+        acb_one(F[0] + i);
+        acb_one(F[1] + i);
+        acb_zero(F[2] + i);
+
+        for (k = i * r; k < (i + 1) * r; k++)
+        {
+            _uv(u, v, a, p, b, q, z, k, wp);
+            _step(F[0] + i, F[2] + i, F[1] + i, u, v, wp);
+        }
+    }
+
+    for (d = r; ; d *= 2)
+    {
+        int last = (d == D);
+
+        nn = delta * d;
+        mext = last ? c - nn - 1 : 3 * nn + 1;
+
+        if (mext > 0)
+        {
+            /* the entries A, B, C have degrees p d, q d, delta d: each is
+               extended from the samples its degree needs (a constant is
+               copied), to the samples nn + 1 .. nn + mext */
+            fmpz_t Den;
+            slong deg[NE];
+
+            deg[0] = p * d;
+            deg[1] = q * d;
+            deg[2] = FLINT_MAX(p, q) * d;
+
+            /* the scale Den = lcm(1, ..., nn + mext), the same for the
+               three extensions (deg[e] + m2 = nn + mext) */
+            fmpz_init(Den);
+            _lcm_upto(Den, nn + mext);
+
+            for (e = 0; e < NE; e++)
+            {
+                acb_ptr Xe = X + e * xcap;
+
+                if (deg[e] == 0)
+                {
+                    acb_mul_fmpz(Xe, F[e], Den, wp);
+                    for (k = 1; k < mext; k++)
+                        acb_set(Xe + k, Xe);
+                }
+                else
+                {
+                    /* samples 0 .. deg[e], extended to deg[e] + 1 ..
+                       nn + mext; the first nn - deg[e] of these are
+                       the stored samples, rescaled */
+                    slong m2 = nn + mext - deg[e];
+                    acb_ptr Y = _acb_vec_init(m2);
+
+                    _ext_init(&E, deg[e], m2);
+                    _ext_apply(Y, F[e], &E, wp);
+                    for (k = 0; k < mext; k++)
+                        acb_swap(Xe + k, Y + nn - deg[e] + k);
+                    _ext_clear(&E);
+                    _acb_vec_clear(Y, m2);
+                }
+
+                for (i = 0; i <= nn; i++)
+                    acb_mul_fmpz(F[e] + i, F[e] + i, Den, wp);
+            }
+
+            fmpz_clear(Den);
+        }
+
+        if (last)
+            break;
+
+        /* P_2d(2d j) = P_d((2j+1) d) P_d(2j d), j = 0..2 nn, increasing
+           (samples 2j, 2j+1 >= j are read before j is overwritten) */
+        for (j = 0; j <= 2 * nn; j++)
+        {
+            acb_srcptr A1, B1, C1, A2, B2, C2;
+            slong i1 = 2 * j, i2 = 2 * j + 1;
+
+#define SAMPLE(ee, ii) (((ii) <= nn) ? F[ee] + (ii) : X + (ee) * xcap + (ii) - nn - 1)
+            A1 = SAMPLE(0, i1); B1 = SAMPLE(1, i1); C1 = SAMPLE(2, i1);
+            A2 = SAMPLE(0, i2); B2 = SAMPLE(1, i2); C2 = SAMPLE(2, i2);
+#undef SAMPLE
+
+            /* [A2 0; C2 B2] [A1 0; C1 B1] */
+            acb_mul(T, C2, A1, wp);
+            acb_addmul(T, B2, C1, wp);
+            acb_mul(S, A2, A1, wp);
+            acb_mul(B, B2, B1, wp);
+
+            acb_swap(F[0] + j, S);
+            acb_swap(F[1] + j, B);
+            acb_swap(F[2] + j, T);
+        }
+    }
+
+    /* combine: (T, S, B) <- (A T, C T + B S, B B) over the c samples of
+       P_D at x = i D, then the remaining terms forward */
+    acb_one(T);
+    acb_zero(S);
+    acb_one(B);
+
+    for (i = 0; i < c; i++)
+    {
+        acb_srcptr Ai, Bi, Ci;
+
+        Ai = (i <= delta * D) ? F[0] + i : X + 0 * xcap + i - delta * D - 1;
+        Bi = (i <= delta * D) ? F[1] + i : X + 1 * xcap + i - delta * D - 1;
+        Ci = (i <= delta * D) ? F[2] + i : X + 2 * xcap + i - delta * D - 1;
+
+        acb_mul(S, S, Bi, wp);
+        acb_addmul(S, Ci, T, wp);
+        acb_mul(T, T, Ai, wp);
+        acb_mul(B, B, Bi, wp);
+    }
+
+    for (k = c * D; k < n; k++)
+    {
+        _uv(u, v, a, p, b, q, z, k, wp);
+        _step(T, S, B, u, v, wp);
+    }
+
+    acb_div(s, S, B, prec);
+    acb_div(t, T, B, prec);
+
+    for (e = 0; e < NE; e++)
+        _acb_vec_clear(F[e], cap);
+    _acb_vec_clear(X, NE * xcap);
+    acb_clear(T);
+    acb_clear(S);
+    acb_clear(B);
+    acb_clear(u);
+    acb_clear(v);
+
+    return 1;
+}
+
+/* Upper bounds for |s(a', b', z') - s(a, b, z)| and |t(a', b', z') -
+   t(a, b, z)| over the balls (a', b', z') around the midpoints (a, b, z):
+   with t_k' / t_k = prod_(l<k) [prod_i (1 + e_i,l) / prod_j (1 + f_j,l)]
+   (1 + g)^k, |e_i,l| <= rad(a_i) / |a_i + l|, |f_j,l| <= rad(b_j) /
+   |b_j + l| < 1/2, |g| <= rad(z) / |z| < 1/2, |t_k' - t_k| <= |t_k|
+   (exp(rho_k) - 1) <= |t_k| rho_k exp(rho_k), where rho_k sums |e|,
+   |f| / (1 - |f|) and |g| / (1 - |g|) over l < k. The radii are scaled
+   by 2^-R (R the largest radius exponent) and the magnitudes are kept as
+   doubles with separate exponents, with a relative slack for the
+   roundings (the operands are below 2^60 in magnitude). Returns 0 if a
+   parameter is too large, if b_j + l or z can come too close to 0, or if
+   rho_k is not small (imprecise input). */
+static int
+_propagation_bounds(mag_t es, mag_t et, acb_srcptr a, slong p,
+    acb_srcptr b, slong q, const acb_t z, slong n)
+{
+    double ar[ACB_HYPGEOM_PFQ_SUM_BGS_MAX], ai[ACB_HYPGEOM_PFQ_SUM_BGS_MAX],
+        ra[ACB_HYPGEOM_PFQ_SUM_BGS_MAX], br[ACB_HYPGEOM_PFQ_SUM_BGS_MAX],
+        bi[ACB_HYPGEOM_PFQ_SUM_BGS_MAX], rb[ACB_HYPGEOM_PFQ_SUM_BGS_MAX];
+    /* at the integer k = m_c nearest to -c, |c + k| < 1/2 may suffer
+       cancellation in double arithmetic: bounds [lo, hi] from ball
+       arithmetic there */
+    slong ma[ACB_HYPGEOM_PFQ_SUM_BGS_MAX], mb[ACB_HYPGEOM_PFQ_SUM_BGS_MAX];
+    double loa[ACB_HYPGEOM_PFQ_SUM_BGS_MAX], hia[ACB_HYPGEOM_PFQ_SUM_BGS_MAX],
+        lob[ACB_HYPGEOM_PFQ_SUM_BGS_MAX];
+    double zr, zi, rz, zabs, zlo, g, T, S, rho, h, sl, v, ex, rscale;
+    slong i, k, R, Texp, Sexp, ve;
+    const double eps = 1e-13;
+    mag_t m, rmax;
+    int ee;
+
+    mag_init(m);
+    mag_init(rmax);
+
+    /* R: the exponent of the largest radius */
+    for (i = 0; i < p + q + 1; i++)
+    {
+        acb_srcptr X = (i < p) ? a + i : (i < p + q) ? b + i - p : z;
+        mag_hypot(m, arb_radref(acb_realref(X)), arb_radref(acb_imagref(X)));
+        if (mag_cmp(m, rmax) > 0)
+            mag_set(rmax, m);
+    }
+
+    R = mag_is_zero(rmax) ? 0 : MAG_EXP(rmax);
+    if (R > 0 || R < -(WORD(1) << 40))
+    {
+        mag_clear(m);
+        mag_clear(rmax);
+        return 0;
+    }
+
+    /* the midpoints as doubles, the radii times 2^-R (upper bounds) */
+#define GETD(xr, xi, rad, X) \
+    do { \
+        xr = arf_get_d(arb_midref(acb_realref(X)), ARF_RND_NEAR); \
+        xi = arf_get_d(arb_midref(acb_imagref(X)), ARF_RND_NEAR); \
+        mag_hypot(m, arb_radref(acb_realref(X)), arb_radref(acb_imagref(X))); \
+        mag_mul_2exp_si(m, m, -R); \
+        rad = mag_get_d(m) * (1 + eps); \
+        if (!(fabs(xr) < 1e15 && fabs(xi) < 1e15)) goto fail; \
+    } while (0)
+
+    for (i = 0; i < p; i++)
+        GETD(ar[i], ai[i], ra[i], a + i);
+    for (i = 0; i < q; i++)
+        GETD(br[i], bi[i], rb[i], b + i);
+    GETD(zr, zi, rz, z);
+#undef GETD
+
+    for (i = 0; i < p + q; i++)
+    {
+        acb_srcptr X = (i < p) ? a + i : b + i - p;
+        double xr = (i < p) ? ar[i] : br[i - p];
+        slong mm = -1;
+        double lo = 0.0, hi = 0.0;
+
+        if (xr < 0.5 && xr > -(double) n)
+        {
+            acb_t w;
+            acb_init(w);
+            mm = (slong) floor(-xr + 0.5);
+            acb_get_mid(w, X);
+            acb_add_si(w, w, mm, 64);
+            {
+                arf_t f;
+                arf_init(f);
+                acb_get_mag_lower(m, w);
+                arf_set_mag(f, m);
+                lo = arf_get_d(f, ARF_RND_DOWN);
+                acb_get_mag(m, w);
+                arf_set_mag(f, m);
+                hi = arf_get_d(f, ARF_RND_UP);
+                arf_clear(f);
+            }
+            acb_clear(w);
+        }
+
+        if (i < p)
+        {
+            ma[i] = mm; loa[i] = lo; hia[i] = hi;
+        }
+        else
+        {
+            mb[i - p] = mm; lob[i - p] = lo;
+        }
+    }
+
+    /* rscale = 2^R as a double, or 0 below the double range (only used
+       in exp(rho), where it may be rounded up to 2^-1000) */
+    rscale = ldexp(1.0, (int) FLINT_MAX(R, -1000));
+
+    h = sqrt(zr * zr + zi * zi);
+    sl = eps * (h + fabs(zr) + fabs(zi));
+    zabs = h + sl + rz * rscale;
+    zlo = h - sl;
+    if (!(zlo > 0.0) || !(rz * rscale < 0.5 * zlo))
+        goto fail;
+    g = rz / (zlo - rz * rscale) * (1 + eps);     /* scaled by 2^-R */
+
+    /* |t_k| <= T 2^Texp, sum_(l<k) |t_l| rho_l exp(rho_l) <= S 2^(Sexp+R),
+       rho = rho_k 2^-R */
+    T = 1.0;
+    Texp = 0;
+    S = 0.0;
+    Sexp = 0;
+    rho = 0.0;
+
+    for (k = 0; ; k++)
+    {
+        /* the term k */
+        ex = rho * exp(rho * rscale) * (1 + eps);
+        v = T * ex;
+        ve = Texp;
+
+        if (k == n)
+            break;
+
+        if (v != 0.0)
+        {
+            if (S == 0.0)
+            {
+                S = v;
+                Sexp = ve;
+            }
+            else
+            {
+                if (ve > Sexp)
+                {
+                    S = ldexp(S, (int) FLINT_MAX(Sexp - ve, -2000));
+                    Sexp = ve;
+                }
+                else
+                {
+                    v = ldexp(v, (int) FLINT_MAX(ve - Sexp, -2000));
+                }
+                S = (S + v) * (1 + eps);
+            }
+            S = frexp(S, &ee);
+            Sexp += ee;
+        }
+
+        /* T <- T |z'| prod |a_i' + k| / prod |b_j' + k|, rho += ... */
+        T *= zabs;
+        rho += g;
+        for (i = 0; i < p; i++)
+        {
+            double lo, hi;
+
+            if (k == ma[i])
+            {
+                lo = loa[i];
+                hi = hia[i];
+            }
+            else
+            {
+                h = sqrt((ar[i] + k) * (ar[i] + k) + ai[i] * ai[i]);
+                sl = eps * (fabs(ar[i]) + fabs(ai[i]) + k + 1.0 + h);
+                lo = h - sl;
+                hi = h + sl;
+            }
+
+            T *= hi + ra[i] * rscale;
+            if (ra[i] != 0.0)
+            {
+                if (!(lo > 0.0))
+                    goto fail;
+                rho += ra[i] / lo * (1 + eps);
+            }
+        }
+        for (i = 0; i < q; i++)
+        {
+            if (k == mb[i])
+            {
+                h = lob[i];
+            }
+            else
+            {
+                h = sqrt((br[i] + k) * (br[i] + k) + bi[i] * bi[i]);
+                sl = eps * (fabs(br[i]) + fabs(bi[i]) + k + 1.0 + h);
+                h = h - sl;
+            }
+            if (!(h > 0.0) || !(rb[i] * rscale < 0.5 * h))
+                goto fail;
+            T /= h - rb[i] * rscale;
+            if (rb[i] != 0.0)
+                rho += rb[i] / (h - rb[i] * rscale) * (1 + eps);
+        }
+        T *= (1 + 4 * (p + q + 2) * eps);
+        rho *= (1 + eps);
+
+        T = frexp(T, &ee);
+        Texp += ee;
+
+        /* the bound is meant for small relative perturbations (it is
+           loose when rho_k is not small); otherwise decline */
+        if (!(rho * rscale < 0.0625) || !(T > 0.0))
+            goto fail;
+    }
+
+    /* the term n: t_n */
+    mag_set_d(et, v * (1 + eps));
+    mag_mul_2exp_si(et, et, ve + R);
+    mag_set_d(es, S * (1 + eps));
+    mag_mul_2exp_si(es, es, Sexp + R);
+
+    mag_clear(m);
+    mag_clear(rmax);
+    return 1;
+
+fail:
+    mag_clear(m);
+    mag_clear(rmax);
+    return 0;
+}
+
+int
+acb_hypgeom_pfq_sum_bgs(acb_t s, acb_t t,
+    acb_srcptr a, slong p, acb_srcptr b, slong q,
+    const acb_t z, slong n, slong prec)
+{
+    acb_ptr am, bm;
+    acb_t zm;
+    mag_t es, et;
+    slong i;
+    int ok, exact;
+
+    if (p > ACB_HYPGEOM_PFQ_SUM_BGS_MAX || q > ACB_HYPGEOM_PFQ_SUM_BGS_MAX)
+        return 0;
+
+    exact = acb_is_exact(z);
+    for (i = 0; i < p; i++)
+        exact = exact && acb_is_exact(a + i);
+    for (i = 0; i < q; i++)
+        exact = exact && acb_is_exact(b + i);
+
+    if (exact)
+        return _pfq_sum_bgs(s, t, a, p, b, q, z, n, prec);
+
+    /* the extrapolation would amplify the radii of the input like the
+       roundings: sum at the midpoints and bound the effect of the radii
+       separately */
+    mag_init(es);
+    mag_init(et);
+
+    ok = _propagation_bounds(es, et, a, p, b, q, z, n);
+
+    if (ok)
+    {
+        am = _acb_vec_init(p);
+        bm = _acb_vec_init(q);
+        acb_init(zm);
+
+        for (i = 0; i < p; i++)
+            acb_get_mid(am + i, a + i);
+        for (i = 0; i < q; i++)
+            acb_get_mid(bm + i, b + i);
+        acb_get_mid(zm, z);
+
+        ok = _pfq_sum_bgs(s, t, am, p, bm, q, zm, n, prec);
+
+        if (ok)
+        {
+            /* (real input: the image is real) */
+            int real = acb_is_real(z) && _acb_vec_is_real(a, p) && _acb_vec_is_real(b, q);
+
+            if (real)
+            {
+                arb_add_error_mag(acb_realref(s), es);
+                arb_add_error_mag(acb_realref(t), et);
+            }
+            else
+            {
+                acb_add_error_mag(s, es);
+                acb_add_error_mag(t, et);
+            }
+        }
+
+        _acb_vec_clear(am, p);
+        _acb_vec_clear(bm, q);
+        acb_clear(zm);
+    }
+
+    mag_clear(es);
+    mag_clear(et);
+
+    return ok;
+}
