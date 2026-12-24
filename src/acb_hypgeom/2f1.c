@@ -949,13 +949,14 @@ f_integral_domain(const acb_t a, const acb_t b, const acb_t c, const acb_t z,
         }
     }
 
-    /* 5 with large parameters, where z is not on the cut: the loop
+    /* 5 with large parameters, where z is not on the cut (or on it with an
+       imaginary part which is zero exactly, by the connection formulas): the loop
        integral for one of a, b, c - a, c - b with a real part of at least
        1 (also of the transformed functions), or the connection formulas
        for 1 - z and 1 / z with such integrals for the two functions,
        which have the parameters 1 - a or 1 - b among others (see
        euler_integration.c) */
-    if (res == 0 && !cut && !acb_contains_zero(z)
+    if (res == 0 && (!cut || arb_is_zero(acb_imagref(z))) && !acb_contains_zero(z)
         && fmax(fmax(hypot(A.re, A.im), hypot(B.re, B.im)), hypot(C.re, C.im)) >= 64.0)
         res = 5;
 

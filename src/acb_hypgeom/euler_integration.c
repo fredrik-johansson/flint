@@ -3733,13 +3733,15 @@ conn_one(acb_t res, int which, const acb_t a, const acb_t b, const acb_t c,
     zr = arf_get_d(arb_midref(acb_realref(z)), ARF_RND_NEAR);
     wp = prec + 20 + euler_log_bits(a, b, c) + euler_log_bits(z, z, z);
 
-    /* 1 - z, not for z real outside of (0, 1); 1 / z, not for z real
-       and positive */
-    if (which == 0 && arb_contains_zero(acb_imagref(z))
-            && !(zr > 0.0 && zr < 1.0 && arb_is_zero(acb_imagref(z))))
+    /* 1 - z, not for z real and negative; 1 / z, not for z in (0, 1).
+       On the cut [1, inf) (with an imaginary part which is zero exactly),
+       the limit from below: 1 - z and -z are negative, with the argument
+       pi, and the functions are evaluated at 1 - z < 0 and 1 / z < 1. */
+    if (arb_contains_zero(acb_imagref(z)) && !arb_is_zero(acb_imagref(z)))
         return 0;
-    if (which == 1 && arb_contains_zero(acb_imagref(z))
-            && !(zr < 0.0 && arb_is_zero(acb_imagref(z))))
+    if (which == 0 && arb_is_zero(acb_imagref(z)) && !(zr > 0.0 && (zr < 1.0 || zr > 1.0)))
+        return 0;
+    if (which == 1 && arb_is_zero(acb_imagref(z)) && !(zr < 0.0 || zr > 1.0))
         return 0;
 
     acb_init(s); acb_init(s1); acb_init(p); acb_init(q); acb_init(w);

@@ -15,15 +15,16 @@
 #include "acb_hypgeom.h"
 
 /* 2F1 with large parameters of either sign (the loop integrals and the
-   connection formulas): the contiguous relation
+   connection formulas), also on the cut z > 1: the contiguous relation
 
        c (c - 1) (z - 1) F(c - 1) + c (c - 1 - (2 c - a - b - 1) z) F(c)
            + (c - a) (c - b) z F(c + 1) = 0 */
 TEST_FUNCTION_START(acb_hypgeom_2f1_loop, state)
 {
     slong iter;
-    static const double zs[8][2] = { { 0.5, 0.0 }, { 0.875, 0.0 }, { -0.5, 0.0 },
-        { -3.0, 0.0 }, { 0.5, 0.5 }, { 0.0, 3.0 }, { 0.5, 0.875 }, { -1.0, 0.0625 } };
+    static const double zs[10][2] = { { 0.5, 0.0 }, { 0.875, 0.0 }, { -0.5, 0.0 },
+        { -3.0, 0.0 }, { 0.5, 0.5 }, { 0.0, 3.0 }, { 0.5, 0.875 }, { -1.0, 0.0625 },
+        { 2.0, 0.0 }, { 1.125, 0.0 } };
 
     for (iter = 0; iter < 300 * 0.1 * flint_test_multiplier(); iter++)
     {
@@ -48,7 +49,7 @@ TEST_FUNCTION_START(acb_hypgeom_2f1_loop, state)
             if (n_randint(state, 2))
                 acb_neg(x, x);
         }
-        i = n_randint(state, 8);
+        i = n_randint(state, 10);
         acb_set_d_d(z, zs[i][0], zs[i][1]);
 
         acb_hypgeom_2f1(f1, a, b, c, z, 0, prec);
