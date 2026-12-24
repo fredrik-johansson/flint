@@ -1044,6 +1044,14 @@ series_cancellation(int upper, int by_lower, double sre, double sn, double zn, d
    >= 40) */
 #define SD_START_COST_MIN 320.0
 
+/* the bit-burst algorithm for the upper function: from about 50000
+   bits, and its estimated cost in the units of the other estimates
+   (at 332193 bits, Gamma(s, z) for s = 3 2^14 + 1/4 and z = pi 2^16
+   took 40 s by the series and expansions and 3 s by the bit-burst
+   algorithm) */
+#define GAMMA_BB_COST(prec) (6.0e6 * pow((double) (prec) / 332000.0, 1.4))
+#define GAMMA_BB_PREC 50000
+
 static void gamma_incomplete_core_u(acb_t res, const acb_t s, const acb_t z,
     int upper, slong prec, slong uprec);
 
@@ -1341,6 +1349,18 @@ gamma_incomplete_core_u(acb_t res, const acb_t s, const acb_t z, int upper,
             c_int = fmin(c_int, 1.5 * c + 50.0);
     }
     int_first = int_ok && (c_int < c_first);
+
+    /* High precision, exact z of many bits, s of few bits: the
+       bit-burst algorithm from a point of few bits close to z, where
+       it is expected to be cheaper than the other methods.  (Its cost
+       is nearly independent of s and z; measured: 4 s at 332000 bits,
+       0.8 s at 104000 bits, against 0.65 c_first us for the series and
+       expansions.) */
+    if (upper && prec >= GAMMA_BB_PREC && !inexact
+        && acb_bits(s) <= prec / 256 && acb_bits(z) >= 256
+        && GAMMA_BB_COST(prec) < fmin(c_first, int_ok ? c_int : INFINITY)
+        && _acb_hypgeom_gamma_upper_bb(res, s, z, prec))
+        return;
     /* (elementary closed forms) */
     if (acb_is_exact(s) && acb_is_int(s)
         && arf_cmp_si(arb_midref(acb_realref(s)), 1) >= 0
