@@ -165,13 +165,13 @@ bessel_integral(acb_t res, bessel_ctx * B, sd_end a, sd_end b)
        Y of order 100 to 1000 at |z| = 1.1 to 2 |nu|, 30 to 128 bits: 1.2
        to 1.8 times slower) */
     /* (the series, falling back to the quadrature if it fails or, for
-       exact input, if its result is far less accurate than the
-       quadrature would be: a safeguard for the planning in double
+       exact input, if its result falls short of the precision by more
+       than a few bits, as the quadrature does not: a safeguard for the planning in double
        precision, which is heuristic) */
     ok = (B->prec >= 192
             && _sd_series(res, &C, &B->P, B->alpha, 1, B->nu, B->prec, 0.9)
             && (!acb_is_exact(B->alpha) || !acb_is_exact(B->nu)
-                || acb_rel_accuracy_bits(res) >= B->prec / 2))
+                || acb_rel_accuracy_bits(res) >= B->prec - 30))
         || _sd_integrate(res, &C, &B->P, B->alpha, 1, B->nu, NULL, B->prec);
     _sd_contour_clear(&C);
     return ok;
@@ -202,7 +202,24 @@ bessel_jyh(acb_t res, acb_t res2, int kind, const acb_t nu, const acb_t z, slong
        (2 pi i) from these cancels where J is exponentially smaller than
        Y (|z| < |nu|); it is then integrated directly. */
     real = acb_is_real(nu) && acb_is_real(z) && arb_is_positive(acb_realref(z));
-    direct_j = want_j && !((real || want_y) && 2.0 * bessel_abs_d(B.alpha) >= bessel_abs_d(nu));
+    {
+        /* (2 |alpha| >= |nu|: for real nu and z exactly, as the doubles
+           do not separate z from nu for large nu close to the turning
+           point, where J is still exponentially small) */
+        int ge;
+        if (real)
+        {
+            arb_t u, v;
+            arb_init(u); arb_init(v);
+            arb_abs(u, acb_realref(nu));
+            arb_abs(v, acb_realref(z));
+            ge = !arb_lt(v, u);
+            arb_clear(u); arb_clear(v);
+        }
+        else
+            ge = 2.0 * bessel_abs_d(B.alpha) >= bessel_abs_d(nu);
+        direct_j = want_j && !((real || want_y) && ge);
+    }
     need2 = !real && (kind == KIND_H2 || want_y || (want_j && !direct_j));
     need1 = (kind == KIND_H1 || want_y || (want_j && !direct_j) || (real && kind == KIND_H2));
 

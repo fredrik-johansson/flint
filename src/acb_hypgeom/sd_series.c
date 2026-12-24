@@ -1010,9 +1010,7 @@ sds_prepare(sds_plan * pl, const sd_problem * P, const sd_piece * pc, double log
         /* close to a turning point: the cubic kernel (exact parameters
            of moderate size); its target is for 2 (E1 + E3), relative to
            e^c, as above with the factor 8 of the Gaussian series */
-        /* (up to |nu| = 10^45 = 2^150: validated from there to 2^500 only
-           at the precision of the doubles, where it is not used) */
-        if (!P->sym || !exact || P->anu == 0.0 || (P->big && !(P->anu < 1e45)))
+        if (!P->sym || !exact || P->anu == 0.0)
             return 0;
         /* (not planned if the cost with K terms, as measured or as
            estimated for large |nu|, and without the loss, exceeds the
@@ -1065,10 +1063,28 @@ sds_prepare(sds_plan * pl, const sd_problem * P, const sd_piece * pc, double log
         if (pl->cub != NULL)
         {
             cd sw = pl->cub->sW[side];
-            cd q = cd_mul(cd_make(1.0 + sw.re, sw.im), cd_make(1.0 - sw.re, sw.im));
-            double d2q = (1.0 - sw.re) * (1.0 - sw.re) + sw.im * sw.im;
-            /* (1 + s) / (1 - s) = (1 + s) conj(1 - s) / |1 - s|^2 */
-            dW = hypot(log(cd_abs(q) / d2q), cd_arg(q));
+
+            if (cd_abs(sw) < 0.25)
+            {
+                /* 2 atanh s = 2 (s + s^3/3 + s^5/5 + ...), without the
+                   cancellation in log((1 + s)/(1 - s)) for small |s|
+                   (as small as 2^-60 for large |nu|) */
+                cd s2 = cd_mul(sw, sw), p = sw, a = sw;
+                int k;
+                for (k = 1; k <= 16; k++)
+                {
+                    p = cd_mul(p, s2);
+                    a = cd_add(a, cd_scale(p, 1.0 / (2 * k + 1)));
+                }
+                dW = 2.0 * cd_abs(a);
+            }
+            else
+            {
+                cd q = cd_mul(cd_make(1.0 + sw.re, sw.im), cd_make(1.0 - sw.re, sw.im));
+                double d2q = (1.0 - sw.re) * (1.0 - sw.re) + sw.im * sw.im;
+                /* (1 + s) / (1 - s) = (1 + s) conj(1 - s) / |1 - s|^2 */
+                dW = hypot(log(cd_abs(q) / d2q), cd_arg(q));
+            }
         }
 
         for (jj = mid + step; jj >= 0 && jj < npts; jj += step)
