@@ -1454,6 +1454,15 @@ series_log_term(const bessel_model * B, double k, int sign)
         - d_lgamma_re(k + 1.0 + sign * B->nr, sign * B->ni, 1);
 }
 
+/* x - y for logarithms x, y which may be large (|nu| log |nu| for large
+   orders): less the rounding errors of their evaluation in double
+   precision, which are not cancellation */
+static double
+_log_diff(double x, double y)
+{
+    return x - y - 1e-13 * (fabs(x) + fabs(y));
+}
+
 /* The cancellation (in bits) which the series must absorb through its
    working precision: the largest term relative to the function, whose
    size is estimated by the Debye approximations (so that this also
@@ -1563,7 +1572,8 @@ series_cancellation(int kind, bessel_model * B)
             double s = sqrt(num * num + zn * zn);
 
             lmax = fmax(lmax, series_log_term(B, 0.0, -1));
-            lmax = fmax(lmax, series_log_term(B, 0.5 * (num + s), -1));
+            if (zn >= 0.5 * num)
+                lmax = fmax(lmax, series_log_term(B, 0.5 * (num + s), -1));
             if (zn < num)
                 lmax = fmax(lmax, series_log_term(B, 0.5 * (num - sqrt(num * num - zn * zn)), -1));
 
@@ -1582,7 +1592,13 @@ series_cancellation(int kind, bessel_model * B)
         double s = sqrt(num * num + zn * zn);
 
         lmax = fmax(lmax, series_log_term(B, 0.0, -1));
-        lmax = fmax(lmax, series_log_term(B, 0.5 * (num + s), -1));
+        /* (for |z| < |nu|/2, the terms near k = |nu| are smaller than
+           the first one by a factor below (e^2/16)^|nu|, up to the
+           distance of nu to the integers; this also avoids evaluating
+           lgamma at k + 1 - nu in double precision, where that difference
+           is lost for large |nu|) */
+        if (zn >= 0.5 * num)
+            lmax = fmax(lmax, series_log_term(B, 0.5 * (num + s), -1));
         if (zn < num)
             lmax = fmax(lmax, series_log_term(B, 0.5 * (num - sqrt(num * num - zn * zn)), -1));
 
@@ -1605,15 +1621,15 @@ series_cancellation(int kind, bessel_model * B)
             double lpos = series_log_term(B, 0.0, 1);
             if (B->nser >= 1.0)
                 lpos = fmax(lpos, series_log_term(B, B->nser, 1));
-            B->cancel_pos = fmax(1.45 * (lpos - ((num > zn) ? x : fabs(x))) + 6.0, 0.0);
-            B->cancel_neg = fmax(1.45 * (lmax - lfun) + 6.0, 0.0);
+            B->cancel_pos = fmax(1.45 * _log_diff(lpos, ((num > zn) ? x : fabs(x))) + 6.0, 0.0);
+            B->cancel_neg = fmax(1.45 * _log_diff(lmax, lfun) + 6.0, 0.0);
             return 0.0;
         }
     }
 
     /* (the estimates are of leading order: a margin of one percent
        costs less than a second attempt) */
-    return fmax(1.465 * (lmax - lfun) + 6.0, 0.0);
+    return fmax(1.465 * _log_diff(lmax, lfun) + 6.0, 0.0);
 }
 
 /* The number of terms of the series for J and I needed at the working
@@ -1627,13 +1643,14 @@ series_terms(const bessel_model * B, slong wp)
     double num = B->num, zn = B->zn, N, r, bits = 0.6931471805599453 * (double) wp;
     int i;
 
-    if (!(num < 1e15 && zn < 1e15 && zn > 1e-300))
+    if (!(num < 1e300 && zn < 1e300 && zn > 1e-300))
         return 1.4 * zn + (double) wp / 10.0 + 10.0;
 
     N = B->nser + 10.0 + 0.25 * (double) wp;
     for (i = 0; i < 2; i++)
     {
-        r = log(4.0 * N * (N + num) / (zn * zn));
+        /* (in logarithms: |nu| and |z| may be large) */
+        r = log(4.0 * N) + log(N + num) - 2.0 * log(zn);
         N = B->nser + 2.0 + 2.0 * bits / fmax(r, 0.05);
     }
 
@@ -1706,7 +1723,7 @@ series_cost(int kind, const bessel_model * B, slong wp)
 
         tneg = (terms - B->nser) + ((B->zn > 0.5 * B->num)
                 ? 0.5 * (B->num + sqrt(B->num * B->num + B->zn * B->zn)) : 0.0);
-        return 4.0 + 0.02 * (double) wp * log2(2.0 + B->num)
+        return 4.0 + 0.02 * (double) wp * fmin(log2(2.0 + B->num), 40.0)
             + terms * series_term_cost(B, (double) wp + B->cancel_pos)
             + tneg * series_term_cost(B, (double) wp + B->cancel_neg);
     }
@@ -1722,7 +1739,7 @@ series_cost(int kind, const bessel_model * B, slong wp)
     }
 
     /* (the prefactor: a power and a gamma function) */
-    c = 2.0 + 0.01 * (double) wp * log2(2.0 + B->num) + terms * per_term;
+    c = 2.0 + 0.01 * (double) wp * fmin(log2(2.0 + B->num), 40.0) + terms * per_term;
     /* (the limit formula: a finite sum of |nu| terms as well) */
     if (B->intorder)
         c += 10.0 + 0.1 * (double) wp + 2.0 * (1.4 * B->zn + 10.0 + B->num) * per_term;
@@ -2408,6 +2425,82 @@ bessel_slack(acb_t res, int kind, int scaled, const acb_t nu, const acb_t z, slo
         if ((kind == KIND_J || kind == KIND_Y)
             && !arf_is_int_2exp_si(arb_midref(acb_realref(nu)), 1))
             acb_neg(res, res);
+        acb_clear(t);
+        return;
+    }
+
+    /* For a large negative real order -mu which is not an integer
+       (mu >= 2^40), the connection formulas
+         J_{-mu} = cos(pi mu) J_mu - sin(pi mu) Y_mu,
+         Y_{-mu} = sin(pi mu) J_mu + cos(pi mu) Y_mu,
+         I_{-mu} = I_mu + (2/pi) sin(pi mu) K_mu,
+       with sin and cos of the exact order (whose fractional part may lie
+       below the precision): the direct methods would work with the
+       rounded nu + 1 or would have to plan contours around saddles near
+       Re w = +/- log |nu|.  The terms do not cancel except near zeros of
+       the function; the precision is raised by the bits lost, for exact
+       input. */
+    if (acb_is_finite(nu) && acb_is_finite(z) && arb_is_zero(acb_imagref(nu))
+        && arf_sgn(arb_midref(acb_realref(nu))) < 0
+        && arf_cmpabs_2exp_si(arb_midref(acb_realref(nu)), 40) >= 0
+        && kind != KIND_K && !acb_contains_zero(z))
+    {
+        acb_t mnu, A, B, sn, cs;
+        slong wp = prec + 10, acc, iter;
+
+        acb_init(mnu); acb_init(A); acb_init(B); acb_init(sn); acb_init(cs);
+        acb_init(t);
+        acb_neg(mnu, nu);
+        /* sin and cos of pi mu with mu = -nu > 0 (the formulas above are
+           for the order -mu) */
+        acb_sin_cos_pi(sn, cs, mnu, prec + 20);
+
+        for (iter = 0; iter < 3; iter++)
+        {
+            if (kind == KIND_I)
+            {
+                bessel_slack(A, KIND_I, scaled, mnu, z, wp, slack);
+                bessel_slack(B, KIND_K, scaled, mnu, z, wp, slack);
+                if (scaled)
+                {
+                    acb_mul_2exp_si(t, z, 1);
+                    acb_neg(t, t);
+                    acb_exp(t, t, wp);
+                    acb_mul(B, B, t, wp);
+                }
+                acb_mul(B, B, sn, wp);
+                arb_const_pi(acb_realref(t), wp);
+                arb_zero(acb_imagref(t));
+                acb_div(B, B, t, wp);
+                acb_mul_2exp_si(B, B, 1);
+                acb_add(res, A, B, prec);
+            }
+            else
+            {
+                bessel_slack(A, KIND_J, 0, mnu, z, wp, slack);
+                bessel_slack(B, KIND_Y, 0, mnu, z, wp, slack);
+                if (kind == KIND_J)
+                {
+                    acb_mul(A, A, cs, wp);
+                    acb_mul(B, B, sn, wp);
+                    acb_sub(res, A, B, prec);
+                }
+                else
+                {
+                    acb_mul(A, A, sn, wp);
+                    acb_mul(B, B, cs, wp);
+                    acb_add(res, A, B, prec);
+                }
+            }
+
+            acc = acb_rel_accuracy_bits(res);
+            if (acc >= prec - 5 - slack || !acb_is_exact(nu) || !acb_is_exact(z)
+                || !acb_is_finite(res) || acc < -prec)
+                break;
+            wp += FLINT_MIN(prec - acc, 2 * prec) + 10;
+        }
+
+        acb_clear(mnu); acb_clear(A); acb_clear(B); acb_clear(sn); acb_clear(cs);
         acb_clear(t);
         return;
     }

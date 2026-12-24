@@ -310,4 +310,16 @@ void _acb_hypgeom_1f1_integration_paths(acb_t res, const acb_t a, const acb_t b,
 void _acb_hypgeom_u_integration_paths(acb_t res, const acb_t a, const acb_t b, const acb_t z, slong prec);
 void _acb_hypgeom_2f1_integration_paths(acb_t res, const acb_t a, const acb_t b, const acb_t c, const acb_t z, int regularized, slong prec);
 
+/* Guard bits for z^nu / Gamma(nu + 1) and similar prefactors
+   exp(nu log z - lgamma(nu + 1)) for large |nu|: the logarithms have
+   size about |nu| (|log z| + log |nu|), so that their absolute error at
+   wp bits is that much times 2^-wp (an estimate from the exponents of
+   the midpoints; 0 for |nu| < 16). */
+slong _acb_hypgeom_large_order_extra_bits(const acb_t nu, const acb_t z);
+
+/* the same, at most 4 prec + 600 (beyond which the cost would be out of
+   proportion: the result is then a wider ball) */
+#define _BESSEL_ORDER_WP(prec, nu, z) \
+    ((prec) + FLINT_MIN(_acb_hypgeom_large_order_extra_bits(nu, z), 4 * (prec) + 600))
+
 #endif

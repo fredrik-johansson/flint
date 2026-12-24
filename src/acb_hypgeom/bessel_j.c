@@ -419,6 +419,36 @@ acb_hypgeom_bessel_j_asymp(acb_t res, const acb_t nu, const acb_t z, slong prec)
     acb_clear(u);
 }
 
+/* about log2 |x| (a large negative value for zero) */
+static slong
+_exp_est(const arf_t x)
+{
+    if (arf_is_zero(x) || !arf_is_finite(x))
+        return -(WORD(1) << 24);
+    return arf_abs_bound_lt_2exp_si(x);
+}
+
+slong
+_acb_hypgeom_large_order_extra_bits(const acb_t nu, const acb_t z)
+{
+    slong en, ez;
+    double lz;
+
+    en = FLINT_MAX(_exp_est(arb_midref(acb_realref(nu))),
+                   _exp_est(arb_midref(acb_imagref(nu))));
+    if (en < 4)
+        return 0;
+    en = FLINT_MIN(en, WORD(1) << 24);
+
+    ez = FLINT_MAX(_exp_est(arb_midref(acb_realref(z))),
+                   _exp_est(arb_midref(acb_imagref(z))));
+    ez = FLINT_MAX(FLINT_MIN(ez, WORD(1) << 24), -(WORD(1) << 24));
+
+    /* |log z| + log |nu| + 4, in units of ln 2 (at most 2^25 + 6) */
+    lz = FLINT_ABS(ez) + en + 6.0;
+    return en + 1 + (slong) ceil(log2(lz)) + 4;
+}
+
 static void
 _acb_hypgeom_bessel_j_0f1(acb_t res, const acb_t nu, const acb_t z, slong prec, slong prec2)
 {
@@ -446,14 +476,19 @@ _acb_hypgeom_bessel_j_0f1(acb_t res, const acb_t nu, const acb_t z, slong prec, 
     acb_init(c);
     acb_init(t);
 
-    acb_add_ui(b + 0, nu, 1, prec2);
     acb_one(b + 1);
 
-    /* (z/2)^nu / gamma(nu+1) */
-    acb_mul_2exp_si(c, z, -1);
-    acb_pow(c, c, nu, prec);
-    acb_rgamma(t, b + 0, prec);
-    acb_mul(c, t, c, prec);
+    /* (z/2)^nu / gamma(nu+1), with guard bits for large |nu| */
+    {
+        slong wp = _BESSEL_ORDER_WP(prec, nu, z);
+
+        acb_add_ui(b + 0, nu, 1, wp);
+        acb_mul_2exp_si(c, z, -1);
+        acb_pow(c, c, nu, wp);
+        acb_rgamma(t, b + 0, wp);
+        acb_mul(c, t, c, prec);
+        acb_add_ui(b + 0, nu, 1, FLINT_MAX(prec2, wp));
+    }
 
     /* -z^2/4 */
     acb_mul(w, z, z, prec2);

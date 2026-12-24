@@ -63,8 +63,9 @@ acb_hypgeom_bessel_jy_nointegration(acb_t res1, acb_t res2, const acb_t nu, cons
 
         acb_mul_onei(t, z);
         acb_hypgeom_bessel_k_nointegration(t, nu, t, prec);
-        acb_onei(u);
-        acb_pow(u, u, nu, prec);
+        /* i^nu = exp(pi i nu / 2), with the exact reduction of nu */
+        acb_mul_2exp_si(u, nu, -1);
+        acb_exp_pi_i(u, u, prec);
         acb_mul(t, t, u, prec);
         acb_const_pi(u, prec);
         acb_div(t, t, u, prec);

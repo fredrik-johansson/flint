@@ -181,6 +181,194 @@ _bound_factor_uniform(mag_t C, acb_srcptr a, slong p, acb_srcptr b, slong q,
     acb_clear(w);
 }
 
+/* lower bound for the distance from b to the integers (at least |Im(b)|),
+   for any size of Re(b) */
+static void
+_lower_bound_dist_int_any(mag_t u, const acb_t b)
+{
+    const arf_struct * x = arb_midref(acb_realref(b));
+
+    arb_get_mag_lower(u, acb_imagref(b));
+
+    if (arf_is_finite(x) && arf_cmpabs_2exp_si(x, 1000000) < 0)
+    {
+        mag_t v;
+        arb_t t;
+        fmpz_t m;
+
+        mag_init(v);
+        arb_init(t);
+        fmpz_init(m);
+
+        arf_get_fmpz(m, x, ARF_RND_NEAR);
+        arf_sub_fmpz(arb_midref(t), x, m, ARF_PREC_EXACT, ARF_RND_DOWN);
+        mag_set(arb_radref(t), arb_radref(acb_realref(b)));
+        arb_get_mag_lower(v, t);
+        mag_max(u, u, v);
+
+        mag_clear(v);
+        arb_clear(t);
+        fmpz_clear(m);
+    }
+}
+
+/* Uniform bound where lower parameters b_i (i >= p) with large negative
+   real part -beta_i (beta_i >= 2n) are paired with other lower parameters
+   b_j (j >= p, Re(b_j + n) > 0): for k >= n,
+     |b_i + k| |b_j + k| >= min(beta_i/2 (Re(b_j) + n), d_i (Re(b_j) + beta_i/2)),
+   where d_i is the distance from b_i to the integers (for k <= beta_i/2,
+   |b_i + k| >= beta_i/2; for k > beta_i/2, |b_j + k| >= Re(b_j) + beta_i/2).
+   The terms then decrease at every index k >= n by a factor which
+   accounts for the size of beta_i, also where k passes -Re(b_i) (which
+   may be far beyond the range of machine integers).  The remaining
+   factors are bounded as in _bound_factor_uniform without the near
+   index.  C = inf where this does not apply. */
+static void
+_bound_factor_huge(mag_t C, acb_srcptr a, slong p, acb_srcptr b, slong q,
+    const mag_t zmag, ulong n)
+{
+    mag_t t, u, d, half_beta, x;
+    acb_t w;
+    arb_t v;
+    slong i, j;
+    int * used;
+    int ok = 1;
+
+    mag_init(t);
+    mag_init(u);
+    mag_init(d);
+    mag_init(half_beta);
+    mag_init(x);
+    acb_init(w);
+    arb_init(v);
+    used = flint_calloc(q, sizeof(int));
+
+    mag_set(C, zmag);
+
+    for (i = 0; i < q && ok; i++)
+    {
+        acb_add_ui(w, b + i, n, MAG_BITS);
+
+        if (arb_is_positive(acb_realref(w)))
+            continue;
+
+        /* b_i + n with nonpositive real part: must be a large pure
+           denominator */
+        if (i < p)
+        {
+            ok = 0;
+            break;
+        }
+
+        /* beta_i / 2 >= n required */
+        arb_neg(v, acb_realref(b + i));
+        arb_mul_2exp_si(v, v, -1);
+        arb_get_mag_lower(half_beta, v);
+        mag_set_ui_lower(t, n);
+        if (mag_cmp(half_beta, t) < 0 || mag_is_zero(half_beta))
+        {
+            ok = 0;
+            break;
+        }
+
+        /* a partner */
+        for (j = p; j < q; j++)
+        {
+            if (j == i || used[j])
+                continue;
+            acb_add_ui(w, b + j, n, MAG_BITS);
+            if (arb_is_positive(acb_realref(w)))
+                break;
+        }
+
+        if (j == q)
+        {
+            ok = 0;
+            break;
+        }
+
+        used[i] = used[j] = 1;
+
+        /* x = Re(b_j) + n (lower bound), u = x * beta/2 */
+        arb_get_mag_lower(x, acb_realref(w));
+        mag_mul_lower(u, x, half_beta);
+
+        /* d (Re(b_j) + beta/2) */
+        _lower_bound_dist_int_any(d, b + i);
+        arb_get_mag_lower(t, acb_realref(b + j));
+        if (arf_sgn(arb_midref(acb_realref(b + j))) >= 0 && arb_is_nonnegative(acb_realref(b + j)))
+            mag_add_lower(t, t, half_beta);
+        else
+        {
+            /* Re(b_j) may be negative (but > -n): use beta/2 - n */
+            mag_set_ui(x, n);
+            mag_sub_lower(t, half_beta, x);
+        }
+        mag_mul_lower(t, t, d);
+        mag_min(u, u, t);
+
+        if (mag_is_zero(u))
+        {
+            ok = 0;
+            break;
+        }
+
+        mag_div(C, C, u);
+    }
+
+    /* the other factors */
+    for (i = 0; i < q && ok; i++)
+    {
+        if (used[i])
+            continue;
+
+        acb_add_ui(w, b + i, n, MAG_BITS);
+        if (!arb_is_positive(acb_realref(w)))
+        {
+            ok = 0;
+            break;
+        }
+        acb_get_mag_lower(u, w);
+
+        if (i < p)
+        {
+            acb_sub(w, a + i, b + i, MAG_BITS);
+            acb_get_mag(t, w);
+            mag_div(t, t, u);
+            mag_one(u);
+            mag_add(t, t, u);
+            mag_mul(C, C, t);
+        }
+        else
+        {
+            mag_div(C, C, u);
+        }
+    }
+
+    if (ok)
+    {
+        mag_one(t);
+        mag_sub_lower(u, t, C);
+        if (mag_is_zero(u))
+            mag_inf(C);
+        else
+            mag_div(C, t, u);
+    }
+    else
+    {
+        mag_inf(C);
+    }
+
+    flint_free(used);
+    mag_clear(t);
+    mag_clear(u);
+    mag_clear(d);
+    mag_clear(half_beta);
+    mag_clear(x);
+    acb_clear(w);
+    arb_clear(v);
+}
+
 /* bound for the term ratio on [k0, k1), where k1 = 0 means infinity */
 static void
 _bound_factor_ranges_D(mag_t D, acb_srcptr a, slong p, acb_srcptr b,
@@ -642,6 +830,12 @@ acb_hypgeom_pfq_bound_factor(mag_t C,
         /* the uniform bound is cheaper; use it if it is good */
         acb_get_mag(t, z);
         _bound_factor_uniform(C, a, p, b, q, t, n);
+
+        if (!mag_is_finite(C) || mag_cmp_2exp_si(C, 4) > 0)
+        {
+            _bound_factor_huge(u, a, p, b, q, t, n);
+            mag_min(C, C, u);
+        }
 
         if (!mag_is_finite(C) || mag_cmp_2exp_si(C, 4) > 0)
         {

@@ -164,20 +164,24 @@ acb_hypgeom_bessel_k_0f1(acb_t res, const acb_t nu, const acb_t z, int scaled, s
         acb_init(b + 0);
         acb_init(b + 1);
 
+        /* (guard bits for the prefactors with large |nu|; 1 +- nu also
+           to the precision of nu) */
+        slong wp = _BESSEL_ORDER_WP(prec, nu, z);
+
         /* u = 0F1(1+nu), v = 0F1(1-nu) */
         acb_mul(t, z, z, prec);
         acb_mul_2exp_si(t, t, -2);
-        acb_add_ui(b, nu, 1, prec);
+        acb_add_ui(b, nu, 1, wp);
         acb_one(b + 1);
         acb_hypgeom_pfq_direct(u, NULL, 0, b, 2, t, -1, prec);
-        acb_sub_ui(b, nu, 1, prec);
+        acb_sub_ui(b, nu, 1, wp);
         acb_neg(b, b);
         acb_hypgeom_pfq_direct(v, NULL, 0, b, 2, t, -1, prec);
 
         /* v = v * gamma(nu) / (z/2)^nu */
         acb_mul_2exp_si(t, z, -1);
-        acb_pow(t, t, nu, prec);
-        acb_gamma(w, nu, prec);
+        acb_pow(t, t, nu, wp);
+        acb_gamma(w, nu, wp);
         acb_mul(v, v, w, prec);
         acb_div(v, v, t, prec);
 

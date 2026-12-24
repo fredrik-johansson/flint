@@ -294,7 +294,11 @@ sds_best_rv(double * rbest, double * Vbest, _sd_series_logb_func fb, const void 
     /* Newton from above for g(r) = (4 c4 r^4 + 3 c3 r^3) / (1 - r^2)^2 - K
        (r d/dr log M = K, where the factor (1 - r^2)^-2 models the
        denominators of log M; within a few bits of the best r) */
-    r = fmax(pow(K / (4.0 * c4 + 1e-300), 0.25), pow(K / (3.0 * c3 + 1e-300), 1.0 / 3.0));
+    /* (starting from the smaller of the roots of the two terms alone,
+       which is above the root of their sum and within a factor 2^(1/3)
+       of it: Newton then converges in a few steps, also where c3 and c4
+       are very different in size, as for |nu| = |A| = 10^77) */
+    r = fmin(pow(K / (4.0 * c4 + 1e-300), 0.25), pow(K / (3.0 * c3 + 1e-300), 1.0 / 3.0));
     r = fmin(r, 0.97);
     for (it = 0; it < 12; it++)
     {
@@ -3567,7 +3571,10 @@ _sd_series_line_real(arb_t res, int * m, int * imag, const acb_t alpha, const ac
         yb = ((nusign > 0) ? 0.0 : SD_PI) - aarg;
 
         vertical = (A > 0.0);
-        if (!vertical && !(Ad > fabs(nud) * (1.0 + 1e-6)))
+        /* (|A| > |nu|: certain for imaginary alpha, where
+           A^2 = nu^2 + 4 |alpha|^2, also when the doubles do not show
+           it, for |nu| much larger than |alpha|) */
+        if (!vertical && !(Ad > fabs(nud) * (1.0 + 1e-6)) && !(ai != 0.0 && Ad >= fabs(nud)))
             continue;
 
         for (kk = -3; kk <= 3 && !found; kk++)
