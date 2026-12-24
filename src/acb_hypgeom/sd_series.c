@@ -113,7 +113,7 @@
    at 4096, 2.7 at 16384 and 4.5 at 65536; complex (Gaussian rationals),
    1.3 to 1.4 times slower at 1024 to 4096 bits, 1.1 times faster at
    8192, 2 at 16384.  Binary splitting overtakes the steps from about
-   80000 bits.) */
+   80000 bits for parameters of few bits, and from about 8000 h bits.) */
 /* (for testing: 0 automatic, -1 never, 1 or 2 always) */
 int _sd_series_rational_mode = 0;
 
@@ -129,7 +129,11 @@ sdl_rational_choice(const acb_t alpha, const acb_t nu, slong prec, int real)
     h = FLINT_MAX(_sd_rational_height(arb_midref(acb_realref(alpha))),
                   _sd_rational_height(arb_midref(acb_imagref(alpha))));
     h = FLINT_MAX(h, _sd_rational_height(arb_midref(acb_realref(nu))));
-    if (prec >= 80000 && h <= prec / 128)
+    /* (binary splitting multiplies 7 x 6 matrices whose entries grow
+       by about 10 h bits per step of the series, against a gain of some
+       tens of bits: J_{3 2^62}(3 2^98) with h = 102, at 332193 bits, took
+       20 s by binary splitting and 9.4 s step by step) */
+    if (prec >= 80000 && prec >= 8000 * h)
         return 2;
     if (h <= prec / 16)
         return 1;
@@ -2646,7 +2650,18 @@ sds_rational_point(acb_t wt, acb_t At, acb_t dlt, acb_t ct, fmpzi_t a, fmpzi_t n
     fmpq_init(ar); fmpq_init(ai); fmpq_init(nr); fmpq_init(ni);
     fmpq_init(Ar); fmpq_init(Ai); fmpq_init(dr); fmpq_init(di); fmpq_init(u);
 
-    acb_exp(z, ws, 128);
+    /* (to some bits beyond those of the rounding below: |alpha| can be
+       as large as 2^500) */
+    {
+        mag_t am;
+        slong ep = 0;
+        mag_init(am);
+        acb_get_mag(am, alpha);
+        if (mag_is_finite(am) && mag_cmp_2exp_si(am, 0) > 0)
+            ep = (slong) fmin(mag_get_d_log2_approx(am) + 2.0, 1e5);
+        mag_clear(am);
+        acb_exp(z, ws, 128 + 2 * ep);
+    }
     zr = arf_get_d(arb_midref(acb_realref(z)), ARF_RND_NEAR);
     zi = arf_get_d(arb_midref(acb_imagref(z)), ARF_RND_NEAR);
     za = hypot(zr, zi);
@@ -4475,7 +4490,7 @@ _sd_series(acb_t res, const sd_contour * C, const sd_problem * P,
        Gaussian rational points near the saddles (sd_rational.c); (inexact
        alpha and nu: at the midpoints, with the propagated error from the
        balls, see sds_piece) */
-    rat = (!sym || C->big || !acb_is_exact(alpha) || !acb_is_exact(nu)) ? 0
+    rat = (!sym || !acb_is_exact(alpha) || !acb_is_exact(nu)) ? 0
         : (sdl_rational_choice(alpha, nu, prec, 1) | (sdl_rational_choice(alpha, nu, prec, 0) << 2));
 
     /* the cancellation in c = phi(w_s) = alpha (z - 1/z) - nu w_s:

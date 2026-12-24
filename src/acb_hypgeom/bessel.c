@@ -1839,7 +1839,7 @@ asymp_model_sum(bessel_model * B, int kind)
 
         B->aloss = 0.0;
         B->areach = 0.0;
-        if (zn > 1e15 * num && lt < 34.0)
+        if (zn > 16.0 * num && lt < 34.0)
         {
             double t = exp(lt);
 
