@@ -1613,6 +1613,18 @@ acb_hypgeom_u(acb_t res, const acb_t a, const acb_t b, const acb_t z, slong prec
             int_ok = 2;
     }
 
+    /* otherwise the Hankel loop for Re(b - a) >= 1 or Re(a) <= 0, or the
+       connection formula with a loop integral of M for Re(z) <= 0 (for
+       large parameters; int_ok = 3) */
+    if (!int_ok)
+    {
+        acb_sub(t, b, a, prec);
+        acb_sub_ui(t, t, 1, prec);
+        if ((arb_is_nonnegative(acb_realref(t)) || arb_is_nonpositive(acb_realref(a)))
+            && hypot(A.re, A.im) + hypot(B.re, B.im) >= 64.0)
+            int_ok = 3;
+    }
+
     /* Inexact input: the error bounds of the series on balls are
        inflated by the cancellation, which more precision does not help.
        The function is evaluated at the midpoints, with a bound for its
@@ -1646,6 +1658,7 @@ inexact_input:
 
         cint = (int_ok == 0) ? 1e300
             : (int_ok == 1) ? u_euler_cost(a, b, z, wp, real)
+            : (int_ok == 3) ? 3.0 * _acb_hypgeom_est_integration_cost(wp, 0)
             : (real ? 1.0 : 2.0) * _acb_hypgeom_est_integration_cost(wp, 0);
 
         /* (the reference for the cost of an integral below) */
@@ -1806,6 +1819,7 @@ methods:
         cost[U_ASYMP] = (tried_asymp >= 3 || c_asymp > budget - spent) ? 1e300 : c_asymp;
         cost[U_INTEGRATION] = (tried_int || !int_ok) ? 1e300
                     : (int_ok == 1) ? u_euler_cost(a, b, z, FLINT_MIN(prec, goal + 30), real)
+                    : (int_ok == 3) ? 3.0 * _acb_hypgeom_est_integration_cost(FLINT_MIN(prec, goal + 30), 0)
                     : (real ? 1.0 : 2.0) * _acb_hypgeom_est_integration_cost(FLINT_MIN(prec, goal + 30), 0);
 
         /* (for inexact input that is as accurate as the precision:

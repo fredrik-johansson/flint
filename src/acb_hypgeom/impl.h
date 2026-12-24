@@ -310,6 +310,12 @@ int _acb_hypgeom_2f1_integral(acb_t res, const acb_t b1, const acb_t cb1, const 
 int _acb_hypgeom_1f1_loop_integration(acb_t res, const acb_t a, const acb_t b, const acb_t z,
     int regularized, slong prec);
 
+/* U(a, b, z) for Re(b - a) >= 1 and Re(z) > 0 from the Hankel loop
+   integral, as two rays from -1 (euler_integration.c); returns 0 if not
+   computed */
+int _acb_hypgeom_u_loop_integration(acb_t res, const acb_t a, const acb_t b, const acb_t z,
+    slong prec);
+
 /* acb_hypgeom_{1f1,u,2f1}_integration without the real-line integral for
    real input (for callers which have tried that already) */
 void _acb_hypgeom_1f1_integration_paths(acb_t res, const acb_t a, const acb_t b, const acb_t z, int regularized, slong prec);
