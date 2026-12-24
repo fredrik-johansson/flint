@@ -4183,8 +4183,9 @@ _sd_series_line(acb_t res, const acb_t alpha, const acb_t nu, sd_end a, sd_end b
         {
             acb_t u;
             acb_init(u);
-            /* e^(-i pi nu m / 2) */
-            acb_mul_si(u, nu, -m, prec + 10);
+            /* e^(-i pi nu m / 2) (nu m to the precision of nu: the
+               reduction of the argument is exact) */
+            acb_mul_si(u, nu, -m, FLINT_MAX(prec + 10, acb_bits(nu) + 20));
             acb_mul_2exp_si(u, u, -1);
             acb_exp_pi_i(u, u, prec + 10);
             acb_mul(res, res, u, prec + 10);
@@ -4194,7 +4195,7 @@ _sd_series_line(acb_t res, const acb_t alpha, const acb_t nu, sd_end a, sd_end b
         {
             acb_t u;
             acb_init(u);
-            acb_mul_si(u, nu, -m / 2, prec + 10);
+            acb_mul_si(u, nu, -m / 2, FLINT_MAX(prec + 10, acb_bits(nu) + 20));
             acb_exp_pi_i(u, u, prec + 10);
             acb_mul(res, res, u, prec + 10);
             acb_clear(u);

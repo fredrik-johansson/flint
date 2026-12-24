@@ -21,11 +21,23 @@ acb_hypgeom_gamma_upper_asymp(acb_t res, const acb_t s,
         const acb_t z, int regularized, slong prec)
 {
     acb_t t, u;
+    slong wp;
 
     acb_init(t);
     acb_init(u);
 
-    acb_sub_ui(t, s, 1, prec);
+    /* (guard bits for the prefactor z^(s-1) e^-z / Gamma(s) with large
+       |s| or |z|: its logarithm has size about |s| |log z| + |z|; and
+       1 - s to the precision of s) */
+    wp = prec + FLINT_MIN(_acb_hypgeom_large_order_extra_bits(s, z), 4 * prec + 600);
+    {
+        slong ez = FLINT_MAX(arf_abs_bound_lt_2exp_si(arb_midref(acb_realref(z))),
+                             arf_abs_bound_lt_2exp_si(arb_midref(acb_imagref(z))));
+        if (ez > 0)
+            wp = FLINT_MAX(wp, prec + FLINT_MIN(ez + 4, 4 * prec + 600));
+    }
+
+    acb_sub_ui(t, s, 1, wp);
     acb_neg(t, t);
 
     acb_hypgeom_u_asymp(u, t, t, z, -1, prec);
@@ -37,18 +49,18 @@ acb_hypgeom_gamma_upper_asymp(acb_t res, const acb_t s,
     else
     {
         acb_neg(t, t);
-        acb_pow(t, z, t, prec);
+        acb_pow(t, z, t, wp);
         acb_mul(u, u, t, prec);
 
         if (regularized == 1)
         {
-            acb_rgamma(t, s, prec);
+            acb_rgamma(t, s, wp);
             acb_mul(u, u, t, prec);
         }
     }
 
     acb_neg(t, z);
-    acb_exp(t, t, prec);
+    acb_exp(t, t, wp);
     acb_mul(res, t, u, prec);
 
     acb_clear(t);

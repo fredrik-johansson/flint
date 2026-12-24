@@ -657,8 +657,10 @@ _acb_hypgeom_bessel_asymp_converges(const acb_t nu, const acb_t z, slong prec)
     num = hypot(arf_get_d(arb_midref(acb_realref(nu)), ARF_RND_NEAR),
                 arf_get_d(arb_midref(acb_imagref(nu)), ARF_RND_NEAR));
 
+    /* (|z| >= 2^64: the series of the expansion converges at once,
+       unless |nu| is as large) */
     if (!(zn < 1.8e19))
-        return 1;
+        return !(num < 1e300) || zn > 2.2 * num;
     return zn > 2.2 * num && 2.885 * sqrt(zn * (zn - 2.0 * num)) - 10.0 >= (double) prec;
 }
 
@@ -695,8 +697,8 @@ acb_hypgeom_bessel_j_nointegration(acb_t res, const acb_t nu, const acb_t z, slo
                We are a bit more conservative and use the factor 2; for
                larger nu, the expansion must also be expected to converge. */
 
-            if (mag_cmp_2exp_si(zmag, 64) >= 0 || (2 * mag_get_d(zmag) >= prec
-                    && _acb_hypgeom_bessel_asymp_converges(nu, z, prec)))
+            if ((mag_cmp_2exp_si(zmag, 64) >= 0 || 2 * mag_get_d(zmag) >= prec)
+                    && _acb_hypgeom_bessel_asymp_converges(nu, z, prec))
                 acb_hypgeom_bessel_j_asymp(t, nu, z, prec);
             else
                 acb_hypgeom_bessel_j_transition(t, nu, z, prec);

@@ -223,8 +223,8 @@ _acb_hypgeom_bessel_k_nointegration(acb_t res, const acb_t nu, const acb_t z, in
     acb_get_mag(zmag, z);
 
     if (mag_cmp_2exp_si(zmag, 4) < 0 ||
-        (mag_cmp_2exp_si(zmag, 64) < 0 && (2 * mag_get_d(zmag) < prec
-            || !_acb_hypgeom_bessel_asymp_converges(nu, z, prec))))
+        (mag_cmp_2exp_si(zmag, 64) < 0 && 2 * mag_get_d(zmag) < prec)
+        || !_acb_hypgeom_bessel_asymp_converges(nu, z, prec))
         acb_hypgeom_bessel_k_0f1(res, nu, z, scaled, prec);
     else
         acb_hypgeom_bessel_k_asymp(res, nu, z, scaled, prec);
