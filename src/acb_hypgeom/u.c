@@ -1339,6 +1339,11 @@ acb_hypgeom_u(acb_t res, const acb_t a, const acb_t b, const acb_t z, slong prec
         return;
     }
 
+    /* High precision, exact z of many bits: the bit-burst algorithm */
+    if (_acb_hypgeom_mu_bb_preferred(a, b, z, 1, prec)
+        && _acb_hypgeom_u_bb(res, a, b, z, prec))
+        return;
+
     acb_init(best);
     acb_init(t);
 

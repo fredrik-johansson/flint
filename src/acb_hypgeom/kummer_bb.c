@@ -315,3 +315,133 @@ _acb_hypgeom_kummer_bb(acb_t G, acb_t G1, const acb_t a, const acb_t b,
     arb_clear(P.zz);
     return ok;
 }
+
+/* M(a, b, z) (regularized: divided by Gamma(b)) and U(a, b, z) for exact
+   a, b of few bits and exact z of many bits by the bit-burst algorithm:
+   the function and its derivative, M' = (a / b) M(a + 1, b + 1, z) and
+   U' = -a U(a + 1, b + 1, z), at the starting point by the other methods,
+   then the Taylor steps for Kummer's equation (c = 1). */
+static int
+_acb_hypgeom_mu_bb(acb_t res, const acb_t a, const acb_t b, const acb_t z,
+    int regularized, int is_u, slong prec)
+{
+    acb_t z0, G, G1, a1, b1, c;
+    slong wp, r;
+    int ok = 0;
+
+    if (!acb_is_exact(a) || !acb_is_exact(b) || !acb_is_exact(z))
+        return 0;
+
+    acb_init(z0);
+    r = _acb_hypgeom_bb_start(z0, z, is_u);
+    if (r == 0)
+    {
+        acb_clear(z0);
+        return 0;
+    }
+
+    acb_init(G); acb_init(G1); acb_init(a1); acb_init(b1); acb_init(c);
+    wp = prec + 30;
+
+    acb_add_ui(a1, a, 1, wp);
+    acb_add_ui(b1, b, 1, wp);
+
+    if (is_u)
+    {
+        acb_hypgeom_u(G, a, b, z0, wp);
+        acb_hypgeom_u(G1, a1, b1, z0, wp);
+        acb_mul(G1, G1, a, wp);
+        acb_neg(G1, G1);
+    }
+    else
+    {
+        /* M_reg' = a M_reg(a + 1, b + 1) */
+        acb_hypgeom_m(G, a, b, z0, 1, wp);
+        acb_hypgeom_m(G1, a1, b1, z0, 1, wp);
+        acb_mul(G1, G1, a, wp);
+    }
+
+    acb_one(c);
+
+    if (acb_is_finite(G) && acb_is_finite(G1)
+        && _acb_hypgeom_kummer_bb(G, G1, a, b, c, z0, r, z, wp))
+    {
+        if (!is_u && !regularized)
+        {
+            acb_gamma(c, b, wp);
+            acb_mul(G, G, c, wp);
+        }
+
+        ok = (acb_rel_accuracy_bits(G) >= prec - 10);
+        if (ok)
+            acb_set_round(res, G, prec);
+    }
+
+    acb_clear(z0); acb_clear(G); acb_clear(G1); acb_clear(a1); acb_clear(b1);
+    acb_clear(c);
+    return ok;
+}
+
+int
+_acb_hypgeom_m_bb(acb_t res, const acb_t a, const acb_t b, const acb_t z,
+    int regularized, slong prec)
+{
+    return _acb_hypgeom_mu_bb(res, a, b, z, regularized, 0, prec);
+}
+
+int
+_acb_hypgeom_u_bb(acb_t res, const acb_t a, const acb_t b, const acb_t z, slong prec)
+{
+    return _acb_hypgeom_mu_bb(res, a, b, z, 0, 1, prec);
+}
+
+/* whether x is an integer <= 0 */
+static int
+_mu_bb_nonpos_int(const acb_t x)
+{
+    return acb_is_int(x) && arb_is_nonpositive(acb_realref(x));
+}
+
+/* Whether the bit-burst algorithm is the method for M or U: from 50000
+   bits, for an exact z of many bits and exact a, b of few bits and of
+   moderate size, where the series costs many terms with cancellation
+   and the asymptotic expansion does not converge.  (Measured for
+   a = 5/4, b = 7/2: at 10^5 bits, about 0.7 to 1.5 s against 0.4 s for
+   |z| ~ 10, 2 to 8 s for |z| ~ 2^11 to 2^17 and 0.5 to 1 s for |z| ~ 2^19;
+   at 332193 bits 4.6 s against 17 s for |z| ~ 700 and 8 s against 85 s
+   for |z| ~ 45000.)  Not for the polynomial cases. */
+int
+_acb_hypgeom_mu_bb_preferred(const acb_t a, const acb_t b, const acb_t z, int is_u, slong prec)
+{
+    double zn, an, bn, lo, hi;
+    acb_t t;
+    int ok;
+
+    if (prec < 50000 || !acb_is_exact(a) || !acb_is_exact(b) || !acb_is_exact(z))
+        return 0;
+    if (acb_bits(a) > prec / 256 || acb_bits(b) > prec / 256 || acb_bits(z) < 256)
+        return 0;
+
+    zn = kbb_abs_d(z);
+    an = kbb_abs_d(a);
+    bn = kbb_abs_d(b);
+    lo = 1e8 / (double) prec;
+    hi = 4.0 * (double) prec;
+    if (!(zn >= lo && zn <= hi && an <= zn && bn <= zn && an <= prec / 64.0 && bn <= prec / 64.0))
+        return 0;
+
+    acb_init(t);
+    if (is_u)
+    {
+        acb_sub(t, a, b, 64);
+        acb_add_ui(t, t, 1, 64);
+        ok = !_mu_bb_nonpos_int(a) && !_mu_bb_nonpos_int(t);
+    }
+    else
+    {
+        acb_sub(t, b, a, 64);
+        ok = !_mu_bb_nonpos_int(a) && !_mu_bb_nonpos_int(t) && !_mu_bb_nonpos_int(b);
+    }
+    acb_clear(t);
+    return ok;
+}

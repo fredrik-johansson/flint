@@ -567,6 +567,59 @@ loop_mid(acb_t res, const acb_t s, const acb_t d, const acb_t a1, const acb_t m1
     return ok;
 }
 
+/* L = log(q - p0), continued from L0 = log(p - p0) along the segment
+   [p, q] (by steps on which 1 + x, x the relative change of q - p0, stays
+   in the right half-plane); returns 0 if the segment comes too close to
+   p0 */
+static int
+loop_cont_log(acb_t L, const acb_t L0, const acb_t p, const acb_t q, const acb_t p0, slong prec)
+{
+    acb_t h, t, x, w;
+    double pr, pi, qr, qi, cr, ci, dx, dy, len, tt, dmin;
+    slong n, i;
+    int ok = 1;
+
+    pr = arf_get_d(arb_midref(acb_realref(p)), ARF_RND_NEAR) - arf_get_d(arb_midref(acb_realref(p0)), ARF_RND_NEAR);
+    pi = arf_get_d(arb_midref(acb_imagref(p)), ARF_RND_NEAR) - arf_get_d(arb_midref(acb_imagref(p0)), ARF_RND_NEAR);
+    qr = arf_get_d(arb_midref(acb_realref(q)), ARF_RND_NEAR) - arf_get_d(arb_midref(acb_realref(p0)), ARF_RND_NEAR);
+    qi = arf_get_d(arb_midref(acb_imagref(q)), ARF_RND_NEAR) - arf_get_d(arb_midref(acb_imagref(p0)), ARF_RND_NEAR);
+    dx = qr - pr; dy = qi - pi;
+    len = hypot(dx, dy);
+    if (len == 0.0)
+    {
+        acb_set(L, L0);
+        return 1;
+    }
+    tt = -(pr * dx + pi * dy) / (len * len);
+    tt = FLINT_MAX(0.0, FLINT_MIN(1.0, tt));
+    cr = pr + tt * dx; ci = pi + tt * dy;
+    dmin = hypot(cr, ci);
+    if (!(dmin > 1e-6 * len) || !(len / dmin < 1e5))
+        return 0;
+    n = (slong) ceil(4.0 * len / dmin);
+    n = FLINT_MAX(n, 1);
+
+    acb_init(h); acb_init(t); acb_init(x); acb_init(w);
+    acb_sub(h, q, p, prec);
+    acb_div_si(h, h, n, prec);
+    acb_set(L, L0);
+    acb_sub(w, p, p0, prec);
+    for (i = 0; i < n && ok; i++)
+    {
+        mag_t m;
+        acb_div(x, h, w, prec);
+        mag_init(m);
+        acb_get_mag(m, x);
+        ok = (mag_cmp_2exp_si(m, -1) <= 0);
+        mag_clear(m);
+        acb_log1p(t, x, prec);
+        acb_add(L, L, t, prec);
+        acb_add(w, w, h, prec);
+    }
+    acb_clear(h); acb_clear(t); acb_clear(x); acb_clear(w);
+    return ok;
+}
+
 /* L Gamma(1 + a - b) / (2 pi i Gamma(a)) (times Gamma(b)), m1 = b - a - 1 */
 static void
 loop_finish(acb_t L, const acb_t a, const acb_t b, const acb_t m1, int regularized, slong wp)
@@ -627,9 +680,10 @@ _acb_hypgeom_1f1_loop_integration(acb_t res, const acb_t a, const acb_t b, const
     int regularized, slong prec)
 {
     acb_struct mu[3], al[3], be[3];
-    acb_t a1, m1, X, S, d, cand[2], via, lam, c, ca, ga, t, u, I[2], L, Mid;
+    acb_t a1, m1, X, S, d, cand[2], via, lam, c, ca, ga, t, u, I[2], L, Mid, Escal;
+    acb_ptr Wseg;
     slong wp, sp, bestacc = -WORD_MAX;
-    int ok = 0, found = 0, nc, k, side, j;
+    int ok = 0, found = 0, nc, k, side, j, ser;
     double phis[2];
 
     if (!acb_is_finite(a) || !acb_is_finite(b) || !acb_is_finite(z))
@@ -642,7 +696,8 @@ _acb_hypgeom_1f1_loop_integration(acb_t res, const acb_t a, const acb_t b, const
     acb_init(cand[0]); acb_init(cand[1]);
     acb_init(via); acb_init(lam); acb_init(c); acb_init(ca); acb_init(ga);
     acb_init(t); acb_init(u);
-    acb_init(I[0]); acb_init(I[1]); acb_init(L); acb_init(Mid);
+    acb_init(I[0]); acb_init(I[1]); acb_init(L); acb_init(Mid); acb_init(Escal);
+    Wseg = _acb_vec_init(2);
     for (j = 0; j < 3; j++)
     {
         acb_init(mu + j); acb_init(al + j); acb_init(be + j);
@@ -826,11 +881,72 @@ _acb_hypgeom_1f1_loop_integration(acb_t res, const acb_t a, const acb_t b, const
             || loop_seg_meets_cut(vr[0], vi[0], sr, si) || loop_seg_meets_cut(vr[1], vi[1], sr, si))
             continue;
 
+        /* At high precision with a sharp saddle point: the segment
+           through s by the saddle-point series (exp_log_series.c), out to
+           where the integrand is negligible, between the ends Wm and Wp
+           of P_a and P_b; with the logarithms of t and c_j (t - 1)
+           rotated so that their cuts are far from s (and the branch of
+           P_a restored afterwards) */
+        ser = 0;
+        {
+            acb_struct smu[2], sal[2], sbe[2];
+            acb_t sk, sc, cj;
+            int jj;
+
+            for (jj = 0; jj < 2; jj++)
+            {
+                acb_init(smu + jj); acb_init(sal + jj); acb_init(sbe + jj);
+            }
+            acb_init(sk); acb_init(sc); acb_init(cj);
+
+            acb_set(smu + 0, a1);
+            acb_set(smu + 1, m1);
+            for (jj = 0; jj < 2; jj++)
+            {
+                /* c = the unit closest to conj(w) / |w|, w = s or s - 1 */
+                double wr = sr - jj, wi = si;
+                if (fabs(wr) >= fabs(wi))
+                    acb_set_si(cj, (wr >= 0.0) ? 1 : -1);
+                else
+                    acb_set_si_si(cj, 0, (wi >= 0.0) ? -1 : 1);
+                acb_set(sbe + jj, cj);
+                if (jj == 1)
+                    acb_neg(sal + jj, cj);
+                else
+                    acb_zero(sal + jj);
+            }
+
+            /* the scale: phi at s with these logarithms (konst = 0) */
+            acb_mul(sc, z, S, wp);
+            for (jj = 0; jj < 2; jj++)
+            {
+                acb_mul(t, sbe + jj, S, wp);
+                acb_add(t, t, sal + jj, wp);
+                acb_log(t, t, wp);
+                acb_addmul(sc, t, smu + jj, wp);
+            }
+
+            if (_acb_hypgeom_exp_log_series_segment(Mid, Wseg, Wseg + 1, z, smu, sal, sbe,
+                    sk, S, 2, d, 1e300, sc, -(prec + 10) * 0.6931471805599453, prec))
+            {
+                ser = 1;
+                acb_set(Escal, sc);
+            }
+
+            for (jj = 0; jj < 2; jj++)
+            {
+                acb_clear(smu + jj); acb_clear(sal + jj); acb_clear(sbe + jj);
+            }
+            acb_clear(sk); acb_clear(sc); acb_clear(cj);
+        }
+
         ok = 1;
         for (side = 0; side < 2 && ok; side++)
         {
-            /* X = s -+ d */
-            if (side == 0)
+            /* X = s -+ d, or the ends of the series segment */
+            if (ser)
+                acb_set(X, Wseg + side);
+            else if (side == 0)
                 acb_sub(X, S, d, ARF_PREC_EXACT);
             else
                 acb_add(X, S, d, ARF_PREC_EXACT);
@@ -927,7 +1043,36 @@ _acb_hypgeom_1f1_loop_integration(acb_t res, const acb_t a, const acb_t b, const
             acb_addmul(E, z, S, ep);
             acb_exp(E, E, wp);
 
-            if (loop_mid(Mid, S, d, a1, m1, D, ep))
+            if (ser)
+            {
+                /* the branch of P_a at Wm, continued to s:
+                   log t from Log(Wm), log(t - 1) from Log(c_a (Wm - 1)) + g_a */
+                acb_t L0, Lt, Lt1, zero1;
+                acb_init(L0); acb_init(Lt); acb_init(Lt1); acb_init(zero1);
+
+                acb_log(L0, Wseg + 0, ep);
+                acb_zero(zero1);
+                ser = loop_cont_log(Lt, L0, Wseg + 0, S, zero1, ep);
+                acb_sub_ui(u, Wseg + 0, 1, ep);
+                acb_mul(u, u, ca, ep);
+                acb_log(L0, u, ep);
+                acb_add(L0, L0, ga, ep);
+                acb_one(zero1);
+                ser = ser && loop_cont_log(Lt1, L0, Wseg + 0, S, zero1, ep);
+
+                acb_mul(E, Lt, a1, ep);
+                acb_addmul(E, Lt1, m1, ep);
+                acb_addmul(E, z, S, ep);
+                acb_exp(E, E, wp);
+
+                if (ser)
+                    acb_mul(Mid, Mid, E, wp);
+                else
+                    acb_indeterminate(Mid);
+
+                acb_clear(L0); acb_clear(Lt); acb_clear(Lt1); acb_clear(zero1);
+            }
+            else if (loop_mid(Mid, S, d, a1, m1, D, ep))
                 acb_mul(Mid, Mid, E, wp);
             else
                 acb_indeterminate(Mid);
@@ -1039,7 +1184,8 @@ cleanup:
     acb_clear(cand[0]); acb_clear(cand[1]);
     acb_clear(via); acb_clear(lam); acb_clear(c); acb_clear(ca); acb_clear(ga);
     acb_clear(t); acb_clear(u);
-    acb_clear(I[0]); acb_clear(I[1]); acb_clear(L); acb_clear(Mid);
+    acb_clear(I[0]); acb_clear(I[1]); acb_clear(L); acb_clear(Mid); acb_clear(Escal);
+    _acb_vec_clear(Wseg, 2);
     for (j = 0; j < 3; j++)
     {
         acb_clear(mu + j); acb_clear(al + j); acb_clear(be + j);

@@ -202,6 +202,63 @@ TEST_FUNCTION_START(acb_hypgeom_1f1_loop, state)
         acb_clear(m0); acb_clear(m1); acb_clear(m2); acb_clear(t); acb_clear(u);
     }
 
+    /* the bit-burst algorithm for M and U, directly at modest precision */
+    for (iter = 0; iter < 100 * 0.1 * flint_test_multiplier(); iter++)
+    {
+        acb_t a, b, z, r1, r2;
+        slong prec;
+        int ok, is_u, regularized;
+
+        acb_init(a); acb_init(b); acb_init(z); acb_init(r1); acb_init(r2);
+
+        prec = 64 + n_randint(state, 600);
+        is_u = n_randint(state, 2);
+        regularized = n_randint(state, 2);
+        arb_set_si(acb_realref(a), (slong) n_randint(state, 200) - 100);
+        arb_set_si(acb_realref(b), (slong) n_randint(state, 200) - 100);
+        if (n_randint(state, 3) == 0)
+            arb_set_si(acb_imagref(a), (slong) n_randint(state, 20) - 10);
+        acb_mul_2exp_si(a, a, -2);
+        acb_mul_2exp_si(b, b, -3);
+        arb_urandom(acb_realref(z), state, 2 * prec);
+        arb_urandom(acb_imagref(z), state, 2 * prec);
+        mag_zero(arb_radref(acb_realref(z)));
+        mag_zero(arb_radref(acb_imagref(z)));
+        if (n_randint(state, 2))
+            arb_neg(acb_realref(z), acb_realref(z));
+        acb_mul_2exp_si(z, z, n_randint(state, 12));
+
+        if (is_u)
+        {
+            ok = _acb_hypgeom_u_bb(r1, a, b, z, prec);
+            if (ok)
+                acb_hypgeom_u(r2, a, b, z, prec);
+        }
+        else
+        {
+            ok = _acb_hypgeom_m_bb(r1, a, b, z, regularized, prec);
+            if (ok)
+                acb_hypgeom_m(r2, a, b, z, regularized, prec);
+        }
+
+        if (ok)
+        {
+            succ++;
+            if (!acb_overlaps(r1, r2))
+            {
+                flint_printf("FAIL: overlap (bit-burst, %d)\n\n", is_u);
+                flint_printf("a = "); acb_printd(a, 20); flint_printf("\n\n");
+                flint_printf("b = "); acb_printd(b, 20); flint_printf("\n\n");
+                flint_printf("z = "); acb_printd(z, 20); flint_printf("\n\n");
+                flint_printf("r1 = "); acb_printd(r1, 20); flint_printf("\n\n");
+                flint_printf("r2 = "); acb_printd(r2, 20); flint_printf("\n\n");
+                flint_abort();
+            }
+        }
+
+        acb_clear(a); acb_clear(b); acb_clear(z); acb_clear(r1); acb_clear(r2);
+    }
+
     if (succ == 0)
     {
         flint_printf("FAIL: no successful evaluation\n");

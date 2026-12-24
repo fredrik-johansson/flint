@@ -904,6 +904,11 @@ acb_hypgeom_m(acb_t res, const acb_t a, const acb_t b, const acb_t z, int regula
         return;
     }
 
+    /* High precision, exact z of many bits: the bit-burst algorithm */
+    if (_acb_hypgeom_mu_bb_preferred(a, b, z, 0, prec)
+        && _acb_hypgeom_m_bb(res, a, b, z, regularized, prec))
+        return;
+
     acb_init(best);
     acb_init(t);
 

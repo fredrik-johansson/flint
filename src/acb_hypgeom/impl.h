@@ -365,6 +365,14 @@ slong _acb_hypgeom_bb_start(acb_t z0, const acb_t z, int cut);
 int _acb_hypgeom_kummer_bb(acb_t G, acb_t G1, const acb_t a, const acb_t b,
     const acb_t c, const acb_t zstart, slong r, const acb_t z, slong wp);
 
+/* M(a, b, z) (regularized if set) and U(a, b, z) by the bit-burst
+   algorithm for exact a, b of few bits and exact z of many bits
+   (kummer_bb.c); return 0 if not applicable or not accurate */
+int _acb_hypgeom_m_bb(acb_t res, const acb_t a, const acb_t b, const acb_t z,
+    int regularized, slong prec);
+int _acb_hypgeom_u_bb(acb_t res, const acb_t a, const acb_t b, const acb_t z, slong prec);
+int _acb_hypgeom_mu_bb_preferred(const acb_t a, const acb_t b, const acb_t z, int is_u, slong prec);
+
 /* J, Y, I, K (kind as in _acb_hypgeom_bessel_integration) by the
    bit-burst algorithm for exact nu of few bits and exact z of many bits
    (bessel_bb.c); returns 0 if not applicable or not accurate */
