@@ -646,6 +646,1022 @@ loop_finish(acb_t L, const acb_t a, const acb_t b, const acb_t m1, int regulariz
     acb_clear(u);
 }
 
+/* The general loop: the kernel phi(t) = lam t + sum_j mu_j log(al_j + be_j t)
+   with the terms t, t - 1 and an optional third one (nt = 2 or 3 terms in
+   the arrays; terms with mu_j = 0 are left out). */
+
+/* N = phi' Q and Q = prod_j (al_j + be_j t), as polynomials (length at
+   most nt + 2) */
+static void
+loop_kernel_polys(acb_ptr N, slong * Nlen, acb_ptr Q, slong * Qlen, const acb_t lam,
+    acb_srcptr mu, acb_srcptr al, acb_srcptr be, int nt, slong prec)
+{
+    acb_ptr f;
+    slong len, flen, i;
+    int j, k;
+
+    f = _acb_vec_init(nt + 2);
+
+    /* Q */
+    acb_one(Q);
+    len = 1;
+    for (j = 0; j < nt; j++)
+    {
+        if (acb_is_zero(mu + j))
+            continue;
+        acb_zero(Q + len);
+        for (i = len; i >= 1; i--)
+        {
+            acb_mul(Q + i, Q + i, al + j, prec);
+            acb_addmul(Q + i, Q + i - 1, be + j, prec);
+        }
+        acb_mul(Q + 0, Q + 0, al + j, prec);
+        len++;
+    }
+    *Qlen = len;
+
+    /* N = lam Q + sum_j mu_j be_j prod_(k != j) (al_k + be_k t) */
+    _acb_vec_scalar_mul(N, Q, len, lam, prec);
+    *Nlen = len;
+    for (j = 0; j < nt; j++)
+    {
+        if (acb_is_zero(mu + j))
+            continue;
+        acb_mul(f + 0, mu + j, be + j, prec);
+        flen = 1;
+        for (k = 0; k < nt; k++)
+        {
+            if (k == j || acb_is_zero(mu + k))
+                continue;
+            acb_zero(f + flen);
+            for (i = flen; i >= 1; i--)
+            {
+                acb_mul(f + i, f + i, al + k, prec);
+                acb_addmul(f + i, f + i - 1, be + k, prec);
+            }
+            acb_mul(f + 0, f + 0, al + k, prec);
+            flen++;
+        }
+        for (i = 0; i < flen; i++)
+            acb_add(N + i, N + i, f + i, prec);
+    }
+
+    /* (without lam, the leading coefficient is zero) */
+    while (*Nlen > 0 && acb_is_zero(N + *Nlen - 1))
+        (*Nlen)--;
+
+    _acb_vec_clear(f, nt + 2);
+}
+
+/* The integral of exp(phi(t) - phi(s)) over the segment [s - d, s + d]
+   through the saddle point s, for the general kernel: with t = s + tau,
+   psi(tau) = phi(s + tau) - phi(s), whose derivative is the quotient
+   N(s + tau) / Q(s + tau) of the polynomials of loop_kernel_polys, the
+   power series of exp(psi) to n terms (the series of psi' by the
+   division of the shifted polynomials, which keeps the cancellation
+   between the terms out of the coefficients), integrated termwise:
+   int_(-d)^d tau^k dtau = 2 d^(k+1) / (k + 1) for even k.  The tail is
+   bounded with the Cauchy estimates on the circle |tau| = R (R at most
+   half the distance r to the nearest singular point): there
+   |psi| <= int_0^R |N(s + x)| / |Q(s + x)| dx
+         <= (sum_i |n_i| R^(i+1) / (i + 1)) / prod_j (|w_j| - |be_j| R),
+   with n_i the coefficients of N(s + tau) and w_j = al_j + be_j s, so
+   that the coefficients of exp(psi) are at most M = exp of that over
+   R^k, and the tail of the integral is at most
+   2 |d| M (|d| / R)^n / (1 - |d| / R).  (|d| is at most r / 4; R is taken
+   about sqrt(n) |d|, where the bound for M grows like a Gaussian of the
+   width of |d|.) */
+static int
+loop_mid_general(acb_t res, const acb_t s, const acb_t d, const acb_t lam,
+    acb_srcptr mu, acb_srcptr al, acb_srcptr be, int nt, slong prec)
+{
+    acb_ptr Np, Qp, e;
+    acb_t t, dp, d2;
+    mag_t r, R, M, x, y, md, tail, tol, wj, bj;
+    slong Nlen, Qlen, n, k, i;
+    int ok = 0, j;
+
+    Np = _acb_vec_init(nt + 2);
+    Qp = _acb_vec_init(nt + 2);
+    acb_init(t); acb_init(dp); acb_init(d2);
+    mag_init(r); mag_init(R); mag_init(M); mag_init(x); mag_init(y);
+    mag_init(md); mag_init(tail); mag_init(tol); mag_init(wj); mag_init(bj);
+
+    loop_kernel_polys(Np, &Nlen, Qp, &Qlen, lam, mu, al, be, nt, prec);
+    _acb_poly_taylor_shift(Np, s, Nlen, prec);
+    _acb_poly_taylor_shift(Qp, s, Qlen, prec);
+
+    /* r = min |w_j| / |be_j| */
+    mag_inf(r);
+    for (j = 0; j < nt; j++)
+    {
+        if (acb_is_zero(mu + j) || acb_is_zero(be + j))
+            continue;
+        acb_mul(t, be + j, s, prec);
+        acb_add(t, t, al + j, prec);
+        acb_get_mag_lower(wj, t);
+        acb_get_mag(bj, be + j);
+        mag_div_lower(x, wj, bj);
+        mag_min(r, r, x);
+    }
+
+    acb_get_mag(md, d);
+    mag_mul_2exp_si(tol, md, -prec - 8);
+
+    if (Nlen == 0 || mag_is_zero(r) || mag_is_inf(r) || acb_contains_zero(Qp + 0))
+        goto cleanup;
+
+    for (n = 32; n <= 8192; n *= 2)
+    {
+        double sq = sqrt((double) n);
+
+        /* R = min(sqrt(n) |d|, r / 2) */
+        mag_mul_ui(R, md, (ulong) sq + 1);
+        mag_mul_2exp_si(x, r, -1);
+        mag_min(R, R, x);
+
+        mag_div(x, md, R);
+        if (mag_cmp_2exp_si(x, -1) > 0)
+            break;
+
+        /* the bound for |psi| */
+        mag_zero(M);
+        mag_set(y, R);
+        for (i = 0; i < Nlen; i++)
+        {
+            acb_get_mag(x, Np + i);
+            mag_mul(x, x, y);
+            mag_div_ui(x, x, i + 1);
+            mag_add(M, M, x);
+            mag_mul(y, y, R);
+        }
+        for (j = 0; j < nt; j++)
+        {
+            if (acb_is_zero(mu + j))
+                continue;
+            acb_mul(t, be + j, s, prec);
+            acb_add(t, t, al + j, prec);
+            acb_get_mag_lower(wj, t);
+            acb_get_mag(bj, be + j);
+            mag_mul(bj, bj, R);
+            mag_sub_lower(wj, wj, bj);
+            if (mag_is_zero(wj))
+                mag_inf(M);
+            else
+                mag_div(M, M, wj);
+        }
+        mag_exp(M, M);
+
+        /* 2 |d| M (|d|/R)^n / (1 - |d|/R) <= 4 |d| M (|d|/R)^n */
+        mag_div(x, md, R);
+        mag_pow_ui(x, x, n);
+        mag_mul(tail, M, x);
+        mag_mul(tail, tail, md);
+        mag_mul_2exp_si(tail, tail, 2);
+
+        if (mag_cmp(tail, tol) <= 0)
+        {
+            ok = 1;
+            break;
+        }
+    }
+
+    if (ok)
+    {
+        acb_t u;
+
+        e = _acb_vec_init(n);
+        acb_init(u);
+
+        /* e = exp(psi) from Q e' = N e (the shifted polynomials):
+           q_0 (k + 1) e_(k+1) = sum_j n_j e_(k-j) - sum_(j>=1) q_j (k + 1 - j) e_(k+1-j) */
+        acb_one(e + 0);
+        for (k = 0; k + 1 < n; k++)
+        {
+            acb_zero(t);
+            for (i = 0; i < Nlen && i <= k; i++)
+                acb_addmul(t, Np + i, e + k - i, prec);
+            for (i = 1; i < Qlen && i <= k + 1; i++)
+            {
+                acb_mul_ui(u, e + k + 1 - i, k + 1 - i, prec);
+                acb_submul(t, Qp + i, u, prec);
+            }
+            acb_mul_ui(u, Qp + 0, k + 1, prec);
+            acb_div(e + k + 1, t, u, prec);
+        }
+        acb_clear(u);
+
+        /* sum over even k of 2 e_k d^(k+1) / (k + 1) */
+        acb_zero(res);
+        acb_set(dp, d);
+        acb_sqr(d2, d, prec);
+        for (k = 0; k < n; k += 2)
+        {
+            acb_mul(t, e + k, dp, prec);
+            acb_div_ui(t, t, k + 1, prec);
+            acb_add(res, res, t, prec);
+            acb_mul(dp, dp, d2, prec);
+        }
+        acb_mul_2exp_si(res, res, 1);
+        acb_add_error_mag(res, tail);
+
+        _acb_vec_clear(e, n);
+    }
+
+cleanup:
+    _acb_vec_clear(Np, nt + 2);
+    _acb_vec_clear(Qp, nt + 2);
+    acb_clear(t); acb_clear(dp); acb_clear(d2);
+    mag_clear(r); mag_clear(R); mag_clear(M); mag_clear(x); mag_clear(y);
+    mag_clear(md); mag_clear(tail); mag_clear(tol); mag_clear(wj); mag_clear(bj);
+    return ok;
+}
+
+/* (in doubles) whether the segment [p, q] meets the ray o + r e, r >= 0 */
+static int
+loop_seg_meets_ray(double pr, double pi, double qr, double qi,
+    double or_, double oi, double er, double ei)
+{
+    /* w -> -(w - o) conj(e) / |e|: the ray becomes (-inf, 0] */
+    double n = hypot(er, ei), cr, ci, xr, xi, yr, yi;
+
+    if (!(n > 0.0))
+        return 1;
+    cr = er / n; ci = -ei / n;
+    xr = -((pr - or_) * cr - (pi - oi) * ci);
+    xi = -((pr - or_) * ci + (pi - oi) * cr);
+    yr = -((qr - or_) * cr - (qi - oi) * ci);
+    yi = -((qr - or_) * ci + (qi - oi) * cr);
+    return loop_seg_meets_cut(xr, xi, yr, yi);
+}
+
+/* Whether the logarithms L (of t, t - 1 and the third term), continued
+   from the end Xa of the first path along the segment to the end Xb of
+   the second one, agree there with the branch Lb of the second path (the
+   loop has the topology of the contour). */
+static int
+loop_same_branch(acb_srcptr La, const acb_t Xa, const acb_t Xb, acb_srcptr Lb,
+    acb_srcptr p0, int nt, slong prec)
+{
+    acb_t L, D;
+    arb_t pi;
+    int j, ok = 1;
+
+    acb_init(L); acb_init(D);
+    arb_init(pi);
+    arb_const_pi(pi, prec);
+
+    for (j = 0; j < nt && ok; j++)
+    {
+        ok = loop_cont_log(L, La + j, Xa, Xb, p0 + j, prec);
+        if (ok)
+        {
+            acb_sub(D, L, Lb + j, prec);
+            arb_abs(acb_imagref(D), acb_imagref(D));
+            ok = arb_lt(acb_imagref(D), pi);
+        }
+    }
+
+    acb_clear(L); acb_clear(D);
+    arb_clear(pi);
+    return ok;
+}
+
+/* A bound for |f| on the circle |t - 1| = r (0 < r < 1, not around the
+   third singular point), f = exp(lam t) t^a1 (t - 1)^m1 (al2 + be2 t)^mu2
+   with arg(t - 1) from -pi to pi, by K arcs: on each, the exponent in
+   ball arithmetic term by term (the logarithm of the third term up to
+   2 pi i k, |k| <= 1, for the continuation on the circle). */
+static void
+loop_circle_bound(mag_t B, const acb_t lam, const acb_t a1, const acb_t m1,
+    const acb_t mu2, const acb_t al2, const acb_t be2, int third, const arb_t r, slong K)
+{
+    acb_t t, L, w, e;
+    arb_t th, lr, x;
+    mag_t rad, m;
+    slong k, prec = 64;
+
+    acb_init(t); acb_init(L); acb_init(w); acb_init(e);
+    arb_init(th); arb_init(lr); arb_init(x);
+    mag_init(rad); mag_init(m);
+
+    mag_zero(B);
+    arb_log(lr, r, prec);
+
+    for (k = 0; k < K; k++)
+    {
+        /* theta in [-pi + 2 pi k / K, -pi + 2 pi (k + 1) / K] */
+        arb_set_si(th, 2 * k + 1);
+        arb_div_si(th, th, K, prec);
+        arb_sub_ui(th, th, 1, prec);
+        arb_const_pi(x, prec);
+        arb_mul(th, th, x, prec);
+        mag_set_ui(rad, 1);
+        mag_div_ui(rad, rad, K);
+        arb_get_mag(m, x);
+        mag_mul(rad, rad, m);
+        mag_add(arb_radref(th), arb_radref(th), rad);
+
+        /* t = 1 + r e^(i theta) */
+        arb_sin_cos(acb_imagref(t), acb_realref(t), th, prec);
+        acb_mul_arb(t, t, r, prec);
+        acb_add_ui(t, t, 1, prec);
+
+        /* lam t */
+        acb_mul(e, lam, t, prec);
+
+        /* a1 Log(t) */
+        acb_log(L, t, prec);
+        acb_addmul(e, L, a1, prec);
+
+        /* m1 (log r + i theta) */
+        arb_set(acb_realref(L), lr);
+        arb_set(acb_imagref(L), th);
+        acb_addmul(e, L, m1, prec);
+
+        if (third)
+        {
+            acb_mul(w, be2, t, prec);
+            acb_add(w, w, al2, prec);
+            acb_log(L, w, prec);
+            acb_mul(L, L, mu2, prec);
+            arb_add(acb_realref(e), acb_realref(e), acb_realref(L), prec);
+            /* 2 pi |Im(mu2)| */
+            arb_abs(x, acb_imagref(mu2));
+            arb_mul_2exp_si(x, x, 1);
+            {
+                arb_t p;
+                arb_init(p);
+                arb_const_pi(p, prec);
+                arb_mul(x, x, p, prec);
+                arb_clear(p);
+            }
+            arb_add(acb_realref(e), acb_realref(e), x, prec);
+        }
+
+        arb_exp(x, acb_realref(e), prec);
+        arb_get_mag(m, x);
+        if (!arb_is_finite(acb_realref(e)))
+            mag_inf(m);
+        mag_max(B, B, m);
+    }
+
+    acb_clear(t); acb_clear(L); acb_clear(w); acb_clear(e);
+    arb_clear(th); arb_clear(lr); arb_clear(x);
+    mag_clear(rad); mag_clear(m);
+}
+
+/* (in doubles) the maximum of Re(phi) over the segment [0, q] (from
+   samples and the saddle points on it) */
+static double
+loop_peak_d(const acb_t lam, const acb_t a1, const acb_t m1, const acb_t mu2,
+    const acb_t al2, const acb_t be2, int third, double q, acb_srcptr sad, int ns)
+{
+    acb_t t, u, e;
+    double best = -1e300, x;
+    int i;
+
+    acb_init(t); acb_init(u); acb_init(e);
+    for (i = 1; i <= 64 + ns; i++)
+    {
+        if (i <= 64)
+            acb_set_d(t, q * i / 64.0);
+        else
+        {
+            x = arf_get_d(arb_midref(acb_realref(sad + i - 65)), ARF_RND_NEAR);
+            if (!(x > 0.0 && x < q))
+                continue;
+            acb_set_d(t, x);
+        }
+        acb_mul(e, lam, t, 53);
+        acb_log(u, t, 53);
+        acb_addmul(e, u, a1, 53);
+        acb_sub_ui(u, t, 1, 53);
+        acb_neg(u, u);
+        acb_log(u, u, 53);
+        acb_addmul(e, u, m1, 53);
+        if (third)
+        {
+            acb_mul(u, be2, t, 53);
+            acb_add(u, u, al2, 53);
+            acb_log(u, u, 53);
+            acb_addmul(e, u, mu2, 53);
+        }
+        x = arf_get_d(arb_midref(acb_realref(e)), ARF_RND_NEAR);
+        if (x == x && x > best)
+            best = x;
+    }
+    acb_clear(t); acb_clear(u); acb_clear(e);
+    return best;
+}
+
+/* The loop integral where the integrand is negligible on a circle
+   around 1: for 0 < q < 1 (|p2 - 1| > 1 - q for the third singular
+   point), the loop is the segment [0, q] with the branch of
+   arg(t - 1) = -pi, the circle |t - 1| = 1 - q from q around 1, and the
+   segment back with the branch of arg(t - 1) = pi, on which the
+   integrand is e^(2 pi i m1) times that of the first one:
+
+       L = (1 - e^(2 pi i m1)) e^(-pi i m1) q int_0^1 f(q u) du + C,
+
+   with the principal logarithms of q u, 1 - q u and al2 + be2 q u, and
+   |C| <= 2 pi (1 - q) max |f| on the circle (loop_circle_bound).  The
+   candidates for q are tried in the order 1/2, 3/4, 1/4, 15/16 and the
+   saddle points on (0, 1), each if the bound for the circle is
+   estimated to be negligible compared with the largest value on the
+   segment (with the integral, up to three). */
+static int
+loop_cutoff(acb_t res, const acb_t lam, const acb_t a1, const acb_t m1,
+    const acb_t mu2, const acb_t al2, const acb_t be2, int third, acb_srcptr sad, int ns,
+    slong prec, slong wp)
+{
+    acb_struct mu[4], al[4], be[4];
+    acb_t q, J, t, dir, ulam;
+    arb_t r;
+    mag_t B, tol;
+    double cq[8], p2d = 1e300, peak;
+    int nq = 0, i, j, m = third ? 4 : 3, endt = third ? 3 : 2, ok = 0, tries = 0;
+    slong K;
+
+    if (!arb_is_nonnegative(acb_realref(a1)) || acb_is_zero(a1))
+        return 0;
+
+    acb_init(q); acb_init(J); acb_init(t); acb_init(dir); acb_init(ulam);
+    arb_init(r);
+    mag_init(B); mag_init(tol);
+    for (j = 0; j < 4; j++)
+    {
+        acb_init(mu + j); acb_init(al + j); acb_init(be + j);
+    }
+
+    if (third)
+    {
+        /* |p2 - 1| = |al2 + be2| / |be2| */
+        acb_add(t, al2, be2, 53);
+        acb_div(t, t, be2, 53);
+        p2d = hypot(arf_get_d(arb_midref(acb_realref(t)), ARF_RND_NEAR),
+            arf_get_d(arb_midref(acb_imagref(t)), ARF_RND_NEAR));
+    }
+
+    /* the candidates */
+    cq[nq++] = 0.5; cq[nq++] = 0.75; cq[nq++] = 0.25; cq[nq++] = 0.9375;
+    for (i = 0; i < ns; i++)
+    {
+        double sr = arf_get_d(arb_midref(acb_realref(sad + i)), ARF_RND_NEAR);
+        if (sr > 0.0 && sr < 1.0)
+            cq[nq++] = ldexp(floor(ldexp(sr, 30)), -30);
+    }
+
+    for (i = 0; i < nq && !ok && tries < 3; i++)
+    {
+        double qd = cq[i];
+
+        if (!(qd > 0.0 && qd < 1.0) || !(1.0 - qd < 0.99 * p2d))
+            continue;
+
+        arb_set_d(r, 1.0 - qd);
+        loop_circle_bound(B, lam, a1, m1, mu2, al2, be2, third, r, 64);
+        peak = loop_peak_d(lam, a1, m1, mu2, al2, be2, third, qd, sad, ns);
+        if (!mag_is_finite(B) || !(peak > -1e299)
+            || !(mag_get_d_log2_approx(B) + 3.0 < peak * 1.4426950408889634 - prec - 20))
+            continue;
+
+        tries++;
+        acb_set_d(q, qd);
+
+        acb_set(mu + 0, a1); acb_zero(al + 0); acb_set(be + 0, q);
+        acb_set(mu + 1, m1); acb_one(al + 1); acb_neg(be + 1, q);
+        if (third)
+        {
+            acb_set(mu + 2, mu2); acb_set(al + 2, al2); acb_mul(be + 2, be2, q, ARF_PREC_EXACT);
+        }
+        acb_zero(mu + endt); acb_one(al + endt); acb_set_si(be + endt, -1);
+        acb_mul(ulam, lam, q, ARF_PREC_EXACT);
+
+        ok = _acb_hypgeom_integrate_exp_log(J, dir, ulam, mu, al, be, m, 0, endt, 0,
+            -INFINITY, prec);
+
+        if (ok)
+        {
+            /* (1 - e^(2 pi i m1)) e^(-pi i m1) = -2 i sin(pi m1) */
+            acb_sin_pi(t, m1, wp);
+            acb_mul_onei(t, t);
+            acb_mul_2exp_si(t, t, 1);
+            acb_neg(t, t);
+            acb_mul(J, J, t, wp);
+            acb_mul(J, J, q, wp);
+
+            /* the bound for the circle (2 pi r B <= 8 B), with more arcs
+               if needed */
+            acb_get_mag_lower(tol, J);
+            mag_mul_2exp_si(tol, tol, -prec - 10);
+            for (K = 64; K <= 4096; K *= 4)
+            {
+                if (K > 64)
+                    loop_circle_bound(B, lam, a1, m1, mu2, al2, be2, third, r, K);
+                mag_mul_2exp_si(B, B, 3);
+                if (mag_cmp(B, tol) <= 0)
+                    break;
+            }
+            acb_add_error_mag(J, B);
+            ok = acb_is_finite(J) && mag_cmp(B, tol) <= 0;
+            if (ok)
+                acb_set(res, J);
+        }
+    }
+
+    acb_clear(q); acb_clear(J); acb_clear(t); acb_clear(dir); acb_clear(ulam);
+    arb_clear(r);
+    mag_clear(B); mag_clear(tol);
+    for (j = 0; j < 4; j++)
+    {
+        acb_clear(mu + j); acb_clear(al + j); acb_clear(be + j);
+    }
+    return ok;
+}
+
+/* The loop integral
+
+       L = int_0^(1+) exp(lam t) t^a1 (t - 1)^m1 (al2 + be2 t)^mu2 dt
+
+   (the third factor if third; with lam = 0 if third), where the loop
+   starts at 0 with arg(t - 1) = -pi, goes around 1 in the positive sense
+   and not around the singular point p2 = -al2 / be2, with the principal
+   branches of t^a1 and of the third factor (Re(a1) >= 0).  First cut
+   off at a circle around 1 where the integrand is negligible
+   (loop_cutoff); otherwise, as in the loop integral for 1F1 below,
+   split at the points s -+ d around a
+   saddle point s (or at the ends of the segment of the saddle-point
+   series), the paths from 0 to those points along polygons by way of a
+   point, which avoid the cuts of Log(t) and Log(al2 + be2 t), and
+   Log(c (t - 1)) for Gaussian integers c whose cuts run to the other
+   path; the middle segment by the power series (loop_mid_general) or the
+   saddle-point series.  The logarithms are continued along the middle
+   segment from the end of the first path and must agree with the
+   branch of the second path at its end.  The saddle points are the roots of
+   N = phi' Q (at most two: lam and three terms are not supported).
+   Sets res to the most accurate value found and returns 1 if any. */
+static int
+loop_integral_general(acb_t res, const acb_t lam, const acb_t a1, const acb_t m1,
+    const acb_t mu2, const acb_t al2, const acb_t be2, int third, slong prec, slong wp, slong sp)
+{
+    acb_struct mu[4], al[4], be[4], tmu[3], tal[3], tbe[3], La[3], Lb[3], p0[3];
+    acb_t X, S, d, cand[2], via, ulam, c, t, u, I[2], L, Mid, E, p2;
+    acb_ptr Np, Qp, Wseg;
+    slong Nlen, Qlen, bestacc = -WORD_MAX;
+    int ok = 0, found = 0, nc = 0, k, side, j, ser, nt = third ? 3 : 2, m, endt;
+    double phis[2], p2r = 0.0, p2i = 0.0, e2r = 0.0, e2i = 0.0;
+
+    m = nt + 1;
+    endt = nt;
+
+    if (third && !acb_is_zero(lam))
+        return 0;
+    if (!acb_is_finite(lam) || !acb_is_finite(a1) || !acb_is_finite(m1)
+        || (third && (!acb_is_finite(mu2) || !acb_is_finite(al2) || !acb_is_finite(be2) || acb_is_zero(be2))))
+        return 0;
+    if (!arb_is_nonnegative(acb_realref(a1)))
+        return 0;
+
+    acb_init(X); acb_init(S); acb_init(d); acb_init(cand[0]); acb_init(cand[1]);
+    acb_init(via); acb_init(ulam); acb_init(c); acb_init(t); acb_init(u);
+    acb_init(I[0]); acb_init(I[1]); acb_init(L); acb_init(Mid); acb_init(E); acb_init(p2);
+    Np = _acb_vec_init(5);
+    Qp = _acb_vec_init(5);
+    Wseg = _acb_vec_init(2);
+    for (j = 0; j < 4; j++)
+    {
+        acb_init(mu + j); acb_init(al + j); acb_init(be + j);
+    }
+    for (j = 0; j < 3; j++)
+    {
+        acb_init(tmu + j); acb_init(tal + j); acb_init(tbe + j);
+        acb_init(La + j); acb_init(Lb + j); acb_init(p0 + j);
+    }
+
+    /* the kernel in t */
+    acb_set(tmu + 0, a1); acb_zero(tal + 0); acb_one(tbe + 0);
+    acb_set(tmu + 1, m1); acb_set_si(tal + 1, -1); acb_one(tbe + 1);
+    acb_zero(p0 + 0);
+    acb_one(p0 + 1);
+    if (third)
+    {
+        acb_set(tmu + 2, mu2); acb_set(tal + 2, al2); acb_set(tbe + 2, be2);
+        acb_div(p2, al2, be2, wp);
+        acb_neg(p2, p2);
+        acb_set(p0 + 2, p2);
+        p2r = arf_get_d(arb_midref(acb_realref(p2)), ARF_RND_NEAR);
+        p2i = arf_get_d(arb_midref(acb_imagref(p2)), ARF_RND_NEAR);
+        /* the direction of the cut from p2: -1 / be2 */
+        acb_inv(t, be2, 53);
+        acb_neg(t, t);
+        e2r = arf_get_d(arb_midref(acb_realref(t)), ARF_RND_NEAR);
+        e2i = arf_get_d(arb_midref(acb_imagref(t)), ARF_RND_NEAR);
+        if (!acb_is_finite(p2) || acb_contains_zero(p2))
+            goto cleanup;
+    }
+
+    /* the saddle points: the roots of N */
+    loop_kernel_polys(Np, &Nlen, Qp, &Qlen, lam, tmu, tal, tbe, nt, sp);
+    if (Nlen == 3 && !acb_contains_zero(Np + 2))
+    {
+        /* q = -(n1 + sgn sqrt(n1^2 - 4 n2 n0)) / 2, roots q / n2, n0 / q */
+        acb_sqr(t, Np + 1, sp);
+        acb_mul(u, Np + 2, Np + 0, sp);
+        acb_mul_2exp_si(u, u, 2);
+        acb_sub(t, t, u, sp);
+        acb_sqrt(t, t, sp);
+        acb_conj(u, Np + 1);
+        acb_mul(u, u, t, sp);
+        if (arf_sgn(arb_midref(acb_realref(u))) < 0)
+            acb_neg(t, t);
+        acb_add(t, t, Np + 1, sp);
+        acb_mul_2exp_si(t, t, -1);
+        acb_neg(t, t);
+        acb_div(cand[0], t, Np + 2, sp);
+        acb_div(cand[1], Np + 0, t, sp);
+        nc = 2;
+    }
+    else if (Nlen >= 2 && (Nlen == 2 || acb_is_zero(Np + 2)) && !acb_contains_zero(Np + 1))
+    {
+        acb_div(cand[0], Np + 0, Np + 1, sp);
+        acb_neg(cand[0], cand[0]);
+        nc = 1;
+    }
+
+    /* (the higher one first: Re of the exponent with principal logs) */
+    for (k = 0; k < nc; k++)
+    {
+        acb_mul(t, lam, cand[k], 64);
+        for (j = 0; j < nt; j++)
+        {
+            acb_mul(u, tbe + j, cand[k], 64);
+            acb_add(u, u, tal + j, 64);
+            acb_log(u, u, 64);
+            acb_addmul(t, u, tmu + j, 64);
+        }
+        phis[k] = arf_get_d(arb_midref(acb_realref(t)), ARF_RND_NEAR);
+        if (!acb_is_finite(t))
+            phis[k] = -1e300;
+    }
+    if (nc == 2 && phis[1] > phis[0])
+        acb_swap(cand[0], cand[1]);
+
+    /* first: cut off where the integrand is negligible around 1 */
+    if (loop_cutoff(L, lam, a1, m1, mu2, al2, be2, third, (acb_srcptr) cand, nc, prec, wp))
+    {
+        acb_set(res, L);
+        bestacc = acb_rel_accuracy_bits(L);
+        found = 1;
+    }
+
+    for (k = 0; k < nc && bestacc < prec - 16; k++)
+    {
+        double vr[2], vi[2], dr[2], di[2], Y, sr, si;
+
+        /* s (exact), with parts not below 2^-sp |s| */
+        acb_set_round(S, cand[k], sp);
+        mag_zero(arb_radref(acb_realref(S)));
+        mag_zero(arb_radref(acb_imagref(S)));
+        if (!acb_is_finite(S) || acb_is_zero(S) || acb_is_one(S))
+            continue;
+        {
+            mag_t ms, mx;
+            int skip;
+            mag_init(ms); mag_init(mx);
+            acb_get_mag(ms, S);
+            skip = (mag_cmp_2exp_si(ms, 1000) > 0 || mag_cmp_2exp_si(ms, -1000) < 0);
+            mag_mul_2exp_si(mx, ms, -sp);
+            if (arf_cmpabs_mag(arb_midref(acb_realref(S)), mx) < 0)
+                arb_zero(acb_realref(S));
+            if (arf_cmpabs_mag(arb_midref(acb_imagref(S)), mx) < 0)
+                arb_zero(acb_imagref(S));
+            mag_clear(ms); mag_clear(mx);
+            if (skip || acb_is_zero(S) || acb_is_one(S))
+                continue;
+        }
+
+        /* d = sqrt(-1 / phi''(s)), -phi'' = sum_j mu_j be_j^2 / w_j^2 */
+        acb_zero(u);
+        for (j = 0; j < nt; j++)
+        {
+            acb_mul(t, tbe + j, S, sp);
+            acb_add(t, t, tal + j, sp);
+            acb_div(t, tbe + j, t, sp);
+            acb_sqr(t, t, sp);
+            acb_addmul(u, t, tmu + j, sp);
+        }
+        acb_inv(t, u, sp);
+        acb_sqrt(d, t, sp);
+        /* (at most a quarter of the distances to the singular points) */
+        {
+            mag_t m1m, m2m;
+            mag_init(m1m); mag_init(m2m);
+            acb_get_mag_lower(m1m, S);
+            for (j = 1; j < nt; j++)
+            {
+                acb_sub(u, S, p0 + j, sp);
+                acb_get_mag_lower(m2m, u);
+                mag_min(m1m, m1m, m2m);
+            }
+            mag_mul_2exp_si(m1m, m1m, -2);
+            acb_get_mag(m2m, d);
+            if (mag_is_zero(m1m) || !mag_is_finite(m2m))
+                acb_indeterminate(d);
+            else
+            {
+                slong sh = 0;
+                while (mag_cmp(m2m, m1m) > 0 && sh < 100)
+                {
+                    mag_mul_2exp_si(m2m, m2m, -1);
+                    sh++;
+                }
+                acb_mul_2exp_si(d, d, -sh);
+            }
+            mag_clear(m1m); mag_clear(m2m);
+        }
+        acb_set_round(d, d, 30);
+        mag_zero(arb_radref(acb_realref(d)));
+        mag_zero(arb_radref(acb_imagref(d)));
+        if (!acb_is_finite(d) || acb_is_zero(d))
+            continue;
+        {
+            mag_t ms, md, mx;
+            int skip;
+            mag_init(ms); mag_init(md); mag_init(mx);
+            acb_get_mag(ms, S);
+            acb_get_mag(md, d);
+            mag_mul_2exp_si(mx, ms, -(sp - 40));
+            skip = (mag_cmp(md, mx) < 0);
+            mag_mul_2exp_si(mx, md, -40);
+            if (arf_cmpabs_mag(arb_midref(acb_realref(d)), mx) < 0)
+                arb_zero(acb_realref(d));
+            if (arf_cmpabs_mag(arb_midref(acb_imagref(d)), mx) < 0)
+                arb_zero(acb_imagref(d));
+            mag_clear(ms); mag_clear(md); mag_clear(mx);
+            if (skip || acb_is_zero(d))
+                continue;
+        }
+        /* Im(d conj(s - 1)) > 0 */
+        acb_sub_ui(u, S, 1, sp);
+        acb_conj(u, u);
+        acb_mul(u, u, d, sp);
+        if (arf_sgn(arb_midref(acb_imagref(u))) < 0)
+            acb_neg(d, d);
+
+        sr = arf_get_d(arb_midref(acb_realref(S)), ARF_RND_NEAR);
+        si = arf_get_d(arb_midref(acb_imagref(S)), ARF_RND_NEAR);
+
+        /* the polygons for P_a (side 0) and P_b (side 1), from s */
+        if (fabs(si) <= 0.1 * FLINT_MAX(1.0, fabs(sr)) || fabs(si) < sr - 1.0)
+        {
+            if (!(sr > 1.0))
+                continue;
+            Y = FLINT_MAX(0.5, sr - 1.0) + 2.0 * fabs(si);
+            vr[0] = vr[1] = 1.0;
+            vi[0] = -Y;
+            vi[1] = Y;
+            dr[0] = 0.0; di[0] = 1.0;
+            dr[1] = 0.0; di[1] = -1.0;
+        }
+        else
+        {
+            int q = (si > 0.0) ? 0 : 1;
+            vr[q] = 2.0 - 0.5 * sr; vi[q] = -0.5 * si;
+            vr[1 - q] = 0.5 * sr; vi[1 - q] = 0.5 * si;
+            dr[q] = 0.5 * sr - 1.0; di[q] = 0.5 * si;
+            dr[1 - q] = 1.0 - 0.5 * sr; di[1 - q] = -0.5 * si;
+        }
+
+        /* the polygons avoid the cut of t^a1 (and of the third term) */
+        if ((vi[0] == 0.0 && vr[0] <= 0.0) || (vi[1] == 0.0 && vr[1] <= 0.0)
+            || loop_seg_meets_cut(vr[0], vi[0], sr, si) || loop_seg_meets_cut(vr[1], vi[1], sr, si))
+            continue;
+        if (third)
+        {
+            double ddr = arf_get_d(arb_midref(acb_realref(d)), ARF_RND_NEAR);
+            double ddi = arf_get_d(arb_midref(acb_imagref(d)), ARF_RND_NEAR);
+            if (loop_seg_meets_ray(0.0, 0.0, vr[0], vi[0], p2r, p2i, e2r, e2i)
+                || loop_seg_meets_ray(0.0, 0.0, vr[1], vi[1], p2r, p2i, e2r, e2i)
+                || loop_seg_meets_ray(vr[0], vi[0], sr, si, p2r, p2i, e2r, e2i)
+                || loop_seg_meets_ray(vr[1], vi[1], sr, si, p2r, p2i, e2r, e2i)
+                || loop_seg_meets_ray(sr - ddr, si - ddi, sr + ddr, si + ddi, p2r, p2i, e2r, e2i))
+                continue;
+        }
+
+        /* at high precision: the middle segment by the saddle-point
+           series, with the logarithms rotated so that their cuts are
+           far from s */
+        ser = 0;
+        {
+            acb_struct smu[3], sal[3], sbe[3];
+            acb_t sk, sc, cj;
+            int jj;
+
+            for (jj = 0; jj < 3; jj++)
+            {
+                acb_init(smu + jj); acb_init(sal + jj); acb_init(sbe + jj);
+            }
+            acb_init(sk); acb_init(sc); acb_init(cj);
+
+            acb_mul(sc, lam, S, wp);
+            for (jj = 0; jj < nt; jj++)
+            {
+                double wr, wi;
+                /* c = the unit closest to conj(w) / |w|, w = al + be s */
+                acb_mul(t, tbe + jj, S, 53);
+                acb_add(t, t, tal + jj, 53);
+                wr = arf_get_d(arb_midref(acb_realref(t)), ARF_RND_NEAR);
+                wi = arf_get_d(arb_midref(acb_imagref(t)), ARF_RND_NEAR);
+                if (fabs(wr) >= fabs(wi))
+                    acb_set_si(cj, (wr >= 0.0) ? 1 : -1);
+                else
+                    acb_set_si_si(cj, 0, (wi >= 0.0) ? -1 : 1);
+                acb_set(smu + jj, tmu + jj);
+                acb_mul(sal + jj, cj, tal + jj, wp);
+                acb_mul(sbe + jj, cj, tbe + jj, wp);
+
+                acb_mul(t, sbe + jj, S, wp);
+                acb_add(t, t, sal + jj, wp);
+                acb_log(t, t, wp);
+                acb_addmul(sc, t, smu + jj, wp);
+            }
+
+            if (_acb_hypgeom_exp_log_series_segment(Mid, Wseg, Wseg + 1, lam, smu, sal, sbe,
+                    sk, S, nt, d, 1e300, sc, -(prec + 10) * 0.6931471805599453, prec))
+                ser = 1;
+
+            for (jj = 0; jj < 3; jj++)
+            {
+                acb_clear(smu + jj); acb_clear(sal + jj); acb_clear(sbe + jj);
+            }
+            acb_clear(sk); acb_clear(sc); acb_clear(cj);
+        }
+
+        ok = 1;
+        for (side = 0; side < 2 && ok; side++)
+        {
+            double xr, xi;
+
+            /* X = s -+ d, or the ends of the series segment */
+            if (ser)
+                acb_set(X, Wseg + side);
+            else if (side == 0)
+                acb_sub(X, S, d, ARF_PREC_EXACT);
+            else
+                acb_add(X, S, d, ARF_PREC_EXACT);
+            xr = arf_get_d(arb_midref(acb_realref(X)), ARF_RND_NEAR);
+            xi = arf_get_d(arb_midref(acb_imagref(X)), ARF_RND_NEAR);
+            if (acb_is_zero(X) || (xi == 0.0 && xr <= 0.0))
+            {
+                ok = 0;
+                break;
+            }
+
+            /* t^a1: Log(X u) */
+            acb_set(mu + 0, a1);
+            acb_zero(al + 0);
+            acb_set(be + 0, X);
+            /* (t - 1)^m1: Log(c (X u - 1)) */
+            loop_rotation(c, dr[side], di[side]);
+            acb_set(mu + 1, m1);
+            acb_neg(al + 1, c);
+            acb_mul(be + 1, c, X, ARF_PREC_EXACT);
+            if (third)
+            {
+                /* Log(al2 + be2 X u) */
+                acb_set(mu + 2, mu2);
+                acb_set(al + 2, al2);
+                acb_mul(be + 2, be2, X, ARF_PREC_EXACT);
+            }
+            /* the end point u = 1 */
+            acb_zero(mu + endt);
+            acb_one(al + endt);
+            acb_set_si(be + endt, -1);
+
+            acb_mul(ulam, lam, X, wp);
+
+            acb_set_d_d(t, vr[side], vi[side]);
+            acb_div(via, t, X, 53);
+            acb_set_round(via, via, 53);
+            mag_zero(arb_radref(acb_realref(via)));
+            mag_zero(arb_radref(acb_imagref(via)));
+
+            ok = _acb_hypgeom_integrate_exp_log_via(I[side], via, ulam, mu, al, be, m, 0, endt,
+                -INFINITY, 0, prec);
+
+            if (ok)
+            {
+                acb_ptr Lx = (side == 0) ? La : Lb;
+
+                /* log(t - 1) = Log(c (t - 1)) + g, g = -+pi i - Log(-c) */
+                acb_neg(t, c);
+                acb_log(t, t, wp);
+                acb_neg(t, t);
+                acb_const_pi(u, wp);
+                if (side == 0)
+                    arb_sub(acb_imagref(t), acb_imagref(t), acb_realref(u), wp);
+                else
+                    arb_add(acb_imagref(t), acb_imagref(t), acb_realref(u), wp);
+
+                /* the branches at X */
+                acb_log(Lx + 0, X, wp);
+                acb_sub_ui(u, X, 1, wp);
+                acb_mul(u, u, c, wp);
+                acb_log(Lx + 1, u, wp);
+                acb_add(Lx + 1, Lx + 1, t, wp);
+                if (third)
+                {
+                    acb_mul(u, be2, X, wp);
+                    acb_add(u, u, al2, wp);
+                    acb_log(Lx + 2, u, wp);
+                }
+
+                acb_mul(t, t, m1, wp);
+                acb_exp(t, t, wp);
+                acb_mul(I[side], I[side], t, wp);
+                acb_mul(I[side], I[side], X, wp);
+            }
+        }
+
+        if (ok)
+        {
+            /* the logarithms of P_a continued to s, and to the end of
+               P_b, where they must agree with those of P_b */
+            acb_struct Ls[3];
+            acb_t Xat, Xbt;
+            slong ep = wp + euler_log_bits(a1, m1, third ? mu2 : m1);
+
+            acb_init(Xat); acb_init(Xbt);
+            for (j = 0; j < 3; j++)
+                acb_init(Ls + j);
+
+            if (ser)
+            {
+                acb_set(Xat, Wseg + 0);
+                acb_set(Xbt, Wseg + 1);
+            }
+            else
+            {
+                acb_sub(Xat, S, d, ARF_PREC_EXACT);
+                acb_add(Xbt, S, d, ARF_PREC_EXACT);
+            }
+
+            ok = loop_same_branch(La, Xat, Xbt, Lb, p0, nt, wp);
+
+            for (j = 0; j < nt && ok; j++)
+                ok = loop_cont_log(Ls + j, La + j, Xat, S, p0 + j, ep);
+
+            if (ok)
+            {
+                acb_mul(E, lam, S, ep);
+                for (j = 0; j < nt; j++)
+                    acb_addmul(E, Ls + j, tmu + j, ep);
+                acb_exp(E, E, wp);
+
+                if (ser)
+                    acb_mul(Mid, Mid, E, wp);
+                else if (loop_mid_general(Mid, S, d, lam, tmu, tal, tbe, nt, ep))
+                    acb_mul(Mid, Mid, E, wp);
+                else
+                    acb_indeterminate(Mid);
+
+                acb_add(L, I[0], Mid, wp);
+                acb_sub(L, L, I[1], wp);
+
+                if (acb_is_finite(L) && acb_rel_accuracy_bits(L) > bestacc)
+                {
+                    acb_set(res, L);
+                    bestacc = acb_rel_accuracy_bits(L);
+                    found = 1;
+                }
+            }
+
+            acb_clear(Xat); acb_clear(Xbt);
+            for (j = 0; j < 3; j++)
+                acb_clear(Ls + j);
+        }
+    }
+
+cleanup:
+    acb_clear(X); acb_clear(S); acb_clear(d); acb_clear(cand[0]); acb_clear(cand[1]);
+    acb_clear(via); acb_clear(ulam); acb_clear(c); acb_clear(t); acb_clear(u);
+    acb_clear(I[0]); acb_clear(I[1]); acb_clear(L); acb_clear(Mid); acb_clear(E); acb_clear(p2);
+    _acb_vec_clear(Np, 5);
+    _acb_vec_clear(Qp, 5);
+    _acb_vec_clear(Wseg, 2);
+    for (j = 0; j < 4; j++)
+    {
+        acb_clear(mu + j); acb_clear(al + j); acb_clear(be + j);
+    }
+    for (j = 0; j < 3; j++)
+    {
+        acb_clear(tmu + j); acb_clear(tal + j); acb_clear(tbe + j);
+        acb_clear(La + j); acb_clear(Lb + j); acb_clear(p0 + j);
+    }
+    return found;
+}
+
 /* The loop integral [DLMF 13.4.9]
 
        M(a, b, z) / Gamma(b) = Gamma(1 + a - b) / (2 pi i Gamma(a))
@@ -2129,9 +3145,749 @@ _acb_hypgeom_2f1_integration_cut(acb_t res, const acb_t a, const acb_t b, const 
     return ok;
 }
 
-void
-_acb_hypgeom_2f1_integration_paths(acb_t res, const acb_t a, const acb_t b, const acb_t c,
+/* The loop integral of 2F1 (below) split at the zero 1 / z of
+   (1 - z t)^(-a), for Re(a) <= 0 and 0 < Re(z) < 1: with t = u / z, the
+   loop is the difference of two paths from 0 to 1 / z, the first one
+   passing 1 on the right (as seen from 0) and the second one on the
+   left, and
+
+       L = (1 / z) (e^(a1 g0a + m1 g1a) J_a - e^(a1 g0b + m1 g1b) J_b),
+       J = int_0^1 u^a1 (c (u - z))^m1 (1 - u)^(-a) du
+
+   along polygons by way of Re(z) + i (Im(z) -+ h), with the principal
+   logarithms of u, 1 - u and c (u - z) (c a Gaussian integer for which
+   the cut runs to the other path), and the constants g0 = Log(v / z) -
+   Log(v) at the vertex v (log t on the first segment) and g1 = -+pi i -
+   Log(-c z) (log(t - 1) = -+pi i at 0).  The logarithms of t and t - 1 of
+   the two paths must agree at 1 / z (the loop goes around 1 once and
+   not around 0). */
+static int
+loop_2f1_split(acb_t res, const acb_t a1, const acb_t m1, const acb_t nega, const acb_t z,
+    slong prec, slong wp)
+{
+    acb_struct mu[3], al[3], be[3];
+    acb_t via, c, t, u, J[2], g0[2], L1[2], lam, pi;
+    double zr, zi, h;
+    int side, j, ok = 1;
+
+    zr = arf_get_d(arb_midref(acb_realref(z)), ARF_RND_NEAR);
+    zi = arf_get_d(arb_midref(acb_imagref(z)), ARF_RND_NEAR);
+    if (!(zr > 0.0 && zr < 1.0) || !arb_is_nonnegative(acb_realref(nega))
+        || !arb_is_positive(acb_realref(z)))
+        return 0;
+
+    for (j = 0; j < 3; j++)
+    {
+        acb_init(mu + j); acb_init(al + j); acb_init(be + j);
+    }
+    acb_init(via); acb_init(c); acb_init(t); acb_init(u); acb_init(lam); acb_init(pi);
+    for (j = 0; j < 2; j++)
+    {
+        acb_init(J[j]); acb_init(g0[j]); acb_init(L1[j]);
+    }
+    acb_const_pi(pi, wp);
+
+    h = fabs(zi) + 0.5;
+
+    for (side = 0; side < 2 && ok; side++)
+    {
+        acb_set_d_d(via, zr, (side == 0) ? zi - h : zi + h);
+        acb_set_round(via, via, 53);
+        mag_zero(arb_radref(acb_realref(via)));
+        mag_zero(arb_radref(acb_imagref(via)));
+
+        /* Log(c (u - z)), the cut towards the other path */
+        loop_rotation(c, 0.0, (side == 0) ? 1.0 : -1.0);
+
+        acb_set(mu + 0, a1); acb_zero(al + 0); acb_one(be + 0);
+        acb_set(mu + 1, m1); acb_mul(al + 1, c, z, wp); acb_neg(al + 1, al + 1); acb_set(be + 1, c);
+        acb_set(mu + 2, nega); acb_one(al + 2); acb_set_si(be + 2, -1);
+
+        ok = _acb_hypgeom_integrate_exp_log_via(J[side], via, lam, mu, al, be, 3, 0, 2,
+            -INFINITY, 0, prec);
+
+        if (ok)
+        {
+            /* g0 = Log(v / z) - Log(v) */
+            acb_div(t, via, z, wp);
+            acb_log(t, t, wp);
+            acb_log(u, via, wp);
+            acb_sub(g0[side], t, u, wp);
+
+            /* g1 = -+pi i - Log(-c z) */
+            acb_mul(t, c, z, wp);
+            acb_neg(t, t);
+            acb_log(t, t, wp);
+            acb_neg(t, t);
+            if (side == 0)
+                arb_sub(acb_imagref(t), acb_imagref(t), acb_realref(pi), wp);
+            else
+                arb_add(acb_imagref(t), acb_imagref(t), acb_realref(pi), wp);
+
+            /* log(t - 1) at u = 1: Log(c (1 - z)) + g1 */
+            acb_sub_ui(u, z, 1, wp);
+            acb_neg(u, u);
+            acb_mul(u, u, c, wp);
+            acb_log(u, u, wp);
+            acb_add(L1[side], u, t, wp);
+
+            acb_mul(u, g0[side], a1, wp);
+            acb_addmul(u, t, m1, wp);
+            acb_exp(u, u, wp);
+            acb_mul(J[side], J[side], u, wp);
+        }
+    }
+
+    if (ok)
+    {
+        /* the logarithms agree at 1 / z */
+        acb_sub(t, g0[0], g0[1], wp);
+        arb_abs(acb_realref(u), acb_imagref(t));
+        ok = arb_lt(acb_realref(u), acb_realref(pi));
+        acb_sub(t, L1[0], L1[1], wp);
+        arb_abs(acb_realref(u), acb_imagref(t));
+        ok = ok && arb_lt(acb_realref(u), acb_realref(pi));
+    }
+
+    if (ok)
+    {
+        acb_sub(res, J[0], J[1], wp);
+        acb_div(res, res, z, wp);
+        ok = acb_is_finite(res);
+    }
+
+    for (j = 0; j < 3; j++)
+    {
+        acb_clear(mu + j); acb_clear(al + j); acb_clear(be + j);
+    }
+    acb_clear(via); acb_clear(c); acb_clear(t); acb_clear(u); acb_clear(lam); acb_clear(pi);
+    for (j = 0; j < 2; j++)
+    {
+        acb_clear(J[j]); acb_clear(g0[j]); acb_clear(L1[j]);
+    }
+    return ok;
+}
+
+/* The loop integral (lam = 0, with the third term) split at infinity,
+   where the integrand has a zero (Re(a1 + m1 + mu2) <= -2): with
+   t = u / (1 - u), which maps 0, 1 / 2, 1 to 0, 1, infinity and the
+   upper half-plane to itself, f(t) dt is
+
+       u^a1 (2 u - 1)^m1 (al2 + (be2 - al2) u)^mu2 (1 - u)^e du,
+       e = -a1 - m1 - mu2 - 2,
+
+   and the loop is the difference of the integrals from 0 to 1 over
+   polygons by way of 1/2 -+ i h (passing 1 / 2 below and above), between
+   which the image u2 = p2 / (1 + p2) of the third singular point must
+   not lie, with the principal logarithms of u, 1 - u and the third term
+   (log t = Log(u) - Log(1 - u), which is the principal branch at 0, and
+   so on) and Log(c (2 u - 1)) + g, g = -+pi i - Log(-c) for a Gaussian
+   integer c whose cut runs to the other path.  The logarithms of
+   2 u - 1 of the two paths must agree at u = 1. */
+static int
+loop_split_inf(acb_t res, const acb_t a1, const acb_t m1, const acb_t mu2,
+    const acb_t al2, const acb_t be2, slong prec, slong wp)
+{
+    acb_struct mu[4], al[4], be[4];
+    acb_t t, e, via, c, lam, pi, I[2], G[2];
+    double u2r, u2i, h[2];
+    int k, side, ok = 0;
+
+    acb_init(t); acb_init(e);
+
+    acb_add(e, a1, m1, wp);
+    acb_add(e, e, mu2, wp);
+    acb_add_ui(e, e, 2, wp);
+    acb_neg(e, e);
+    if (!arb_is_nonnegative(acb_realref(e)))
+    {
+        acb_clear(t); acb_clear(e);
+        return 0;
+    }
+
+    /* u2 = p2 / (1 + p2) = -al2 / (be2 - al2) */
+    acb_sub(t, be2, al2, 53);
+    acb_div(t, al2, t, 53);
+    acb_neg(t, t);
+    u2r = arf_get_d(arb_midref(acb_realref(t)), ARF_RND_NEAR);
+    u2i = arf_get_d(arb_midref(acb_imagref(t)), ARF_RND_NEAR);
+
+    /* the heights: 1/2 by default; u2 must lie outside of the quadrilateral
+       0, 1/2 - i h0, 1, 1/2 + i h1 (and not on the segment [0, 1]) */
+    h[0] = h[1] = 0.5;
+    if (u2r > 0.0 && u2r < 1.0)
+    {
+        double w = 1.0 - fabs(2.0 * u2r - 1.0);   /* the height of the edge at u2r per unit h */
+        int s = (u2i < 0.0) ? 0 : 1;
+        if (u2i == 0.0)
+        {
+            acb_clear(t); acb_clear(e);
+            return 0;
+        }
+        if (fabs(u2i) < h[s] * w * 1.25)
+            h[s] = 0.5 * fabs(u2i) / w;
+    }
+
+    acb_init(via); acb_init(c); acb_init(lam); acb_init(pi);
+    acb_init(I[0]); acb_init(I[1]); acb_init(G[0]); acb_init(G[1]);
+    for (k = 0; k < 4; k++)
+    {
+        acb_init(mu + k); acb_init(al + k); acb_init(be + k);
+    }
+    acb_const_pi(pi, wp);
+
+    ok = 1;
+    for (side = 0; side < 2 && ok; side++)
+    {
+        acb_set_d_d(via, 0.5, (side == 0) ? -h[0] : h[1]);
+        acb_set_round(via, via, 53);
+        mag_zero(arb_radref(acb_realref(via)));
+        mag_zero(arb_radref(acb_imagref(via)));
+
+        loop_rotation(c, 0.0, (side == 0) ? 1.0 : -1.0);
+
+        acb_set(mu + 0, a1); acb_zero(al + 0); acb_one(be + 0);
+        acb_set(mu + 1, m1); acb_neg(al + 1, c); acb_mul_2exp_si(be + 1, c, 1);
+        acb_set(mu + 2, mu2); acb_set(al + 2, al2); acb_sub(be + 2, be2, al2, wp);
+        acb_set(mu + 3, e); acb_one(al + 3); acb_set_si(be + 3, -1);
+
+        ok = _acb_hypgeom_integrate_exp_log_via(I[side], via, lam, mu, al, be, 4, 0, 3,
+            -INFINITY, 0, prec);
+
+        if (ok)
+        {
+            /* g = -+pi i - Log(-c); G = Log(c) + g, the logarithm of
+               2 u - 1 at u = 1 */
+            acb_neg(t, c);
+            acb_log(t, t, wp);
+            acb_neg(t, t);
+            if (side == 0)
+                arb_sub(acb_imagref(t), acb_imagref(t), acb_realref(pi), wp);
+            else
+                arb_add(acb_imagref(t), acb_imagref(t), acb_realref(pi), wp);
+            acb_log(G[side], c, wp);
+            acb_add(G[side], G[side], t, wp);
+            acb_mul(t, t, m1, wp);
+            acb_exp(t, t, wp);
+            acb_mul(I[side], I[side], t, wp);
+        }
+    }
+
+    if (ok)
+    {
+        acb_sub(t, G[0], G[1], wp);
+        arb_abs(acb_realref(t), acb_imagref(t));
+        ok = arb_lt(acb_realref(t), acb_realref(pi));
+    }
+
+    if (ok)
+    {
+        acb_sub(res, I[0], I[1], wp);
+        ok = acb_is_finite(res);
+    }
+
+    acb_clear(t); acb_clear(e); acb_clear(via); acb_clear(c); acb_clear(lam); acb_clear(pi);
+    acb_clear(I[0]); acb_clear(I[1]); acb_clear(G[0]); acb_clear(G[1]);
+    for (k = 0; k < 4; k++)
+    {
+        acb_clear(mu + k); acb_clear(al + k); acb_clear(be + k);
+    }
+    return ok;
+}
+
+/* The loop integral [DLMF 15.6.2]
+
+       F(a, b; c; z) / Gamma(c) = Gamma(1 + b - c) / (2 pi i Gamma(b))
+           int_0^(1+) t^(b-1) (t - 1)^(c-b-1) (1 - z t)^(-a) dt
+
+   for Re(b) >= 1, c - b not a positive integer and z not in [1, inf),
+   where the loop starts at 0 with arg(t - 1) = -pi, goes around 1 in
+   the positive sense but not around 1 / z, and t^(b-1) and
+   (1 - z t)^(-a) have their principal values.  It continues the Euler
+   integral to Re(c - b) < 1.  The loop is split at the zero 1 / z of the
+   integrand (Re(a) <= 0, loop_2f1_split), at infinity where the
+   integrand vanishes there (loop_split_inf), or else cut off at a
+   circle around 1 or split through a saddle point
+   (loop_integral_general); the most accurate result is kept. */
+static int
+_acb_hypgeom_2f1_loop1_integration(acb_t res, const acb_t a, const acb_t b, const acb_t c,
     const acb_t z, int regularized, slong prec)
+{
+    acb_t a1, m1, mu2, al2, be2, lam, t, L;
+    slong wp, sp;
+    int ok = 0;
+
+    if (!acb_is_finite(a) || !acb_is_finite(b) || !acb_is_finite(c) || !acb_is_finite(z)
+        || acb_contains_zero(z))
+        return 0;
+
+    /* (z not on the cut [1, inf)) */
+    if (arb_contains_zero(acb_imagref(z)))
+    {
+        arb_t one;
+        arb_init(one);
+        arb_one(one);
+        ok = arb_lt(acb_realref(z), one);
+        arb_clear(one);
+        if (!ok)
+            return 0;
+    }
+
+    wp = prec + 10 + euler_log_bits(a, b, c) + euler_log_bits(z, z, z);
+    sp = 64 + euler_log_bits(a, b, c) + euler_log_bits(z, z, z);
+
+    acb_init(a1); acb_init(m1); acb_init(mu2); acb_init(al2); acb_init(be2);
+    acb_init(lam); acb_init(t); acb_init(L);
+
+    acb_sub_ui(a1, b, 1, wp);
+    acb_sub(m1, c, b, wp);
+    acb_sub_ui(m1, m1, 1, wp);
+    acb_neg(mu2, a);
+    acb_one(al2);
+    acb_neg(be2, z);
+
+    /* Gamma(1 + b - c) = Gamma(-m1) */
+    acb_neg(t, m1);
+    ok = arb_is_nonnegative(acb_realref(a1))
+        && !(acb_contains_int(t) && !arb_is_positive(acb_realref(t)));
+
+    if (ok)
+    {
+        acb_t L2;
+        int ok1, ok2 = 0;
+
+        acb_init(L2);
+        ok1 = loop_2f1_split(L, a1, m1, mu2, z, prec, wp);
+        if (!ok1 || acb_rel_accuracy_bits(L) < prec - 16)
+        {
+            ok2 = loop_split_inf(L2, a1, m1, mu2, al2, be2, prec, wp);
+            if (ok2 && (!ok1 || acb_rel_accuracy_bits(L2) > acb_rel_accuracy_bits(L)))
+            {
+                acb_swap(L, L2);
+                ok1 = 1;
+            }
+            ok2 = 0;
+        }
+        if (!ok1 || acb_rel_accuracy_bits(L) < prec - 16)
+            ok2 = loop_integral_general(L2, lam, a1, m1, mu2, al2, be2, 1, prec, wp, sp);
+        if (ok2 && (!ok1 || acb_rel_accuracy_bits(L2) > acb_rel_accuracy_bits(L)))
+            acb_swap(L, L2);
+        ok = ok1 || ok2;
+        acb_clear(L2);
+    }
+
+    if (ok)
+    {
+        loop_finish(L, b, c, m1, regularized & ACB_HYPGEOM_2F1_REGULARIZED, wp);
+        ok = acb_is_finite(L);
+        if (ok)
+            acb_set_round(res, L, prec);
+    }
+
+    acb_clear(a1); acb_clear(m1); acb_clear(mu2); acb_clear(al2); acb_clear(be2);
+    acb_clear(lam); acb_clear(t); acb_clear(L);
+    return ok;
+}
+
+/* Whether the loop integrals and the connection formulas are worth
+   trying for 2F1 with large parameters: parameters of at most 2^60, with
+   radii of at most 2^-16, and z with a radius of at most
+   2^-16 min(|z|, |1 - z|) / N, N the size of the parameters (with
+   inexact input beyond that, the function has few or no accurate
+   bits). */
+static int
+loop_2f1_input_ok(const acb_t a, const acb_t b, const acb_t c, const acb_t z)
+{
+    mag_t m, r, N;
+    int i, bad = 0;
+    const acb_struct * ps[3];
+
+    ps[0] = a; ps[1] = b; ps[2] = c;
+    mag_init(m); mag_init(r); mag_init(N);
+    mag_one(N);
+    for (i = 0; i < 3 && !bad; i++)
+    {
+        mag_hypot(r, arb_radref(acb_realref(ps[i])), arb_radref(acb_imagref(ps[i])));
+        bad = (mag_cmp_2exp_si(r, -16) > 0);
+        acb_get_mag(m, ps[i]);
+        bad = bad || (mag_cmp_2exp_si(m, 60) > 0);
+        mag_add(N, N, m);
+    }
+    mag_hypot(r, arb_radref(acb_realref(z)), arb_radref(acb_imagref(z)));
+    mag_mul(r, r, N);
+    acb_get_mag_lower(m, z);
+    mag_mul_2exp_si(m, m, -16);
+    bad = bad || (mag_cmp(r, m) > 0);
+    {
+        acb_t zz;
+        acb_init(zz);
+        acb_sub_ui(zz, z, 1, MAG_BITS);
+        acb_get_mag_lower(m, zz);
+        acb_clear(zz);
+    }
+    mag_mul_2exp_si(m, m, -16);
+    bad = bad || (mag_cmp(r, m) > 0);
+    mag_clear(m); mag_clear(r); mag_clear(N);
+    return !bad;
+}
+
+/* The loop integral for the forms of the function under the Pfaff and
+   Euler transformations
+
+       F(a, b; c; z) = (1 - z)^(-a) F(a, c - b; c; z / (z - 1))
+                     = (1 - z)^(-b) F(c - a, b; c; z / (z - 1))
+                     = (1 - z)^(c-a-b) F(c - a, c - b; c; z),
+
+   with the parameter of t^(b-1) any of a, b, c - a, c - b whose real
+   part is at least 1: for |1 - z| < 1 (where 1 / z is close to the
+   point 1 which the loop goes around) those for z / (z - 1) first.  The
+   most accurate one is kept; the others are tried until one is accurate
+   to the precision.  Returns 0 if none applies. */
+int
+_acb_hypgeom_2f1_loop_integration(acb_t res, const acb_t a, const acb_t b, const acb_t c,
+    const acb_t z, int regularized, slong prec)
+{
+    acb_t ca, cb, w, lz, t, u, best;
+    const acb_struct * xs[8], * ys[8];
+    int typ[8], n = 0, i, k, order[3], found = 0;
+    slong wp, bestacc = -WORD_MAX, acc;
+    double zr, zi;
+
+    if (!acb_is_finite(a) || !acb_is_finite(b) || !acb_is_finite(c) || !acb_is_finite(z)
+        || acb_contains_zero(z))
+        return 0;
+
+    if (!loop_2f1_input_ok(a, b, c, z))
+        return 0;
+
+    wp = prec + 10 + euler_log_bits(a, b, c) + euler_log_bits(z, z, z);
+
+    acb_init(ca); acb_init(cb); acb_init(w); acb_init(lz); acb_init(t); acb_init(u);
+    acb_init(best);
+
+    acb_sub(ca, c, a, wp + 200);
+    acb_sub(cb, c, b, wp + 200);
+
+    /* log(1 - z), and w = z / (z - 1) */
+    acb_sub_ui(t, z, 1, wp);
+    acb_neg(t, t);
+    acb_log(lz, t, wp);
+    acb_neg(t, t);
+    acb_div(w, z, t, wp);
+
+    zr = arf_get_d(arb_midref(acb_realref(z)), ARF_RND_NEAR);
+    zi = arf_get_d(arb_midref(acb_imagref(z)), ARF_RND_NEAR);
+    if (hypot(1.0 - zr, zi) < 1.0)
+    {
+        order[0] = 1; order[1] = 0; order[2] = 2;
+    }
+    else
+    {
+        order[0] = 0; order[1] = 2; order[2] = 1;
+    }
+
+    /* (x: the parameter of t^(b-1), y: that of (1 - z t)^(-a));
+       type 0: z, 1: z / (z - 1) with (1 - z)^(-y), 2: z with (1 - z)^(c-a-b) */
+    for (k = 0; k < 3; k++)
+    {
+        if (order[k] == 0)
+        {
+            xs[n] = b; ys[n] = a; typ[n++] = 0;
+            xs[n] = a; ys[n] = b; typ[n++] = 0;
+        }
+        else if (order[k] == 1)
+        {
+            xs[n] = cb; ys[n] = a; typ[n++] = 1;
+            xs[n] = ca; ys[n] = b; typ[n++] = 1;
+            xs[n] = a; ys[n] = cb; typ[n++] = 1;
+            xs[n] = b; ys[n] = ca; typ[n++] = 1;
+        }
+        else
+        {
+            xs[n] = cb; ys[n] = ca; typ[n++] = 2;
+            xs[n] = ca; ys[n] = cb; typ[n++] = 2;
+        }
+    }
+
+    /* At more than 96 bits, first all of them at 64 bits (cheap, and
+       most of the failures and the losses show there): then in the order
+       of that accuracy, those with at least 24 bits. */
+    {
+        slong pacc[8];
+        int ord[8], no = 0, pass, jj;
+
+        for (pass = (prec > 96) ? 0 : 1; pass < 2; pass++)
+        {
+            slong p2 = (pass == 0) ? 64 : prec;
+
+            if (pass == 1)
+            {
+                no = 0;
+                for (i = 0; i < n; i++)
+                {
+                    if (prec > 96 && pacc[i] < 24)
+                        continue;
+                    ord[no++] = i;
+                }
+                /* (insertion sort, by the accuracy at 64 bits) */
+                if (prec > 96)
+                {
+                    for (i = 1; i < no; i++)
+                        for (jj = i; jj > 0 && pacc[ord[jj]] > pacc[ord[jj - 1]]; jj--)
+                        {
+                            int tmp = ord[jj];
+                            ord[jj] = ord[jj - 1];
+                            ord[jj - 1] = tmp;
+                        }
+                }
+            }
+            else
+            {
+                no = n;
+                for (i = 0; i < n; i++)
+                    ord[i] = i;
+            }
+
+            for (jj = 0; jj < no && (pass == 0 || bestacc < prec - 16); jj++)
+            {
+                i = ord[jj];
+
+                /* (not if it is not expected to be more accurate, from the
+                   loss at 64 bits, than the result so far) */
+                if (pass == 1 && prec > 96 && found && prec - (64 - pacc[i]) < bestacc + 8)
+                    break;
+                if (pass == 0)
+                    pacc[i] = -1;
+
+                acb_sub_ui(t, xs[i], 1, wp);
+                if (!arb_is_nonnegative(acb_realref(t)))
+                    continue;
+
+                if (!_acb_hypgeom_2f1_loop1_integration(t, ys[i], xs[i], c,
+                        (typ[i] == 1) ? w : z, regularized, p2))
+                    continue;
+
+                if (typ[i] != 0)
+                {
+                    /* (1 - z)^(-y) for the Pfaff transformation (y = a
+                       for x = c - b, b for x = c - a, and conversely),
+                       (1 - z)^(c-a-b) for the Euler transformation */
+                    if (typ[i] == 1)
+                        acb_neg(u, (xs[i] == cb || ys[i] == cb) ? a : b);
+                    else
+                        acb_sub(u, ca, b, wp);
+                    acb_mul(u, u, lz, wp + euler_log_bits(u, u, u));
+                    acb_exp(u, u, wp);
+                    acb_mul(t, t, u, wp);
+                }
+
+                acc = acb_rel_accuracy_bits(t);
+                if (pass == 0)
+                {
+                    pacc[i] = acb_is_finite(t) ? acc : -1;
+                    continue;
+                }
+                if (acb_is_finite(t) && acc > bestacc)
+                {
+                    acb_set(best, t);
+                    bestacc = acc;
+                    found = 1;
+                }
+            }
+        }
+    }
+
+    if (found)
+        acb_set_round(res, best, prec);
+
+    acb_clear(ca); acb_clear(cb); acb_clear(w); acb_clear(lz); acb_clear(t); acb_clear(u);
+    acb_clear(best);
+    return found;
+}
+
+static void euler_2f1_paths(acb_t res, const acb_t a, const acb_t b, const acb_t c,
+    const acb_t z, int regularized, slong prec, int conn);
+
+/* The connection formulas [DLMF 15.10.21, 15.8.2] in the regularized form
+
+       F(z) = pi / sin(pi s) (F(a, b; 1 - s; 1 - z) / (Gamma(c - a) Gamma(c - b))
+                - (1 - z)^s F(c - a, c - b; 1 + s; 1 - z) / (Gamma(a) Gamma(b))),
+       s = c - a - b, for z not in (-inf, 0] or [1, inf);
+
+       F(z) = pi / sin(pi s) ((-z)^(-a) F(a, a - c + 1; 1 - s; 1 / z) / (Gamma(b) Gamma(c - a))
+                - (-z)^(-b) F(b, b - c + 1; 1 + s; 1 / z) / (Gamma(a) Gamma(c - b))),
+       s = b - a, for z not in [0, inf),
+
+   (F the regularized function, times Gamma(c) for the function itself),
+   with the two functions by the integrals (without connection formulas),
+   where s is not an integer.  The more accurate of the two is kept. */
+static int
+conn_one(acb_t res, int which, const acb_t a, const acb_t b, const acb_t c,
+    const acb_t z, int regularized, slong prec)
+{
+    acb_t s, s1, p, q, w, T1, T2, t, u;
+    slong wp;
+    int ok = 0;
+    double zr;
+
+    zr = arf_get_d(arb_midref(acb_realref(z)), ARF_RND_NEAR);
+    wp = prec + 20 + euler_log_bits(a, b, c) + euler_log_bits(z, z, z);
+
+    /* 1 - z, not for z real outside of (0, 1); 1 / z, not for z real
+       and positive */
+    if (which == 0 && arb_contains_zero(acb_imagref(z))
+            && !(zr > 0.0 && zr < 1.0 && arb_is_zero(acb_imagref(z))))
+        return 0;
+    if (which == 1 && arb_contains_zero(acb_imagref(z))
+            && !(zr < 0.0 && arb_is_zero(acb_imagref(z))))
+        return 0;
+
+    acb_init(s); acb_init(s1); acb_init(p); acb_init(q); acb_init(w);
+    acb_init(T1); acb_init(T2); acb_init(t); acb_init(u);
+
+    if (which == 0)
+    {
+        acb_sub(s, c, a, wp);
+        acb_sub(s, s, b, wp);
+        acb_sub_ui(w, z, 1, wp);
+        acb_neg(w, w);
+    }
+    else
+    {
+        acb_sub(s, b, a, wp);
+        acb_inv(w, z, wp);
+    }
+
+    if (!acb_contains_int(s))
+    {
+        acb_sub_ui(s1, s, 1, wp);
+        acb_neg(s1, s1);               /* 1 - s */
+
+        /* the first term */
+        if (which == 0)
+        {
+            euler_2f1_paths(T1, a, b, s1, w, ACB_HYPGEOM_2F1_REGULARIZED, prec + 10, 0);
+            acb_sub(t, c, a, wp); acb_rgamma(t, t, wp); acb_mul(T1, T1, t, wp);
+            acb_sub(t, c, b, wp); acb_rgamma(t, t, wp); acb_mul(T1, T1, t, wp);
+        }
+        else
+        {
+            acb_sub(p, a, c, wp); acb_add_ui(p, p, 1, wp);
+            euler_2f1_paths(T1, a, p, s1, w, ACB_HYPGEOM_2F1_REGULARIZED, prec + 10, 0);
+            acb_rgamma(t, b, wp); acb_mul(T1, T1, t, wp);
+            acb_sub(t, c, a, wp); acb_rgamma(t, t, wp); acb_mul(T1, T1, t, wp);
+            /* (-z)^(-a) */
+            acb_neg(t, z); acb_log(t, t, wp); acb_mul(t, t, a, wp); acb_neg(t, t);
+            acb_exp(t, t, wp); acb_mul(T1, T1, t, wp);
+        }
+        ok = acb_is_finite(T1);
+
+        /* the second term */
+        if (ok)
+        {
+            acb_add_ui(s1, s, 1, wp);  /* 1 + s */
+            if (which == 0)
+            {
+                acb_sub(p, c, a, wp); acb_sub(q, c, b, wp);
+                euler_2f1_paths(T2, p, q, s1, w, ACB_HYPGEOM_2F1_REGULARIZED, prec + 10, 0);
+                acb_rgamma(t, a, wp); acb_mul(T2, T2, t, wp);
+                acb_rgamma(t, b, wp); acb_mul(T2, T2, t, wp);
+                /* (1 - z)^s */
+                acb_log(t, w, wp); acb_mul(t, t, s, wp); acb_exp(t, t, wp); acb_mul(T2, T2, t, wp);
+            }
+            else
+            {
+                acb_sub(q, b, c, wp); acb_add_ui(q, q, 1, wp);
+                euler_2f1_paths(T2, b, q, s1, w, ACB_HYPGEOM_2F1_REGULARIZED, prec + 10, 0);
+                acb_rgamma(t, a, wp); acb_mul(T2, T2, t, wp);
+                acb_sub(t, c, b, wp); acb_rgamma(t, t, wp); acb_mul(T2, T2, t, wp);
+                /* (-z)^(-b) */
+                acb_neg(t, z); acb_log(t, t, wp); acb_mul(t, t, b, wp); acb_neg(t, t);
+                acb_exp(t, t, wp); acb_mul(T2, T2, t, wp);
+            }
+            ok = acb_is_finite(T2);
+        }
+
+        if (ok)
+        {
+            acb_sub(t, T1, T2, wp);
+            acb_sin_pi(u, s, wp);
+            acb_div(t, t, u, wp);
+            acb_const_pi(u, wp);
+            acb_mul(t, t, u, wp);
+            if (!(regularized & ACB_HYPGEOM_2F1_REGULARIZED))
+            {
+                acb_gamma(u, c, wp);
+                acb_mul(t, t, u, wp);
+            }
+            ok = acb_is_finite(t);
+            if (ok)
+                acb_set_round(res, t, prec);
+        }
+    }
+
+    acb_clear(s); acb_clear(s1); acb_clear(p); acb_clear(q); acb_clear(w);
+    acb_clear(T1); acb_clear(T2); acb_clear(t); acb_clear(u);
+    return ok;
+}
+
+/* The connection formulas [DLMF 15.10.21, 15.8.2] in the regularized form
+
+       F(z) = pi / sin(pi s) (F(a, b; 1 - s; 1 - z) / (Gamma(c - a) Gamma(c - b))
+                - (1 - z)^s F(c - a, c - b; 1 + s; 1 - z) / (Gamma(a) Gamma(b))),
+       s = c - a - b, for z not in (-inf, 0] or [1, inf);
+
+       F(z) = pi / sin(pi s) ((-z)^(-a) F(a, a - c + 1; 1 - s; 1 / z) / (Gamma(b) Gamma(c - a))
+                - (-z)^(-b) F(b, b - c + 1; 1 + s; 1 / z) / (Gamma(a) Gamma(c - b))),
+       s = b - a, for z not in [0, inf),
+
+   (F the regularized function, times Gamma(c) for the function itself),
+   with the two functions by the integrals (without connection formulas),
+   where s is not an integer.  The more accurate of the two is kept.  At
+   more than 96 bits, each one first at 64 bits, and only if that is
+   accurate to 24 bits. */
+static int
+_acb_hypgeom_2f1_connection_integration(acb_t res, const acb_t a, const acb_t b, const acb_t c,
+    const acb_t z, int regularized, slong prec)
+{
+    acb_t t, best;
+    slong bestacc = -WORD_MAX, acc;
+    int which, found = 0;
+
+    if (!acb_is_finite(a) || !acb_is_finite(b) || !acb_is_finite(c) || !acb_is_finite(z)
+        || acb_contains_zero(z))
+        return 0;
+
+    acb_init(t); acb_init(best);
+
+    for (which = 0; which < 2 && bestacc < prec - 16; which++)
+    {
+        if (prec > 96 && !(conn_one(t, which, a, b, c, z, regularized, 64)
+                && acb_rel_accuracy_bits(t) >= 24))
+            continue;
+
+        if (conn_one(t, which, a, b, c, z, regularized, prec))
+        {
+            acc = acb_rel_accuracy_bits(t);
+            if (acc > bestacc)
+            {
+                acb_set(best, t);
+                bestacc = acc;
+                found = 1;
+            }
+        }
+    }
+
+    if (found)
+        acb_set_round(res, best, prec);
+
+    acb_clear(t); acb_clear(best);
+    return found;
+}
+
+static void
+euler_2f1_paths(acb_t res, const acb_t a, const acb_t b, const acb_t c,
+    const acb_t z, int regularized, slong prec, int conn)
 {
     acb_t res2;
     acb_init(res2);
@@ -2153,7 +3909,7 @@ _acb_hypgeom_2f1_integration_paths(acb_t res, const acb_t a, const acb_t b, cons
     {
         acb_struct par[4][2];
         acb_t ca, cb, t, u;
-        int tr[4], zero[4], n = 0, i, j, ok = 0, near_cut, right;
+        int tr[4], zero[4], n = 0, i, j, ok = 0, near_cut, right, large;
         double zr, zi;
         const acb_struct * p, * q;
         slong wp = prec + 10 + euler_log_bits(a, b, c);
@@ -2227,19 +3983,83 @@ _acb_hypgeom_2f1_integration_paths(acb_t res, const acb_t a, const acb_t b, cons
             }
         }
 
-        ok = ok || _acb_hypgeom_2f1_integration_left(res2, p, q, c, z, regularized, prec)
-            || _acb_hypgeom_2f1_integration_left(res2, q, p, c, z, regularized, prec)
-            || _acb_hypgeom_2f1_integration_loop(res2, p, q, c, z, regularized, prec)
-            || _acb_hypgeom_2f1_integration_loop(res2, q, p, c, z, regularized, prec);
+        /* (with large parameters, only where they can apply: Re(z) < 0
+           for the two integrals, Re(1 / z) > 1 for the loop) */
+        large = (euler_log_bits(a, b, c) >= 6 + 6);
+        for (i = 0; i < 4 && !ok; i++)
+        {
+            const acb_struct * pp = (i % 2) ? q : p;
+            const acb_struct * qq = (i % 2) ? p : q;
+            int dom = 1;
+
+            if (large)
+            {
+                if (i < 2)
+                    dom = arb_is_negative(acb_realref(z));
+                else
+                {
+                    dom = !acb_contains_zero(z);
+                    if (dom)
+                    {
+                        acb_inv(t, z, wp);
+                        acb_sub_ui(t, t, 1, wp);
+                        dom = arb_is_positive(acb_realref(t));
+                    }
+                }
+            }
+
+            if (dom)
+                ok = (i < 2) ? _acb_hypgeom_2f1_integration_left(res2, pp, qq, c, z, regularized, prec)
+                    : _acb_hypgeom_2f1_integration_loop(res2, pp, qq, c, z, regularized, prec);
+        }
+
+        /* with large parameters: the loop integral, also for the
+           transformed functions */
+
+        if (large && (!ok || acb_rel_accuracy_bits(res2) < prec / 2))
+        {
+            if (_acb_hypgeom_2f1_loop_integration(t, a, b, c, z, regularized, prec)
+                && (!ok || acb_rel_accuracy_bits(t) > acb_rel_accuracy_bits(res2)))
+            {
+                acb_swap(res2, t);
+                ok = 1;
+            }
+        }
+
+        /* the connection formulas */
+        if (large && conn && loop_2f1_input_ok(a, b, c, z) && (!ok || acb_rel_accuracy_bits(res2) < prec / 2))
+        {
+            if (_acb_hypgeom_2f1_connection_integration(t, a, b, c, z, regularized, prec)
+                && (!ok || acb_rel_accuracy_bits(t) > acb_rel_accuracy_bits(res2)))
+            {
+                acb_swap(res2, t);
+                ok = 1;
+            }
+        }
 
         if (!ok)
             acb_indeterminate(res2);
+
+        /* (the function is real for real parameters and z < 1) */
+        if (ok && acb_is_real(a) && acb_is_real(b) && acb_is_real(c) && acb_is_real(z))
+        {
+            arb_set_ui(acb_imagref(t), 1);
+            if (arb_lt(acb_realref(z), acb_imagref(t)))
+                arb_zero(acb_imagref(res2));
+        }
 
         acb_clear(ca); acb_clear(cb); acb_clear(t); acb_clear(u);
     }
 
     acb_set_round(res, res2, prec);
     acb_clear(res2);
+}
+
+void
+_acb_hypgeom_2f1_integration_paths(acb_t res, const acb_t a, const acb_t b, const acb_t c,
+    const acb_t z, int regularized, slong prec)
+{
+    euler_2f1_paths(res, a, b, c, z, regularized, prec, 1);
 }
 
 /* The public functions: for real input first the integral on the real

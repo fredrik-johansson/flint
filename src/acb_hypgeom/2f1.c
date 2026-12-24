@@ -759,11 +759,15 @@ f_taylor_recur(acb_t res, const acb_t c0, const acb_t c1, slong j, const acb_t m
    integral if the real one does not apply, or is less accurate than
    enough). */
 static void
-f_integrate(acb_t best, slong * bestacc, const acb_t a, const acb_t b, const acb_t c,
-    const acb_t z, int flags, slong iprec, slong enough)
+f_integrate(acb_t best, slong * bestacc, slong * fail_prec, const acb_t a, const acb_t b,
+    const acb_t c, const acb_t z, int flags, slong iprec, slong enough)
 {
     acb_t t;
-    slong acc, racc = -WORD_MAX;
+    slong acc, racc = -WORD_MAX, acc0 = *bestacc;
+
+    /* (not again where it has failed at this precision or more) */
+    if (iprec <= *fail_prec)
+        return;
 
     acb_init(t);
 
@@ -796,6 +800,9 @@ f_integrate(acb_t best, slong * bestacc, const acb_t a, const acb_t b, const acb
             *bestacc = acc;
         }
     }
+
+    if (*bestacc <= acc0)
+        *fail_prec = FLINT_MAX(*fail_prec, iprec);
 
     acb_clear(t);
 }
@@ -851,7 +858,9 @@ f_poly_analytic(const acb_t a, const acb_t b, const acb_t c, const acb_t z, slon
    the same with a and b exchanged, where the function oscillates: the
    two integrals for b - c + 1, b, a + b - c + 1 and 1 - 1 / z), 4 for
    the Euler integral past the point 1 / z, for a real z > 1 (with an
-   imaginary part which is zero exactly), 0 for none. */
+   imaginary part which is zero exactly), 5 for the loop integrals and
+   the connection formulas with large parameters (at least 64; z not on
+   the cut [1, inf), see euler_integration.c), 0 for none. */
 static int
 f_integral_domain(const acb_t a, const acb_t b, const acb_t c, const acb_t z,
     f_cd A, f_cd B, f_cd C, f_cd Z, slong prec)
@@ -940,6 +949,16 @@ f_integral_domain(const acb_t a, const acb_t b, const acb_t c, const acb_t z,
         }
     }
 
+    /* 5 with large parameters, where z is not on the cut: the loop
+       integral for one of a, b, c - a, c - b with a real part of at least
+       1 (also of the transformed functions), or the connection formulas
+       for 1 - z and 1 / z with such integrals for the two functions,
+       which have the parameters 1 - a or 1 - b among others (see
+       euler_integration.c) */
+    if (res == 0 && !cut && !acb_contains_zero(z)
+        && fmax(fmax(hypot(A.re, A.im), hypot(B.re, B.im)), hypot(C.re, C.im)) >= 64.0)
+        res = 5;
+
     acb_clear(t);
     return res;
 }
@@ -987,6 +1006,11 @@ f_integral_cost(int domain, slong prec, int real, const acb_t a, const acb_t b,
         return (real ? 1.3 : 2.6) * _acb_hypgeom_est_integration_cost(prec, 0);
     if (domain == 4)
         return 1.3 * _acb_hypgeom_est_integration_cost(prec, 0);
+    /* (several forms and paths are tried, and for the connection
+       formulas two functions: measured, with large parameters, about
+       25 times one integral) */
+    if (domain == 5)
+        return 25.0 * _acb_hypgeom_est_integration_cost(prec, 0);
     return 1e300;
 }
 
@@ -1526,6 +1550,7 @@ acb_hypgeom_2f1(acb_t res, const acb_t a, const acb_t b,
     slong goal, accept, acc, bestacc;
     int valid[F_NC], runs[F_NC];
     int real, exact, int_ok, tried_int, tried_retry, special, have_model, connection, iter, i;
+    slong int_fail = -1;
     int loop_first = 0, lazy_input;
     double cref = 1e300, spare;
     double cost[F_NC + 2], T[F_NC];
@@ -1762,7 +1787,7 @@ acb_hypgeom_2f1(acb_t res, const acb_t a, const acb_t b,
                     if (bestacc < goal / 2
                         && cint < 4.0 * f_poly_cost(a, b, c, z, 2.0 * prec, nterms, real))
                     {
-                        f_integrate(best, &bestacc, a, b, c, z, flags, iprec, goal / 2);
+                        f_integrate(best, &bestacc, &int_fail, a, b, c, z, flags, iprec, goal / 2);
                         tried = 1;
                     }
 
@@ -1771,7 +1796,7 @@ acb_hypgeom_2f1(acb_t res, const acb_t a, const acb_t b,
                             f_poly_budget(tried ? 1e300 : cint, f_poly_cost(a, b, c, z, prec, nterms, real)));
 
                     if (bestacc < goal / 2 && !tried && cint < 1e300)
-                        f_integrate(best, &bestacc, a, b, c, z, flags, iprec, goal / 2);
+                        f_integrate(best, &bestacc, &int_fail, a, b, c, z, flags, iprec, goal / 2);
                 }
                 else
                 {
@@ -1811,7 +1836,7 @@ acb_hypgeom_2f1(acb_t res, const acb_t a, const acb_t b,
 
                         if (bestacc < goal / 2 && f_integral_cost(int_ok, iprec, real, a, b, c, z) < 4.0 * cpoly)
                         {
-                            f_integrate(best, &bestacc, a, b, c, z, flags, iprec,
+                            f_integrate(best, &bestacc, &int_fail, a, b, c, z, flags, iprec,
                                 FLINT_MIN(accept, goal - 20));
 
                             /* (the Taylor expansion would cost two
@@ -1878,7 +1903,7 @@ acb_hypgeom_2f1(acb_t res, const acb_t a, const acb_t b,
                     /* (without estimates, integration if less than
                        half of the bits are accurate) */
                     if (bestacc < goal / 2)
-                        f_integrate(best, &bestacc, a, b, c, z, flags, iprec, goal / 2);
+                        f_integrate(best, &bestacc, &int_fail, a, b, c, z, flags, iprec, goal / 2);
                 }
             }
 
@@ -2113,7 +2138,7 @@ inexact_input:
            at the precision at which they succeed. */
         if (int_ok && cint <= ((nothing || (!lazy && cmin < 1e299 && cmin > goal + 11.0)) ? 4.0 : 1.0) * cmain)
         {
-            f_integrate(best, &bestacc, a, b, c, z, flags,
+            f_integrate(best, &bestacc, &int_fail, a, b, c, z, flags,
                 (goal < prec - 30) ? goal + 30 : prec, FLINT_MIN(accept, goal - 20));
 
             /* (the value and a bound would cost two more integrals) */
@@ -2150,7 +2175,7 @@ inexact_input:
             if (status == 1 && bestacc < accept && int_ok
                 && (!lazy || cint <= 1.5 * cmain
                     || (bestacc < goal / 2 && !acb_contains_zero(best))))
-                f_integrate(best, &bestacc, a, b, c, z, flags,
+                f_integrate(best, &bestacc, &int_fail, a, b, c, z, flags,
                     (goal < prec - 30) ? goal + 30 : prec, FLINT_MIN(accept, goal - 20));
 
             acb_set_round(res, best, prec);
@@ -2265,9 +2290,16 @@ methods:
 
         if (method == F_INTEGRAL)
         {
-            f_integrate(best, &bestacc, a, b, c, z, flags,
+            slong acc0 = bestacc;
+
+            f_integrate(best, &bestacc, &int_fail, a, b, c, z, flags,
                 (goal < prec - 30) ? goal + 30 : prec, FLINT_MIN(accept, goal - 20));
             tried_int = 1;
+
+            /* (an integral that fails, where no path is found, does not
+               count against the budget of the series) */
+            if (bestacc <= acc0)
+                spent -= cbest;
 
             /* (the integral encloses the function on inexact input
                without the loss of the series) */
@@ -2347,6 +2379,15 @@ methods:
             acb_swap(best, t);
             bestacc = acc;
         }
+    }
+
+    /* (the integral if it has not been tried and nothing else has given
+       half of the bits) */
+    if (int_ok && !tried_int && bestacc < goal / 2 && loop_first != 1)
+    {
+        f_integrate(best, &bestacc, &int_fail, a, b, c, z, flags,
+            (goal < prec - 30) ? goal + 30 : prec, FLINT_MIN(accept, goal - 20));
+        tried_int = 1;
     }
 
     if (loop_first == 1 && bestacc < accept)

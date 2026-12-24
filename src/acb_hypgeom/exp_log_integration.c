@@ -81,7 +81,7 @@
 #include "acb_calc/impl.h"
 #include "dfloat.h"
 
-#define CEL_MAXTERMS 3
+#define CEL_MAXTERMS 4
 #define CEL_LN2 0.69314718055994530942
 /* the disk around an ellipse stays away from the singularities and the
    cuts by this factor (estimates) */
@@ -2305,6 +2305,14 @@ cel_saddles(acb_ptr sad, int * ns, const cel_kernel * K, const int * tix, int nt
     acb_init(t); acb_init(u); acb_init(d1); acb_init(d2);
     *ns = 0;
 
+    /* (at most two saddle points are handled: the numerator of phi' has
+       degree nterm, or nterm - 1 without lambda) */
+    if (nterm > 3)
+    {
+        ok = 0;
+        goto cleanup;
+    }
+
     /* q = prod w_j */
     acb_one(q[0]);
     deg = 0;
@@ -2428,6 +2436,7 @@ cel_saddles(acb_ptr sad, int * ns, const cel_kernel * K, const int * tix, int nt
             ok = 0;
     }
 
+cleanup:
     for (i = 0; i < 4; i++)
     {
         acb_clear(q[i]);

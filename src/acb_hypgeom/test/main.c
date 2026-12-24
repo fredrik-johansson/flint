@@ -17,6 +17,7 @@
 #include "t-2f1.c"
 #include "t-2f1_continuation.c"
 #include "t-2f1_integration.c"
+#include "t-2f1_loop.c"
 #include "t-airy_bound.c"
 #include "t-airy.c"
 #include "t-airy_series.c"
@@ -110,6 +111,7 @@ test_struct tests[] =
     TEST_FUNCTION(acb_hypgeom_2f1),
     TEST_FUNCTION(acb_hypgeom_2f1_continuation),
     TEST_FUNCTION(acb_hypgeom_2f1_integration),
+    TEST_FUNCTION(acb_hypgeom_2f1_loop),
     TEST_FUNCTION(acb_hypgeom_airy_bound),
     TEST_FUNCTION(acb_hypgeom_airy),
     TEST_FUNCTION(acb_hypgeom_airy_series),

@@ -307,6 +307,8 @@ int _acb_hypgeom_2f1_integral(acb_t res, const acb_t b1, const acb_t cb1, const 
 /* M(a, b, z) (regularized: divided by Gamma(b)) for Re(a) >= 1 from the
    loop integral around 1 (euler_integration.c); returns 0 if not
    computed */
+int _acb_hypgeom_2f1_loop_integration(acb_t res, const acb_t a, const acb_t b, const acb_t c,
+    const acb_t z, int regularized, slong prec);
 int _acb_hypgeom_1f1_loop_integration(acb_t res, const acb_t a, const acb_t b, const acb_t z,
     int regularized, slong prec);
 
