@@ -382,8 +382,17 @@ sdc_bound_K(double * rbest, int * ibest, const sdc_plan * pl, slong K, double Vm
     /* r near the stationary point of log M - K log r (with the factor
        (1 - r^2)^-2 of the denominators) */
     {
-        double r0 = 0.5, f, df, q;
+        double r0, f, df, q;
         int it, ir;
+
+        /* (from the smaller of the roots of the dominant terms alone,
+           above the root: |nu| can be large, and r small) */
+        r0 = 0.5;
+        if (aA > 0.0)
+            r0 = fmin(r0, pow(K / (8.0 * aA), 0.25));
+        if (anu > 0.0)
+            r0 = fmin(r0, pow(K / (10.0 * anu), 0.2));
+        r0 = fmax(r0, 1e-150);
 
         for (it = 0; it < 30; it++)
         {
@@ -392,7 +401,7 @@ sdc_bound_K(double * rbest, int * ibest, const sdc_plan * pl, slong K, double Vm
             f = (8.0 * aA * r4 + 10.0 * anu * r5) / (q * q) + 2.0 * r2 / q - K;
             df = (32.0 * aA * r3 + 50.0 * anu * r4) / (q * q)
                 + 4.0 * r0 * (8.0 * aA * r4 + 10.0 * anu * r5) / (q * q * q) + 4.0 * r0 / (q * q);
-            rn = fmin(fmax(r0 - f / df, 0.01), 0.995);
+            rn = fmin(fmax(r0 - f / df, 0.5 * r0), 0.995);
             if (fabs(rn - r0) < 1e-6 * r0)
             {
                 r0 = rn;
@@ -487,7 +496,7 @@ sdc_bound_K(double * rbest, int * ibest, const sdc_plan * pl, slong K, double Vm
 }
 
 int
-_sd_cubic_plan(sdc_plan * pl, cd A, cd nu, cd e, double logtol, double Vmax, slong Kmax)
+_sd_cubic_plan(sdc_plan * pl, cd A, cd nu, cd e, cd e0, double logtol, double Vmax, slong Kmax)
 {
     double depth = -logtol + 40.0, b;
     slong K;
@@ -516,7 +525,9 @@ _sd_cubic_plan(sdc_plan * pl, cd A, cd nu, cd e, double logtol, double Vmax, slo
     {
         pl->path[side] = flint_malloc(sizeof(cd) * SDC_MAXPTS);
         pl->re[side] = flint_malloc(sizeof(double) * SDC_MAXPTS);
-        if (!sdc_trace(pl, side, side ? e : cd_neg(e), depth, 2.0 * depth))
+        /* (from the two descent directions of the Gaussian term, -e
+           and e, or the given e0 and e at a degenerate saddle) */
+        if (!sdc_trace(pl, side, side ? e : e0, depth, 2.0 * depth))
             return 0;
     }
     if (pl->valley[0] == pl->valley[1])
@@ -556,6 +567,47 @@ _sd_cubic_plan(sdc_plan * pl, cd A, cd nu, cd e, double logtol, double Vmax, slo
         }
         else
         {
+            /* (the bound has a minimum in K, beyond which it grows: for
+               large |nu|, the least K is far below the estimate above; go
+               down as long as the bound decreases) */
+            slong Kd = K;
+            double bd = b, bn;
+            int found = 0;
+
+            for (it = 0; it < 30 && Kd > 8; it++)
+            {
+                slong Kn2 = FLINT_MAX(8, (3 * Kd / 4) & ~WORD(1));
+                bn = sdc_bound_K(&pl->r, ib, pl, Kn2, Vmax);
+                if (bn <= logtol)
+                {
+                    /* Kn2 succeeds; the least K is below it */
+                    Khi = Kn2; bhi = bn;
+                    Klo = Kn2; blo = bn;
+                    for (it = 0; it < 20 && Klo > 8; it++)
+                    {
+                        Klo = FLINT_MAX(8, (3 * Klo / 4) & ~WORD(1));
+                        blo = sdc_bound_K(&pl->r, ib, pl, Klo, Vmax);
+                        if (blo > logtol)
+                            break;
+                        Khi = Klo; bhi = blo;
+                    }
+                    if (blo <= logtol)
+                    {
+                        Khi = Klo;
+                        Klo = 0;
+                    }
+                    found = 1;
+                    break;
+                }
+                if (!(bn < bd))
+                    break;
+                Kd = Kn2;
+                bd = bn;
+            }
+
+            if (found)
+                goto bracketed;
+
             Klo = K; blo = b;
             Khi = K;
             bhi = b;
@@ -573,6 +625,7 @@ _sd_cubic_plan(sdc_plan * pl, cd A, cd nu, cd e, double logtol, double Vmax, slo
                 return 0;
         }
 
+bracketed:
         /* Klo fails (or 0), Khi succeeds */
         fl = blo - logtol;
         fh = bhi - logtol;

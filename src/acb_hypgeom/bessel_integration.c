@@ -164,8 +164,14 @@ bessel_integral(acb_t res, bessel_ctx * B, sd_end a, sd_end b)
        20 us per saddle) costs as much as a quarter to a half of it (J and
        Y of order 100 to 1000 at |z| = 1.1 to 2 |nu|, 30 to 128 bits: 1.2
        to 1.8 times slower) */
+    /* (the series, falling back to the quadrature if it fails or, for
+       exact input, if its result is far less accurate than the
+       quadrature would be: a safeguard for the planning in double
+       precision, which is heuristic) */
     ok = (B->prec >= 192
-            && _sd_series(res, &C, &B->P, B->alpha, 1, B->nu, B->prec, 0.9))
+            && _sd_series(res, &C, &B->P, B->alpha, 1, B->nu, B->prec, 0.9)
+            && (!acb_is_exact(B->alpha) || !acb_is_exact(B->nu)
+                || acb_rel_accuracy_bits(res) >= B->prec / 2))
         || _sd_integrate(res, &C, &B->P, B->alpha, 1, B->nu, NULL, B->prec);
     _sd_contour_clear(&C);
     return ok;

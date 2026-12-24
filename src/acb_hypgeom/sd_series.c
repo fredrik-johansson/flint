@@ -643,6 +643,32 @@ _sd_series_cost(double absA, double q, int real, slong prec)
    |nu| = 12 prec to 3 at 80 prec); below 12 prec on one side at most,
    and nowhere below 6 prec.  (Otherwise the integration falls back to
    the quadrature, at many times this estimate.) */
+/* For |nu| far beyond the precision, the series with the cubic kernel
+   converges at about (2/15) log(|nu| / K) + 1/6 per term (from
+   |rho_k| <= M r^-k with log M ~ 2 |nu| r^5 at the best r and the moments
+   ~ (k / (3|c|))^(k/3)), also at the turning point itself: the least K
+   with K ((2/15) log(|nu| / K) + 1/6) >= bits log 2, or a large value
+   where that is not below 2 prec (the measured cases below). */
+slong
+_sd_cubic_K_est(double anu, slong prec)
+{
+    double b = (prec + 10.0) * 0.6931471805599453, K = 0.5 * prec, rate;
+    int i;
+
+    if (!(anu > 0.0) || !(anu < 1e300))
+        return 8 * prec;
+    for (i = 0; i < 4; i++)
+    {
+        rate = (2.0 / 15.0) * log(anu / K) + 1.0 / 6.0;
+        if (!(rate > 0.3))
+            return 8 * prec;
+        K = b / rate + 10.0;
+    }
+    if (!(K < 2.0 * prec))
+        return 8 * prec;
+    return (slong) K;
+}
+
 double
 _sd_cubic_cost_est(double absA, double anu, slong prec)
 {
@@ -650,6 +676,21 @@ _sd_cubic_cost_est(double absA, double anu, slong prec)
 
     if (!(anu > 0.0) || !(absA >= 0.0) || !(anu < 1e300))
         return INFINITY;
+
+    /* (|nu| far beyond the precision: also close to the turning point;
+       the loss as measured at |nu| = 20 prec) */
+    if (anu >= 1000.0 * prec && absA * absA < 0.18 * anu * anu)
+    {
+        K = (double) _sd_cubic_K_est(anu, prec);
+        if (K < 2.0 * prec)
+        {
+            t = fmin(1.0, absA * absA / (2.0 * anu * anu) / 0.09);
+            loss = prec * fmin(1.0, 1.2 * t);
+            return SDC_COSTF * sds_cost0((slong) K, prec + 40, 0)
+                * pow((prec + 40 + loss) / (prec + 40.0), 2) + 150.0;
+        }
+    }
+
     if (!(anu >= 12.0 * prec) || !(absA * absA >= 0.12 * anu * prec))
         return INFINITY;
     t = fmin(1.0, absA * absA / (2.0 * anu * anu) / 0.09);
@@ -662,6 +703,107 @@ _sd_cubic_cost_est(double absA, double anu, slong prec)
     return (1.0 + 0.5 * fmax(0.0, log2(prec / 1024.0)) * fmax(0.0, 40.0 * prec / anu - 1.0))
         * (SDC_COSTF * sds_cost0((slong) K, prec + 40, 0)
             * pow((prec + 40 + loss) / (prec + 40.0), 2) + 150.0);
+}
+
+/* phi'' at the saddle of a piece (the vertex mid), as a double for the
+   plan.  For large parameters (frames), the doubles of the frame give
+   phi'' only to about 2^-53 |nu| in absolute terms, which is no accuracy
+   at all close to a turning point (|A| << |nu|): there A = +- sqrt(nu^2 -
+   4 alpha^2) of the symmetric kernel from the exact parameters, with the
+   sign of the saddle w = log((nu + A) / (2 alpha)) closer to the vertex.
+   (A double approximation of A to some bits is all that is needed: the
+   series uses A in ball arithmetic, see sds_saddle_sym.) */
+static cd
+sds_mid_d2(const sd_problem * P, const sd_piece * pc, int mid)
+{
+    cd phi, d1, d2;
+
+    _sd_phi(&phi, &d1, &d2, P, pc->fr, pc->pts[mid]);
+
+    if (P->big && P->sym && P->xal != NULL && P->xnu != NULL
+        && acb_is_finite(P->xal) && acb_is_finite(P->xnu))
+    {
+        acb_t A, t, u, w;
+        slong e, wp;
+        cd w0 = cd_add(pc->fr->w0, pc->pts[mid]), Ad, best = d2;
+        double dbest = HUGE_VAL;
+        int sgn;
+
+        acb_init(A); acb_init(t); acb_init(u); acb_init(w);
+
+        e = FLINT_MAX(acb_bits(P->xnu), acb_bits(P->xal));
+        e = FLINT_MAX(e, 0);
+        wp = 2 * FLINT_MIN(e, 4000) + 128;
+        acb_mul(t, P->xnu, P->xnu, wp);
+        acb_mul(u, P->xal, P->xal, wp);
+        acb_mul_2exp_si(u, u, 2);
+        acb_sub(t, t, u, wp);
+        acb_sqrt(A, t, wp);
+
+        Ad.re = arf_get_d(arb_midref(acb_realref(A)), ARF_RND_NEAR);
+        Ad.im = arf_get_d(arb_midref(acb_imagref(A)), ARF_RND_NEAR);
+
+        /* z1 = (nu + A) / (2 alpha) = 2 alpha / (nu - A), from the larger
+           of nu +- A; the saddles are log z1 (for +A) and -log z1 (for -A),
+           up to multiples of 2 pi i */
+        acb_add(t, P->xnu, A, wp);
+        acb_sub(w, P->xnu, A, wp);
+        acb_mul_2exp_si(u, P->xal, 1);
+        if (arf_cmpabs(arb_midref(acb_realref(t)), arb_midref(acb_realref(w))) >= 0
+            || arf_cmpabs(arb_midref(acb_imagref(t)), arb_midref(acb_imagref(w))) >= 0)
+            acb_div(t, t, u, 64);
+        else
+            acb_div(t, u, w, 64);
+
+        if (acb_is_finite(A) && isfinite(Ad.re) && isfinite(Ad.im)
+            && acb_is_finite(t) && !acb_contains_zero(t))
+        {
+            acb_log(w, t, 64);
+
+            for (sgn = 1; sgn >= -1; sgn -= 2)
+            {
+                double dist, k;
+
+                d1.re = sgn * arf_get_d(arb_midref(acb_realref(w)), ARF_RND_NEAR);
+                d1.im = sgn * arf_get_d(arb_midref(acb_imagref(w)), ARF_RND_NEAR);
+                k = floor((w0.im - d1.im) / (2.0 * SD_PI) + 0.5);
+                d1.im += 2.0 * SD_PI * k;
+                dist = cd_abs(cd_sub(d1, w0));
+                if (dist < dbest)
+                {
+                    dbest = dist;
+                    best = (sgn == 1) ? Ad : cd_neg(Ad);
+                }
+            }
+            d2 = best;
+        }
+
+        acb_clear(A); acb_clear(t); acb_clear(u); acb_clear(w);
+    }
+
+    return d2;
+}
+
+/* the valley direction of c s^3 (arg s = (pi - arg c + 2 pi m) / 3)
+   closest to the direction d */
+static cd
+sds_cubic_valley_dir(cd c, cd d)
+{
+    double best = -HUGE_VAL, a0 = (SD_PI - cd_arg(c)) / 3.0, ad = cd_abs(d);
+    cd e = cd_make(1.0, 0.0);
+    int m;
+
+    for (m = 0; m < 3; m++)
+    {
+        cd v = cd_expi(a0 + 2.0 * SD_PI * m / 3.0);
+        double dot = (ad > 0.0) ? (v.re * d.re + v.im * d.im) / ad : 0.0;
+        if (dot > best)
+        {
+            best = dot;
+            e = v;
+        }
+    }
+    return e;
 }
 
 /* The index of the saddle among the vertices of a piece: pc->mid for
@@ -704,9 +846,9 @@ static int
 sds_prepare(sds_plan * pl, const sd_problem * P, const sd_piece * pc, double logL,
     slong prec, slong wp, int check, double maxcost, int rat, int exact)
 {
-    cd phi, d1, d2, e, dir;
+    cd phi, d1, d2, e, e0, dir;
     double absA, tol, lead, top = pc->top, ctop = pc->c.re, g[2], lE, Vmax;
-    int side, iter, mid = sds_mid(P, pc), npts = pc->npts, real;
+    int side, iter, mid = sds_mid(P, pc), npts = pc->npts, real, degenerate;
 
     pl->rat = 0;
     pl->quad = 0;
@@ -766,10 +908,29 @@ sds_prepare(sds_plan * pl, const sd_problem * P, const sd_piece * pc, double log
     }
 
     _sd_phi(&phi, &d1, &d2, P, pc->fr, pc->pts[mid]);
+    d2 = sds_mid_d2(P, pc, mid);
     absA = cd_abs(d2);
-    if (!(absA > 1e-300) || !(absA < 1e300))
+    if (!(absA < 1e300))
         return 0;
 
+    /* (a degenerate saddle, A = 0 to the accuracy of the doubles: only
+       the cubic kernel, from the in- and outgoing directions of the
+       piece in the valleys of the cubic term) */
+    e0 = cd_make(0.0, 0.0);
+    degenerate = 0;
+    if (!(absA > 1e-300) || absA < 1e-6 * pow(4.0 * P->anu / 3.0, 2.0 / 3.0))
+    {
+        degenerate = 1;
+        cd c3 = cd_scale(P->nu, 4.0 / 3.0);
+
+        if (!P->sym || !exact || P->anu == 0.0)
+            return 0;
+        e = sds_cubic_valley_dir(c3, cd_sub(pc->pts[mid + 1], pc->pts[mid]));
+        e0 = sds_cubic_valley_dir(c3, cd_sub(pc->pts[mid - 1], pc->pts[mid]));
+        if (e.re == e0.re && e.im == e0.im)
+            return 0;
+    }
+    else
     /* e^(i theta): A e^(2 i theta) = -|A|, along the outgoing path */
     {
         double th = 0.5 * (SD_PI - cd_arg(d2));
@@ -777,10 +938,16 @@ sds_prepare(sds_plan * pl, const sd_problem * P, const sd_piece * pc, double log
         dir = cd_sub(pc->pts[mid + 1], pc->pts[mid]);
         if (e.re * dir.re + e.im * dir.im < 0.0)
             e = cd_neg(e);
+        e0 = cd_neg(e);
     }
 
-    /* the tolerance relative to e^c; the first term is b_1 sqrt(pi) */
-    lead = 0.5 * log(2.0 / absA) + 0.5 * log(SD_PI);
+    /* the tolerance relative to e^c; the first term is b_1 sqrt(pi), or
+       for the cubic kernel about 2 Gamma(1/3) / 3^(1/2) |c|^(-1/3) (the
+       smaller of the two: close to a turning point, the Gaussian scale
+       |A|^(-1/2) exceeds the cubic one) */
+    lead = 0.5 * log(2.0 / fmax(absA, 1e-300)) + 0.5 * log(SD_PI);
+    if (P->anu > 0.0)
+        lead = fmin(lead, log(3.1) - log(4.0 * P->anu / 3.0) / 3.0);
     tol = fmax(lead, logL - ctop) - (prec + 5.0) * SD_LN2;
     tol = fmin(tol, lead - 4.0 * SD_LN2);
     pl->prec = (slong) ((lead - tol) / SD_LN2) + 1;
@@ -802,6 +969,23 @@ sds_prepare(sds_plan * pl, const sd_problem * P, const sd_piece * pc, double log
             if (jj != mid)
                 ext[jj > mid] = fmax(ext[jj > mid], cd_abs(cd_sub(pc->pts[jj], pc->pts[mid])));
         Vmax = tanh((P->big ? 0.65 : 1.0) * fmin(ext[0], ext[1]));
+
+        /* (a piece through the saddle which continues to another saddle:
+           the segment ends before it, |s| < tanh(d/2) for its distance d,
+           so that the ends W stay on the side of the contour; otherwise
+           W can pass the other saddle and come out on a path to another
+           valley, close to a turning point, where the two are close) */
+        if (pc->mid < 0)
+        {
+            for (jj = 0; jj < 2; jj++)
+            {
+                cd pe = pc->pts[jj ? npts - 1 : 0], ph, p1, p2;
+
+                _sd_phi(&ph, &p1, &p2, P, pc->fr, pe);
+                if (cd_abs(p1) * cd_abs(p1) <= 1e-12 * cd_abs(p2) * (1.0 + cd_abs(pe)))
+                    Vmax = fmin(Vmax, 0.9 * tanh(0.5 * ext[jj]));
+            }
+        }
     }
 
     /* (at a rational point, |delta| <= SDS_RAT_DELTA; rat holds the
@@ -811,7 +995,7 @@ sds_prepare(sds_plan * pl, const sd_problem * P, const sd_piece * pc, double log
     /* (below 128 bits, not under the threshold of _sd_series_cost_quick,
        where the search for K mostly fails and costs a quarter of the
        quadrature: K_{100 + 1/3}(110) at 30 bits) */
-    if (4.0 * absA > 0.3 * prec && !(prec < 128 && absA < (2.2 + 1.9 * fmin(cd_abs(P->nu) / absA, 1.0)
+    if (!degenerate && 4.0 * absA > 0.3 * prec && !(prec < 128 && absA < (2.2 + 1.9 * fmin(cd_abs(P->nu) / absA, 1.0)
             + 0.95 * fmin(cd_abs(P->nu) / absA, 1.0) * fmin(cd_abs(P->nu) / absA, 1.0)) * (prec + 12.0)))
         pl->K = sds_choose(&pl->r, &pl->V, d2, P->nu, pl->rat ? SDS_RAT_DELTA : 0.0, e, pl->logtol, 8 * pl->prec + 200, Vmax);
 
@@ -826,16 +1010,19 @@ sds_prepare(sds_plan * pl, const sd_problem * P, const sd_piece * pc, double log
         /* close to a turning point: the cubic kernel (exact parameters
            of moderate size); its target is for 2 (E1 + E3), relative to
            e^c, as above with the factor 8 of the Gaussian series */
-        if (!P->sym || P->big || !exact || P->anu == 0.0)
+        /* (up to |nu| = 10^45 = 2^150: validated from there to 2^500 only
+           at the precision of the doubles, where it is not used) */
+        if (!P->sym || !exact || P->anu == 0.0 || (P->big && !(P->anu < 1e45)))
             return 0;
-        /* (not planned if the cost with K >= 0.9 prec, as measured, and
-           without the loss exceeds the quadrature, or the quick estimate
-           exceeds it by far) */
-        if (SDC_COSTF * sds_cost0((slong) (0.9 * pl->prec), wp - (prec - pl->prec), 0) + 150.0 > maxcost
+        /* (not planned if the cost with K terms, as measured or as
+           estimated for large |nu|, and without the loss, exceeds the
+           quadrature, or the quick estimate exceeds it by far) */
+        if (SDC_COSTF * sds_cost0(FLINT_MIN((slong) (0.9 * pl->prec), _sd_cubic_K_est(P->anu, pl->prec)),
+                wp - (prec - pl->prec), 0) + 150.0 > maxcost
             || _sd_cubic_cost_est(absA, P->anu, pl->prec) > 1.5 * maxcost)
             return 0;
         pl->cub = flint_malloc(sizeof(sdc_plan));
-        if (!_sd_cubic_plan(pl->cub, d2, P->nu, e, pl->logtol, Vmax, 8 * pl->prec + 200))
+        if (!_sd_cubic_plan(pl->cub, d2, P->nu, e, e0, pl->logtol, Vmax, 8 * pl->prec + 200))
         {
             _sd_cubic_clear(pl->cub);
             flint_free(pl->cub);
@@ -2498,6 +2685,7 @@ sds_piece(acb_t res, const sds_plan * pl, const sd_problem * P, const sd_piece *
     fmpz_init(rD);
 
     _sd_phi(&phi, &d1, &d2, P, pc->fr, pc->pts[mid]);
+    d2 = sds_mid_d2(P, pc, mid);
 
     /* the cubic kernel (exact parameters): e^c 2 (S +- E1 + E3) and the rest */
     if (pl->cub != NULL)

@@ -440,8 +440,9 @@ typedef struct
 sdc_plan;
 
 double _sd_cubic_cost_est(double absA, double anu, slong prec);
+slong _sd_cubic_K_est(double anu, slong prec);
 double _sd_series_cost_start(double absA, double as0, slong prec);
-int _sd_cubic_plan(sdc_plan * pl, cd A, cd nu, cd e, double logtol, double Vmax, slong Kmax);
+int _sd_cubic_plan(sdc_plan * pl, cd A, cd nu, cd e, cd e0, double logtol, double Vmax, slong Kmax);
 void _sd_cubic_clear(sdc_plan * pl);
 slong _sd_cubic_loss(const sdc_plan * pl, const acb_t A, const acb_t nu);
 int _sd_cubic_sum(acb_t S, mag_t err, const sdc_plan * pl, const acb_t A, const acb_t nu, slong prec);
