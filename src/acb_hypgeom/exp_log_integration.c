@@ -1965,7 +1965,10 @@ cel_trace_run(cel_trace * tr, const cel_plan * P, cel_cd step)
         /* (enough: both end points, or some steps into the negligible) */
         if (!P->infinite && (tr->label & CEL_LE0) && (tr->label & CEL_LE1))
             return;
-        if (top - phi.re >= P->D && ++nneg > 100)
+        /* (from a saddle point close to an end point, which is a
+           singular point, the distance grows by a factor of 1.3 per step:
+           up to 250 steps) */
+        if (top - phi.re >= P->D && ++nneg > 250)
             return;
 
         if (top - phi.re >= P->D)
@@ -2579,7 +2582,7 @@ cel_piece_vertex(acb_t v, const cel_piece * pc, int k, const cel_frame * Fr, con
 static int
 cel_integrate(acb_t res, const acb_t dir, const acb_t lambda, acb_srcptr mu,
     acb_srcptr al, acb_srcptr be, int m, int end0, int end1, int infinite, double logscale,
-    slong prec, int level, const acb_struct * via, int tilted)
+    slong prec, int level, const acb_struct * via, int tilted, int exclude)
 {
     cel_kernel K;
     cel_plan P0;
@@ -2595,6 +2598,7 @@ cel_integrate(acb_t res, const acb_t dir, const acb_t lambda, acb_srcptr mu,
     acb_ptr ral, rbe, bal, bbe, sad, Jv, bJ, H, bH, tal;
     arb_t score, bscore, vmax, x;
     slong wp0, redo = 0, bits = 0;
+    int bci = -1, retry = -1, degenerate = 0;
     double logI = 0.0, toplen = 1.0;
 
     if (m > CEL_MAXTERMS || end0 < 0 || end0 >= m || (!infinite && (end1 < 0 || end1 >= m || end1 == end0))
@@ -2714,7 +2718,7 @@ cel_integrate(acb_t res, const acb_t dir, const acb_t lambda, acb_srcptr mu,
        phase of the order of one: the line then passes the second
        saddle point on the side of via and turns to the end point.
        The path is integrated with the kernel as it is. */
-    if (tilted && via != NULL && ok)
+    if (tilted == 1 && via != NULL && ok)
     {
         double side = cel_get(via).im;
 
@@ -2726,6 +2730,27 @@ cel_integrate(acb_t res, const acb_t dir, const acb_t lambda, acb_srcptr mu,
                 double eta = fmin(0.05, 2.0 / (cel_abs(K.dmu[j]) + 1e-300));
 
                 P0.tilt[j] = cel_mk(0.0, (side < 0.0) ? eta * d : -eta * d);
+                P0.tp[j] = cel_add(tpabs[j], P0.tilt[j]);
+            }
+        }
+    }
+
+    /* The generic tilts (2: up, 3: down), where no route is found and a
+       line of a saddle point leads nowhere: all the singular points other
+       than the end points (with real data, the line of descent from a
+       real saddle point can run into another one, or along the real axis
+       past an end point at which the integrand does not vanish). */
+    if (tilted >= 2 && ok)
+    {
+        for (j = 0; j < m; j++)
+        {
+            if (P0.sing[j] && j != end0 && (infinite || j != end1))
+            {
+                double d = infinite ? cel_abs(tpabs[j])
+                    : fmin(cel_abs(tpabs[j]), cel_abs(cel_sub(tpabs[j], cel_mk(1.0, 0.0))));
+                double eta = fmin(0.05, 2.0 / (cel_abs(K.dmu[j]) + 1e-300));
+
+                P0.tilt[j] = cel_mk(0.0, (tilted == 2) ? eta * d : -eta * d);
                 P0.tp[j] = cel_add(tpabs[j], P0.tilt[j]);
             }
         }
@@ -2900,6 +2925,9 @@ cel_integrate(acb_t res, const acb_t dir, const acb_t lambda, acb_srcptr mu,
     for (ci = 0; ci < ncand; ci++)
     {
     int pass, narc = 0, found = 0, nroute = clen[ci];
+
+    if (exclude & (1 << ci))
+        continue;
 
     direct = (nroute == 0);
     if (direct && (have || bits > 20 || via != NULL))
@@ -3284,6 +3312,7 @@ cel_integrate(acb_t res, const acb_t dir, const acb_t lambda, acb_srcptr mu,
                 || arf_cmp_d(arb_midref(x), 0.01) > 0))
             {
                 have = 1;
+                bci = ci;
                 arb_set(bscore, score);
                 bdirect = direct;
                 nbest = npc;
@@ -3303,6 +3332,11 @@ cel_integrate(acb_t res, const acb_t dir, const acb_t lambda, acb_srcptr mu,
 
     if (!have)
     {
+        /* (a line of a saddle point which leads nowhere: with real data,
+           typically into another saddle point) */
+        for (k = 0; k < ne; k++)
+            if (esad[k] && (elab[k][0] == 0 || elab[k][1] == 0))
+                degenerate = 1;
         ok = 0;
         goto cleanup;
     }
@@ -3585,6 +3619,8 @@ cel_integrate(acb_t res, const acb_t dir, const acb_t lambda, acb_srcptr mu,
     }
 
 cleanup:
+    if (!ok && have && bci >= 0 && bci < 30)
+        retry = bci;
     if (tr != NULL) flint_free(tr);
     if (pcs != NULL) flint_free(pcs);
     if (bpc != NULL) flint_free(bpc);
@@ -3606,7 +3642,16 @@ cleanup:
     _acb_vec_clear(bH, 3);
 
     if (ok && redo != 0)
-        return cel_integrate(res, dir, lambda, mu, al, be, m, end0, end1, infinite, logscale, redo, 1, via, tilted);
+        return cel_integrate(res, dir, lambda, mu, al, be, m, end0, end1, infinite, logscale, redo, 1, via, tilted, exclude);
+
+    /* (the route was chosen but its integral failed: the next one) */
+    if (!ok && retry >= 0)
+        return cel_integrate(res, dir, lambda, mu, al, be, m, end0, end1, infinite, logscale, prec, level, via, tilted, exclude | (1 << retry));
+
+    /* (no route, with a line that leads nowhere: the generic tilts) */
+    if (!ok && degenerate && tilted == 0)
+        return cel_integrate(res, dir, lambda, mu, al, be, m, end0, end1, infinite, logscale, prec, level, via, 2, exclude)
+            || cel_integrate(res, dir, lambda, mu, al, be, m, end0, end1, infinite, logscale, prec, level, via, 3, exclude);
 
     return ok;
 }
@@ -3624,7 +3669,7 @@ _acb_hypgeom_integrate_exp_log(acb_t res, const acb_t dir, const acb_t lambda, a
     acb_srcptr al, acb_srcptr be, int m, int end0, int end1, int infinite, double logscale,
     slong prec)
 {
-    return cel_integrate(res, dir, lambda, mu, al, be, m, end0, end1, infinite, logscale, prec, 0, NULL, 0);
+    return cel_integrate(res, dir, lambda, mu, al, be, m, end0, end1, infinite, logscale, prec, 0, NULL, 0, 0);
 }
 
 /* The same over the polygon from 0 by way of the exact number via to
@@ -3649,6 +3694,6 @@ _acb_hypgeom_integrate_exp_log_via(acb_t res, const acb_t via, const acb_t lambd
 
     tilted = (tilted != 0);
 
-    return cel_integrate(res, via, lambda, mu, al, be, m, end0, end1, 0, logscale, prec, 0, via, tilted)
-        || cel_integrate(res, via, lambda, mu, al, be, m, end0, end1, 0, logscale, prec, 0, via, !tilted);
+    return cel_integrate(res, via, lambda, mu, al, be, m, end0, end1, 0, logscale, prec, 0, via, tilted, 0)
+        || cel_integrate(res, via, lambda, mu, al, be, m, end0, end1, 0, logscale, prec, 0, via, !tilted, 0);
 }
