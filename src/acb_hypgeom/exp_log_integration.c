@@ -3648,8 +3648,11 @@ cleanup:
     if (!ok && retry >= 0)
         return cel_integrate(res, dir, lambda, mu, al, be, m, end0, end1, infinite, logscale, prec, level, via, tilted, exclude | (1 << retry));
 
-    /* (no route, with a line that leads nowhere: the generic tilts) */
-    if (!ok && degenerate && tilted == 0)
+    /* (no route, with a line that leads nowhere: the generic tilts; not
+       for a ray, where the tilted plan can find a route over a saddle
+       point that is much higher than the integral, whose cancellation
+       with that of another ray is then left to the caller) */
+    if (!ok && degenerate && tilted == 0 && !infinite)
         return cel_integrate(res, dir, lambda, mu, al, be, m, end0, end1, infinite, logscale, prec, level, via, 2, exclude)
             || cel_integrate(res, dir, lambda, mu, al, be, m, end0, end1, infinite, logscale, prec, level, via, 3, exclude);
 
