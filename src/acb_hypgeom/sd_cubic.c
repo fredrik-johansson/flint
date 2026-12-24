@@ -88,6 +88,8 @@
 #include "acb.h"
 #include "acb_hypgeom.h"
 #include "acb_hypgeom/sd.h"
+#include "fmpz_mat.h"
+#include "fmpq.h"
 
 #define SDC_MAXPTS 4000
 /* the steps of the tracing: SDC_HF times the scale L of the kernel plus
@@ -1315,6 +1317,247 @@ sdc_moments(acb_ptr M, const acb_t A, const acb_t nu, int m1, int m2, slong K, s
     acb_clear(u); acb_clear(b); acb_clear(t); acb_clear(uk);
 }
 
+/* Binary splitting at a turning point (A = 0 exactly, nu = P/Q real
+   rational).  The moments are then M_(3m) = u_m M_0, M_(3m+1) = v_m M_1,
+   M_(3m+2) = 0, u_m = prod_(i<m) -(3i+1)/(4 nu), v_m = prod_(i<m)
+   -(3i+2)/(4 nu), and the recurrence of rho is
+
+       (k + 1) rho_(k+1) = 2k rho_(k-1) + (1 - k) rho_(k-3) + 8 nu rho_(k-4)
+                           - 4 nu rho_(k-6),
+
+   so that S = M_0 S_0 + M_1 S_1 with S_0 = sum rho_(3m) u_m and
+   S_1 = sum rho_(3m+1) v_m, each the sum of the first component of the
+   scaled state X_m = u_m (rho_(3m), ..., rho_(3m-6)) (or with v_m from
+   rho_(3m+1)), which steps by integer 7 x 7 matrices (three steps of the
+   recurrence) over integer denominators.  The products are exact up to
+   about half the working precision in bits and then applied to the
+   state in ball arithmetic. */
+
+#define SDC_BS_D 7
+
+typedef struct
+{
+    fmpz_mat_t T;    /* (d+1) x d: the map of X and the row of the sum */
+    fmpz_t q;
+}
+sdc_bs_node;
+
+typedef struct
+{
+    fmpz_t P, Q;     /* nu = P/Q, Q > 0 */
+    int pass;        /* 0: S_0 from rho_(3m); 1: S_1 from rho_(3m+1) */
+}
+sdc_bs_ctx;
+
+static void
+sdc_bs_node_init(sdc_bs_node * N)
+{
+    fmpz_mat_init(N->T, SDC_BS_D + 1, SDC_BS_D);
+    fmpz_init(N->q);
+}
+
+static void
+sdc_bs_node_clear(sdc_bs_node * N)
+{
+    fmpz_mat_clear(N->T);
+    fmpz_clear(N->q);
+}
+
+/* the leaf m: X -> f L X with L = T(k+2) T(k+1) T(k) / prod (Q (k+i+1)),
+   k = 3m + pass, f = -(3m + 1 + pass) Q / (4P); S += X_0 */
+static void
+sdc_bs_leaf(sdc_bs_node * N, slong m, const sdc_bs_ctx * ctx)
+{
+    fmpz_mat_t L, Tk, U;
+    fmpz_t den;
+    slong i, j, k, d = SDC_BS_D, k0 = 3 * m + ctx->pass;
+
+    fmpz_mat_init(L, d, d);
+    fmpz_mat_init(Tk, d, d);
+    fmpz_mat_init(U, d, d);
+    fmpz_init(den);
+
+    fmpz_mat_one(L);
+    fmpz_one(den);
+    for (k = k0; k < k0 + 3; k++)
+    {
+        /* row 0: (0, 2kQ, 0, (1 - k) Q, 8P, 0, -4P); rows i >= 1: Q (k+1) e_(i-1) */
+        fmpz_mat_zero(Tk);
+        fmpz_mul_si(fmpz_mat_entry(Tk, 0, 1), ctx->Q, 2 * k);
+        fmpz_mul_si(fmpz_mat_entry(Tk, 0, 3), ctx->Q, 1 - k);
+        fmpz_mul_si(fmpz_mat_entry(Tk, 0, 4), ctx->P, 8);
+        fmpz_mul_si(fmpz_mat_entry(Tk, 0, 6), ctx->P, -4);
+        for (i = 1; i < d; i++)
+            fmpz_mul_ui(fmpz_mat_entry(Tk, i, i - 1), ctx->Q, k + 1);
+        fmpz_mat_mul(U, Tk, L);
+        fmpz_mat_swap(U, L);
+        fmpz_mul(den, den, ctx->Q);
+        fmpz_mul_ui(den, den, k + 1);
+    }
+
+    /* times -(3m + 1 + pass) Q, over 4P den; (3m + 1 + pass) = k0 + 1
+       divides den */
+    fmpz_divexact_ui(den, den, k0 + 1);
+    fmpz_mul(den, den, ctx->P);
+    fmpz_mul_2exp(den, den, 2);
+    if (fmpz_sgn(den) < 0)
+    {
+        fmpz_neg(den, den);
+        fmpz_mat_neg(L, L);
+    }
+    fmpz_mat_scalar_mul_fmpz(L, L, ctx->Q);
+    fmpz_mat_neg(L, L);
+
+    for (i = 0; i < d; i++)
+        for (j = 0; j < d; j++)
+            fmpz_swap(fmpz_mat_entry(N->T, i, j), fmpz_mat_entry(L, i, j));
+    for (j = 0; j < d; j++)
+        fmpz_zero(fmpz_mat_entry(N->T, d, j));
+    fmpz_set(fmpz_mat_entry(N->T, d, 0), den);
+    fmpz_swap(N->q, den);
+
+    fmpz_mat_clear(L);
+    fmpz_mat_clear(Tk);
+    fmpz_mat_clear(U);
+    fmpz_clear(den);
+}
+
+/* N1 = N2 N1: T = T2 T1top, last row = q2 r1 + r2 T1top */
+static void
+sdc_bs_combine(sdc_bs_node * N1, const sdc_bs_node * N2)
+{
+    fmpz_mat_t P, R;
+    slong j, d = SDC_BS_D;
+
+    fmpz_mat_init(P, d + 1, d);
+    fmpz_mat_window_init(R, N1->T, 0, 0, d, d);
+    if (FLINT_MIN(FLINT_ABS(fmpz_mat_max_bits(N2->T)), FLINT_ABS(fmpz_mat_max_bits(R))) < 12000
+        || !fmpz_mat_mul_fft_small(P, N2->T, R))
+        fmpz_mat_mul(P, N2->T, R);
+    for (j = 0; j < d; j++)
+        fmpz_addmul(fmpz_mat_entry(P, d, j), N2->q, fmpz_mat_entry(N1->T, d, j));
+    fmpz_mat_window_clear(R);
+    fmpz_mat_swap(N1->T, P);
+    fmpz_mat_clear(P);
+    fmpz_mul(N1->q, N1->q, N2->q);
+}
+
+static void
+sdc_bs_bsplit(sdc_bs_node * R, const sdc_bs_ctx * ctx, slong a, slong b)
+{
+    if (b - a == 1)
+    {
+        sdc_bs_leaf(R, a, ctx);
+    }
+    else
+    {
+        sdc_bs_node N2;
+        slong m = a + (b - a) / 2;
+        sdc_bs_node_init(&N2);
+        sdc_bs_bsplit(R, ctx, a, m);
+        sdc_bs_bsplit(&N2, ctx, m, b);
+        sdc_bs_combine(R, &N2);
+        sdc_bs_node_clear(&N2);
+    }
+}
+
+/* the sum over the leaves [0, n) from X = e_pass (rho_0 = 1, rho_1 = 0) */
+static void
+sdc_bs_sum(arb_t S, const sdc_bs_ctx * ctx, slong n, slong prec)
+{
+    arb_ptr X, Y;
+    arb_t Q, s;
+    sdc_bs_node C;
+    slong l, len, i, d = SDC_BS_D, lb;
+
+    X = _arb_vec_init(d);
+    Y = _arb_vec_init(d);
+    arb_init(Q); arb_init(s);
+    sdc_bs_node_init(&C);
+
+    arb_one(X + ctx->pass);
+    arb_zero(S);
+    arb_one(Q);
+
+    /* (the size of a leaf, for the chunks) */
+    sdc_bs_leaf(&C, n / 2, ctx);
+    lb = FLINT_MAX(FLINT_ABS(fmpz_mat_max_bits(C.T)), (slong) fmpz_bits(C.q));
+    lb = FLINT_MAX(lb, 1);
+
+    for (l = 0; l < n; l += len)
+    {
+        len = FLINT_MAX((prec / 2 + 64) / lb, 16);
+        len = FLINT_MIN(len, n - l);
+        sdc_bs_bsplit(&C, ctx, l, l + len);
+
+        /* (X, S) = (T X, q S + T[d] X) */
+        for (i = 0; i <= d; i++)
+        {
+            arb_ptr y = (i < d) ? Y + i : s;
+            if (i == d)
+                arb_mul_fmpz(s, S, C.q, prec);
+            else
+                arb_zero(y);
+            arb_dot_fmpz(y, y, 0, X, 1, fmpz_mat_entry(C.T, i, 0), 1, d, prec);
+        }
+        arb_swap(S, s);
+        _arb_vec_swap(X, Y, d);
+        arb_mul_fmpz(Q, Q, C.q, prec);
+    }
+
+    arb_div(S, S, Q, prec);
+
+    _arb_vec_clear(X, d);
+    _arb_vec_clear(Y, d);
+    arb_clear(Q); arb_clear(s);
+    sdc_bs_node_clear(&C);
+}
+
+/* S = sum_(k < K) rho_k M_k at A = 0 for exact real rational nu, by
+   binary splitting; returns 0 if this does not apply */
+static int
+sdc_sum_turning_bs(acb_t S, const sdc_plan * pl, const acb_t nu, slong K, slong prec)
+{
+    sdc_bs_ctx ctx;
+    fmpq_t q;
+    acb_ptr M;
+    acb_t u, b;
+    arb_t S0, S1;
+    int ok = 0;
+
+    if (!acb_is_exact(nu) || !arb_is_zero(acb_imagref(nu)) || arb_is_zero(acb_realref(nu))
+        || arf_bits(arb_midref(acb_realref(nu))) > prec / 64)
+        return 0;
+
+    fmpz_init(ctx.P); fmpz_init(ctx.Q);
+    fmpq_init(q);
+    M = _acb_vec_init(2);
+    acb_init(u); acb_init(b);
+    arb_init(S0); arb_init(S1);
+
+    arf_get_fmpq(q, arb_midref(acb_realref(nu)));
+    fmpz_set(ctx.P, fmpq_numref(q));
+    fmpz_set(ctx.Q, fmpq_denref(q));
+
+    ctx.pass = 0;
+    sdc_bs_sum(S0, &ctx, (K + 2) / 3, prec);
+    ctx.pass = 1;
+    sdc_bs_sum(S1, &ctx, (K + 1) / 3, prec);
+
+    acb_zero(u);
+    sdc_moments01(M, u, b, u, nu, pl->valley[0], pl->valley[1], prec);
+    acb_mul_arb(S, M + 0, S0, prec);
+    acb_addmul_arb(S, M + 1, S1, prec);
+    ok = acb_is_finite(S);
+
+    fmpz_clear(ctx.P); fmpz_clear(ctx.Q);
+    fmpq_clear(q);
+    _acb_vec_clear(M, 2);
+    acb_clear(u); acb_clear(b);
+    arb_clear(S0); arb_clear(S1);
+    return ok;
+}
+
 /* The bits lost in the sum.  The terms rho_k M_k grow far beyond the
    sum (by hundreds of bits at thousands of bits of precision: the
    Cauchy majorant of rho on |s| = r is large, from the terms |A| r^4 and
@@ -1541,9 +1784,15 @@ _sd_cubic_sum(acb_t S, mag_t err, const sdc_plan * pl, const acb_t A, const acb_
 
     wp = prec;
 
-    sdc_rho(rho, A, nu, K, wp);
-    sdc_moments(M, A, nu, pl->valley[0], pl->valley[1], K, wp);
-    acb_dot(S, NULL, 0, rho, 1, M, 1, K, wp);
+    /* (at a turning point with a rational order, at high precision: by
+       binary splitting) */
+    if (!(acb_is_zero(A) && K >= 1000 && prec >= 20000
+            && sdc_sum_turning_bs(S, pl, nu, K, wp)))
+    {
+        sdc_rho(rho, A, nu, K, wp);
+        sdc_moments(M, A, nu, pl->valley[0], pl->valley[1], K, wp);
+        acb_dot(S, NULL, 0, rho, 1, M, 1, K, wp);
+    }
 
     /* M >= sup |rho| on |s| = r */
     {
