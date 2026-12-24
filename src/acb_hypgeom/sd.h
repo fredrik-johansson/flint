@@ -61,6 +61,8 @@ static inline cd cd_conj(cd a) { return cd_make(a.re, -a.im); }
 static inline double cd_abs(cd a) { return hypot(a.re, a.im); }
 static inline double cd_arg(cd a) { return atan2(a.im, a.re); }
 static inline cd cd_expi(double t) { return cd_make(cos(t), sin(t)); }
+static inline cd cd_div(cd a, cd b) { double d = b.re * b.re + b.im * b.im; return cd_make((a.re * b.re + a.im * b.im) / d, (a.im * b.re - a.re * b.im) / d); }
+static inline cd cd_exp(cd a) { return cd_scale(cd_expi(a.im), exp(a.re)); }
 
 /* Frames.  For parameters of moderate size (below 2^44 or so), the
    vertices of the polygons are complex doubles, phi is evaluated at
@@ -178,6 +180,7 @@ typedef struct
                                 Re c or 0 */
     int kind;                /* 2: simple, 3: degenerate (cubic), 1: starting point */
     double width;            /* initial step length */
+    double sep;              /* for kind 3: half the distance of the pair */
     cd c;                    /* phi(w); with frames with rel = 1, relative
                                 to the reference value of the first saddle
                                 and rounded */
@@ -237,6 +240,8 @@ typedef struct
                                 joined into one piece, from one valley to
                                 another: the index of the saddle among the
                                 vertices; otherwise -1 */
+    int pair;                /* the saddle stands for a pair of close
+                                saddles (a degenerate saddle of sd_work) */
 }
 sd_piece;
 
@@ -442,7 +447,8 @@ sdc_plan;
 double _sd_cubic_cost_est(double absA, double anu, slong prec);
 slong _sd_cubic_K_est(double anu, slong prec);
 double _sd_series_cost_start(double absA, double as0, slong prec);
-int _sd_cubic_plan(sdc_plan * pl, cd A, cd nu, cd e, cd e0, double logtol, double Vmax, slong Kmax);
+int _sd_cubic_plan(sdc_plan * pl, cd A, cd nu, cd e, cd e0, int pair, double logtol, double Vmax, slong Kmax);
+int _sd_cubic_reaches(cd A, cd nu, cd e, cd e0);
 void _sd_cubic_clear(sdc_plan * pl);
 slong _sd_cubic_loss(const sdc_plan * pl, const acb_t A, const acb_t nu);
 int _sd_cubic_sum(acb_t S, mag_t err, const sdc_plan * pl, const acb_t A, const acb_t nu, slong prec);

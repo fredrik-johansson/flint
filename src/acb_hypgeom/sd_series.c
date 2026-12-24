@@ -155,6 +155,7 @@ typedef struct
     int start;            /* the piece from the starting point (sds_piece_start), */
     cd ws, d;             /* with the saddle and the direction of the line, */
     slong loss;           /* and the bits lost in the sum */
+    int lower;            /* for a pair of saddles: at the lower one */
 }
 sds_plan;
 
@@ -691,8 +692,17 @@ _sd_cubic_cost_est(double absA, double anu, slong prec)
         }
     }
 
-    if (!(anu >= 12.0 * prec) || !(absA * absA >= 0.12 * anu * prec))
+    if (!(anu >= 12.0 * prec))
         return INFINITY;
+    /* (closer to the turning point: from the estimate of K, if the
+       series reaches the precision at all) */
+    if (!(absA * absA >= 0.12 * anu * prec))
+    {
+        K = (double) _sd_cubic_K_est(anu, prec);
+        if (!(K < 2.0 * prec))
+            return INFINITY;
+        return SDC_COSTF * sds_cost0((slong) K, prec + 40, 0) + 150.0;
+    }
     t = fmin(1.0, absA * absA / (2.0 * anu * anu) / 0.09);
     K = prec * (1.8 - 0.9 * t);
     loss = prec * fmin(1.0, 1.2 * t);
@@ -705,6 +715,61 @@ _sd_cubic_cost_est(double absA, double anu, slong prec)
             * pow((prec + 40 + loss) / (prec + 40.0), 2) + 150.0);
 }
 
+/* tanh(u/2) = (e^u - 1) / (e^u + 1), also for tiny |u| (as small as
+   2^-250 for large parameters) */
+static cd
+sds_tanh_half(cd u)
+{
+    if (cd_abs(u) < 1e-3)
+    {
+        /* v - v^3/3 + 2 v^5/15 - 17 v^7/315, v = u/2 */
+        cd v = cd_scale(u, 0.5), v2 = cd_mul(v, v);
+        return cd_mul(v, cd_add(cd_make(1.0, 0.0), cd_mul(v2, cd_add(cd_make(-1.0 / 3.0, 0.0),
+            cd_mul(v2, cd_add(cd_make(2.0 / 15.0, 0.0), cd_scale(v2, -17.0 / 315.0)))))));
+    }
+    else
+    {
+        cd ex = cd_scale(cd_expi(u.im), exp(u.re));
+        cd num = cd_sub(ex, cd_make(1.0, 0.0)), den = cd_add(ex, cd_make(1.0, 0.0));
+        double dd = den.re * den.re + den.im * den.im;
+        return cd_mul(num, cd_make(den.re / dd, -den.im / dd));
+    }
+}
+
+/* the bits of the exact parameters for the computations in double
+   precision of the plan which need them: their sizes as numbers of bits
+   and their magnitudes (a parameter 2^500 has one bit, but the saddles
+   can be 2^-170 apart) */
+static slong
+sds_param_bits(const sd_problem * P)
+{
+    slong e = 0, f;
+    int i;
+
+    for (i = 0; i < 2; i++)
+    {
+        acb_srcptr x = i ? P->xal : P->xnu;
+        mag_t m;
+
+        f = acb_bits(x);
+        e = FLINT_MAX(e, f);
+        mag_init(m);
+        acb_get_mag(m, x);
+        if (mag_is_finite(m) && mag_cmp_2exp_si(m, 0) > 0)
+            e = FLINT_MAX(e, (slong) fmin(mag_get_d_log2_approx(m) + 1.0, 100000.0));
+        mag_clear(m);
+    }
+    return FLINT_MIN(e, 4000);
+}
+
+/* the midpoint of x as a complex double */
+static cd
+sd_acb_get_cd2(const acb_t x)
+{
+    return cd_make(arf_get_d(arb_midref(acb_realref(x)), ARF_RND_NEAR),
+        arf_get_d(arb_midref(acb_imagref(x)), ARF_RND_NEAR));
+}
+
 /* phi'' at the saddle of a piece (the vertex mid), as a double for the
    plan.  For large parameters (frames), the doubles of the frame give
    phi'' only to about 2^-53 |nu| in absolute terms, which is no accuracy
@@ -712,28 +777,36 @@ _sd_cubic_cost_est(double absA, double anu, slong prec)
    4 alpha^2) of the symmetric kernel from the exact parameters, with the
    sign of the saddle w = log((nu + A) / (2 alpha)) closer to the vertex.
    (A double approximation of A to some bits is all that is needed: the
-   series uses A in ball arithmetic, see sds_saddle_sym.) */
+   series uses A in ball arithmetic, see sds_saddle_sym.)
+
+   For a piece through a degenerate saddle of the plan standing for a
+   pair of close saddles (pc->pair), the saddle is the higher of the two
+   (Re phi), or with lower the lower one, for any size of the
+   parameters, and A is phi'' there.  The
+   (absolute) position of the saddle is set in ws: the vertex, or for a
+   pair the saddle; also relative to the frame in wsr. */
 static cd
-sds_mid_d2(const sd_problem * P, const sd_piece * pc, int mid)
+sds_mid_d2(cd * ws, cd * wsr, const sd_problem * P, const sd_piece * pc, int mid, int lower)
 {
     cd phi, d1, d2;
 
     _sd_phi(&phi, &d1, &d2, P, pc->fr, pc->pts[mid]);
+    *ws = cd_add(pc->fr->w0, pc->pts[mid]);
+    *wsr = pc->pts[mid];
 
-    if (P->big && P->sym && P->xal != NULL && P->xnu != NULL
+    if ((P->big || pc->pair) && P->sym && P->xal != NULL && P->xnu != NULL
         && acb_is_finite(P->xal) && acb_is_finite(P->xnu))
     {
         acb_t A, t, u, w;
         slong e, wp;
-        cd w0 = cd_add(pc->fr->w0, pc->pts[mid]), Ad, best = d2;
-        double dbest = HUGE_VAL;
-        int sgn;
+        cd w0 = cd_add(pc->fr->w0, pc->pts[mid]), Ad, best = d2, wbest = w0;
+        double dbest = HUGE_VAL, kbest = 0.0;
+        int sgn, sbest = 0;
 
         acb_init(A); acb_init(t); acb_init(u); acb_init(w);
 
-        e = FLINT_MAX(acb_bits(P->xnu), acb_bits(P->xal));
-        e = FLINT_MAX(e, 0);
-        wp = 2 * FLINT_MIN(e, 4000) + 128;
+        e = sds_param_bits(P);
+        wp = 2 * e + 128;
         acb_mul(t, P->xnu, P->xnu, wp);
         acb_mul(u, P->xal, P->xal, wp);
         acb_mul_2exp_si(u, u, 2);
@@ -749,33 +822,98 @@ sds_mid_d2(const sd_problem * P, const sd_piece * pc, int mid)
         acb_add(t, P->xnu, A, wp);
         acb_sub(w, P->xnu, A, wp);
         acb_mul_2exp_si(u, P->xal, 1);
+        /* (to the full precision: log z1 can be as small as 2^-170) */
         if (arf_cmpabs(arb_midref(acb_realref(t)), arb_midref(acb_realref(w))) >= 0
             || arf_cmpabs(arb_midref(acb_imagref(t)), arb_midref(acb_imagref(w))) >= 0)
-            acb_div(t, t, u, 64);
+            acb_div(t, t, u, wp);
         else
-            acb_div(t, u, w, 64);
+            acb_div(t, u, w, wp);
 
         if (acb_is_finite(A) && isfinite(Ad.re) && isfinite(Ad.im)
             && acb_is_finite(t) && !acb_contains_zero(t))
         {
-            acb_log(w, t, 64);
+            acb_log(w, t, wp);
 
-            for (sgn = 1; sgn >= -1; sgn -= 2)
+            /* (for a pair: Re phi at the saddles +-L + 2 pi i k, with
+               phi(L) = nu (tanh L - L) at the saddle L, as phi is odd) */
+            if (pc->pair)
             {
-                double dist, k;
+                cd L = cd_make(arf_get_d(arb_midref(acb_realref(w)), ARF_RND_NEAR),
+                    arf_get_d(arb_midref(acb_imagref(w)), ARF_RND_NEAR)), phL, tl;
 
-                d1.re = sgn * arf_get_d(arb_midref(acb_realref(w)), ARF_RND_NEAR);
-                d1.im = sgn * arf_get_d(arb_midref(acb_imagref(w)), ARF_RND_NEAR);
-                k = floor((w0.im - d1.im) / (2.0 * SD_PI) + 0.5);
-                d1.im += 2.0 * SD_PI * k;
-                dist = cd_abs(cd_sub(d1, w0));
-                if (dist < dbest)
+                if (cd_abs(L) < 0.05)
                 {
-                    dbest = dist;
-                    best = (sgn == 1) ? Ad : cd_neg(Ad);
+                    /* tanh L - L = -L^3/3 + 2 L^5/15 - 17 L^7/315 + ... */
+                    cd L2 = cd_mul(L, L), L3 = cd_mul(L2, L);
+                    tl = cd_mul(L3, cd_add(cd_make(-1.0 / 3.0, 0.0),
+                        cd_mul(L2, cd_add(cd_make(2.0 / 15.0, 0.0),
+                        cd_mul(L2, cd_add(cd_make(-17.0 / 315.0, 0.0), cd_scale(L2, 62.0 / 2835.0)))))));
+                }
+                else
+                {
+                    /* (tanh L = 1 - 2 / (e^(2L) + 1)) */
+                    cd e2 = cd_exp(cd_scale(L, 2.0));
+                    tl = cd_sub(cd_sub(cd_make(1.0, 0.0), cd_div(cd_make(2.0, 0.0), cd_add(e2, cd_make(1.0, 0.0)))), L);
+                }
+                phL = cd_mul(P->nu, tl);
+                dbest = -HUGE_VAL;
+                for (sgn = 1; sgn >= -1; sgn -= 2)
+                {
+                    double k, h;
+
+                    d1 = cd_scale(L, sgn);
+                    k = floor((w0.im - d1.im) / (2.0 * SD_PI) + 0.5);
+                    d1.im += 2.0 * SD_PI * k;
+                    /* Re(sgn phi(L) - 2 pi i k nu) */
+                    h = sgn * phL.re + 2.0 * SD_PI * k * P->nu.im;
+                    if (lower)
+                        h = -h;
+                    if (h > dbest)
+                    {
+                        dbest = h;
+                        best = (sgn == 1) ? Ad : cd_neg(Ad);
+                        wbest = d1;
+                        sbest = sgn;
+                        kbest = k;
+                    }
+                }
+                if (isfinite(dbest) && fabs(kbest) < 1e15)
+                {
+                    d2 = best;
+                    *ws = wbest;
+                    /* (relative to the frame, without the rounding of the
+                       doubles: the saddles can be 2^-170 apart) */
+                    if (sbest < 0)
+                        acb_neg(w, w);
+                    acb_const_pi(t, wp);
+                    acb_mul_onei(t, t);
+                    acb_mul_si(t, t, 2 * (slong) kbest, wp);
+                    acb_add(w, w, t, wp);
+                    if (pc->fr->rel)
+                        acb_sub(w, w, &pc->fr->base, wp);
+                    *wsr = cd_make(arf_get_d(arb_midref(acb_realref(w)), ARF_RND_NEAR),
+                        arf_get_d(arb_midref(acb_imagref(w)), ARF_RND_NEAR));
                 }
             }
-            d2 = best;
+            else
+            {
+                for (sgn = 1; sgn >= -1; sgn -= 2)
+                {
+                    double dist, k;
+
+                    d1.re = sgn * arf_get_d(arb_midref(acb_realref(w)), ARF_RND_NEAR);
+                    d1.im = sgn * arf_get_d(arb_midref(acb_imagref(w)), ARF_RND_NEAR);
+                    k = floor((w0.im - d1.im) / (2.0 * SD_PI) + 0.5);
+                    d1.im += 2.0 * SD_PI * k;
+                    dist = cd_abs(cd_sub(d1, w0));
+                    if (dist < dbest)
+                    {
+                        dbest = dist;
+                        best = (sgn == 1) ? Ad : cd_neg(Ad);
+                    }
+                }
+                d2 = best;
+            }
         }
 
         acb_clear(A); acb_clear(t); acb_clear(u); acb_clear(w);
@@ -846,9 +984,9 @@ static int
 sds_prepare(sds_plan * pl, const sd_problem * P, const sd_piece * pc, double logL,
     slong prec, slong wp, int check, double maxcost, int rat, int exact)
 {
-    cd phi, d1, d2, e, e0, dir;
+    cd phi, d1, d2, e, e0, dir, ws, wsr;
     double absA, tol, lead, top = pc->top, ctop = pc->c.re, g[2], lE, Vmax;
-    int side, iter, mid = sds_mid(P, pc), npts = pc->npts, real, degenerate;
+    int side, iter, mid = sds_mid(P, pc), npts = pc->npts, real, degenerate, pair;
 
     pl->rat = 0;
     pl->quad = 0;
@@ -908,7 +1046,8 @@ sds_prepare(sds_plan * pl, const sd_problem * P, const sd_piece * pc, double log
     }
 
     _sd_phi(&phi, &d1, &d2, P, pc->fr, pc->pts[mid]);
-    d2 = sds_mid_d2(P, pc, mid);
+    pl->lower = 0;
+    d2 = sds_mid_d2(&ws, &wsr, P, pc, mid, 0);
     absA = cd_abs(d2);
     if (!(absA < 1e300))
         return 0;
@@ -930,6 +1069,35 @@ sds_prepare(sds_plan * pl, const sd_problem * P, const sd_piece * pc, double log
         if (e.re == e0.re && e.im == e0.im)
             return 0;
     }
+    else if (pc->pair)
+    {
+        /* (a pair of close saddles: the cubic kernel at the higher one,
+           from the valley of the cubic term in which the piece starts
+           to the one in which it ends) */
+        cd c3 = cd_scale(P->nu, 4.0 / 3.0);
+
+        if (!P->sym || !exact || P->anu == 0.0)
+            return 0;
+        e = sds_cubic_valley_dir(c3, cd_sub(pc->pts[mid + 1], pc->pts[mid]));
+        e0 = sds_cubic_valley_dir(c3, cd_sub(pc->pts[mid - 1], pc->pts[mid]));
+        if (e.re == e0.re && e.im == e0.im)
+            return 0;
+
+        /* (at the lower saddle if its descent paths lead to the two
+           valleys, as for J, so that the contour does not pass the
+           higher one) */
+        {
+            cd wsl, wsrl, Al = sds_mid_d2(&wsl, &wsrl, P, pc, mid, 1);
+            if (_sd_cubic_reaches(Al, P->nu, e, e0))
+            {
+                pl->lower = 1;
+                d2 = Al;
+                absA = cd_abs(d2);
+                ws = wsl;
+                wsr = wsrl;
+            }
+        }
+    }
     else
     /* e^(i theta): A e^(2 i theta) = -|A|, along the outgoing path */
     {
@@ -948,7 +1116,22 @@ sds_prepare(sds_plan * pl, const sd_problem * P, const sd_piece * pc, double log
     lead = 0.5 * log(2.0 / fmax(absA, 1e-300)) + 0.5 * log(SD_PI);
     if (P->anu > 0.0)
         lead = fmin(lead, log(3.1) - log(4.0 * P->anu / 3.0) / 3.0);
-    tol = fmax(lead, logL - ctop) - (prec + 5.0) * SD_LN2;
+    /* (for a pair, relative to e^c at the saddle, which is higher than
+       the vertex by sh) */
+    {
+        double sh = 0.0;
+        if (pc->pair && !degenerate)
+        {
+            cd ph, p1, p2;
+            _sd_phi(&ph, &p1, &p2, P, pc->fr, wsr);
+            sh = ph.re - top;
+        }
+        tol = fmax(lead, logL - ctop - sh) - (prec + 5.0) * SD_LN2;
+        /* (at the lower saddle, the polygon of the piece passes the
+           higher one, but the contour of the series does not) */
+        if (pc->pair && !degenerate && pl->lower)
+            tol = lead - (prec + 5.0) * SD_LN2;
+    }
     tol = fmin(tol, lead - 4.0 * SD_LN2);
     pl->prec = (slong) ((lead - tol) / SD_LN2) + 1;
     pl->logtol = tol - log(8.0);
@@ -967,7 +1150,7 @@ sds_prepare(sds_plan * pl, const sd_problem * P, const sd_piece * pc, double log
 
         for (jj = 0; jj < npts; jj++)
             if (jj != mid)
-                ext[jj > mid] = fmax(ext[jj > mid], cd_abs(cd_sub(pc->pts[jj], pc->pts[mid])));
+                ext[jj > mid] = fmax(ext[jj > mid], cd_abs(cd_sub(pc->pts[jj], wsr)));
         Vmax = tanh((P->big ? 0.65 : 1.0) * fmin(ext[0], ext[1]));
 
         /* (a piece through the saddle which continues to another saddle:
@@ -995,7 +1178,8 @@ sds_prepare(sds_plan * pl, const sd_problem * P, const sd_piece * pc, double log
     /* (below 128 bits, not under the threshold of _sd_series_cost_quick,
        where the search for K mostly fails and costs a quarter of the
        quadrature: K_{100 + 1/3}(110) at 30 bits) */
-    if (!degenerate && 4.0 * absA > 0.3 * prec && !(prec < 128 && absA < (2.2 + 1.9 * fmin(cd_abs(P->nu) / absA, 1.0)
+    pair = pc->pair && !degenerate;
+    if (!degenerate && !pair && 4.0 * absA > 0.3 * prec && !(prec < 128 && absA < (2.2 + 1.9 * fmin(cd_abs(P->nu) / absA, 1.0)
             + 0.95 * fmin(cd_abs(P->nu) / absA, 1.0) * fmin(cd_abs(P->nu) / absA, 1.0)) * (prec + 12.0)))
         pl->K = sds_choose(&pl->r, &pl->V, d2, P->nu, pl->rat ? SDS_RAT_DELTA : 0.0, e, pl->logtol, 8 * pl->prec + 200, Vmax);
 
@@ -1020,7 +1204,7 @@ sds_prepare(sds_plan * pl, const sd_problem * P, const sd_piece * pc, double log
             || _sd_cubic_cost_est(absA, P->anu, pl->prec) > 1.5 * maxcost)
             return 0;
         pl->cub = flint_malloc(sizeof(sdc_plan));
-        if (!_sd_cubic_plan(pl->cub, d2, P->nu, e, e0, pl->logtol, Vmax, 8 * pl->prec + 200))
+        if (!_sd_cubic_plan(pl->cub, d2, P->nu, e, e0, pair ? (pl->lower ? 2 : 1) : 0, pl->logtol, Vmax, 8 * pl->prec + 200))
         {
             _sd_cubic_clear(pl->cub);
             flint_free(pl->cub);
@@ -1088,7 +1272,7 @@ sds_prepare(sds_plan * pl, const sd_problem * P, const sd_piece * pc, double log
         }
 
         for (jj = mid + step; jj >= 0 && jj < npts; jj += step)
-            if (cd_abs(cd_sub(pc->pts[jj], pc->pts[mid])) >= dW)
+            if (cd_abs(cd_sub(pc->pts[jj], wsr)) >= dW)
                 break;
         if (jj < 0 || jj >= npts)
             jj -= step;
@@ -1404,11 +1588,13 @@ _sd_series_majorant(double * lm, double aA, double anu, double adl, slong K)
         for (i = 0; i < 5; i++)
             m[i] = m[i + 1];
         m[5] = t;
-        if (t > 1e200)
+        /* (rescaled to m_k = 1 when it exceeds 1: one step multiplies by
+           up to 4 |nu|, which can be 2^500 or more) */
+        if (t > 1.0 && t < HUGE_VAL)
         {
             for (i = 0; i < 6; i++)
-                m[i] *= 1e-200;
-            sc += 200.0 * 3.321928094887362;
+                m[i] /= t;
+            sc += log2(t);
         }
         lm[k + 1] = (t > 0.0) ? sc + log2(m[5]) : -1e300;
     }
@@ -2684,7 +2870,7 @@ sds_piece(acb_t res, const sds_plan * pl, const sd_problem * P, const sd_piece *
     acb_t w, A, c, S, b1, e, t, W, dlt, am, nm, wb, Ab, cb, b1b, eb, G;
     arb_t u;
     mag_t err, e1, tau;
-    cd dir, phi, d1, d2;
+    cd dir, phi, d1, d2, ws, wsr;
     fmpzi_t ra, rn, rc;
     fmpz_t rD;
     int ok = 0, side, mid = sds_mid(P, pc), rat = 0;
@@ -2701,7 +2887,7 @@ sds_piece(acb_t res, const sds_plan * pl, const sd_problem * P, const sd_piece *
     fmpz_init(rD);
 
     _sd_phi(&phi, &d1, &d2, P, pc->fr, pc->pts[mid]);
-    d2 = sds_mid_d2(P, pc, mid);
+    d2 = sds_mid_d2(&ws, &wsr, P, pc, mid, pl->lower);
 
     /* the cubic kernel (exact parameters): e^c 2 (S +- E1 + E3) and the rest */
     if (pl->cub != NULL)
@@ -2712,7 +2898,7 @@ sds_piece(acb_t res, const sds_plan * pl, const sd_problem * P, const sd_piece *
 
         if (loss > 4 * wp + 1000)
             goto cleanup;
-        if (!sds_saddle_sym(w, A, c, alpha, P->sym, nu, cd_add(pc->fr->w0, pc->pts[mid]), d2, wp + loss + 30))
+        if (!sds_saddle_sym(w, A, c, alpha, P->sym, nu, ws, d2, wp + loss + 30))
             goto cleanup;
         if (!_sd_cubic_sum(S, err, pl->cub, A, nu, wp + loss))
             goto cleanup;
@@ -2744,12 +2930,12 @@ sds_piece(acb_t res, const sds_plan * pl, const sd_problem * P, const sd_piece *
     acb_get_mid(am, alpha);
     acb_get_mid(nm, nu);
 
-    if (!sds_saddle_sym(w, A, c, am, P->sym, nm, cd_add(pc->fr->w0, pc->pts[mid]), d2, wp + 30))
+    if (!sds_saddle_sym(w, A, c, am, P->sym, nm, ws, d2, wp + 30))
         goto cleanup;
 
     if (inexact)
     {
-        if (!sds_saddle_sym(wb, Ab, cb, alpha, P->sym, nu, cd_add(pc->fr->w0, pc->pts[mid]), d2,
+        if (!sds_saddle_sym(wb, Ab, cb, alpha, P->sym, nu, ws, d2,
                 FLINT_MAX(bp, 64) + 30))
             goto cleanup;
     }
@@ -2767,7 +2953,7 @@ sds_piece(acb_t res, const sds_plan * pl, const sd_problem * P, const sd_piece *
         else
         {
             /* (back to the saddle) */
-            if (!sds_saddle_sym(w, A, c, alpha, P->sym, nu, cd_add(pc->fr->w0, pc->pts[mid]), d2, wp + 30))
+            if (!sds_saddle_sym(w, A, c, alpha, P->sym, nu, ws, d2, wp + 30))
             {
                 acb_clear(t2);
                 goto cleanup;
@@ -3032,7 +3218,7 @@ static int
 sds_prepare_start(sds_plan * pl, const sd_problem * P, const sd_piece * pc, double logL,
     slong prec, slong wp, double maxcost)
 {
-    cd z, A, ws, u0, s0, e, d, cs, ex;
+    cd z, A, ws, u0, s0, e, d, cs, off, pd = cd_make(0.0, 0.0), pd1 = cd_make(0.0, 0.0);
     double aA, lam, t0, y0, as0, lead, tol, ext, Vmax, r, V;
     int jj;
     sds_start_ctx ctx;
@@ -3041,7 +3227,7 @@ sds_prepare_start(sds_plan * pl, const sd_problem * P, const sd_piece * pc, doub
     pl->start = 1;
     pl->K = 0;
 
-    if (P->sym || P->big || !P->has_start || pc->npts < 2)
+    if (P->sym || !P->has_start || pc->npts < 2)
         return 0;
 
     /* (not at a precision where even two terms cost more than the quadrature) */
@@ -3061,16 +3247,52 @@ sds_prepare_start(sds_plan * pl, const sd_problem * P, const sd_piece * pc, doub
         return 0;
     lam = 2.0 * aA;
 
-    /* s_0 = tanh(u_0 / 2) = (e^u0 - 1) / (e^u0 + 1) */
+    /* (the vertices of the piece relative to w_s are pts + off) */
+    off = cd_sub(pc->fr->w0, ws);
     u0 = cd_sub(P->start, ws);
+
+    /* With frames (large parameters), the doubles do not resolve the
+       start relative to the saddle: u_0 = w_0 - w_s, the vertices
+       relative to w_s, and phi(w_0) - c and phi'(w_0) from the exact
+       parameters. */
+    if (P->big)
+    {
+        acb_t t, u, v, wsx;
+        slong xp = 2 * sds_param_bits(P) + 128;
+        double kk;
+
+        if (!pc->fr->rel || P->xstart == NULL)
+            return 0;
+        acb_init(t); acb_init(u); acb_init(v); acb_init(wsx);
+        /* w_s = log(nu / alpha) + 2 pi i k, the branch next to the start */
+        acb_div(t, P->xnu, P->xal, xp);
+        acb_log(wsx, t, xp);
+        kk = floor((P->start.im - arf_get_d(arb_midref(acb_imagref(wsx)), ARF_RND_NEAR)) / (2.0 * SD_PI) + 0.5);
+        acb_const_pi(u, xp);
+        acb_mul_onei(u, u);
+        acb_mul_si(u, u, 2 * (slong) kk, xp);
+        acb_add(wsx, wsx, u, xp);
+        ws = sd_acb_get_cd2(wsx);
+        acb_sub(u, P->xstart, wsx, xp);
+        u0 = sd_acb_get_cd2(u);
+        acb_sub(v, &pc->fr->base, wsx, xp);
+        off = sd_acb_get_cd2(v);
+        /* phi'(w_0) = alpha z - nu, phi(w_0) - c = alpha z - nu - nu u_0 */
+        acb_exp(t, P->xstart, xp);
+        acb_mul(t, t, P->xal, xp);
+        acb_sub(t, t, P->xnu, xp);
+        pd1 = sd_acb_get_cd2(t);
+        acb_submul(t, P->xnu, u, xp);
+        pd = sd_acb_get_cd2(t);
+        acb_clear(t); acb_clear(u); acb_clear(v); acb_clear(wsx);
+        if (!(cd_abs(u0) < 1e300) || !(cd_abs(off) < 1e300) || !(cd_abs(pd) < 1e300))
+            return 0;
+    }
+
+    /* s_0 = tanh(u_0 / 2) = (e^u0 - 1) / (e^u0 + 1) */
     if (!(cd_abs(u0) < 3.0))
         return 0;
-    ex = cd_scale(cd_expi(u0.im), exp(u0.re));
-    {
-        cd num = cd_sub(ex, cd_make(1.0, 0.0)), den = cd_add(ex, cd_make(1.0, 0.0));
-        double dd = den.re * den.re + den.im * den.im;
-        s0 = cd_mul(num, cd_make(den.re / dd, -den.im / dd));
-    }
+    s0 = sds_tanh_half(u0);
     as0 = cd_abs(s0);
     if (!(as0 < 0.9))
         return 0;
@@ -3084,15 +3306,10 @@ sds_prepare_start(sds_plan * pl, const sd_problem * P, const sd_piece * pc, doub
         double proj;
 
         for (k = 1; k < pc->npts; k++)
-            if (cd_abs(cd_sub(cd_add(pc->fr->w0, pc->pts[k]), ws)) <= 1.0)
+            if (cd_abs(cd_add(pc->pts[k], off)) <= 1.0)
                 kb = k;
-        uk = cd_sub(cd_add(pc->fr->w0, pc->pts[kb]), ws);
-        ex = cd_scale(cd_expi(uk.im), exp(uk.re));
-        {
-            cd num = cd_sub(ex, cd_make(1.0, 0.0)), den = cd_add(ex, cd_make(1.0, 0.0));
-            double dd = den.re * den.re + den.im * den.im;
-            sk = cd_mul(num, cd_make(den.re / dd, -den.im / dd));
-        }
+        uk = cd_add(pc->pts[kb], off);
+        sk = sds_tanh_half(uk);
         proj = e.re * (sk.re - s0.re) + e.im * (sk.im - s0.im);
         d = (proj >= 0.0) ? e : cd_neg(e);
     }
@@ -3105,13 +3322,25 @@ sds_prepare_start(sds_plan * pl, const sd_problem * P, const sd_piece * pc, doub
     cs = cd_sub(A, cd_mul(P->nu, ws));           /* c = A - nu w_s */
     {
         cd phi, d1, d2;
-        _sd_phi(&phi, &d1, &d2, P, pc->fr, P->start);   /* (no frames) */
-        lead = phi.re - cs.re - log(cd_abs(d1) + 2.0 * sqrt(lam));
+        if (P->big)
+        {
+            phi = pd;
+            d1 = pd1;
+        }
+        else
+        {
+            _sd_phi(&phi, &d1, &d2, P, pc->fr, P->start);   /* (no frames) */
+            phi = cd_sub(phi, cs);
+        }
+        lead = phi.re - log(cd_abs(d1) + 2.0 * sqrt(lam));
         if (t0 * sqrt(lam) <= 1.0)
             lead = _sd_logaddexp(lead, log(2.0) + 0.5 * log(SD_PI / lam));
     }
 
-    tol = fmax(lead, logL - cs.re) - (prec + 5.0) * SD_LN2;
+    /* (logL relative to e^c; with frames, logL and the reference value
+       of the piece, phi at the start, are relative to that of the
+       contour) */
+    tol = fmax(lead, P->big ? logL - pc->c.re + pd.re : logL - cs.re) - (prec + 5.0) * SD_LN2;
     tol = fmin(tol, lead - 4.0 * SD_LN2);
     pl->prec = (slong) ((lead - tol) / SD_LN2) + 1;
     pl->logtol = tol - log(8.0);
@@ -3119,7 +3348,7 @@ sds_prepare_start(sds_plan * pl, const sd_problem * P, const sd_piece * pc, doub
     /* V <= tanh of the farthest distance of the polygon from w_s */
     ext = 0.0;
     for (jj = 0; jj < pc->npts; jj++)
-        ext = fmax(ext, cd_abs(cd_sub(cd_add(pc->fr->w0, pc->pts[jj]), ws)));
+        ext = fmax(ext, cd_abs(cd_add(pc->pts[jj], off)));
     Vmax = tanh(ext);
 
     ctx.aA = aA; ctx.anu = P->anu; ctx.t0 = t0; ctx.y0 = y0; ctx.as0 = as0;
@@ -3177,7 +3406,7 @@ sds_prepare_start(sds_plan * pl, const sd_problem * P, const sd_piece * pc, doub
         double dW = 2.0 * atanh(V);
 
         for (jj = 1; jj < pc->npts; jj++)
-            if (cd_abs(cd_sub(cd_add(pc->fr->w0, pc->pts[jj]), ws)) >= dW)
+            if (cd_abs(cd_add(pc->pts[jj], off)) >= dW)
                 break;
         if (jj >= pc->npts)
             jj = pc->npts - 1;
@@ -3194,15 +3423,27 @@ sds_prepare_start(sds_plan * pl, const sd_problem * P, const sd_piece * pc, doub
         int i;
 
         num = cd_mul(num, cd_make(den.re / dd, -den.im / dd));
-        W = cd_add(ws, cd_make(log(cd_abs(num)), cd_arg(num)));   /* w_s + 2 atanh(d V) */
-        b = cd_add(pc->fr->w0, pc->pts[pl->j[1]]);
+        /* (relative to w_s) */
+        W = cd_make(log(cd_abs(num)), cd_arg(num));   /* 2 atanh(d V) */
+        if (V < 1e-3)
+        {
+            /* (2 (x + x^3/3 + x^5/5), without the cancellation) */
+            cd x2 = cd_mul(sV, sV);
+            W = cd_scale(cd_mul(sV, cd_add(cd_make(1.0, 0.0), cd_mul(x2, cd_add(cd_make(1.0 / 3.0, 0.0),
+                cd_scale(x2, 0.2))))), 2.0);
+        }
+        b = cd_add(pc->pts[pl->j[1]], off);
         for (i = 0; i <= 8; i++)
         {
             wq = cd_add(W, cd_scale(cd_sub(b, W), i / 8.0));
-            _sd_phi(&phi, &d1, &d2, P, pc->fr, wq);   /* (no frames: w absolute) */
-            hi = fmax(hi, phi.re - cs.re);
+            /* (in the frame of the piece: relative to its base w_0,
+               with phi(w_0) - c = pd; without frames, w absolute) */
+            _sd_phi(&phi, &d1, &d2, P, pc->fr, cd_sub(wq, off));
+            hi = fmax(hi, P->big ? phi.re + pd.re : phi.re - cs.re);
         }
-        if (!(hi + log(1.0 + cd_abs(cd_sub(b, W))) <= pl->logtol + 2.0))
+        /* (with frames, the segment can be as short as 2^-250) */
+        if (!(hi + (P->big ? log(cd_abs(cd_sub(b, W)) + 1e-300) : log(1.0 + cd_abs(cd_sub(b, W))))
+                <= pl->logtol + 2.0))
             return 0;
     }
 
@@ -3442,7 +3683,7 @@ sds_piece_start(acb_t res, const sds_plan * pl, const sd_problem * P, const sd_p
     acb_t w, A, c, s0, d, kappa, S, t, W, w0m;
     arb_t u;
     mag_t err, e1;
-    slong bp = 64;
+    slong bp = P->big ? P->bprec : 64;
     int ok = 0;
 
     acb_init(w); acb_init(A); acb_init(c); acb_init(s0); acb_init(d);
@@ -4220,7 +4461,7 @@ _sd_series(acb_t res, const sd_contour * C, const sd_problem * P,
        alpha e^w - nu w with exact parameters and without frames, also
        from a starting point) */
     if (C->npieces == 0 || (sym && P->has_start)
-        || (!sym && (C->big || !acb_is_exact(alpha) || !acb_is_exact(nu))))
+        || (!sym && (!acb_is_exact(alpha) || !acb_is_exact(nu))))
         return 0;
 
     for (i = 0; i < C->npieces; i++)

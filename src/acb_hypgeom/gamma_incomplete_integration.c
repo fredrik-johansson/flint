@@ -184,7 +184,12 @@ gamma_nosplit(acb_t res, acb_t FLINT_UNUSED(res2), const acb_t s, const acb_t z,
     /* by the saddle-point series (sd_series.c: exact s, the piece from
        the start expanded at a nearby saddle) where it is expected to
        cost less than the quadrature, and otherwise by quadrature */
-    ok = _sd_series(res, &G.C, &G.P, G.alpha, 0, G.nu, prec, 0.9)
+    /* (falling back to the quadrature if the series falls short of the
+       precision by more than a few bits, for exact input, as a safeguard
+       for the planning in double precision, which is heuristic) */
+    ok = (_sd_series(res, &G.C, &G.P, G.alpha, 0, G.nu, prec, 0.9)
+            && (!acb_is_exact(s) || !acb_is_exact(z)
+                || acb_rel_accuracy_bits(res) >= prec - 30))
         || _sd_integrate(res, &G.C, &G.P, G.alpha, 0, G.nu, G.start, prec);
     if (!G.upper)
         acb_neg(res, res);

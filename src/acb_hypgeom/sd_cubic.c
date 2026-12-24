@@ -110,36 +110,56 @@ sdc_dq(cd A, cd c, cd s)
     return cd_add(cd_scale(cd_mul(A, s), 4.0), cd_scale(cd_mul(c, cd_mul(s, s)), 3.0));
 }
 
-/* Traces the steepest descent path of q from s = 0 in the initial
-   direction dir, until Re q < -depth with the cubic term dominant (or
-   failure); then sets the exact valley direction of the final ray. */
+/* the valley index m (arg t = pi/3 + 2 pi m / 3, t ~ (3c)^(1/3) s) of
+   the direction of s, or -1 if s is not within pi/6 of one */
 static int
-sdc_trace(sdc_plan * pl, int side, cd dir, double depth, double Kest)
+sdc_valley_index(cd c, cd s)
 {
-    cd A = pl->A, c = pl->c, s, g, s1, g1;
-    double L, h, ac = cd_abs(c), aA = cd_abs(A), argcr, a, dm, beta;
-    int n = 0, m;
-    cd * pts = pl->path[side];
-    double * re = pl->re[side];
+    double argcr = cd_arg(cd_scale(c, 3.0)) / 3.0, a, dm;
+    int m;
 
-    /* the scale of the kernel */
-    L = fmin((aA > 0.0) ? 1.0 / sqrt(4.0 * aA) : HUGE_VAL, (ac > 0.0) ? pow(ac, -1.0 / 3.0) : HUGE_VAL);
-    if (!(L > 0.0) || !(L < 1e100))
+    a = cd_arg(s) + argcr;
+    m = (int) floor((a - SD_PI / 3.0) / (2.0 * SD_PI / 3.0) + 0.5);
+    dm = a - (SD_PI / 3.0 + 2.0 * SD_PI * m / 3.0);
+    if (!(fabs(dm) < SD_PI / 6.0))
+        return -1;
+    return ((m % 3) + 3) % 3;
+}
+
+/* Continues the steepest descent path of q in pts[0..n-1] (with Re q in
+   re) from its last vertex, starting with a short step in the direction
+   dir, until Re q < -depth with the cubic term dominant.  With stop !=
+   NULL, the path is cut instead at its vertex closest to *stop, if that
+   is within half of |*stop| (else failure).  Returns the new length, or
+   0 on failure. */
+static int
+sdc_descend(cd * pts, double * re, int n, cd A, cd c, cd dir, double L, double beta,
+    double depth, const cd * stop)
+{
+    cd s = pts[n - 1], g, g1, s1;
+    double h, ac = cd_abs(c), aA = cd_abs(A), dbest = HUGE_VAL;
+    int ibest = -1;
+
+    if (n >= SDC_MAXPTS - 1)
         return 0;
-
-    /* the step: a fraction of L, plus a fraction beta of |s| for which
-       the curvature term K beta^2 / 8 of the segment bounds stays small */
-    beta = fmin(SDC_HG, sqrt(SDC_KCURV / fmax(Kest, 1.0)));
-
-    pts[n] = cd_make(0.0, 0.0);
-    re[n++] = 0.0;
-    s = cd_scale(dir, 1e-3 * L);
+    s = cd_add(s, cd_scale(dir, 1e-3 * L));
     pts[n] = s;
     re[n++] = sdc_q(A, c, s).re;
 
     while (n < SDC_MAXPTS - 1)
     {
         h = SDC_HF * L + beta * cd_abs(s);
+        if (stop != NULL)
+        {
+            double d = cd_abs(cd_sub(s, *stop));
+            if (d < dbest)
+            {
+                dbest = d;
+                ibest = n - 1;
+            }
+            else if (d > dbest + 2.0 * h)
+                break;
+        }
         /* (Heun's method on ds/dt = -conj(q') / |q'|) */
         g = sdc_dq(A, c, s);
         if (cd_abs(g) == 0.0)
@@ -155,21 +175,110 @@ sdc_trace(sdc_plan * pl, int side, cd dir, double depth, double Kest)
         re[n++] = sdc_q(A, c, s).re;
 
         if (re[n - 1] < -depth && ac * cd_abs(s) > 8.0 * aA + 1e-300)
+        {
+            if (stop == NULL)
+                return n;
             break;
+        }
         if (!(re[n - 1] < 1e100) || cd_abs(s) > 1e6 * L)
             return 0;
     }
-    if (n >= SDC_MAXPTS - 1)
+    if (stop == NULL || ibest < 0 || !(dbest <= 0.5 * cd_abs(*stop)))
+        return 0;
+    /* (cut at the closest vertex, then to the point itself) */
+    n = ibest + 1;
+    pts[n] = *stop;
+    re[n++] = sdc_q(A, c, *stop).re;
+    return n;
+}
+
+/* Traces the steepest descent path of q from s = 0 in the initial
+   direction dir, until Re q < -depth with the cubic term dominant (or
+   failure); then sets the exact valley direction of the final ray.
+
+   With target != NULL (a pair of close saddles: the piece goes from
+   the saddle s = 0 to the valley of c s^3 in the direction *target),
+   dir is not used: the path starts in one of the two descent directions
+   of the Gaussian term, and if neither leads to that valley, it goes
+   along the descent path to the other saddle s2 = -4A/(3c) of q (which
+   from the higher saddle, as chosen by the caller, is lower) and from
+   there along one of its descent directions (q''(s2) = -4A). */
+static int
+sdc_trace(sdc_plan * pl, int side, cd dir, double depth, double Kest, const cd * target, int pair)
+{
+    cd A = pl->A, c = pl->c;
+    double L, ac = cd_abs(c), aA = cd_abs(A), argcr, beta;
+    int n = 0, m;
+    cd * pts = pl->path[side];
+    double * re = pl->re[side];
+
+    /* the scale of the kernel */
+    L = fmin((aA > 0.0) ? 1.0 / sqrt(4.0 * aA) : HUGE_VAL, (ac > 0.0) ? pow(ac, -1.0 / 3.0) : HUGE_VAL);
+    if (!(L > 0.0) || !(L < 1e100))
         return 0;
 
-    /* the valley: arg t = pi/3 + 2 pi m / 3, t ~ (3c)^(1/3) s */
-    argcr = cd_arg(cd_scale(c, 3.0)) / 3.0;
-    a = cd_arg(s) + argcr;
-    m = (int) floor((a - SD_PI / 3.0) / (2.0 * SD_PI / 3.0) + 0.5);
-    dm = a - (SD_PI / 3.0 + 2.0 * SD_PI * m / 3.0);
-    if (!(fabs(dm) < SD_PI / 6.0))
+    /* the step: a fraction of L, plus a fraction beta of |s| for which
+       the curvature term K beta^2 / 8 of the segment bounds stays small */
+    beta = fmin(SDC_HG, sqrt(SDC_KCURV / fmax(Kest, 1.0)));
+
+    pts[n] = cd_make(0.0, 0.0);
+    re[n++] = 0.0;
+
+    if (target == NULL)
+    {
+        n = sdc_descend(pts, re, n, A, c, dir, L, beta, depth, NULL);
+        if (n == 0)
+            return 0;
+        m = sdc_valley_index(c, pts[n - 1]);
+    }
+    else
+    {
+        int mt = sdc_valley_index(c, *target), via, j, k, nvia = (pair == 2) ? 1 : 2;
+        cd g, s2, g2;
+
+        if (mt < 0 || !(aA > 0.0))
+            return 0;
+        /* A s^2 < 0 along g, A d^2 > 0 along g2 */
+        g = cd_expi(0.5 * (SD_PI - cd_arg(A)));
+        g2 = cd_expi(-0.5 * cd_arg(A));
+        s2 = cd_scale(cd_div(A, c), -4.0 / 3.0);
+        m = -1;
+        /* (only from the higher saddle: Re q(s2) < 0) */
+        if (!(sdc_q(A, c, s2).re < 0.0))
+            nvia = 1;
+        for (via = 0; via < nvia && m != mt; via++)
+        {
+            for (j = 0; j < 2 && m != mt; j++)
+            {
+                cd d = j ? cd_neg(g) : g;
+
+                n = sdc_descend(pts, re, 1, A, c, d, L, beta, depth, via ? &s2 : NULL);
+                if (n == 0)
+                    continue;
+                if (!via)
+                {
+                    m = sdc_valley_index(c, pts[n - 1]);
+                    continue;
+                }
+                for (k = 0; k < 2 && m != mt; k++)
+                {
+                    int n2 = sdc_descend(pts, re, n, A, c, k ? cd_neg(g2) : g2, L, beta, depth, NULL);
+                    if (n2 != 0)
+                    {
+                        m = sdc_valley_index(c, pts[n2 - 1]);
+                        if (m == mt)
+                            n = n2;
+                    }
+                }
+            }
+        }
+        if (m != mt)
+            return 0;
+    }
+
+    if (m < 0)
         return 0;
-    m = ((m % 3) + 3) % 3;
+    argcr = cd_arg(cd_scale(c, 3.0)) / 3.0;
     pl->valley[side] = m;
     pl->dir[side] = cd_expi(SD_PI / 3.0 + 2.0 * SD_PI * m / 3.0 - argcr);
     pl->npath[side] = n;
@@ -495,10 +604,39 @@ sdc_bound_K(double * rbest, int * ibest, const sdc_plan * pl, slong K, double Vm
     return best;
 }
 
+/* whether the two descent paths of q from the saddle s = 0 lead to the
+   valleys of c s^3 in the directions e and e0 (in either order) */
 int
-_sd_cubic_plan(sdc_plan * pl, cd A, cd nu, cd e, cd e0, double logtol, double Vmax, slong Kmax)
+_sd_cubic_reaches(cd A, cd nu, cd e, cd e0)
 {
-    double depth = -logtol + 40.0, b;
+    cd c = cd_scale(nu, 4.0 / 3.0), g, * pts;
+    double aA = cd_abs(A), ac = cd_abs(c), L, * re;
+    int j, n, m[2], m1 = sdc_valley_index(c, e), m0 = sdc_valley_index(c, e0);
+
+    if (!(aA > 0.0) || !(ac > 0.0) || m1 < 0 || m0 < 0)
+        return 0;
+    L = fmin(1.0 / sqrt(4.0 * aA), pow(ac, -1.0 / 3.0));
+    if (!(L > 0.0) || !(L < 1e100))
+        return 0;
+    pts = flint_malloc(sizeof(cd) * SDC_MAXPTS);
+    re = flint_malloc(sizeof(double) * SDC_MAXPTS);
+    g = cd_expi(0.5 * (SD_PI - cd_arg(A)));
+    for (j = 0; j < 2; j++)
+    {
+        pts[0] = cd_make(0.0, 0.0);
+        re[0] = 0.0;
+        n = sdc_descend(pts, re, 1, A, c, j ? cd_neg(g) : g, L, SDC_HG, 40.0, NULL);
+        m[j] = (n == 0) ? -1 : sdc_valley_index(c, pts[n - 1]);
+    }
+    flint_free(pts);
+    flint_free(re);
+    return (m[0] == m0 && m[1] == m1) || (m[0] == m1 && m[1] == m0);
+}
+
+int
+_sd_cubic_plan(sdc_plan * pl, cd A, cd nu, cd e, cd e0, int pair, double logtol, double Vmax, slong Kmax)
+{
+    double depth = -logtol + 40.0, b, Kest, tdepth;
     slong K;
     int side, ib[2];
 
@@ -521,14 +659,38 @@ _sd_cubic_plan(sdc_plan * pl, cd A, cd nu, cd e, cd e0, double logtol, double Vm
     if (!(cd_abs(pl->c) > 0.0) || !(Kmax > 4))
         return 0;
 
+    /* the expected K, for the steps of the paths: about 2 depth, or more
+       where the series converges more slowly than 1/2 per term, at the
+       rate (2/15) log(|nu|/K) + 1/6 (see _sd_cubic_K_est) */
+    {
+        double anu = cd_abs(nu), rate;
+        int it;
+        Kest = 2.0 * depth;
+        for (it = 0; it < 4 && anu > 0.0; it++)
+        {
+            rate = (2.0 / 15.0) * log(anu / Kest) + 1.0 / 6.0;
+            if (!(rate > 0.1))
+                break;
+            Kest = fmax(2.0 * depth, depth / rate + 10.0);
+        }
+        Kest = fmin(Kest, (double) Kmax);
+    }
+
+    /* (the paths go deeper than the tolerance: the end W of Gamma_V,
+       where the bounds for |s|^K inside and the rest outside cross, is
+       deeper by up to K log(r / |W|) or so) */
+    tdepth = 2.0 * depth;
+
     for (side = 0; side < 2; side++)
     {
         pl->path[side] = flint_malloc(sizeof(cd) * SDC_MAXPTS);
         pl->re[side] = flint_malloc(sizeof(double) * SDC_MAXPTS);
         /* (from the two descent directions of the Gaussian term, -e
-           and e, or the given e0 and e at a degenerate saddle) */
-        if (!sdc_trace(pl, side, side ? e : e0, depth, 2.0 * depth))
-            return 0;
+           and e, or the given e0 and e at a degenerate saddle; for a
+           pair, to the valleys in the directions e0 and e) */
+        if (!sdc_trace(pl, side, side ? e : e0, tdepth, Kest,
+                pair ? (side ? &e : &e0) : NULL, pair))
+        return 0;
     }
     if (pl->valley[0] == pl->valley[1])
         return 0;
@@ -614,7 +776,7 @@ _sd_cubic_plan(sdc_plan * pl, cd A, cd nu, cd e, cd e0, double logtol, double Vm
             for (it = 0; it < 20; it++)
             {
                 if (Khi >= Kmax)
-                    return 0;
+                return 0;
                 Khi = FLINT_MIN(Kmax, (4 * Khi / 3 + 2) & ~WORD(1));
                 bhi = sdc_bound_K(&pl->r, ib, pl, Khi, Vmax);
                 if (bhi <= logtol)
@@ -622,7 +784,7 @@ _sd_cubic_plan(sdc_plan * pl, cd A, cd nu, cd e, cd e0, double logtol, double Vm
                 Klo = Khi; blo = bhi;
             }
             if (!(bhi <= logtol))
-                return 0;
+            return 0;
         }
 
 bracketed:
@@ -662,7 +824,7 @@ bracketed:
     }
     b = sdc_bound_K(&pl->r, ib, pl, K, Vmax);
     if (!(b <= logtol))
-        return 0;
+    return 0;
 
     pl->K = K;
     pl->iW[0] = ib[0];

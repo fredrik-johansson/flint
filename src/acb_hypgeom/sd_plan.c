@@ -74,12 +74,6 @@
 /* frames are used for parameters from 2^SD_BIG_EXP */
 #define SD_BIG_EXP 44
 
-static cd cd_div(cd a, cd b)
-{
-    double d = b.re * b.re + b.im * b.im;
-    return cd_make((a.re * b.re + a.im * b.im) / d, (a.im * b.re - a.re * b.im) / d);
-}
-
 static cd cd_sqrt(cd a)
 {
     double r = cd_abs(a), re, im;
@@ -629,13 +623,25 @@ sd_trace(sd_half * H, const sd_problem * P, const sd_work * W, int self, cd dir)
            this distance; the path cannot be followed closer than that. */
         if (W->big && i != self && S[i].kind != 1)
         {
-            double noise = 8.0 * SD_EPS * (cd_abs(cd_mul(F->a, cd_expm1(pos[i])))
-                + cd_abs(cd_mul(F->b, cd_expm1(cd_neg(pos[i])))) + cd_abs(F->r));
+            double noise;
+
+            if (fabs(pos[i].re) + fabs(pos[i].im) < SD_REL_SMALL)
+            {
+                /* (_sd_phi: r + s sinh w + d (cosh w - 1)) */
+                double t = cd_abs(pos[i]);
+                noise = 8.0 * SD_EPS * (cd_abs(F->s) * sinh(t)
+                    + cd_abs(F->d) * (cosh(t) - 1.0) + cd_abs(F->r));
+            }
+            else
+                noise = 8.0 * SD_EPS * (cd_abs(cd_mul(F->a, cd_expm1(pos[i])))
+                    + cd_abs(cd_mul(F->b, cd_expm1(cd_neg(pos[i])))) + cd_abs(F->r));
 
             /* (phi' grows like |phi''| (e^t - 1) at the distance t on
                the side where it grows fastest) */
+            /* (or like |phi'''| t^2 / 2 beyond a nearby second saddle) */
             if (S[i].kind == 2)
-                reach[i] = fmax(reach[i], log1p(8.0 * noise / (cd_abs(S[i].fr->s) + 1e-300)));
+                reach[i] = fmax(reach[i], fmin(log1p(8.0 * noise / (cd_abs(S[i].fr->s) + 1e-300)),
+                    sqrt(16.0 * noise / (P->anu + 1e-300))));
             else
                 reach[i] = fmax(reach[i], sqrt(16.0 * noise / (P->anu + 1e-300)));
             /* (and the doubles there are this far apart) */
@@ -697,7 +703,22 @@ sd_trace(sd_half * H, const sd_problem * P, const sd_work * W, int self, cd dir)
                 h = fmax(h, fmin(far, cbrt(6 * slack / S3)));
             }
         }
-        if (step == 0)
+        /* (from a degenerate saddle, the first step goes beyond the
+           pair of saddles it stands for: a straight segment in the
+           given direction, bounded in panels of the usual length) */
+        if (step == 0 && S[self].kind == 3 && h < 2.5 * S[self].sep)
+        {
+            int m = (int) fmin(ceil(S[self].width / h), 256.0), jj;
+
+            for (jj = 1; jj <= m; jj++)
+            {
+                wn = cd_add(S[self].d0, cd_scale(d, S[self].width * jj / m));
+                sd_panel_acc(acc, P, F, w, wn, top);
+                w = wn;
+            }
+            h = 0.0;
+        }
+        else if (step == 0)
             h = fmin(h, S[self].width);
 
         /* do not step over a lower saddle */
@@ -713,14 +734,17 @@ sd_trace(sd_half * H, const sd_problem * P, const sd_work * W, int self, cd dir)
 
         /* midpoint rule for the direction (but the first step from a
            degenerate saddle is in the given direction) */
-        wm = cd_add(w, cd_scale(d, 0.5 * h));
-        _sd_phi(&phi, &d1, &d2, P, F, wm);
-        if (cd_abs(d1) > 0 && !(step == 0 && S[self].kind == 3))
-            d = cd_scale(cd_conj(d1), -1.0 / cd_abs(d1));
-        wn = cd_add(w, cd_scale(d, h));
+        if (h > 0.0)
+        {
+            wm = cd_add(w, cd_scale(d, 0.5 * h));
+            _sd_phi(&phi, &d1, &d2, P, F, wm);
+            if (cd_abs(d1) > 0 && !(step == 0 && S[self].kind == 3))
+                d = cd_scale(cd_conj(d1), -1.0 / cd_abs(d1));
+            wn = cd_add(w, cd_scale(d, h));
 
-        sd_panel_acc(acc, P, F, w, wn, top);
-        w = wn;
+            sd_panel_acc(acc, P, F, w, wn, top);
+            w = wn;
+        }
         sd_half_push(H, w);
 
         _sd_phi(&phi, &d1, &d2, P, F, w);
@@ -850,6 +874,7 @@ sd_work_add(sd_work * W, const sd_problem * P, cd ws, int kind, double sep)
     /* the width of the saddle; all the derivatives of phi from the
        second are of the same order, so this is at most 1 */
     S->width = 1.0;
+    S->sep = sep;
     if (kind == 3)
         S->width = fmin(1.0, fmax(0.5 / cbrt(cd_abs(cd_add(d1, P->nu)) + 1e-300), 3.0 * sep));
     else if (kind == 2)
@@ -945,12 +970,50 @@ sd_work_add_big(sd_work * W, const sd_problem * P, const acb_t w, int kind, doub
     S->c = cd_make(0.0, 0.0);
     _sd_phi(&phi, &d1, &d2, P, F, S->d0);
     S->width = 1.0;
+    S->sep = sep;
     if (kind == 3)
         S->width = fmin(1.0, fmax(0.5 / cbrt(cd_abs(cd_add(d1, P->nu)) + 1e-300), 3.0 * sep));
     else if (kind == 2)
         S->width = fmin(1.0, 0.5 / sqrt(cd_abs(d2) + 1e-300));
 
     acb_clear(al); acb_clear(nu); acb_clear(a); acb_clear(b); acb_clear(t);
+}
+
+/* Whether the two saddles +-L (half their separation) of the symmetric
+   kernel lie on one steepest descent path, approximately: then a contour
+   through the higher saddle continues through the lower one (as between
+   the real saddles of J and Y for real nu > z), and a pair of saddles
+   within some widths of each other is treated as one degenerate saddle
+   (the cubic kernel, sd_series.c, covers both).  Otherwise only a pair
+   much closer than the width (where the doubles do not separate their
+   paths) is.  With phi(L) - phi(-L) = 2 nu (tanh L - L), the test is
+   for a small imaginary part of that relative to the real part. */
+static double
+sd_pair_threshold(const sd_problem * P, cd L)
+{
+    cd tl, d;
+    double c = fmin(1.0, 1.0 / cbrt(P->anu));
+
+    if (!P->sym || !(cd_abs(L) < 0.5))
+        return 0.5 * c;
+
+    if (cd_abs(L) < 0.05)
+    {
+        /* tanh L - L = -L^3/3 + 2 L^5/15 - 17 L^7/315 */
+        cd L2 = cd_mul(L, L), L3 = cd_mul(L2, L);
+        tl = cd_mul(L3, cd_add(cd_make(-1.0 / 3.0, 0.0),
+            cd_mul(L2, cd_add(cd_make(2.0 / 15.0, 0.0), cd_scale(L2, -17.0 / 315.0)))));
+    }
+    else
+    {
+        cd e2 = cd_exp(cd_scale(L, 2.0));
+        tl = cd_sub(cd_sub(cd_make(1.0, 0.0), cd_div(cd_make(2.0, 0.0), cd_add(e2, cd_make(1.0, 0.0)))), L);
+    }
+    d = cd_mul(P->nu, tl);
+
+    if (fabs(d.im) <= 0.3 * fabs(d.re))
+        return 8.0 * c;
+    return 0.5 * c;
 }
 
 /* the saddles in acb arithmetic (see _sd_work_init) */
@@ -1004,7 +1067,7 @@ sd_work_init_big(sd_work * W, const sd_problem * P)
         acb_get_mid(t, t);
         acb_log(t, t, prec);
         sep = 0.5 * cd_abs(sd_acb_get_cd(t));
-        if (!(sep >= 0.5 * fmin(1.0, 1.0 / cbrt(P->anu))))
+        if (!(sep >= sd_pair_threshold(P, cd_scale(sd_acb_get_cd(t), 0.5))))
         {
             acb_div(u0, nu, al, prec);
             acb_mul_2exp_si(u0, u0, -1);
@@ -1109,7 +1172,7 @@ _sd_work_init(sd_work * W, const sd_problem * P)
         nroots = 2;
 
         sep = 0.5 * cd_abs(cd_log(cd_div(u[0], u[1])));
-        if (sep < 0.5 * fmin(1.0, 1.0 / cbrt(P->anu)))
+        if (sep < sd_pair_threshold(P, cd_scale(cd_log(cd_div(u[0], u[1])), 0.5)))
         {
             u[0] = cd_div(P->nu, cd_scale(P->al, 2.0));
             nroots = 1;
@@ -1556,6 +1619,7 @@ sd_contour_add(sd_contour * C, const sd_route * R, const sd_work * W, int sgn, i
         pc->end[0] = R->ends[0];
         pc->end[1] = R->ends[1];
         pc->mid = -1;
+        pc->pair = 0;
         C->own[C->nown++] = R->pts;
     }
 
@@ -1588,6 +1652,7 @@ sd_contour_add(sd_contour * C, const sd_route * R, const sd_work * W, int sgn, i
         pc->end[0] = sd_end_make(0, 0);
         pc->end[1] = h->label;
         pc->mid = -1;
+        pc->pair = 0;
 
         /* passing through a saddle: join the two half-paths, so that
            the quadrature can use chords across the saddle */
@@ -1613,6 +1678,14 @@ sd_contour_add(sd_contour * C, const sd_route * R, const sd_work * W, int sgn, i
             if (W->saddles[h->saddle].kind == 2
                 && h->label.type != SD_SADDLE && h2->label.type != SD_SADDLE)
                 pc->mid = h->npts - 1;
+            /* (a degenerate saddle, for a pair of close saddles: the
+               cubic kernel at one of them, see sd_series.c) */
+            if (W->saddles[h->saddle].kind == 3
+                && h->label.type != SD_SADDLE && h2->label.type != SD_SADDLE)
+            {
+                pc->mid = h->npts - 1;
+                pc->pair = 1;
+            }
             e++;
         }
 
@@ -1653,6 +1726,7 @@ sd_contour_add(sd_contour * C, const sd_route * R, const sd_work * W, int sgn, i
                 br->logtail[0] = br->logtail[1] = -INFINITY;
                 br->end[0] = br->end[1] = sd_end_make(0, 0);
                 br->mid = -1;
+                br->pair = 0;
             }
         }
     }
