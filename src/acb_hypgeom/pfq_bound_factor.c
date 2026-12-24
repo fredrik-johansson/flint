@@ -546,7 +546,7 @@ _bound_factor_ranges(mag_t C, acb_srcptr a, slong p, acb_srcptr b, slong q,
     ulong * pts;
     ulong k0, k1, len;
     slong i, j, npts, alloc, iter;
-    int done;
+    int done, small = 0;
     mag_t D, D2, P, S, t, u, zmag;
     acb_t w;
     fmpz_t m;
@@ -655,8 +655,11 @@ _bound_factor_ranges(mag_t C, acb_srcptr a, slong p, acb_srcptr b, slong q,
 
         /* The range [k0, k1): up to the next breakpoint, in short steps
            while the ratio is close to 1 (the bounds for the ratio on a
-           range are then close to its values), longer ones after. */
-        if (len == 0 || 2 * len > k0 / 8 + 1)
+           range are then close to its values), longer ones after, and
+           doubling without limit while the ratio is small (with a pole
+           far out, 2^40, the steps of at most k0 / 8 would take more
+           than the 1000 iterations to get there). */
+        if (len == 0 || (2 * len > k0 / 8 + 1 && !small))
             len = n_sqrt(k0) / 2 + 1;
         else
             len *= 2;
@@ -722,6 +725,7 @@ _bound_factor_ranges(mag_t C, acb_srcptr a, slong p, acb_srcptr b, slong q,
 
         if (mag_cmp_2exp_si(D, -1) > 0)
             len = 0;
+        small = (mag_cmp_2exp_si(D, -4) <= 0);
 
         k0 = k1;
     }

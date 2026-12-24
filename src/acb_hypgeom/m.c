@@ -15,50 +15,76 @@
 #include "acb_hypgeom.h"
 #include "acb_hypgeom/impl.h"
 
+/* the bits of the largest of |a|, |b|, |z| (at least 0): the exponents
+   of the factors exp(z), z^(a-b), Gamma(a) are of that size (times a
+   logarithm), and lose as many bits relative to the precision */
+static slong
+m_factor_bits(const acb_t a, const acb_t b, const acb_t z)
+{
+    mag_t m, t;
+    slong e;
+
+    mag_init(m);
+    mag_init(t);
+    acb_get_mag(m, a);
+    acb_get_mag(t, b);
+    mag_max(m, m, t);
+    acb_get_mag(t, z);
+    mag_max(m, m, t);
+    e = (mag_is_zero(m) || !mag_is_finite(m) || mag_cmp_2exp_si(m, 0) <= 0) ? 0 : MAG_EXP(m);
+    e = FLINT_MIN(e, 1000000);
+    mag_clear(m);
+    mag_clear(t);
+    return e + FLINT_BIT_COUNT(e) + 4;
+}
+
 void
 acb_hypgeom_m_asymp(acb_t res, const acb_t a, const acb_t b, const acb_t z, int regularized, slong prec)
 {
     acb_t t, u, v, c;
+    /* (beyond a few times the precision, the cost of the factors would
+       be out of proportion) */
+    slong xp = prec + FLINT_MIN(m_factor_bits(a, b, z), 4 * prec + 256);
 
     acb_init(t);
     acb_init(u);
     acb_init(v);
     acb_init(c);
 
-    acb_sub(c, b, a, prec);
+    acb_sub(c, b, a, xp);
     acb_neg(v, z);
 
     acb_hypgeom_u_asymp(t, a, b, z, -1, prec);
     acb_hypgeom_u_asymp(u, c, b, v, -1, prec);
 
     /* gamma(b-a) */
-    acb_rgamma(v, c, prec);
+    acb_rgamma(v, c, xp);
     acb_mul(t, t, v, prec);
 
     /* z^(a-b) */
     acb_neg(c, c);
-    acb_pow(v, z, c, prec);
+    acb_pow(v, z, c, xp);
     acb_mul(u, u, v, prec);
 
     /* gamma(a) */
-    acb_rgamma(v, a, prec);
+    acb_rgamma(v, a, xp);
     acb_mul(u, u, v, prec);
 
     /* exp(z) */
-    acb_exp(v, z, prec);
+    acb_exp(v, z, xp);
     acb_mul(u, u, v, prec);
 
     /* (-z)^(-a) */
     acb_neg(c, a);
     acb_neg(v, z);
-    acb_pow(v, v, c, prec);
+    acb_pow(v, v, c, xp);
     acb_mul(t, t, v, prec);
 
     acb_add(t, t, u, prec);
 
     if (!regularized)
     {
-        acb_gamma(v, b, prec);
+        acb_gamma(v, b, xp);
 
         if (acb_is_finite(v))
             acb_mul(t, t, v, prec);
@@ -125,7 +151,7 @@ _acb_hypgeom_m_1f1(acb_t res, const acb_t a, const acb_t b, const acb_t z,
         {
             acb_t t;
             acb_init(t);
-            acb_rgamma(t, b, gamma_prec);
+            acb_rgamma(t, b, gamma_prec + FLINT_MIN(m_factor_bits(b, b, b), 4 * gamma_prec + 256));
             _acb_hypgeom_m_1f1(res, a, b, z, 0, prec, gamma_prec, kummer, n_max);
             acb_mul(res, res, t, prec);
             acb_clear(t);
@@ -144,7 +170,7 @@ _acb_hypgeom_m_1f1(acb_t res, const acb_t a, const acb_t b, const acb_t z,
         acb_neg(v, z);
 
         _acb_hypgeom_m_1f1(u, u, b, v, regularized, prec, gamma_prec, 0, n_max);
-        acb_exp(v, z, prec);
+        acb_exp(v, z, prec + FLINT_MIN(m_factor_bits(z, z, z), 4 * prec + 256));
         acb_mul(res, u, v, prec);
 
         acb_clear(u);
@@ -870,6 +896,7 @@ acb_hypgeom_m(acb_t res, const acb_t a, const acb_t b, const acb_t z, int regula
     int moderate;
     int tried_taylor = 0, poly_z = 0;
     int series_runs[2];
+    slong series_acc = -WORD_MAX;
 
     if (!acb_is_finite(a) || !acb_is_finite(b) || !acb_is_finite(z))
     {
@@ -981,10 +1008,45 @@ acb_hypgeom_m(acb_t res, const acb_t a, const acb_t b, const acb_t z, int regula
         }
     }
 
+    /* Huge parameters (no estimates), where the terms of the series (or
+       of the series after Kummer's transformation) decrease from the
+       first one by a factor 4 or more: the series, with a tail bound
+       that covers a pole of (b)_k far out. */
+    if (!have_model && !(m_is_nonpositive_int(b) && !regularized))
+    {
+        double za = hypot(Z.re, Z.im), ba = hypot(B.re, B.im);
+        double ra = hypot(A.re, A.im), rba = hypot(B.re - A.re, B.im - A.im);
+        int kum = -1;
+
+        if (4.0 * (ra + 1.0) * za <= ba && 4.0 * za <= ba)
+            kum = 0;
+        else if (4.0 * (rba + 1.0) * za <= ba && 4.0 * za <= ba)
+            kum = 1;
+
+        if (kum >= 0)
+        {
+            _acb_hypgeom_m_1f1(t, a, b, z, regularized, prec + 20, prec + 20, kum, 0);
+            series_acc = acb_rel_accuracy_bits(t);
+            if (series_acc >= accept)
+            {
+                acb_set_round(res, t, prec);
+                acb_clear(best);
+                acb_clear(t);
+                return;
+            }
+        }
+    }
+
     if (!have_model || moderate)
     {
         _acb_hypgeom_m_nointegration(best, a, b, z, regularized, prec);
         bestacc = acb_rel_accuracy_bits(best);
+
+        if (series_acc > bestacc)
+        {
+            acb_swap(best, t);
+            bestacc = series_acc;
+        }
 
         /* (for inexact input that is as accurate as the precision, a
            few bits less are accepted up to 1000 bits: the function at
@@ -1097,7 +1159,8 @@ acb_hypgeom_m(acb_t res, const acb_t a, const acb_t b, const acb_t z, int regula
        Re(b - a) >= 1 (int_ok = 1); two integrals for U where only one
        of the two holds, for z in the right half-plane (Re(b - a) >= 1)
        or for exp(z) 1F1(b - a, b, -z) and z in the left half-plane
-       (Re(a) >= 1), if the function oscillates (int_ok = 2). */
+       (Re(a) >= 1), if the function oscillates (int_ok = 2); otherwise the
+       loop integral if one of Re(a), Re(b - a) is >= 1 (int_ok = 3). */
     {
         m_cd A0, B0, BA0, Zn;
         int ok_a, ok_ba;
@@ -1128,6 +1191,13 @@ acb_hypgeom_m(acb_t res, const acb_t a, const acb_t b, const acb_t z, int regula
             if (_acb_hypgeom_est_2u_oscillatory(BA0, B0, Zn))
                 int_ok = 2;
         }
+
+        /* the loop integral for Re(a) >= 1, also for exp(z) 1F1(b - a, b, -z)
+           for Re(b - a) >= 1 (int_ok = 3), for large parameters (small
+           ones are left to the series and the expansion) */
+        if (int_ok == 0 && (ok_a || ok_ba)
+            && hypot(A0.re, A0.im) + hypot(B0.re, B0.im) >= 64.0)
+            int_ok = 3;
     }
 
     /* Inexact input: the error bounds of the series on balls are
@@ -1165,6 +1235,7 @@ inexact_input:
 
         cint = (int_ok == 0) ? 1e300
             : (int_ok == 1) ? m_euler_cost(a, b, z, wp, real)
+            : (int_ok == 3) ? 3.0 * m_integration_cost(wp, 0)
             : (real ? 1.0 : 2.0) * m_integration_cost(wp, 0);
 
         /* (the reference for the cost of an integral below) */
@@ -1346,6 +1417,7 @@ methods:
         cost[M_ASYMP] = (tried_asymp >= 2 || c_asymp > budget - spent) ? 1e300 : c_asymp;
         cost[M_INTEGRATION] = (tried_int || !int_ok) ? 1e300
                     : (int_ok == 1) ? m_euler_cost(a, b, z, FLINT_MIN(prec, goal + 30), real)
+                    : (int_ok == 3) ? 3.0 * m_integration_cost(FLINT_MIN(prec, goal + 30), 0)
                     : (real ? 1.0 : 2.0) * m_integration_cost(FLINT_MIN(prec, goal + 30), 0);
 
         /* (for inexact input that is as accurate as the precision:
