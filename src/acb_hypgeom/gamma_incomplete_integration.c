@@ -125,6 +125,7 @@ gamma_ctx_init(gamma_ctx * G, const acb_t s, const acb_t z, int side, int upper,
 
     if (_sd_problem_init(&G->P, G->alpha, 0, G->nu, G->start, drop, tailtol, maxdrop))
     {
+        G->P.xzstart = z;
         _sd_work_init(&G->W, &G->P);
 
         G->upper = upper;

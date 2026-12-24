@@ -1995,6 +1995,7 @@ _sd_problem_init_frames(sd_problem * P, const acb_t alpha, int sym, const acb_t 
     P->xal = alpha;
     P->xnu = nu;
     P->xstart = start;
+    P->xzstart = NULL;
     P->sym = sym;
     P->big = big;
 

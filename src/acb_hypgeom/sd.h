@@ -106,6 +106,7 @@ sd_frame;
 typedef struct
 {
     acb_srcptr xal, xnu, xstart;  /* the input balls */
+    acb_srcptr xzstart;      /* e^start exactly if known (else NULL) */
     int sym;
     int big;                 /* large parameters: frames with rel = 1 */
     slong fprec;             /* the precision for computing the frames */

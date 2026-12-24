@@ -103,6 +103,7 @@
 #include "dfloat.h"
 #include "fmpq.h"
 #include "fmpzi.h"
+#include "fmpz_mat.h"
 #include "acb_hypgeom.h"
 #include "acb_hypgeom/sd.h"
 
@@ -3710,13 +3711,369 @@ cleanup:
     return ok;
 }
 
+/* Binary splitting of the sum from a starting point, for real rational
+   A = nu (the incomplete gamma function), s_0 and kappa.  With
+   m_k = a_k m_0 + b_k E0, where a_(2j) = prod_(i<=j) -(2i-1)/(4A),
+   a_(2j+1) = 0, and b_k = h_k b_(k-2) + g_k (h_k = -(k-1)/(4A),
+   g_k = -s_0^(k-1)/(4A), b_0 = 0), the sum is m_0 S_X + E0 S_W with
+   S_X = sum rho_(2j) a_(2j) and S_W = sum rho_k b_k.  For each parity of
+   k separately (steps of two), with H_k the product of the h over that
+   parity (= a_k for even k) and b_k = H_k G_k, G_k = sum_(i<=k) g_i/H_i:
+   the state Z' = s_0^k (rho_k, ..., rho_(k-5)), X = H_k (rho_k, ...),
+   W = b_k (rho_k, ...) steps linearly by L = T(k+1) T(k):
+   Z' -> s_0^2 L Z', X -> h_(k+2) L X, W -> h_(k+2) L W - s_0/(4A) L Z',
+   and S_X += X_0, S_W += W_0.  The nodes of the binary splitting are
+   the integer blocks of these maps over a common denominator. */
+
+#define SDSB_D 6
+
+typedef struct
+{
+    fmpz_mat_t A, B, C;      /* Z' -> A Z', X -> B X, W -> B W + C Z' */
+    fmpz_mat_t rX, rW, rC;   /* rows: S_X -> q S_X + rX X, S_W -> q S_W + rW W + rC Z' */
+    fmpz_t q;
+}
+sdsb_node;
+
+typedef struct
+{
+    fmpz_t a, d;             /* A = nu = a/d, d > 0 */
+    fmpz_t P0, Q0;           /* s_0 = P0/Q0, Q0 > 0 */
+    int pass;                /* parity of k */
+}
+sdsb_ctx;
+
+static void
+sdsb_node_init(sdsb_node * N)
+{
+    fmpz_mat_init(N->A, SDSB_D, SDSB_D);
+    fmpz_mat_init(N->B, SDSB_D, SDSB_D);
+    fmpz_mat_init(N->C, SDSB_D, SDSB_D);
+    fmpz_mat_init(N->rX, 1, SDSB_D);
+    fmpz_mat_init(N->rW, 1, SDSB_D);
+    fmpz_mat_init(N->rC, 1, SDSB_D);
+    fmpz_init(N->q);
+}
+
+static void
+sdsb_node_clear(sdsb_node * N)
+{
+    fmpz_mat_clear(N->A);
+    fmpz_mat_clear(N->B);
+    fmpz_mat_clear(N->C);
+    fmpz_mat_clear(N->rX);
+    fmpz_mat_clear(N->rW);
+    fmpz_mat_clear(N->rC);
+    fmpz_clear(N->q);
+}
+
+static void
+sdsb_mul(fmpz_mat_t C, const fmpz_mat_t A, const fmpz_mat_t B)
+{
+    if (FLINT_MIN(FLINT_ABS(fmpz_mat_max_bits(A)), FLINT_ABS(fmpz_mat_max_bits(B))) < 12000
+        || !fmpz_mat_mul_fft_small(C, A, B))
+        fmpz_mat_mul(C, A, B);
+}
+
+/* the leaf j: k = 2j + pass */
+static void
+sdsb_leaf(sdsb_node * N, slong j, const sdsb_ctx * ctx)
+{
+    fmpz_mat_t L, Tk, U;
+    fmpz_t den, t;
+    slong i, k, d = SDSB_D, k0 = 2 * j + ctx->pass;
+
+    fmpz_mat_init(L, d, d);
+    fmpz_mat_init(Tk, d, d);
+    fmpz_mat_init(U, d, d);
+    fmpz_init(den);
+    fmpz_init(t);
+
+    fmpz_mat_one(L);
+    fmpz_one(den);
+    for (k = k0; k < k0 + 2; k++)
+    {
+        /* (k+1) rho_(k+1) = 2k rho_(k-1) + 4 nu rho_(k-2) + (1 - k + 8A) rho_(k-3)
+           - 4A rho_(k-5), times d */
+        fmpz_mat_zero(Tk);
+        fmpz_mul_si(fmpz_mat_entry(Tk, 0, 1), ctx->d, 2 * k);
+        fmpz_mul_si(fmpz_mat_entry(Tk, 0, 2), ctx->a, 4);
+        fmpz_mul_si(fmpz_mat_entry(Tk, 0, 3), ctx->d, 1 - k);
+        fmpz_addmul_ui(fmpz_mat_entry(Tk, 0, 3), ctx->a, 8);
+        fmpz_mul_si(fmpz_mat_entry(Tk, 0, 5), ctx->a, -4);
+        for (i = 1; i < d; i++)
+            fmpz_mul_ui(fmpz_mat_entry(Tk, i, i - 1), ctx->d, k + 1);
+        fmpz_mat_mul(U, Tk, L);
+        fmpz_mat_swap(U, L);
+        fmpz_mul(den, den, ctx->d);
+        fmpz_mul_ui(den, den, k + 1);
+    }
+
+    /* q = 4a Q0^2 den (made positive below):
+       A = 4a P0^2 L, B = -(k0+1) d Q0^2 L, C = -P0 d Q0 L */
+    fmpz_mul(t, ctx->P0, ctx->P0);
+    fmpz_mul(t, t, ctx->a);
+    fmpz_mul_2exp(t, t, 2);
+    fmpz_mat_scalar_mul_fmpz(N->A, L, t);
+    fmpz_mul(t, ctx->Q0, ctx->Q0);
+    fmpz_mul(t, t, ctx->d);
+    fmpz_mul_si(t, t, -(k0 + 1));
+    fmpz_mat_scalar_mul_fmpz(N->B, L, t);
+    fmpz_mul(t, ctx->P0, ctx->Q0);
+    fmpz_mul(t, t, ctx->d);
+    fmpz_neg(t, t);
+    fmpz_mat_scalar_mul_fmpz(N->C, L, t);
+
+    fmpz_mul(den, den, ctx->Q0);
+    fmpz_mul(den, den, ctx->Q0);
+    fmpz_mul(den, den, ctx->a);
+    fmpz_mul_2exp(den, den, 2);
+    if (fmpz_sgn(den) < 0)
+    {
+        fmpz_neg(den, den);
+        fmpz_mat_neg(N->A, N->A);
+        fmpz_mat_neg(N->B, N->B);
+        fmpz_mat_neg(N->C, N->C);
+    }
+
+    fmpz_mat_zero(N->rX);
+    fmpz_mat_zero(N->rW);
+    fmpz_mat_zero(N->rC);
+    fmpz_set(fmpz_mat_entry(N->rX, 0, 0), den);
+    fmpz_set(fmpz_mat_entry(N->rW, 0, 0), den);
+    fmpz_swap(N->q, den);
+
+    fmpz_mat_clear(L);
+    fmpz_mat_clear(Tk);
+    fmpz_mat_clear(U);
+    fmpz_clear(den);
+    fmpz_clear(t);
+}
+
+/* N1 = N2 after N1 */
+static void
+sdsb_combine(sdsb_node * N1, const sdsb_node * N2)
+{
+    fmpz_mat_t P, Q, R;
+    slong d = SDSB_D;
+
+    fmpz_mat_init(P, d, d);
+    fmpz_mat_init(Q, d, d);
+    fmpz_mat_init(R, 1, d);
+
+    /* rC = q2 rC1 + rW2 C1 + rC2 A1; rX = q2 rX1 + rX2 B1; rW = q2 rW1 + rW2 B1 */
+    fmpz_mat_scalar_mul_fmpz(N1->rC, N1->rC, N2->q);
+    fmpz_mat_mul(R, N2->rW, N1->C);
+    fmpz_mat_add(N1->rC, N1->rC, R);
+    fmpz_mat_mul(R, N2->rC, N1->A);
+    fmpz_mat_add(N1->rC, N1->rC, R);
+    fmpz_mat_scalar_mul_fmpz(N1->rX, N1->rX, N2->q);
+    fmpz_mat_mul(R, N2->rX, N1->B);
+    fmpz_mat_add(N1->rX, N1->rX, R);
+    fmpz_mat_scalar_mul_fmpz(N1->rW, N1->rW, N2->q);
+    fmpz_mat_mul(R, N2->rW, N1->B);
+    fmpz_mat_add(N1->rW, N1->rW, R);
+
+    /* C = B2 C1 + C2 A1; A = A2 A1; B = B2 B1 */
+    sdsb_mul(P, N2->B, N1->C);
+    sdsb_mul(Q, N2->C, N1->A);
+    fmpz_mat_add(N1->C, P, Q);
+    sdsb_mul(P, N2->A, N1->A);
+    fmpz_mat_swap(N1->A, P);
+    sdsb_mul(P, N2->B, N1->B);
+    fmpz_mat_swap(N1->B, P);
+    fmpz_mul(N1->q, N1->q, N2->q);
+
+    fmpz_mat_clear(P);
+    fmpz_mat_clear(Q);
+    fmpz_mat_clear(R);
+}
+
+static void
+sdsb_bsplit(sdsb_node * R, const sdsb_ctx * ctx, slong a, slong b)
+{
+    if (b - a == 1)
+    {
+        sdsb_leaf(R, a, ctx);
+    }
+    else
+    {
+        sdsb_node N2;
+        slong m = a + (b - a) / 2;
+        sdsb_node_init(&N2);
+        sdsb_bsplit(R, ctx, a, m);
+        sdsb_bsplit(&N2, ctx, m, b);
+        sdsb_combine(R, &N2);
+        sdsb_node_clear(&N2);
+    }
+}
+
+/* y = sum_i M[i] x[i] (+ y if add) */
+static void
+sdsb_dot(arb_t y, int add, const fmpz_mat_t M, slong row, arb_srcptr x, slong prec)
+{
+    arb_dot_fmpz(y, add ? y : NULL, 0, x, 1, fmpz_mat_entry(M, row, 0), 1, SDSB_D, prec);
+}
+
+/* the sums S_X, S_W over the leaves [0, n) from the given state */
+static void
+sdsb_sum(arb_t SX, arb_t SW, arb_ptr Z, arb_ptr X, arb_ptr W, const sdsb_ctx * ctx, slong n, slong prec)
+{
+    arb_ptr Z2, X2, W2;
+    arb_t Q, t;
+    sdsb_node C;
+    slong l, len, i, lb;
+
+    Z2 = _arb_vec_init(SDSB_D);
+    X2 = _arb_vec_init(SDSB_D);
+    W2 = _arb_vec_init(SDSB_D);
+    arb_init(Q); arb_init(t);
+    sdsb_node_init(&C);
+
+    arb_zero(SX);
+    arb_zero(SW);
+    arb_one(Q);
+
+    sdsb_leaf(&C, n / 2, ctx);
+    lb = FLINT_MAX(FLINT_ABS(fmpz_mat_max_bits(C.A)), FLINT_ABS(fmpz_mat_max_bits(C.B)));
+    lb = FLINT_MAX(lb, (slong) fmpz_bits(C.q));
+    lb = FLINT_MAX(lb, 1);
+
+    for (l = 0; l < n; l += len)
+    {
+        len = FLINT_MAX((prec / 2 + 64) / lb, 16);
+        len = FLINT_MIN(len, n - l);
+        sdsb_bsplit(&C, ctx, l, l + len);
+
+        arb_mul_fmpz(SX, SX, C.q, prec);
+        sdsb_dot(SX, 1, C.rX, 0, X, prec);
+        arb_mul_fmpz(SW, SW, C.q, prec);
+        sdsb_dot(SW, 1, C.rW, 0, W, prec);
+        sdsb_dot(SW, 1, C.rC, 0, Z, prec);
+        for (i = 0; i < SDSB_D; i++)
+        {
+            sdsb_dot(Z2 + i, 0, C.A, i, Z, prec);
+            sdsb_dot(X2 + i, 0, C.B, i, X, prec);
+            sdsb_dot(W2 + i, 0, C.B, i, W, prec);
+            sdsb_dot(W2 + i, 1, C.C, i, Z, prec);
+        }
+        _arb_vec_swap(Z, Z2, SDSB_D);
+        _arb_vec_swap(X, X2, SDSB_D);
+        _arb_vec_swap(W, W2, SDSB_D);
+        arb_mul_fmpz(Q, Q, C.q, prec);
+    }
+
+    arb_div(SX, SX, Q, prec);
+    arb_div(SW, SW, Q, prec);
+
+    _arb_vec_clear(Z2, SDSB_D);
+    _arb_vec_clear(X2, SDSB_D);
+    _arb_vec_clear(W2, SDSB_D);
+    arb_clear(Q); arb_clear(t);
+    sdsb_node_clear(&C);
+}
+
+/* S = sum_(k<K) rho_k m_k by binary splitting, for real rational
+   A = nu and s_0; m0 and E0 as in sds_sum_start.  Returns 0 if this
+   does not apply. */
+static int
+sds_sum_start_bs(acb_t S, const acb_t A, const acb_t nu, const fmpq_t s0q,
+    const acb_t m0, const acb_t E0, slong K, slong prec)
+{
+    sdsb_ctx ctx;
+    fmpq_t q;
+    arb_ptr Z, X, W;
+    arb_t SX, SW, SW1, t;
+    int ok;
+
+    if (!acb_is_exact(A) || !acb_equal(A, nu) || !arb_is_zero(acb_imagref(A))
+        || arb_is_zero(acb_realref(A)) || K < 4)
+        return 0;
+
+    fmpz_init(ctx.a); fmpz_init(ctx.d); fmpz_init(ctx.P0); fmpz_init(ctx.Q0);
+    fmpq_init(q);
+    Z = _arb_vec_init(SDSB_D);
+    X = _arb_vec_init(SDSB_D);
+    W = _arb_vec_init(SDSB_D);
+    arb_init(SX); arb_init(SW); arb_init(SW1); arb_init(t);
+
+    arf_get_fmpq(q, arb_midref(acb_realref(A)));
+    fmpz_set(ctx.a, fmpq_numref(q));
+    fmpz_set(ctx.d, fmpq_denref(q));
+    fmpz_set(ctx.P0, fmpq_numref(s0q));
+    fmpz_set(ctx.Q0, fmpq_denref(s0q));
+
+    /* even k: Z' = X = e_0, W = 0 */
+    ctx.pass = 0;
+    _arb_vec_zero(Z, SDSB_D);
+    _arb_vec_zero(X, SDSB_D);
+    _arb_vec_zero(W, SDSB_D);
+    arb_one(Z);
+    arb_one(X);
+    sdsb_sum(SX, SW, Z, X, W, &ctx, (K + 1) / 2, prec);
+
+    /* odd k: Z' = s_0 e_1 (rho_1 = 0, rho_0 = 1), W = b_1 e_1 = -e_1/(4A) */
+    ctx.pass = 1;
+    _arb_vec_zero(Z, SDSB_D);
+    _arb_vec_zero(X, SDSB_D);
+    _arb_vec_zero(W, SDSB_D);
+    arb_set_fmpq(Z + 1, s0q, prec);
+    arb_mul_2exp_si(t, acb_realref(A), 2);
+    arb_inv(W + 1, t, prec);
+    arb_neg(W + 1, W + 1);
+    sdsb_sum(t, SW1, Z, X, W, &ctx, K / 2, prec);
+    arb_add(SW, SW, SW1, prec);
+
+    acb_mul_arb(S, m0, SX, prec);
+    acb_addmul_arb(S, E0, SW, prec);
+    ok = acb_is_finite(S);
+
+    fmpz_clear(ctx.a); fmpz_clear(ctx.d); fmpz_clear(ctx.P0); fmpz_clear(ctx.Q0);
+    fmpq_clear(q);
+    _arb_vec_clear(Z, SDSB_D);
+    _arb_vec_clear(X, SDSB_D);
+    _arb_vec_clear(W, SDSB_D);
+    arb_clear(SX); arb_clear(SW); arb_clear(SW1); arb_clear(t);
+    return ok;
+}
+
 /* sum_(k<K) rho_k m_k (ball arithmetic) */
 static void
-sds_sum_start(acb_t S, const acb_t A, const acb_t nu, const acb_t s0, const acb_t kappa, slong K, slong prec)
+sds_sum_start(acb_t S, const acb_t A, const acb_t nu, const acb_t s0, const fmpq * s0q,
+    const acb_t kappa, slong K, slong prec)
 {
     acb_ptr r, m, cf;
     acb_t E0, a4, p, t, u;
     slong k;
+
+    /* (by binary splitting, at high precision for rational data; with
+       four products of matrices per merge for s_0 != 0, one for s_0 = 0:
+       Gamma(s, z) at s = 3 2^62 + 1/4, z = s - 4 s^(1/2), took 0.6 s
+       step by step and 1.1 s by binary splitting at 33220 bits, 5.1 and
+       4.0 s at 100000 bits, 61 and 26 s at 332193 bits) */
+    if (s0q != NULL && K >= 1000 && prec >= (fmpq_is_zero(s0q) ? 20000 : 150000))
+    {
+        acb_t m0, e0, v, w;
+        int ok;
+
+        acb_init(m0); acb_init(e0); acb_init(v); acb_init(w);
+        /* m_0 = sqrt(pi) / (2 kappa) erfc(kappa s_0), E0 = e^(2 A s_0^2) */
+        acb_mul(v, kappa, s0, prec);
+        acb_hypgeom_erfc(m0, v, prec);
+        acb_const_pi(w, prec);
+        acb_sqrt(w, w, prec);
+        acb_div(w, w, kappa, prec);
+        acb_mul_2exp_si(w, w, -1);
+        acb_mul(m0, m0, w, prec);
+        acb_mul(e0, s0, s0, prec);
+        acb_mul(e0, e0, A, prec);
+        acb_mul_2exp_si(e0, e0, 1);
+        acb_exp(e0, e0, prec);
+        ok = sds_sum_start_bs(S, A, nu, s0q, m0, e0, K, prec);
+        acb_clear(m0); acb_clear(e0); acb_clear(v); acb_clear(w);
+        if (ok)
+            return;
+    }
 
     r = _acb_vec_init(K + 5);         /* r[j + 5] = rho_j */
     m = _acb_vec_init(K);
@@ -3827,7 +4184,57 @@ sds_piece_start(acb_t res, const sds_plan * pl, const sd_problem * P, const sd_p
     acb_conj(kappa, d);
     acb_mul_arb(kappa, kappa, u, wp + pl->loss);
 
-    sds_sum_start(S, A, nu, s0, kappa, pl->K, wp + pl->loss);
+    /* (the exact s_0 = (alpha z_0 - nu) / (alpha z_0 + nu) for rational
+       real data, for the binary splitting) */
+    {
+        fmpq_t q, q2, za, zq;
+        int have = 0;
+
+        fmpq_init(q); fmpq_init(q2); fmpq_init(za); fmpq_init(zq);
+        if (P->xzstart != NULL && acb_is_exact(P->xzstart) && acb_is_real(P->xzstart)
+            && acb_is_exact(alpha) && acb_is_real(alpha) && acb_is_exact(nu) && acb_is_real(nu))
+        {
+            arf_get_fmpq(zq, arb_midref(acb_realref(P->xzstart)));
+            arf_get_fmpq(za, arb_midref(acb_realref(alpha)));
+            fmpq_mul(za, za, zq);                   /* alpha z_0 */
+            arf_get_fmpq(zq, arb_midref(acb_realref(nu)));
+            fmpq_sub(q, za, zq);
+            fmpq_add(q2, za, zq);
+            if (!fmpq_is_zero(q2))
+            {
+                fmpq_div(q, q, q2);
+                /* (the same point, to the precision of the ball) */
+                arb_set_fmpq(acb_realref(t), q, wp + pl->loss + 30);
+                arb_zero(acb_imagref(t));
+                mag_t m1, m2;
+                int close;
+                mag_init(m1); mag_init(m2);
+                acb_sub(t, t, s0, 64);
+                acb_get_mag(m1, t);
+                arb_set_fmpq(acb_realref(t), q, wp + pl->loss + 30);
+                arb_zero(acb_imagref(t));
+                acb_get_mag_lower(m2, s0);
+                {
+                    mag_t m3;
+                    mag_init(m3);
+                    mag_one(m3);
+                    mag_mul_2exp_si(m3, m3, -(wp / 2));
+                    mag_max(m2, m2, m3);
+                    mag_clear(m3);
+                }
+                mag_mul_2exp_si(m2, m2, -40);
+                close = mag_cmp(m1, m2) < 0;
+                mag_clear(m1); mag_clear(m2);
+                if (close)
+                {
+                    acb_set(s0, t);
+                    have = 1;
+                }
+            }
+        }
+        sds_sum_start(S, A, nu, s0, have ? q : NULL, kappa, pl->K, wp + pl->loss);
+        fmpq_clear(q); fmpq_clear(q2); fmpq_clear(za); fmpq_clear(zq);
+    }
     if (!acb_is_finite(S))
         goto cleanup;
 
