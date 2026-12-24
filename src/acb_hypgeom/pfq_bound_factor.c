@@ -539,6 +539,105 @@ _ulong_cmp(const void * a, const void * b)
 
 #define MAX_POINT (UWORD(1) << (FLINT_BITS - 1))
 
+/* ratio bound on [k0, k1): the smaller of
+   |z| prod (1 + |a_i - b_i| / inf |b_i + k|) and
+   |z| prod sup |a_i + k| / inf |b_i + k|,
+   where the supremum of the convex function |a_i + k| is
+   attained at an end point */
+static void
+_bound_factor_range_ratio(mag_t D, acb_srcptr a, slong p, acb_srcptr b, slong q,
+    const mag_t zmag, ulong k0, ulong k1)
+{
+    mag_t D2, t, u, S;
+    acb_t w;
+    slong i;
+
+    mag_init(D2); mag_init(t); mag_init(u); mag_init(S);
+    acb_init(w);
+
+    _bound_factor_ranges_D(D, a, p, b, q, zmag, k0, k1);
+
+    mag_set(D2, zmag);
+    for (i = 0; i < q; i++)
+    {
+        _lower_bound_range(u, b + i, k0, k1);
+
+        if (i < p)
+        {
+            acb_add_ui(w, a + i, k0, MAG_BITS);
+            acb_get_mag(t, w);
+            acb_add_ui(w, a + i, k1 - 1, MAG_BITS);
+            acb_get_mag(S, w);
+            mag_max(t, t, S);
+            mag_mul(D2, D2, t);
+        }
+
+        mag_div(D2, D2, u);
+    }
+    mag_min(D, D, D2);
+
+    mag_clear(D2); mag_clear(t); mag_clear(u); mag_clear(S);
+    acb_clear(w);
+}
+
+/* upper bound for |z|^(k1 - k0) prod_i |(a_i)_k1 / (a_i)_k0| /
+   prod_i |(b_i)_k1 / (b_i)_k0|, from the logarithms of |z| and of the
+   gamma functions (|z| in ball arithmetic: a bound for it would be
+   raised to the power k1 - k0); infinite if a b_i + k is close to a
+   pole */
+static void
+_bound_factor_range_product(mag_t E, acb_srcptr a, slong p, acb_srcptr b, slong q,
+    const acb_t z, ulong k0, ulong k1)
+{
+    arb_t L, x;
+    acb_t w, v;
+    slong i, prec = 64 + FLINT_BIT_COUNT(k1);
+    int ok = 1;
+
+    arb_init(L); arb_init(x);
+    acb_init(w); acb_init(v);
+
+    if (acb_is_zero(z))
+    {
+        mag_zero(E);
+        goto cleanup;
+    }
+    acb_abs(x, z, prec);
+    arb_log(L, x, prec);
+    arb_mul_ui(L, L, k1 - k0, prec);
+
+    for (i = 0; i < p + q && ok; i++)
+    {
+        const acb_struct * c = (i < p) ? a + i : b + (i - p);
+
+        acb_add_ui(w, c, k1, prec);
+        acb_lgamma(v, w, prec);
+        if (i < p)
+            arb_add(L, L, acb_realref(v), prec);
+        else
+            arb_sub(L, L, acb_realref(v), prec);
+        acb_add_ui(w, c, k0, prec);
+        acb_lgamma(v, w, prec);
+        if (i < p)
+            arb_sub(L, L, acb_realref(v), prec);
+        else
+            arb_add(L, L, acb_realref(v), prec);
+        ok = arb_is_finite(L);
+    }
+
+    if (ok)
+    {
+        arb_exp(x, L, prec);
+        arb_get_mag(E, x);
+    }
+    else
+        mag_inf(E);
+
+cleanup:
+    arb_clear(L); arb_clear(x);
+    acb_clear(w); acb_clear(v);
+}
+
 static void
 _bound_factor_ranges(mag_t C, acb_srcptr a, slong p, acb_srcptr b, slong q,
     const acb_t z, ulong n)
@@ -668,31 +767,38 @@ _bound_factor_ranges(mag_t C, acb_srcptr a, slong p, acb_srcptr b, slong q,
         if (j < npts && pts[j] < k1)
             k1 = pts[j];
 
-        /* ratio bound on [k0, k1): the smaller of
-           |z| prod (1 + |a_i - b_i| / inf |b_i + k|) and
-           |z| prod sup |a_i + k| / inf |b_i + k|,
-           where the supremum of the convex function |a_i + k| is
-           attained at an end point */
-        _bound_factor_ranges_D(D, a, p, b, q, zmag, k0, k1);
+        _bound_factor_range_ratio(D, a, p, b, q, zmag, k0, k1);
 
-        mag_set(D2, zmag);
-        for (i = 0; i < q; i++)
+        /* Where the terms are negligible (P < 2^-128), longer ranges as
+           long as the bound for the sum and for the terms after them
+           stay below 2^-64 (with many terms of a ratio close to 1 before
+           a pole far out, the short steps would not get there). */
+        if (mag_cmp_2exp_si(P, -128) < 0)
         {
-            _lower_bound_range(u, b + i, k0, k1);
-
-            if (i < p)
+            while (j >= npts || k1 < pts[j])
             {
-                acb_add_ui(w, a + i, k0, MAG_BITS);
-                acb_get_mag(t, w);
-                acb_add_ui(w, a + i, k1 - 1, MAG_BITS);
-                acb_get_mag(S, w);
-                mag_max(t, t, S);
-                mag_mul(D2, D2, t);
-            }
+                ulong k2 = k0 + 2 * (k1 - k0);
 
-            mag_div(D2, D2, u);
+                if (k2 <= k1 || k2 >= MAX_POINT / 2)
+                    break;
+                if (j < npts && pts[j] < k2)
+                    k2 = pts[j];
+
+                _bound_factor_range_ratio(D2, a, p, b, q, zmag, k0, k2);
+
+                /* P max(1, D2)^(k2 - k0) (k2 - k0) */
+                mag_one(t);
+                mag_max(t, t, D2);
+                mag_pow_ui(t, t, k2 - k0);
+                mag_mul(t, t, P);
+                mag_mul_ui(t, t, k2 - k0);
+                if (!mag_is_finite(t) || mag_cmp_2exp_si(t, -64) > 0)
+                    break;
+
+                k1 = k2;
+                mag_set(D, D2);
+            }
         }
-        mag_min(D, D, D2);
 
         /* bound for the sum of D^t over the range */
         mag_one(t);
@@ -720,7 +826,13 @@ _bound_factor_ranges(mag_t C, acb_srcptr a, slong p, acb_srcptr b, slong q,
         if (mag_cmp_2exp_si(C, 64) > 0)
             break;
 
+        /* P *= the product of the ratios over the range: at most
+           D^(k1 - k0), and exactly |z|^(k1 - k0) prod |Gamma(a_i + k1) /
+           Gamma(a_i + k0)| / prod |Gamma(b_i + k1) / Gamma(b_i + k0)| (a
+           bound by D accumulates over many ranges) */
         mag_pow_ui(t, D, k1 - k0);
+        _bound_factor_range_product(u, a, p, b, q, z, k0, k1);
+        mag_min(t, t, u);
         mag_mul(P, P, t);
 
         if (mag_cmp_2exp_si(D, -1) > 0)
