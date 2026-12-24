@@ -1831,8 +1831,27 @@ asymp_model_sum(bessel_model * B, int kind)
 
     if (!(num < 1e15 && zn < 1e15) || (kind == KIND_K && zn < num))
     {
+        /* (for large |z| far beyond |nu|, the terms grow up to the index
+           about t/2, t = |nu|^2 / |z|, to about e^(t/2), and the error
+           bound has the factor e^(C1 t), both large for |nu| = 2^256,
+           |z| = 2^500: from logarithms, as |nu|^2 can overflow) */
+        double lt = 2.0 * log(num) - log(zn);
+
         B->aloss = 0.0;
-        B->areach = (zn > 1e15 * num) ? 2.885 * zn : 0.0;
+        B->areach = 0.0;
+        if (zn > 1e15 * num && lt < 34.0)
+        {
+            double t = exp(lt);
+
+            if (kind == KIND_K)
+                lsum = fmin(B->zr - B->xi, 0.5 * t);
+            else
+                lsum = -fabs(fabs(B->xi) - fabs((kind == KIND_I) ? B->zr : B->zi));
+            B->apen = 1.45 * C1 * t;
+            B->apeak = 1.45 * 0.5 * t;
+            B->aloss = 1.45 * fmax(0.5 * t - lsum, 0.0);
+            B->areach = fmax(1.45 * (lsum + 2.0 * zn) - B->apen, 0.0);
+        }
         return;
     }
 
@@ -1927,6 +1946,30 @@ asymp_terms(const bessel_model * B, slong wp)
     double num = B->num, zn = B->zn, bits = (double) wp + B->aloss + B->apen + B->apeak;
     double s, lo, hi, target;
     int i;
+
+    if (num > 2.0 && !(num < 1e15 && zn < 1e15) && 2.0 * log(num) - log(zn) > 0.0)
+    {
+        /* (large |z| and |nu| with t = |nu|^2 / |z| > 1: the terms are
+           about (t/2)^k / k! for k much smaller than |nu|; from the peak
+           at t/2 down by bits, by bisection) */
+        double lt2 = 2.0 * log(num) - log(zn) - 0.6931471805599453, pk;
+
+        if (!(lt2 < 34.0))
+            return 1e15;
+        lo = fmax(exp(lt2), 1.0);
+        pk = lo * lt2 - d_lgamma(lo + 1.0);
+        target = fmax(pk, 0.0) - 0.6931471805599453 * bits;
+        hi = 4.0 * lo + 2.0 * bits + 10.0;
+        for (i = 0; i < 40; i++)
+        {
+            double mid = 0.5 * (lo + hi);
+            if (mid * lt2 - d_lgamma(mid + 1.0) > target)
+                lo = mid;
+            else
+                hi = mid;
+        }
+        return hi;
+    }
 
     if (num <= 2.0 || !(num < 1e15 && zn < 1e15))
     {
