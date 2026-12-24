@@ -2622,46 +2622,119 @@ _sd_series_sum(acb_t S, const acb_t A, const acb_t nu, slong K, slong wp)
 
 /* The series for one piece: res = the integral over the piece (in the
    order of its vertices), without the sign. */
-/* A Gaussian rational point near the saddle w_s: zeta = (p + i q) / N,
-   N = 2^b, the rounding of e^(w_s) with |alpha| (1 + 1/|e^w_s|^2) |zeta - e^w_s|
-   <= 1/8 or so, and w~ = log zeta + 2 pi i k on the branch of w_s; then
-   A = phi''(w~) = alpha (zeta - 1/zeta) = alpha (X- + i Y-) / (N s),
-   delta = phi'(w~) = alpha (zeta + 1/zeta) - nu = alpha (X+ + i Y+) / (N s) - nu,
-   s = p^2 + q^2, X-+ = p (s -+ N^2), Y-+ = q (s +- N^2), as Gaussian
-   integers a, n, c over a common denominator D.  Also wt = w~, At = A,
-   dlt = delta (balls) and ct = phi(w~) = A - nu w~.  Returns 0 if
-   |delta| > SDS_RAT_DELTA. */
+/* The best rational approximation p/q (continued fraction convergent)
+   of the dyadic number x with |x - p/q| <= tol: about half the bits of
+   the rounding of x to that tolerance in each of p and q. */
+static void
+sds_best_approx(fmpq_t res, const arf_t x, double tol)
+{
+    fmpz_t P, Q, a, h0, h1, k0, k1, t, e;
+    fmpq_t y;
+    int it;
+
+    fmpz_init(P); fmpz_init(Q); fmpz_init(a); fmpz_init(h0); fmpz_init(h1);
+    fmpz_init(k0); fmpz_init(k1); fmpz_init(t); fmpz_init(e);
+    fmpq_init(y);
+
+    arf_get_fmpq(y, x);
+    fmpz_set(P, fmpq_numref(y));
+    fmpz_set(Q, fmpq_denref(y));
+    /* h_(-1) = 1, h_(-2) = 0, k_(-1) = 0, k_(-2) = 1 */
+    fmpz_one(h1); fmpz_zero(h0);
+    fmpz_zero(k1); fmpz_one(k0);
+    fmpq_set(res, y);
+
+    for (it = 0; it < 100000 && !fmpz_is_zero(Q); it++)
+    {
+        fmpz_fdiv_qr(a, t, P, Q);
+        fmpz_swap(P, Q);
+        fmpz_swap(Q, t);
+        /* h = a h1 + h0, k = a k1 + k0 */
+        fmpz_addmul(h0, a, h1);
+        fmpz_swap(h0, h1);
+        fmpz_addmul(k0, a, k1);
+        fmpz_swap(k0, k1);
+
+        /* |y - h1/k1| <= tol */
+        fmpz_mul(t, fmpq_numref(y), k1);
+        fmpz_submul(t, fmpq_denref(y), h1);
+        fmpz_mul(e, fmpq_denref(y), k1);
+        if (fmpz_is_zero(t) || fmpz_bits(t) + 1 < fmpz_bits(e) + log2(tol) - 1)
+        {
+            fmpz_set(fmpq_numref(res), h1);
+            fmpz_set(fmpq_denref(res), k1);
+            fmpq_canonicalise(res);
+            break;
+        }
+    }
+
+    fmpz_clear(P); fmpz_clear(Q); fmpz_clear(a); fmpz_clear(h0); fmpz_clear(h1);
+    fmpz_clear(k0); fmpz_clear(k1); fmpz_clear(t); fmpz_clear(e);
+    fmpq_clear(y);
+}
+
+/* (x + i y) (u + i v) for rationals */
+static void
+sds_fmpq_cmul(fmpq_t rr, fmpq_t ri, const fmpq_t x, const fmpq_t y, const fmpq_t u, const fmpq_t v)
+{
+    fmpq_t t1, t2, t3;
+    fmpq_init(t1); fmpq_init(t2); fmpq_init(t3);
+    fmpq_mul(t1, x, u);
+    fmpq_mul(t2, y, v);
+    fmpq_mul(t3, x, v);
+    fmpq_sub(t1, t1, t2);
+    fmpq_mul(t2, y, u);
+    fmpq_add(ri, t3, t2);
+    fmpq_swap(rr, t1);
+    fmpq_clear(t1); fmpq_clear(t2); fmpq_clear(t3);
+}
+
+/* A Gaussian rational point near the saddle w_s: zeta close to e^(w_s)
+   with |alpha| (1 + 1/|e^w_s|^2) |zeta - e^w_s| <= 1/8 or so, and
+   w~ = log zeta + 2 pi i k on the branch of w_s; then
+   A = phi''(w~) = alpha (zeta - 1/zeta) and
+   delta = phi'(w~) = alpha (zeta + 1/zeta) - nu, as Gaussian integers
+   a, n, c over a common denominator D.  The point has few bits: zeta =
+   +- r for real e^(w_s), and otherwise zeta = r (1 + i t) / (1 - i t)
+   (r = 1 on the unit circle, as for J and Y of real order and argument
+   beyond the turning point), with r and t the best rational
+   approximations of |e^(w_s)| and tan(arg(e^(w_s)) / 2), so that D has
+   about log2 |alpha| bits on the unit circle or the real line and twice
+   that otherwise (the rounding to a dyadic Gaussian rational would
+   give three times as many, which the binary splitting of the series
+   carries in every step).  Also wt = w~, At = A, dlt = delta (balls)
+   and ct = phi(w~) = A - nu w~.  Returns 0 if |delta| > SDS_RAT_DELTA. */
 static int
 sds_rational_point(acb_t wt, acb_t At, acb_t dlt, acb_t ct, fmpzi_t a, fmpzi_t n,
     fmpzi_t cc, fmpz_t D, const acb_t alpha, const acb_t nu, const acb_t ws, slong wp)
 {
     acb_t z, t;
-    arf_t x;
-    fmpz_t pp, qq, N, N2, s2, Xm, Ym, Xp, Yp, den;
+    arb_t v;
+    fmpq_t zr_q, zi_q, ir_q, ii_q, rq, tq, u2;
     fmpq_t ar, ai, nr, ni, Ar, Ai, dr, di, u;
-    double zr, zi, za, xs;
-    slong b, k;
+    double zr, zi, za, xs, tol, th;
+    slong k, ep = 0, xp;
     int ok = 0;
 
     acb_init(z); acb_init(t);
-    arf_init(x);
-    fmpz_init(pp); fmpz_init(qq); fmpz_init(N); fmpz_init(N2); fmpz_init(s2);
-    fmpz_init(Xm); fmpz_init(Ym); fmpz_init(Xp); fmpz_init(Yp); fmpz_init(den);
+    arb_init(v);
+    fmpq_init(zr_q); fmpq_init(zi_q); fmpq_init(ir_q); fmpq_init(ii_q);
+    fmpq_init(rq); fmpq_init(tq); fmpq_init(u2);
     fmpq_init(ar); fmpq_init(ai); fmpq_init(nr); fmpq_init(ni);
     fmpq_init(Ar); fmpq_init(Ai); fmpq_init(dr); fmpq_init(di); fmpq_init(u);
 
-    /* (to some bits beyond those of the rounding below: |alpha| can be
-       as large as 2^500) */
+    /* (to some bits beyond those of the approximations below: |alpha|
+       can be as large as 2^500) */
     {
         mag_t am;
-        slong ep = 0;
         mag_init(am);
         acb_get_mag(am, alpha);
         if (mag_is_finite(am) && mag_cmp_2exp_si(am, 0) > 0)
             ep = (slong) fmin(mag_get_d_log2_approx(am) + 2.0, 1e5);
         mag_clear(am);
-        acb_exp(z, ws, 128 + 2 * ep);
     }
+    xp = 128 + 3 * ep;
+    acb_exp(z, ws, xp);
     zr = arf_get_d(arb_midref(acb_realref(z)), ARF_RND_NEAR);
     zi = arf_get_d(arb_midref(acb_imagref(z)), ARF_RND_NEAR);
     za = hypot(zr, zi);
@@ -2670,52 +2743,69 @@ sds_rational_point(acb_t wt, acb_t At, acb_t dlt, acb_t ct, fmpzi_t a, fmpzi_t n
     if (!(za > 0.0) || !(xs < 1e100) || !(za < 1e100) || !(za > 1e-100))
         goto cleanup;
 
-    /* N >= 4 sqrt(2) xs */
-    b = (slong) ceil(log2(5.7 * xs + 1.0));
-    fmpz_one(N);
-    fmpz_mul_2exp(N, N, b);
-    arf_mul_2exp_si(x, arb_midref(acb_realref(z)), b);
-    arf_get_fmpz(pp, x, ARF_RND_NEAR);
-    arf_mul_2exp_si(x, arb_midref(acb_imagref(z)), b);
-    arf_get_fmpz(qq, x, ARF_RND_NEAR);
-    if (fmpz_is_zero(pp) && fmpz_is_zero(qq))
-        goto cleanup;
+    /* the relative tolerance for r and the angle */
+    tol = 1.0 / (32.0 * xs * za + 1.0);
 
-    fmpz_mul(N2, N, N);
-    fmpz_fmma(s2, pp, pp, qq, qq);
-    fmpz_sub(Xm, s2, N2);
-    fmpz_add(Ym, s2, N2);
-    fmpz_mul(Xp, pp, Ym);
-    fmpz_mul(Yp, qq, Xm);
-    fmpz_mul(Xm, pp, Xm);
-    fmpz_mul(Ym, qq, Ym);
-    fmpz_mul(den, N, s2);
+    if (fabs(zi) <= 0.25 * tol * za)
+    {
+        /* real: zeta = r, 1/zeta */
+        sds_best_approx(zr_q, arb_midref(acb_realref(z)), tol * za);
+        fmpq_zero(zi_q);
+        if (fmpq_is_zero(zr_q))
+            goto cleanup;
+        fmpq_inv(ir_q, zr_q);
+        fmpq_zero(ii_q);
+    }
+    else
+    {
+        /* r = |e^(w_s)| = e^(Re w_s), or 1 */
+        if (fabs(log(za)) <= 0.25 * tol)
+            fmpq_one(rq);
+        else
+        {
+            arb_exp(v, acb_realref(ws), xp);
+            sds_best_approx(rq, arb_midref(v), 0.5 * tol * za);
+            if (fmpq_is_zero(rq))
+                goto cleanup;
+        }
+
+        /* t = tan(theta / 2), theta = Im w_s (d theta = 2 dt / (1 + t^2)) */
+        arb_mul_2exp_si(v, acb_imagref(ws), -1);
+        arb_tan(v, v, xp);
+        th = arf_get_d(arb_midref(v), ARF_RND_NEAR);
+        if (!arb_is_finite(v) || !(fabs(th) < 1e100))
+            goto cleanup;
+        sds_best_approx(tq, arb_midref(v), 0.25 * tol * (1.0 + th * th));
+
+        /* zeta = r ((1 - t^2) + 2 i t) / (1 + t^2), 1/zeta = conj(...) / r */
+        fmpq_mul(u2, tq, tq);
+        fmpq_one(u);
+        fmpq_add(u, u, u2);          /* 1 + t^2 */
+        fmpq_one(zr_q);
+        fmpq_sub(zr_q, zr_q, u2);
+        fmpq_div(zr_q, zr_q, u);     /* (1 - t^2) / (1 + t^2) */
+        fmpq_mul_2exp(zi_q, tq, 1);
+        fmpq_div(zi_q, zi_q, u);     /* 2t / (1 + t^2) */
+        fmpq_div(ir_q, zr_q, rq);
+        fmpq_div(ii_q, zi_q, rq);
+        fmpq_neg(ii_q, ii_q);
+        fmpq_mul(zr_q, zr_q, rq);
+        fmpq_mul(zi_q, zi_q, rq);
+    }
 
     arf_get_fmpq(ar, arb_midref(acb_realref(alpha)));
     arf_get_fmpq(ai, arb_midref(acb_imagref(alpha)));
     arf_get_fmpq(nr, arb_midref(acb_realref(nu)));
     arf_get_fmpq(ni, arb_midref(acb_imagref(nu)));
 
-    /* A = (ar X- - ai Y-, ar Y- + ai X-) / den */
-    fmpq_mul_fmpz(Ar, ar, Xm);
-    fmpq_mul_fmpz(u, ai, Ym);
-    fmpq_sub(Ar, Ar, u);
-    fmpq_div_fmpz(Ar, Ar, den);
-    fmpq_mul_fmpz(Ai, ar, Ym);
-    fmpq_mul_fmpz(u, ai, Xm);
-    fmpq_add(Ai, Ai, u);
-    fmpq_div_fmpz(Ai, Ai, den);
-
-    /* delta = (ar X+ - ai Y+, ar Y+ + ai X+) / den - nu */
-    fmpq_mul_fmpz(dr, ar, Xp);
-    fmpq_mul_fmpz(u, ai, Yp);
-    fmpq_sub(dr, dr, u);
-    fmpq_div_fmpz(dr, dr, den);
+    /* A = alpha (zeta - 1/zeta), delta = alpha (zeta + 1/zeta) - nu */
+    fmpq_sub(Ar, zr_q, ir_q);
+    fmpq_sub(Ai, zi_q, ii_q);
+    sds_fmpq_cmul(Ar, Ai, ar, ai, Ar, Ai);
+    fmpq_add(dr, zr_q, ir_q);
+    fmpq_add(di, zi_q, ii_q);
+    sds_fmpq_cmul(dr, di, ar, ai, dr, di);
     fmpq_sub(dr, dr, nr);
-    fmpq_mul_fmpz(di, ar, Yp);
-    fmpq_mul_fmpz(u, ai, Xp);
-    fmpq_add(di, di, u);
-    fmpq_div_fmpz(di, di, den);
     fmpq_sub(di, di, ni);
 
     if (!(hypot(fmpq_get_d(dr), fmpq_get_d(di)) <= SDS_RAT_DELTA)
@@ -2743,9 +2833,8 @@ sds_rational_point(acb_t wt, acb_t At, acb_t dlt, acb_t ct, fmpzi_t a, fmpzi_t n
     arb_set_fmpq(acb_imagref(dlt), di, wp);
 
     /* w~ = log zeta + 2 pi i k */
-    arb_set_fmpz(acb_realref(z), pp);
-    arb_set_fmpz(acb_imagref(z), qq);
-    acb_mul_2exp_si(z, z, -b);
+    arb_set_fmpq(acb_realref(z), zr_q, wp + 30);
+    arb_set_fmpq(acb_imagref(z), zi_q, wp + 30);
     acb_log(wt, z, wp);
     k = (slong) floor((arf_get_d(arb_midref(acb_imagref(ws)), ARF_RND_NEAR)
             - arf_get_d(arb_midref(acb_imagref(wt)), ARF_RND_NEAR)) / (2.0 * SD_PI) + 0.5);
@@ -2764,9 +2853,9 @@ sds_rational_point(acb_t wt, acb_t At, acb_t dlt, acb_t ct, fmpzi_t a, fmpzi_t n
 
 cleanup:
     acb_clear(z); acb_clear(t);
-    arf_clear(x);
-    fmpz_clear(pp); fmpz_clear(qq); fmpz_clear(N); fmpz_clear(N2); fmpz_clear(s2);
-    fmpz_clear(Xm); fmpz_clear(Ym); fmpz_clear(Xp); fmpz_clear(Yp); fmpz_clear(den);
+    arb_clear(v);
+    fmpq_clear(zr_q); fmpq_clear(zi_q); fmpq_clear(ir_q); fmpq_clear(ii_q);
+    fmpq_clear(rq); fmpq_clear(tq); fmpq_clear(u2);
     fmpq_clear(ar); fmpq_clear(ai); fmpq_clear(nr); fmpq_clear(ni);
     fmpq_clear(Ar); fmpq_clear(Ai); fmpq_clear(dr); fmpq_clear(di); fmpq_clear(u);
     return ok;

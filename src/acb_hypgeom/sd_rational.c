@@ -157,24 +157,33 @@ sdr_combine(sdr_node * N1, const sdr_node * N2, int real)
         fmpz_mat_init(Q, d + 1, d);
         fmpz_mat_window_init(Ri, N1->Ti, 0, 0, d, d);
 
-        /* (Tr2 + i Ti2)(Rr + i Ri) */
-        sdr_mat_mul(P, N2->Tr, Rr);
-        sdr_mat_mul(Q, N2->Ti, Ri);
-        fmpz_mat_sub(P, P, Q);
-        for (j = 0; j < d; j++)
-            fmpz_addmul(fmpz_mat_entry(P, d, j), N2->q, fmpz_mat_entry(N1->Tr, d, j));
-
-        sdr_mat_mul(Q, N2->Tr, Ri);
-        fmpz_mat_window_clear(Ri);
+        /* (Tr2 + i Ti2)(Rr + i Ri) with three products:
+           P = Tr2 Rr, Q = Ti2 Ri, U = (Tr2 + Ti2)(Rr + Ri),
+           real part P - Q, imaginary part U - P - Q */
         {
-            fmpz_mat_t U;
+            fmpz_mat_t U, S2, S1;
             fmpz_mat_init(U, d + 1, d);
-            sdr_mat_mul(U, N2->Ti, Rr);
-            fmpz_mat_add(Q, Q, U);
+            fmpz_mat_init(S2, d + 1, d);
+            fmpz_mat_init(S1, d, d);
+            fmpz_mat_add(S2, N2->Tr, N2->Ti);
+            fmpz_mat_add(S1, Rr, Ri);
+            sdr_mat_mul(P, N2->Tr, Rr);
+            sdr_mat_mul(Q, N2->Ti, Ri);
+            sdr_mat_mul(U, S2, S1);
+            fmpz_mat_sub(U, U, P);
+            fmpz_mat_sub(U, U, Q);
+            fmpz_mat_sub(P, P, Q);
+            fmpz_mat_swap(Q, U);
             fmpz_mat_clear(U);
+            fmpz_mat_clear(S2);
+            fmpz_mat_clear(S1);
         }
+        fmpz_mat_window_clear(Ri);
         for (j = 0; j < d; j++)
+        {
+            fmpz_addmul(fmpz_mat_entry(P, d, j), N2->q, fmpz_mat_entry(N1->Tr, d, j));
             fmpz_addmul(fmpz_mat_entry(Q, d, j), N2->q, fmpz_mat_entry(N1->Ti, d, j));
+        }
 
         fmpz_mat_swap(N1->Ti, Q);
         fmpz_mat_clear(Q);
@@ -395,7 +404,7 @@ sdr_leaf_bits(const sdr_ctx * ctx, slong l)
 
 /* (X, S) = (T X, q S + T[d] X) */
 static void
-sdr_apply(acb_ptr X, acb_t S, const sdr_node * N, acb_ptr Y, int real, slong prec)
+sdr_apply(acb_ptr X, acb_t S, const sdr_node * N, acb_ptr Y, int real, slong xprec, slong prec)
 {
     slong i, d = SDR_D;
 
@@ -403,6 +412,7 @@ sdr_apply(acb_ptr X, acb_t S, const sdr_node * N, acb_ptr Y, int real, slong pre
     {
         acb_ptr y = (i < d) ? Y + i : NULL;
         acb_t s;
+        slong p = (i < d) ? xprec : prec;
 
         if (i == d)
         {
@@ -415,15 +425,15 @@ sdr_apply(acb_ptr X, acb_t S, const sdr_node * N, acb_ptr Y, int real, slong pre
 
         /* re += Tr Xr - Ti Xi, im += Tr Xi + Ti Xr */
         arb_dot_fmpz(acb_realref(y), acb_realref(y), 0, acb_realref(X), 2,
-            fmpz_mat_entry(N->Tr, i, 0), 1, d, prec);
+            fmpz_mat_entry(N->Tr, i, 0), 1, d, p);
         arb_dot_fmpz(acb_imagref(y), acb_imagref(y), 0, acb_imagref(X), 2,
-            fmpz_mat_entry(N->Tr, i, 0), 1, d, prec);
+            fmpz_mat_entry(N->Tr, i, 0), 1, d, p);
         if (!real)
         {
             arb_dot_fmpz(acb_realref(y), acb_realref(y), 1, acb_imagref(X), 2,
-                fmpz_mat_entry(N->Ti, i, 0), 1, d, prec);
+                fmpz_mat_entry(N->Ti, i, 0), 1, d, p);
             arb_dot_fmpz(acb_imagref(y), acb_imagref(y), 0, acb_realref(X), 2,
-                fmpz_mat_entry(N->Ti, i, 0), 1, d, prec);
+                fmpz_mat_entry(N->Ti, i, 0), 1, d, p);
         }
 
         if (i == d)
@@ -436,11 +446,14 @@ sdr_apply(acb_ptr X, acb_t S, const sdr_node * N, acb_ptr Y, int real, slong pre
 }
 
 /* the steps [0, N) from (X, S), dividing out the denominators */
+static double sdr_lfac_dfac(slong j);
+
 static void
 sdr_eval(acb_ptr X, acb_t S, const sdr_ctx * ctx, slong N, slong prec)
 {
     slong l, len, d = SDR_D;
-    slong chunk_bits = (slong) (SDR_CHUNK_FRAC * prec) + 64;
+    slong chunk_bits;
+    double * lm, * smax;
     sdr_node C;
     acb_ptr Y;
     arb_t Q;
@@ -450,8 +463,50 @@ sdr_eval(acb_ptr X, acb_t S, const sdr_ctx * ctx, slong N, slong prec)
     arb_init(Q);
     arb_one(Q);
 
+    /* The precision of the state for the steps from l: the error made
+       there reaches the sum by at most the largest of the later terms,
+       relative to the largest of all, from the majorant of the
+       recurrence (as in sdr_seq_eval); the sum and the denominators are
+       kept at the full precision. */
+    {
+        double D = fmpz_get_d(&ctx->D), aA, anu, adl, lx, v;
+        slong k, K = 2 * N;
+
+        aA = hypot(fmpz_get_d(fmpzi_realref(&ctx->a)), fmpz_get_d(fmpzi_imagref(&ctx->a))) / D;
+        anu = hypot(fmpz_get_d(fmpzi_realref(&ctx->n)), fmpz_get_d(fmpzi_imagref(&ctx->n))) / D;
+        adl = hypot(fmpz_get_d(fmpzi_realref(&ctx->c)), fmpz_get_d(fmpzi_imagref(&ctx->c))) / D;
+        lm = flint_malloc(sizeof(double) * (K + 1));
+        smax = flint_malloc(sizeof(double) * (K + 2));
+        if (aA > 0.0 && aA < 1e300 && anu < 1e300 && adl < 1e300)
+        {
+            lx = -log2(4.0 * aA);
+            _sd_series_majorant(lm, aA, anu, adl, K);
+            smax[K] = smax[K + 1] = -1e300;
+            for (k = K - 1; k >= 0; k--)
+            {
+                v = -1e300;
+                if (k % 2 == 0)
+                    v = lm[k] + sdr_lfac_dfac(k / 2) + (k / 2) * lx;
+                smax[k] = FLINT_MAX(v, smax[k + 1]);
+            }
+        }
+        else
+        {
+            for (k = 0; k <= K + 1; k++)
+                smax[k] = 0.0;
+        }
+    }
+
     for (l = 0; l < N; l += len)
     {
+        slong xprec = prec;
+
+        if (smax[2 * l] > -1e100 && smax[0] > -1e100)
+            xprec = prec + (slong) ceil(FLINT_MIN(smax[2 * l] - smax[0], 0.0)) + 8 + FLINT_BIT_COUNT(N);
+        xprec = FLINT_MAX(xprec, 64);
+        xprec = FLINT_MIN(xprec, prec);
+        chunk_bits = (slong) (SDR_CHUNK_FRAC * xprec) + 64;
+
         len = chunk_bits / sdr_leaf_bits(ctx, l);
         len = FLINT_MAX(len, SDR_CHUNK_MIN_LEN);
         len = FLINT_MIN(len, N - l);
@@ -469,7 +524,7 @@ sdr_eval(acb_ptr X, acb_t S, const sdr_ctx * ctx, slong N, slong prec)
             sdr_bsplit(&C, ctx, l, l + len);
         }
 
-        sdr_apply(X, S, &C, Y, ctx->real, prec);
+        sdr_apply(X, S, &C, Y, ctx->real, xprec, prec);
         arb_mul_fmpz(Q, Q, C.q, prec);
     }
 
@@ -481,6 +536,8 @@ sdr_eval(acb_ptr X, acb_t S, const sdr_ctx * ctx, slong N, slong prec)
     sdr_node_clear(&C);
     _acb_vec_clear(Y, d);
     arb_clear(Q);
+    flint_free(lm);
+    flint_free(smax);
 }
 
 /* z += x c for a Gaussian integer c (or z = x c if !add) */
@@ -763,19 +820,49 @@ _sd_series_sum_rational(acb_t S, const fmpzi_t a, const fmpzi_t n, const fmpzi_t
     const fmpz_t D, slong K, slong wp, int bsplit)
 {
     sdr_ctx ctx;
-
-    ctx.a = *a;
-    ctx.n = *n;
-    ctx.c = *c;
-    ctx.D = *D;
-    ctx.real = fmpz_is_zero(fmpzi_imagref(a)) && fmpz_is_zero(fmpzi_imagref(n))
-        && fmpz_is_zero(fmpzi_imagref(c));
+    fmpzi_t ar, nr, cr;
+    fmpz_t Dr, g;
 
     if (K < 2)
     {
         acb_one(S);
         return;
     }
+
+    /* (without the common content of a, n, c and D, which only makes
+       the integers of the recurrence longer: for real data the
+       denominator of the rational point appears squared in D) */
+    fmpzi_init(ar); fmpzi_init(nr); fmpzi_init(cr);
+    fmpz_init(Dr); fmpz_init(g);
+    fmpz_gcd(g, D, fmpzi_realref(a));
+    fmpz_gcd(g, g, fmpzi_imagref(a));
+    fmpz_gcd(g, g, fmpzi_realref(n));
+    fmpz_gcd(g, g, fmpzi_imagref(n));
+    fmpz_gcd(g, g, fmpzi_realref(c));
+    fmpz_gcd(g, g, fmpzi_imagref(c));
+    if (fmpz_is_zero(g))
+        fmpz_one(g);
+    fmpz_divexact(fmpzi_realref(ar), fmpzi_realref(a), g);
+    fmpz_divexact(fmpzi_imagref(ar), fmpzi_imagref(a), g);
+    fmpz_divexact(fmpzi_realref(nr), fmpzi_realref(n), g);
+    fmpz_divexact(fmpzi_imagref(nr), fmpzi_imagref(n), g);
+    fmpz_divexact(fmpzi_realref(cr), fmpzi_realref(c), g);
+    fmpz_divexact(fmpzi_imagref(cr), fmpzi_imagref(c), g);
+    fmpz_divexact(Dr, D, g);
+    if (fmpz_sgn(Dr) < 0)
+    {
+        fmpz_neg(Dr, Dr);
+        fmpzi_neg(ar, ar);
+        fmpzi_neg(nr, nr);
+        fmpzi_neg(cr, cr);
+    }
+
+    ctx.a = *ar;
+    ctx.n = *nr;
+    ctx.c = *cr;
+    ctx.D = *Dr;
+    ctx.real = fmpz_is_zero(fmpzi_imagref(a)) && fmpz_is_zero(fmpzi_imagref(n))
+        && fmpz_is_zero(fmpzi_imagref(c));
 
     if (bsplit)
     {
@@ -794,6 +881,9 @@ _sd_series_sum_rational(acb_t S, const fmpzi_t a, const fmpzi_t n, const fmpzi_t
     {
         sdr_seq_eval(S, &ctx, K, wp);
     }
+
+    fmpzi_clear(ar); fmpzi_clear(nr); fmpzi_clear(cr);
+    fmpz_clear(Dr); fmpz_clear(g);
 }
 
 /* the height (bit size of numerator and denominator) of a dyadic number */
