@@ -1,0 +1,317 @@
+/*
+    Copyright (C) 2026 Fredrik Johansson
+    Developed using Claude Opus 5.5
+
+    This file is part of FLINT.
+
+    FLINT is free software: you can redistribute it and/or modify it under
+    the terms of the GNU Lesser General Public License (LGPL) as published
+    by the Free Software Foundation; either version 3 of the License, or
+    (at your option) any later version.  See <https://www.gnu.org/licenses/>.
+*/
+
+#include <math.h>
+#include "acb.h"
+#include "acb_hypgeom.h"
+#include "acb_hypgeom/impl.h"
+
+/*
+    The bit-burst algorithm for a solution G of the confluent equation
+
+        z G'' + (b - c z) G' - a c G = 0
+
+    (G(z) = w(c z) for a solution w of Kummer's equation with parameters
+    a, b): from G and G' at a point z_0 of few bits close to z, Taylor
+    steps z_j -> z_(j+1) to the truncations of z to twice as many bits.
+    The Taylor coefficients g_n of G at z_j satisfy
+
+        z_j (n+2)(n+1) g_(n+2) = -(n+1)(n + b - c z_j) g_(n+1) + c (n + a) g_n,
+
+    and the terms y_n = g_n h^n, h = z_(j+1) - z_j, are summed by binary
+    splitting (bb_taylor.c), with the recurrence multiplied by conj(z_j)
+    for a real denominator.  For n >= N,
+    |y_(n+2)| <= alpha |h| |y_(n+1)| + beta |h|^2 |y_n| with
+    alpha = max((N + B) / (N + 2), 1) / |z_j|, B = |b - c z_j|, and
+    beta = |c| max(1, (N + |a|) / (N + 1)) / (|z_j| (N + 2)), so that
+    |y_(N+k)| <= C t^k for t >= q |h|, q^2 = alpha q + beta, and
+    C = max(|y_N|, |y_(N+1)| / t).
+
+    The path stays in the half plane of z (the truncations are toward
+    zero in both coordinates), away from a cut on the negative real axis
+    if the starting point is (see _acb_hypgeom_bb_start).
+*/
+
+typedef struct
+{
+    acb_t hz;      /* h conj(z_j) */
+    acb_t Wh;      /* (b - c z_j) h conj(z_j) */
+    acb_t ch2z;    /* c h^2 conj(z_j) */
+    acb_t ach2z;   /* a c h^2 conj(z_j) */
+    arb_t zz;      /* |z_j|^2 */
+}
+kbb_param;
+
+static void
+kbb_leaf(acb_ptr c, arb_t den, slong n, const void * param)
+{
+    const kbb_param * P = param;
+
+    /* c0 = -(n+1)(n hz + Wh) */
+    acb_mul_ui(c, P->hz, n, ARF_PREC_EXACT);
+    acb_add(c, c, P->Wh, ARF_PREC_EXACT);
+    acb_mul_ui(c, c, n + 1, ARF_PREC_EXACT);
+    acb_neg(c, c);
+    /* c1 = n ch2z + ach2z */
+    acb_mul_ui(c + 1, P->ch2z, n, ARF_PREC_EXACT);
+    acb_add(c + 1, c + 1, P->ach2z, ARF_PREC_EXACT);
+    arb_mul_ui(den, P->zz, (n + 2) * (n + 1), ARF_PREC_EXACT);
+}
+
+static double
+kbb_abs_d(const acb_t x)
+{
+    return hypot(arf_get_d(arb_midref(acb_realref(x)), ARF_RND_UP),
+                 arf_get_d(arb_midref(acb_imagref(x)), ARF_RND_UP));
+}
+
+/* log2 |x| (upper; -1e300 for 0) */
+static double
+kbb_log2(const acb_t x)
+{
+    mag_t m;
+    double r;
+    mag_init(m);
+    acb_get_mag(m, x);
+    r = mag_is_zero(m) ? -1e300 : mag_get_d_log2_approx(m);
+    mag_clear(m);
+    return r;
+}
+
+static double
+kbb_logadd(double a, double b)
+{
+    if (a < b)
+    {
+        double t = a; a = b; b = t;
+    }
+    if (b < -1e299)
+        return a;
+    return a + log2(1.0 + exp2(b - a));
+}
+
+/* the number of terms for 2^-wp relative to the amplitude, where
+   |y_0| <= A and |y_1| <= A 2^l1, from the majorant recurrence in
+   logarithms; 0 if it does not get there */
+static slong
+kbb_terms(double lh, double lz, double B, double ac, double lc,
+    double l1, slong wp)
+{
+    double la, lb, m0, m1, t;
+    slong n;
+
+    m0 = 0.0;
+    m1 = l1;
+    for (n = 0; n < 100000000; n++)
+    {
+        la = lh - lz + log2((B + n) / (n + 2.0));
+        lb = 2.0 * lh - lz + lc + log2((ac + n) / ((n + 2.0) * (n + 1.0)));
+        t = kbb_logadd(la + m1, lb + m0);
+        m0 = m1;
+        m1 = t;
+        if (n > 4 && la < -1.0 && lb < -2.0 && fmax(m0, m1) < -wp - 10)
+            return n + 2;
+    }
+    return 0;
+}
+
+slong
+_acb_hypgeom_bb_start(acb_t z0, const acb_t z, int cut)
+{
+    double zn;
+    slong r, ez;
+
+    if (!acb_is_exact(z) || acb_is_zero(z))
+        return 0;
+
+    zn = kbb_abs_d(z);
+    if (!(zn > 1e-30 && zn < 1e300))
+        return 0;
+    ez = (slong) floor(log2(zn));
+
+    /* 32 bits after the leading one, or after the binary point for
+       |z| >= 1 */
+    r = FLINT_MAX(32, 32 - ez);
+
+    /* (away from the cut on the negative real axis) */
+    if (cut && arf_sgn(arb_midref(acb_realref(z))) < 0
+        && arf_cmpabs_2exp_si(arb_midref(acb_imagref(z)), -r + 4) < 0)
+        return 0;
+
+    _acb_hypgeom_bb_trunc(z0, z, r);
+    if (acb_is_zero(z0) || acb_equal(z0, z))
+        return 0;
+
+    return r;
+}
+
+/* adds the tail bounds to S0 and S1, from X = (y_(N+1), y_N); returns 0
+   if t >= 1/2 */
+static int
+kbb_tail(acb_t S0, acb_t S1, acb_srcptr X, slong N, const acb_t h,
+    const acb_t zj, const acb_t W, const acb_t a, const acb_t c)
+{
+    arb_t al, be, q, tt, C, v, e0, e1;
+    mag_t m;
+    int ok = 0;
+
+    arb_init(al); arb_init(be); arb_init(q); arb_init(tt); arb_init(C);
+    arb_init(v); arb_init(e0); arb_init(e1);
+    mag_init(m);
+
+    /* alpha = max((N + B) / (N + 2), 1) / |z_j| */
+    acb_abs(al, W, 30);
+    arb_add_ui(al, al, N, 30);
+    arb_div_ui(al, al, N + 2, 30);
+    arb_one(v);
+    arb_max(al, al, v, 30);
+    acb_abs(v, zj, 30);
+    arb_div(al, al, v, 30);
+    /* beta = |c| max(1, (N + |a|) / (N + 1)) / (|z_j| (N + 2)) */
+    acb_abs(be, a, 30);
+    arb_add_ui(be, be, N, 30);
+    arb_div_ui(be, be, N + 1, 30);
+    arb_one(q);
+    arb_max(be, be, q, 30);
+    acb_abs(q, c, 30);
+    arb_mul(be, be, q, 30);
+    arb_mul_ui(q, v, N + 2, 30);
+    arb_div(be, be, q, 30);
+    /* q = (alpha + sqrt(alpha^2 + 4 beta)) / 2, t = q |h| */
+    arb_sqr(q, al, 30);
+    arb_addmul_ui(q, be, 4, 30);
+    arb_sqrt(q, q, 30);
+    arb_add(q, q, al, 30);
+    arb_mul_2exp_si(q, q, -1);
+    acb_abs(v, h, 30);
+    arb_mul(tt, q, v, 30);
+    arb_get_ubound_arf(arb_midref(tt), tt, 30);
+    mag_zero(arb_radref(tt));
+
+    if (arf_cmp_2exp_si(arb_midref(tt), -1) < 0)
+    {
+        /* C = max(|y_N|, |y_(N+1)| / t) */
+        acb_get_mag(m, X + 1);
+        arf_set_mag(arb_midref(C), m);
+        acb_get_mag(m, X + 0);
+        arf_set_mag(arb_midref(v), m);
+        mag_zero(arb_radref(v));
+        arb_div(v, v, tt, 30);
+        arb_max(C, C, v, 30);
+        /* e0 = C / (1 - t), e1 = C (N / (1 - t) + t / (1 - t)^2) */
+        arb_sub_ui(v, tt, 1, 30);
+        arb_neg(v, v);
+        arb_div(e0, C, v, 30);
+        arb_mul_ui(e1, e0, N, 30);
+        arb_sqr(q, v, 30);
+        arb_div(q, tt, q, 30);
+        arb_addmul(e1, C, q, 30);
+
+        arb_get_mag(m, e0);
+        acb_add_error_mag(S0, m);
+        arb_get_mag(m, e1);
+        acb_add_error_mag(S1, m);
+        ok = 1;
+    }
+
+    arb_clear(al); arb_clear(be); arb_clear(q); arb_clear(tt); arb_clear(C);
+    arb_clear(v); arb_clear(e0); arb_clear(e1);
+    mag_clear(m);
+    return ok;
+}
+
+int
+_acb_hypgeom_kummer_bb(acb_t G, acb_t G1, const acb_t a, const acb_t b,
+    const acb_t c, const acb_t zstart, slong r, const acb_t z, slong wp)
+{
+    acb_t z0, z1, h, t, W, S0, S1;
+    acb_ptr X;
+    kbb_param P;
+    _acb_hypgeom_bbt_rec R;
+    double ac, lc;
+    slong N;
+    int ok = 1;
+
+    if (!acb_is_exact(a) || !acb_is_exact(b) || !acb_is_exact(c)
+        || !acb_is_exact(z) || !acb_is_exact(zstart) || acb_is_zero(c))
+        return 0;
+
+    acb_init(z0); acb_init(z1); acb_init(h); acb_init(t); acb_init(W);
+    acb_init(S0); acb_init(S1);
+    X = _acb_vec_init(2);
+    acb_init(P.hz); acb_init(P.Wh); acb_init(P.ch2z); acb_init(P.ach2z);
+    arb_init(P.zz);
+    R.d = 2;
+    R.leaf = kbb_leaf;
+    R.param = &P;
+
+    ac = kbb_abs_d(a);
+    lc = log2(kbb_abs_d(c));
+
+    acb_set(z0, zstart);
+
+    while (ok && !acb_equal(z0, z))
+    {
+        double l1, lA;
+
+        r = 2 * r;
+        _acb_hypgeom_bb_trunc(z1, z, r);
+        acb_sub(h, z1, z0, ARF_PREC_EXACT);
+        if (acb_is_zero(h))
+            continue;
+
+        ok = 0;
+
+        /* the parameters of the recurrence */
+        acb_mul(W, c, z0, ARF_PREC_EXACT);
+        acb_sub(W, b, W, ARF_PREC_EXACT);
+        acb_conj(t, z0);
+        acb_mul(P.hz, h, t, ARF_PREC_EXACT);
+        acb_mul(P.Wh, W, P.hz, ARF_PREC_EXACT);
+        acb_mul(P.ch2z, P.hz, h, ARF_PREC_EXACT);
+        acb_mul(P.ch2z, P.ch2z, c, ARF_PREC_EXACT);
+        acb_mul(P.ach2z, P.ch2z, a, ARF_PREC_EXACT);
+        arb_sqr(P.zz, acb_realref(z0), ARF_PREC_EXACT);
+        arb_addmul(P.zz, acb_imagref(z0), acb_imagref(z0), ARF_PREC_EXACT);
+
+        /* y_0 = G, y_1 = h G'; relative to the amplitude
+           A = max(|G|, |G'| / |c|), |y_1| <= A |c| |h| */
+        lA = fmax(kbb_log2(G), kbb_log2(G1) - lc);
+        if (!(lA > -1e299 && lA < 1e299))
+            break;
+        l1 = kbb_log2(h) + lc;
+        N = kbb_terms(kbb_log2(h), log2(kbb_abs_d(z0)), kbb_abs_d(W), ac, lc, l1, wp);
+        if (N == 0)
+            break;
+
+        acb_mul(X + 0, G1, h, wp);
+        acb_set(X + 1, G);
+        _acb_hypgeom_bbt_sum(X, S0, S1, &R, N, wp);
+
+        if (!kbb_tail(S0, S1, X, N, h, z0, W, a, c))
+            break;
+
+        /* G(z_(j+1)) = S0, G'(z_(j+1)) = S1 / h */
+        acb_swap(G, S0);
+        acb_div(G1, S1, h, wp);
+        acb_swap(z0, z1);
+
+        ok = acb_is_finite(G) && acb_is_finite(G1);
+    }
+
+    acb_clear(z0); acb_clear(z1); acb_clear(h); acb_clear(t); acb_clear(W);
+    acb_clear(S0); acb_clear(S1);
+    _acb_vec_clear(X, 2);
+    acb_clear(P.hz); acb_clear(P.Wh); acb_clear(P.ch2z); acb_clear(P.ach2z);
+    arb_clear(P.zz);
+    return ok;
+}

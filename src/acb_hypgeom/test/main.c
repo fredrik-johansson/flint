@@ -19,6 +19,7 @@
 #include "t-airy_bound.c"
 #include "t-airy.c"
 #include "t-airy_series.c"
+#include "t-bessel_bb.c"
 #include "t-bessel_i.c"
 #include "t-bessel_integration.c"
 #include "t-bessel_j.c"
@@ -110,6 +111,7 @@ test_struct tests[] =
     TEST_FUNCTION(acb_hypgeom_airy_bound),
     TEST_FUNCTION(acb_hypgeom_airy),
     TEST_FUNCTION(acb_hypgeom_airy_series),
+    TEST_FUNCTION(acb_hypgeom_bessel_bb),
     TEST_FUNCTION(acb_hypgeom_bessel_i),
     TEST_FUNCTION(acb_hypgeom_bessel_integration),
     TEST_FUNCTION(acb_hypgeom_bessel_j),

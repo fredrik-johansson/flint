@@ -1,0 +1,116 @@
+/*
+    Copyright (C) 2026 Fredrik Johansson
+    Developed using Claude Opus 5.5
+
+    This file is part of FLINT.
+
+    FLINT is free software: you can redistribute it and/or modify it under
+    the terms of the GNU Lesser General Public License (LGPL) as published
+    by the Free Software Foundation; either version 3 of the License, or
+    (at your option) any later version.  See <https://www.gnu.org/licenses/>.
+*/
+
+#include "test_helpers.h"
+#include "acb.h"
+#include "acb_hypgeom.h"
+#include "acb_hypgeom/impl.h"
+
+/* the bit-burst algorithm for the Bessel functions (used from high
+   precision), directly at modest precision against the other methods */
+TEST_FUNCTION_START(acb_hypgeom_bessel_bb, state)
+{
+    slong iter, succ = 0;
+
+    for (iter = 0; iter < 200 * 0.1 * flint_test_multiplier(); iter++)
+    {
+        acb_t nu, z, r1, r2;
+        slong prec, zbits, e;
+        int ok, kind, scaled;
+
+        acb_init(nu); acb_init(z); acb_init(r1); acb_init(r2);
+
+        prec = 64 + n_randint(state, 1000);
+        zbits = 2 + n_randint(state, 2 * prec);
+
+        switch (n_randint(state, 4))
+        {
+            case 0: kind = ACB_HYPGEOM_KIND_BESSEL_J; break;
+            case 1: kind = ACB_HYPGEOM_KIND_BESSEL_Y; break;
+            case 2: kind = ACB_HYPGEOM_KIND_BESSEL_I; break;
+            default: kind = ACB_HYPGEOM_KIND_BESSEL_K; break;
+        }
+        scaled = (kind == ACB_HYPGEOM_KIND_BESSEL_I || kind == ACB_HYPGEOM_KIND_BESSEL_K)
+            && n_randint(state, 2);
+
+        /* nu of few bits, real or complex, of either sign */
+        arb_set_si(acb_realref(nu), (slong) n_randint(state, 2001) - 1000);
+        if (n_randint(state, 3) == 0)
+            arb_set_si(acb_imagref(nu), (slong) n_randint(state, 201) - 100);
+        acb_mul_2exp_si(nu, nu, -(slong) n_randint(state, 4));
+        if (n_randint(state, 4) == 0)
+            acb_mul_2exp_si(nu, nu, n_randint(state, 20));
+
+        /* z of many bits, |z| from 2^-8 to 2^30 */
+        e = (slong) n_randint(state, 39) - 8;
+        arb_urandom(acb_realref(z), state, zbits);
+        arb_urandom(acb_imagref(z), state, zbits);
+        mag_zero(arb_radref(acb_realref(z)));
+        mag_zero(arb_radref(acb_imagref(z)));
+        if (n_randint(state, 2))
+            arb_neg(acb_realref(z), acb_realref(z));
+        if (n_randint(state, 2))
+            arb_neg(acb_imagref(z), acb_imagref(z));
+        if (n_randint(state, 4) == 0)
+            arb_zero(acb_imagref(z));
+        else if (n_randint(state, 4) == 0)
+            arb_mul_2exp_si(acb_imagref(z), acb_imagref(z), -(slong) n_randint(state, 40));
+        acb_mul_2exp_si(z, z, e);
+
+        ok = _acb_hypgeom_bessel_bb(r1, kind, scaled, nu, z, prec);
+
+        if (ok)
+        {
+            succ++;
+
+            if (kind == ACB_HYPGEOM_KIND_BESSEL_J)
+                acb_hypgeom_bessel_j(r2, nu, z, prec);
+            else if (kind == ACB_HYPGEOM_KIND_BESSEL_Y)
+                acb_hypgeom_bessel_y(r2, nu, z, prec);
+            else if (kind == ACB_HYPGEOM_KIND_BESSEL_I)
+            {
+                if (scaled)
+                    acb_hypgeom_bessel_i_scaled(r2, nu, z, prec);
+                else
+                    acb_hypgeom_bessel_i(r2, nu, z, prec);
+            }
+            else
+            {
+                if (scaled)
+                    acb_hypgeom_bessel_k_scaled(r2, nu, z, prec);
+                else
+                    acb_hypgeom_bessel_k(r2, nu, z, prec);
+            }
+
+            if (!acb_overlaps(r1, r2) || acb_rel_accuracy_bits(r1) < prec - 12)
+            {
+                flint_printf("FAIL: overlap or accuracy\n\n");
+                flint_printf("kind = %d, scaled = %d, prec = %wd\n\n", kind, scaled, prec);
+                flint_printf("nu = "); acb_printd(nu, 30); flint_printf("\n\n");
+                flint_printf("z = "); acb_printd(z, 30); flint_printf("\n\n");
+                flint_printf("r1 = "); acb_printd(r1, 30); flint_printf("\n\n");
+                flint_printf("r2 = "); acb_printd(r2, 30); flint_printf("\n\n");
+                flint_abort();
+            }
+        }
+
+        acb_clear(nu); acb_clear(z); acb_clear(r1); acb_clear(r2);
+    }
+
+    if (succ == 0)
+    {
+        flint_printf("FAIL: no successful evaluation\n");
+        flint_abort();
+    }
+
+    TEST_FUNCTION_END(state);
+}

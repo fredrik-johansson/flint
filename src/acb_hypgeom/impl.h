@@ -338,6 +338,26 @@ _acb_hypgeom_bbt_rec;
    y_n, S1 = sum_(n<N) n y_n. */
 void _acb_hypgeom_bbt_sum(acb_ptr X, acb_t S0, acb_t S1, const _acb_hypgeom_bbt_rec * R, slong N, slong prec);
 
+/* z rounded to multiples of 2^-r, toward zero (exact) */
+void _acb_hypgeom_bb_trunc(acb_t y, const acb_t z, slong r);
+
+/* The bit-burst algorithm (kummer_bb.c).  The starting point z0: the
+   truncation of an exact z to r bits after the binary point, returned
+   (0 if not applicable: z0 = z, z0 = 0, |z| out of range, or close to the
+   negative real axis from Re z < 0 with cut). */
+slong _acb_hypgeom_bb_start(acb_t z0, const acb_t z, int cut);
+
+/* From G and G' at zstart, the truncation of z at r bits: G and G' at z,
+   for z G'' + (b - c z) G' - a c G = 0 (exact a, b, c, z, zstart);
+   returns 0 on failure. */
+int _acb_hypgeom_kummer_bb(acb_t G, acb_t G1, const acb_t a, const acb_t b,
+    const acb_t c, const acb_t zstart, slong r, const acb_t z, slong wp);
+
+/* J, Y, I, K (kind as in _acb_hypgeom_bessel_integration) by the
+   bit-burst algorithm for exact nu of few bits and exact z of many bits
+   (bessel_bb.c); returns 0 if not applicable or not accurate */
+int _acb_hypgeom_bessel_bb(acb_t res, int kind, int scaled, const acb_t nu, const acb_t z, slong prec);
+
 /* Gamma(s, z) by the bit-burst algorithm for exact s of few bits and
    exact z of many bits (gamma_upper_bb.c); returns 0 if not applicable */
 int _acb_hypgeom_gamma_upper_bb(acb_t res, const acb_t s, const acb_t z, slong prec);

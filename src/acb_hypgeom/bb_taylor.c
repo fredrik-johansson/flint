@@ -29,6 +29,24 @@
     which are then applied to the state in ball arithmetic.
 */
 
+void
+_acb_hypgeom_bb_trunc(acb_t y, const acb_t z, slong r)
+{
+    int i;
+    for (i = 0; i < 2; i++)
+    {
+        arb_srcptr x = i ? acb_imagref(z) : acb_realref(z);
+        arb_ptr t = i ? acb_imagref(y) : acb_realref(y);
+        arf_mul_2exp_si(arb_midref(t), arb_midref(x), r);
+        if (arf_sgn(arb_midref(t)) >= 0)
+            arf_floor(arb_midref(t), arb_midref(t));
+        else
+            arf_ceil(arb_midref(t), arb_midref(t));
+        arf_mul_2exp_si(arb_midref(t), arb_midref(t), -r);
+        mag_zero(arb_radref(t));
+    }
+}
+
 typedef struct
 {
     acb_mat_t T;     /* d x d */

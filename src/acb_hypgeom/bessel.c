@@ -116,6 +116,35 @@
 #define KIND_I ACB_HYPGEOM_KIND_BESSEL_I
 #define KIND_K ACB_HYPGEOM_KIND_BESSEL_K
 
+/* the bit-burst algorithm: from this precision */
+#define BESSEL_BB_PREC 50000
+
+/* Whether the bit-burst algorithm is expected to be cheaper than the
+   other methods, by their estimates (us) for an exact z of full
+   precision, which are rough there: measured at 10^5 and 332193 bits,
+   the series took 2.1 and 3.5 times its estimate, the expansion 19 and
+   35 times (K: 21 at 332193 bits), and the integration 0.6 times.  The Taylor steps of the
+   bit-burst algorithm take about 4.4 s at 332193 bits (complex z; 1.0 s
+   at 10^5 bits).  It also evaluates the function and its derivative at
+   the starting point by the other methods: a fraction of the steps where
+   the series or the expansion is the choice for z, but some 0.7 of the
+   integration at z where that is. */
+static int
+bessel_bb_better(slong prec, double c_first, int asymp_first, double c_int, int kind)
+{
+    double p = (double) prec / 332193.0;
+    double steps = 4400.0 * pow(p, 1.23);
+    double old_first, old_int;
+
+    old_first = c_first * pow(p, 0.45) * (asymp_first ? ((kind == KIND_K) ? 0.021 : 0.035) : 0.0035);
+    old_int = c_int * 0.0006;
+
+    if (old_int < old_first)
+        return 0.3 * old_int > 1.5 * steps;
+    else
+        return old_first > 2.0 * steps;
+}
+
 /* (the bits by which a first result on rounded input may fall short,
    see bessel_slack) */
 #define LAZY_SLACK 4
@@ -2714,6 +2743,16 @@ bessel_slack(acb_t res, int kind, int scaled, const acb_t nu, const acb_t z, slo
         c_first *= (acb_is_exact(z) ? 2.0 : 4.0) * (real_case ? 1.0 : 3.0);
 
     int_first = int_ok && (c_int < c_first);
+
+    /* High precision, exact z of many bits, nu of few bits: the
+       bit-burst algorithm (bessel_bb.c) from a point of few bits close
+       to z, where it is expected to be cheaper than the other methods,
+       see bessel_bb_better. */
+    if (!inexact && prec >= BESSEL_BB_PREC
+        && acb_bits(nu) <= prec / 256 && acb_bits(z) >= 256
+        && bessel_bb_better(prec, c_first, asymp_first, int_ok ? c_int : INFINITY, kind)
+        && _acb_hypgeom_bessel_bb(res, kind, scaled, nu, z, prec))
+        goto finish;
 
     acb_init(best);
     acb_init(t);
