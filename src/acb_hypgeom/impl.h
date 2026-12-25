@@ -384,15 +384,27 @@ int _acb_hypgeom_bessel_bb(acb_t res, int kind, int scaled, const acb_t nu, cons
    exact z of many bits (gamma_upper_bb.c); returns 0 if not applicable */
 int _acb_hypgeom_gamma_upper_bb(acb_t res, const acb_t s, const acb_t z, slong prec);
 
-/* Gamma(s, z) (upper) or gamma(s, z) from the expansion at the end point z
-   (Watson's lemma) for exact s, z with |z - s| >> (prec |s|)^(1/2)
-   (gamma_incomplete_endpoint.c); returns 0 if not applicable.  The number
-   of terms, with the radius factor in *t, or 0 if it does not apply. */
 /* Y_n (kind 1) or K_n (kind 3, also scaled) for an exact integer n with
    |n| >= 64 and |z|^2 << |n| from the truncated finite sum of the limit
    formula (bessel_int_order.c); returns 0 if not applicable. */
 int _acb_hypgeom_bessel_yk_int_order(acb_t res, int kind, int scaled, const acb_t nu, const acb_t z, slong prec);
 
+/* Taylor coefficients res[k] = F^(k)(x0) / k!, k < len, of a function F
+   analytic on the disk of radius R around (every point of) x0, from its
+   values on a circle by the DFT, with the aliasing bounded from one
+   evaluation of F on that disk, or by bound(M, x, param), M >= sup |F|
+   on the ball x, if not NULL (jet_dft.c); f(res, x, param, prec)
+   encloses F on the ball x and returns 0 on failure.  The generic
+   reference for parameter jets.  Returns 0 on failure. */
+typedef int (*_acb_hypgeom_jet_func)(acb_t res, const acb_t x, void * param, slong prec);
+typedef int (*_acb_hypgeom_jet_bound)(mag_t M, const acb_t x, void * param);
+int _acb_hypgeom_jet_dft(acb_ptr res, _acb_hypgeom_jet_func f, _acb_hypgeom_jet_bound bound,
+    void * param, const acb_t x0, const mag_t R, slong len, slong prec);
+
+/* Gamma(s, z) (upper) or gamma(s, z) from the expansion at the end point z
+   (Watson's lemma) for exact s, z with |z - s| >> (prec |s|)^(1/2)
+   (gamma_incomplete_endpoint.c); returns 0 if not applicable.  The number
+   of terms, with the radius factor in *t, or 0 if it does not apply. */
 int _acb_hypgeom_gamma_incomplete_endpoint(acb_t res, const acb_t s, const acb_t z, int upper, slong prec);
 slong _acb_hypgeom_gamma_endpoint_terms(double * t, double sr, double si, double zr, double zi, slong prec);
 
