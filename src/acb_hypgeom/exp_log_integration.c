@@ -2109,9 +2109,13 @@ cel_ray_meets(cel_cd o, cel_cd d, cel_cd a, cel_cd b)
     return x > 1e-9 && y >= -1e-9 && y <= 1.0 + 1e-9;
 }
 
-/* the Gaussian integers c for the cuts, in the order of preference */
-static const int cel_rot[8][2] = { { 1, 0 }, { 0, 1 }, { 0, -1 }, { 1, 1 }, { 1, -1 },
-    { -1, 1 }, { -1, -1 }, { -1, 0 } };
+/* the Gaussian integers c for the cuts, in the order of preference (the
+   last ones, at angles between the multiples of pi/4, for a gap between
+   the path and the contour at a zero which is narrower than pi/4) */
+#define CEL_NROT 16
+static const int cel_rot[CEL_NROT][2] = { { 1, 0 }, { 0, 1 }, { 0, -1 }, { 1, 1 }, { 1, -1 },
+    { -1, 1 }, { -1, -1 }, { -1, 0 }, { 2, 1 }, { 1, 2 }, { -1, 2 }, { -2, 1 },
+    { -2, -1 }, { -1, -2 }, { 1, -2 }, { 2, -1 } };
 
 /* Rigorous: does al + be t stay off the negative numbers and zero for
    t = t0 + s d, 0 <= s <= 1 (0 <= s if ray)?  If from_zero, al + be t0
@@ -3385,7 +3389,7 @@ cel_integrate(acb_t res, const acb_t dir, const acb_t lambda, acb_srcptr mu,
                 if (!P0.sing[j])
                     continue;
 
-                for (a2i = 0; a2i < 8; a2i++)
+                for (a2i = 0; a2i < CEL_NROT; a2i++)
                 {
                     cel_cd cc = cel_mk(cel_rot[a2i][0], cel_rot[a2i][1]);
                     /* the ray: t_j - x / (c be_j), x > 0 */
@@ -3437,7 +3441,7 @@ cel_integrate(acb_t res, const acb_t dir, const acb_t lambda, acb_srcptr mu,
                        contour: for the routes with a path from a zero) */
                     if (ckey[ci] < 0 && !infinite)
                     {
-                        for (a2i = 0; a2i < 8; a2i++)
+                        for (a2i = 0; a2i < CEL_NROT; a2i++)
                         {
                             cel_cd cc = cel_mk(cel_rot[a2i][0], cel_rot[a2i][1]);
                             cel_cd dd = cel_scale(cel_div(cel_mk(1.0, 0.0), cel_mul(cc, K.dbe[j])), -1.0);

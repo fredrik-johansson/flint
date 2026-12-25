@@ -1681,9 +1681,9 @@ cleanup:
    from polygons by way of a point (exp_log_integration.c), with
    log(t - 1) continued along them from -pi i and pi i at 0: for s in the
    sector |arg(s - 1)| < pi / 4 or close to the real axis beyond 1, by
-   way of 1 -+ i Y; otherwise the polygon by way of 2 - s/2 (the
-   reflection of s/2 at 1) and the polygon by way of s/2, between which
-   is 1.  On each, the logarithm of t - 1 is taken as Log(c (t - 1)) +
+   way of 1 -+ i Y; otherwise the polygon by way of 2 - p (the
+   reflection at 1 of a point p of the segment [0, s], s/2 for small s)
+   and the polygon by way of p, between which is 1.  On each, the logarithm of t - 1 is taken as Log(c (t - 1)) +
    const with a Gaussian integer c for which the cut runs to the other
    path.  With t = X u, the integrals are over u from 0 to 1 (with a
    term of exponent zero that vanishes at u = 1, for the end point).  The
@@ -1882,14 +1882,21 @@ _acb_hypgeom_1f1_loop_integration(acb_t res, const acb_t a, const acb_t b, const
         }
         else
         {
-            /* the polygon by way of 2 - s/2 (below 1 if Im(s) > 0) and
-               the polygon by way of s/2 */
+            /* the polygon by way of 2 - p (below 1 if Im(s) > 0) and
+               the polygon by way of p = tau s, the point of the segment
+               [0, s] on the bisector of the angle at 1 between 0 and s,
+               tau = 1 / (1 + |s - 1|) (about 1/2 for small s; for large
+               s, the directions from 1 to 0 and to s are close to
+               opposite, and the cuts are at angles of about pi / 4 or
+               more from them, which their rounding to the eight
+               directions keeps) */
             int q = (si > 0.0) ? 0 : 1;
-            vr[q] = 2.0 - 0.5 * sr; vi[q] = -0.5 * si;
-            vr[1 - q] = 0.5 * sr; vi[1 - q] = 0.5 * si;
+            double tau = 1.0 / (1.0 + hypot(sr - 1.0, si));
+            vr[q] = 2.0 - tau * sr; vi[q] = -tau * si;
+            vr[1 - q] = tau * sr; vi[1 - q] = tau * si;
             /* the cut of the polygon runs to the other one, and conversely */
-            dr[q] = 0.5 * sr - 1.0; di[q] = 0.5 * si;
-            dr[1 - q] = 1.0 - 0.5 * sr; di[1 - q] = -0.5 * si;
+            dr[q] = tau * sr - 1.0; di[q] = tau * si;
+            dr[1 - q] = 1.0 - tau * sr; di[1 - q] = -tau * si;
         }
 
         /* the polygons avoid the cut of t^(a-1) */
