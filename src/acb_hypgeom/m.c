@@ -884,6 +884,100 @@ m_integrate(acb_t best, slong * bestacc, const acb_t a, const acb_t b, const acb
     acb_clear(t);
 }
 
+/* Outside of the domains of the integrals of 1F1 (Re(a) < 1 and
+   Re(b - a) < 1): the connection formula [DLMF 13.2.41]
+
+       M(a, b, z) / Gamma(b) = e^(-s pi i a) U(a, b, z) / Gamma(b - a)
+                      + e^(s pi i (b - a)) e^z U(b - a, b, z e^(s pi i)) / Gamma(a)
+
+   with s = 1 for Im(z) < 0 and for z > 0 (where -z is on the cut of U,
+   with the argument pi, as acb_hypgeom_u takes it), s = -1 otherwise.
+   The functions U have integrals after U(a, b, z) = z^(1-b)
+   U(a-b+1, 2-b, z) (Re(a - b + 1) >= 1, Re(1 - a) >= 1 in the second).
+   The working precision covers the cancellation of the two terms, as
+   estimated from saddle points (lm: of log |M(a, b, z)|); returns 0 if
+   that is out of proportion. */
+static int
+m_connection_u(acb_t res, const acb_t a, const acb_t b, const acb_t z,
+    int regularized, double lm, slong prec)
+{
+    m_cd A, B, Z, BA, Zn;
+    double l1, l2, lx, L1, L2, LM, guard;
+    acb_t ba, mz, t, u, v;
+    slong wp;
+    int s, ok;
+
+    if (arb_is_positive(acb_imagref(z)))
+        s = -1;
+    else if (arb_is_negative(acb_imagref(z)))
+        s = 1;
+    else if (arb_is_zero(acb_imagref(z)) && arb_is_positive(acb_realref(z)))
+        s = 1;
+    else if (arb_is_zero(acb_imagref(z)) && arb_is_negative(acb_realref(z)))
+        s = -1;
+    else
+        return 0;
+
+    A.re = arf_get_d(arb_midref(acb_realref(a)), ARF_RND_NEAR);
+    A.im = arf_get_d(arb_midref(acb_imagref(a)), ARF_RND_NEAR);
+    B.re = arf_get_d(arb_midref(acb_realref(b)), ARF_RND_NEAR);
+    B.im = arf_get_d(arb_midref(acb_imagref(b)), ARF_RND_NEAR);
+    Z.re = arf_get_d(arb_midref(acb_realref(z)), ARF_RND_NEAR);
+    Z.im = arf_get_d(arb_midref(acb_imagref(z)), ARF_RND_NEAR);
+    BA.re = B.re - A.re; BA.im = B.im - A.im;
+    Zn.re = -Z.re; Zn.im = -Z.im;
+
+    _acb_hypgeom_est_u_logabs(&l1, &lx, A, B, Z, 1e300);
+    _acb_hypgeom_est_u_logabs(&l2, &lx, BA, B, Zn, 1e300);
+    L1 = l1 - m_lgre(BA) + 3.141592653589793 * fabs(A.im);
+    L2 = l2 + Z.re - m_lgre(A) + 3.141592653589793 * fabs(BA.im);
+    LM = lm - m_lgre(B);
+    guard = (FLINT_MAX(L1, L2) - LM) * M_INVLOG2;
+    if (!(guard < 4.0 * prec + 1000.0))
+        return 0;
+    guard = FLINT_MAX(guard, 0.0);
+
+    wp = prec + (slong) guard + m_factor_bits(a, b, z) + 10;
+
+    acb_init(ba); acb_init(mz); acb_init(t); acb_init(u); acb_init(v);
+
+    acb_sub(ba, b, a, wp);
+    acb_neg(mz, z);
+
+    acb_hypgeom_u(u, a, b, z, wp);
+    acb_mul_si(t, a, -s, wp);
+    acb_exp_pi_i(t, t, wp);
+    acb_mul(u, u, t, wp);
+    acb_rgamma(t, ba, wp);
+    acb_mul(u, u, t, wp);
+
+    acb_hypgeom_u(v, ba, b, mz, wp);
+    acb_mul_si(t, ba, s, wp);
+    acb_exp_pi_i(t, t, wp);
+    acb_mul(v, v, t, wp);
+    acb_exp(t, z, wp);
+    acb_mul(v, v, t, wp);
+    acb_rgamma(t, a, wp);
+    acb_mul(v, v, t, wp);
+
+    acb_add(u, u, v, wp);
+    if (!regularized)
+    {
+        acb_gamma(t, b, wp);
+        acb_mul(u, u, t, wp);
+    }
+
+    if (acb_is_real(a) && acb_is_real(b) && acb_is_real(z))
+        arb_zero(acb_imagref(u));
+
+    ok = acb_is_finite(u);
+    if (ok)
+        acb_set_round(res, u, prec);
+
+    acb_clear(ba); acb_clear(mz); acb_clear(t); acb_clear(u); acb_clear(v);
+    return ok;
+}
+
 void
 acb_hypgeom_m(acb_t res, const acb_t a, const acb_t b, const acb_t z, int regularized, slong prec)
 {
@@ -1543,6 +1637,19 @@ methods:
     {
         loop_first = 2;
         goto inexact_input;
+    }
+
+    /* outside of the domains of the integrals: by two functions U */
+    if (bestacc < accept && int_ok == 0 && have_model && exact
+        && !(m_is_nonpositive_int(b) && !regularized)
+        && m_connection_u(t, a, b, z, regularized, lm, FLINT_MIN(prec, goal + 20)))
+    {
+        acc = acb_rel_accuracy_bits(t);
+        if (acc > bestacc || (acb_is_finite(t) && !acb_is_finite(best)))
+        {
+            acb_swap(best, t);
+            bestacc = acc;
+        }
     }
 
     if (bestacc == -WORD_MAX)
