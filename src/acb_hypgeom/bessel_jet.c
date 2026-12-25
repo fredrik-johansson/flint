@@ -547,8 +547,59 @@ _acb_hypgeom_bessel_series(acb_ptr res, int kind, acb_srcptr nu, slong nulen,
     acb_poly_clear(acc); acb_poly_clear(t);
 }
 
+/* nu constant: z-series only */
 static void
-bessel_series_poly(acb_poly_t res, int kind, const acb_poly_t nu, const acb_poly_t z,
+bessel_series_z(acb_ptr res, int kind, const acb_t nu, acb_srcptr z, slong zlen,
+    slong len, slong prec)
+{
+    if (kind == ACB_HYPGEOM_KIND_BESSEL_J)
+        _acb_hypgeom_bessel_j_series(res, nu, z, zlen, len, prec);
+    else
+        _acb_hypgeom_bessel_series(res, kind, nu, 1, z, zlen, len, prec);
+}
+
+static void
+bessel_series_z_poly(acb_poly_t res, int kind, const acb_t nu, const acb_poly_t z,
+    slong len, slong prec)
+{
+    if (len <= 0)
+    {
+        acb_poly_zero(res);
+        return;
+    }
+
+    if (z->length < 2)
+        len = 1;
+
+    acb_poly_fit_length(res, len);
+    bessel_series_z(res->coeffs, kind, nu, z->coeffs, z->length, len, prec);
+    _acb_poly_set_length(res, len);
+    _acb_poly_normalise(res);
+}
+
+/* nu and z series */
+static void
+bessel_series2(acb_ptr res, int kind, acb_srcptr nu, slong nulen, acb_srcptr z,
+    slong zlen, slong len, slong prec)
+{
+    if (len <= 0)
+        return;
+
+    if (nulen >= 2 && len >= 2)
+        _acb_hypgeom_bessel_series(res, kind, nu, nulen, z, zlen, len, prec);
+    else
+    {
+        acb_t nu0;
+        acb_init(nu0);
+        if (nulen > 0)
+            acb_set(nu0, nu);
+        bessel_series_z(res, kind, nu0, z, zlen, len, prec);
+        acb_clear(nu0);
+    }
+}
+
+static void
+bessel_series2_poly(acb_poly_t res, int kind, const acb_poly_t nu, const acb_poly_t z,
     slong len, slong prec)
 {
     if (len <= 0)
@@ -561,44 +612,47 @@ bessel_series_poly(acb_poly_t res, int kind, const acb_poly_t nu, const acb_poly
         len = 1;
 
     acb_poly_fit_length(res, len);
-    _acb_hypgeom_bessel_series(res->coeffs, kind, nu->coeffs, nu->length,
+    bessel_series2(res->coeffs, kind, nu->coeffs, nu->length,
         z->coeffs, z->length, len, prec);
     _acb_poly_set_length(res, len);
     _acb_poly_normalise(res);
 }
 
-void
-_acb_hypgeom_bessel_y_series(acb_ptr res, acb_srcptr nu, slong nulen, acb_srcptr z, slong zlen, slong len, slong prec)
-{
-    _acb_hypgeom_bessel_series(res, ACB_HYPGEOM_KIND_BESSEL_Y, nu, nulen, z, zlen, len, prec);
+#define DEF_SERIES(name, KIND) \
+void \
+_acb_hypgeom_bessel_ ## name ## _series2(acb_ptr res, acb_srcptr nu, slong nulen, \
+    acb_srcptr z, slong zlen, slong len, slong prec) \
+{ \
+    bessel_series2(res, KIND, nu, nulen, z, zlen, len, prec); \
+} \
+\
+void \
+acb_hypgeom_bessel_ ## name ## _series2(acb_poly_t res, const acb_poly_t nu, \
+    const acb_poly_t z, slong len, slong prec) \
+{ \
+    bessel_series2_poly(res, KIND, nu, z, len, prec); \
 }
 
-void
-_acb_hypgeom_bessel_i_series(acb_ptr res, acb_srcptr nu, slong nulen, acb_srcptr z, slong zlen, slong len, slong prec)
-{
-    _acb_hypgeom_bessel_series(res, ACB_HYPGEOM_KIND_BESSEL_I, nu, nulen, z, zlen, len, prec);
+#define DEF_SERIES_Z(name, KIND) \
+void \
+_acb_hypgeom_bessel_ ## name ## _series(acb_ptr res, const acb_t nu, \
+    acb_srcptr z, slong zlen, slong len, slong prec) \
+{ \
+    bessel_series_z(res, KIND, nu, z, zlen, len, prec); \
+} \
+\
+void \
+acb_hypgeom_bessel_ ## name ## _series(acb_poly_t res, const acb_t nu, \
+    const acb_poly_t z, slong len, slong prec) \
+{ \
+    bessel_series_z_poly(res, KIND, nu, z, len, prec); \
 }
 
-void
-_acb_hypgeom_bessel_k_series(acb_ptr res, acb_srcptr nu, slong nulen, acb_srcptr z, slong zlen, slong len, slong prec)
-{
-    _acb_hypgeom_bessel_series(res, ACB_HYPGEOM_KIND_BESSEL_K, nu, nulen, z, zlen, len, prec);
-}
+DEF_SERIES(j, ACB_HYPGEOM_KIND_BESSEL_J)
+DEF_SERIES(y, ACB_HYPGEOM_KIND_BESSEL_Y)
+DEF_SERIES(i, ACB_HYPGEOM_KIND_BESSEL_I)
+DEF_SERIES(k, ACB_HYPGEOM_KIND_BESSEL_K)
 
-void
-acb_hypgeom_bessel_y_series(acb_poly_t res, const acb_poly_t nu, const acb_poly_t z, slong len, slong prec)
-{
-    bessel_series_poly(res, ACB_HYPGEOM_KIND_BESSEL_Y, nu, z, len, prec);
-}
-
-void
-acb_hypgeom_bessel_i_series(acb_poly_t res, const acb_poly_t nu, const acb_poly_t z, slong len, slong prec)
-{
-    bessel_series_poly(res, ACB_HYPGEOM_KIND_BESSEL_I, nu, z, len, prec);
-}
-
-void
-acb_hypgeom_bessel_k_series(acb_poly_t res, const acb_poly_t nu, const acb_poly_t z, slong len, slong prec)
-{
-    bessel_series_poly(res, ACB_HYPGEOM_KIND_BESSEL_K, nu, z, len, prec);
-}
+DEF_SERIES_Z(y, ACB_HYPGEOM_KIND_BESSEL_Y)
+DEF_SERIES_Z(i, ACB_HYPGEOM_KIND_BESSEL_I)
+DEF_SERIES_Z(k, ACB_HYPGEOM_KIND_BESSEL_K)

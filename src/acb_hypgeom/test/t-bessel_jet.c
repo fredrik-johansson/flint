@@ -175,7 +175,7 @@ TEST_FUNCTION_START(acb_hypgeom_bessel_jet, state)
     {
         acb_ptr r1, r2, rm, rp;
         acb_t nu, z, nu2, z2, t, u;
-        acb_poly_t zp, sp, np;
+        acb_poly_t zp, sp;
         slong prec = 32 + n_randint(state, 150), z_len = 1 + n_randint(state, 4),
             nu_len = 1 + n_randint(state, 3), j, k;
         int kind = n_randint(state, 4);
@@ -185,7 +185,7 @@ TEST_FUNCTION_START(acb_hypgeom_bessel_jet, state)
         rm = _acb_vec_init(nu_len);
         rp = _acb_vec_init(nu_len);
         acb_init(nu); acb_init(z); acb_init(nu2); acb_init(z2); acb_init(t); acb_init(u);
-        acb_poly_init(zp); acb_poly_init(sp); acb_poly_init(np);
+        acb_poly_init(zp); acb_poly_init(sp);
 
         /* nu: up to 2^12, sometimes huge; z with Re z > 0 */
         arb_set_si(acb_realref(nu), (slong) n_randint(state, 400) - 100);
@@ -310,8 +310,7 @@ TEST_FUNCTION_START(acb_hypgeom_bessel_jet, state)
             {
                 acb_poly_set_coeff_acb(zp, 0, z2);
                 acb_poly_set_coeff_si(zp, 1, 1);
-                acb_poly_set_acb(np, nu2);
-                acb_hypgeom_bessel_j_series(sp, np, zp, z_len, prec);
+                acb_hypgeom_bessel_j_series(sp, nu2, zp, z_len, prec);
 
                 for (k = 0; k < z_len; k++)
                 {
@@ -335,7 +334,7 @@ TEST_FUNCTION_START(acb_hypgeom_bessel_jet, state)
         _acb_vec_clear(rm, nu_len);
         _acb_vec_clear(rp, nu_len);
         acb_clear(nu); acb_clear(z); acb_clear(nu2); acb_clear(z2); acb_clear(t); acb_clear(u);
-        acb_poly_clear(zp); acb_poly_clear(sp); acb_poly_clear(np);
+        acb_poly_clear(zp); acb_poly_clear(sp);
     }
 
     /* power series in both: the contiguous relation, composition, and
@@ -369,10 +368,10 @@ TEST_FUNCTION_START(acb_hypgeom_bessel_jet, state)
         _acb_poly_normalise(z);
 
 #define SERIES(r, n, w, l, p) \
-    do { if (kind == 0) acb_hypgeom_bessel_j_series(r, n, w, l, p); \
-         else if (kind == 1) acb_hypgeom_bessel_y_series(r, n, w, l, p); \
-         else if (kind == 2) acb_hypgeom_bessel_i_series(r, n, w, l, p); \
-         else acb_hypgeom_bessel_k_series(r, n, w, l, p); } while (0)
+    do { if (kind == 0) acb_hypgeom_bessel_j_series2(r, n, w, l, p); \
+         else if (kind == 1) acb_hypgeom_bessel_y_series2(r, n, w, l, p); \
+         else if (kind == 2) acb_hypgeom_bessel_i_series2(r, n, w, l, p); \
+         else acb_hypgeom_bessel_k_series2(r, n, w, l, p); } while (0)
 
         SERIES(F, nu, z, len, prec);
 
@@ -420,21 +419,38 @@ TEST_FUNCTION_START(acb_hypgeom_bessel_jet, state)
             flint_abort();
         }
 
-        /* J: the jet route with a zero order coefficient against the
-           constant-order code */
-        if (kind == 0 && len >= 2)
+        /* series2 with a zero order coefficient (the jet route) against
+           the z-series functions (for J the generic constant-order code) */
+        if (len >= 2)
         {
             acb_ptr w = _acb_vec_init(2);
             acb_set(w, nu->coeffs);
-            _acb_hypgeom_bessel_j_series(v, w, 2, z->coeffs, z->length, len, prec);
-            acb_poly_set_acb(t, nu->coeffs);
-            acb_hypgeom_bessel_j_series(A, t, z, len, prec);
+            if (kind == 0)
+            {
+                _acb_hypgeom_bessel_j_series2(v, w, 2, z->coeffs, z->length, len, prec);
+                acb_hypgeom_bessel_j_series(A, nu->coeffs, z, len, prec);
+            }
+            else if (kind == 1)
+            {
+                _acb_hypgeom_bessel_y_series2(v, w, 2, z->coeffs, z->length, len, prec);
+                acb_hypgeom_bessel_y_series(A, nu->coeffs, z, len, prec);
+            }
+            else if (kind == 2)
+            {
+                _acb_hypgeom_bessel_i_series2(v, w, 2, z->coeffs, z->length, len, prec);
+                acb_hypgeom_bessel_i_series(A, nu->coeffs, z, len, prec);
+            }
+            else
+            {
+                _acb_hypgeom_bessel_k_series2(v, w, 2, z->coeffs, z->length, len, prec);
+                acb_hypgeom_bessel_k_series(A, nu->coeffs, z, len, prec);
+            }
             for (k = 0; k < len; k++)
             {
                 acb_poly_get_coeff_acb(w + 1, A, k);
                 if (!acb_overlaps(v + k, w + 1))
                 {
-                    flint_printf("FAIL: J series routes, k = %wd, len %wd, prec %wd\n\n", k, len, prec);
+                    flint_printf("FAIL: series routes, kind %d, k = %wd, len %wd, prec %wd\n\n", kind, k, len, prec);
                     flint_printf("nu = "); acb_poly_printd(nu, 15); flint_printf("\n\n");
                     flint_printf("z = "); acb_poly_printd(z, 15); flint_printf("\n\n");
                     flint_abort();

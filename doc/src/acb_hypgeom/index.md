@@ -1026,29 +1026,42 @@ $\nu$ the bound is infinite.
 :::
 
 ::: function
-void _acb_hypgeom_bessel_j_series(acb_ptr res, acb_srcptr nu, slong nulen, acb_srcptr z, slong zlen, slong len, slong prec)
-void acb_hypgeom_bessel_j_series(acb_poly_t res, const acb_poly_t nu, const acb_poly_t z, slong len, slong prec)
-void _acb_hypgeom_bessel_y_series(acb_ptr res, acb_srcptr nu, slong nulen, acb_srcptr z, slong zlen, slong len, slong prec)
-void acb_hypgeom_bessel_y_series(acb_poly_t res, const acb_poly_t nu, const acb_poly_t z, slong len, slong prec)
-void _acb_hypgeom_bessel_i_series(acb_ptr res, acb_srcptr nu, slong nulen, acb_srcptr z, slong zlen, slong len, slong prec)
-void acb_hypgeom_bessel_i_series(acb_poly_t res, const acb_poly_t nu, const acb_poly_t z, slong len, slong prec)
-void _acb_hypgeom_bessel_k_series(acb_ptr res, acb_srcptr nu, slong nulen, acb_srcptr z, slong zlen, slong len, slong prec)
-void acb_hypgeom_bessel_k_series(acb_poly_t res, const acb_poly_t nu, const acb_poly_t z, slong len, slong prec)
+void _acb_hypgeom_bessel_j_series(acb_ptr res, const acb_t nu, acb_srcptr z, slong zlen, slong len, slong prec)
+void acb_hypgeom_bessel_j_series(acb_poly_t res, const acb_t nu, const acb_poly_t z, slong len, slong prec)
+void _acb_hypgeom_bessel_y_series(acb_ptr res, const acb_t nu, acb_srcptr z, slong zlen, slong len, slong prec)
+void acb_hypgeom_bessel_y_series(acb_poly_t res, const acb_t nu, const acb_poly_t z, slong len, slong prec)
+void _acb_hypgeom_bessel_i_series(acb_ptr res, const acb_t nu, acb_srcptr z, slong zlen, slong len, slong prec)
+void acb_hypgeom_bessel_i_series(acb_poly_t res, const acb_t nu, const acb_poly_t z, slong len, slong prec)
+void _acb_hypgeom_bessel_k_series(acb_ptr res, const acb_t nu, acb_srcptr z, slong zlen, slong len, slong prec)
+void acb_hypgeom_bessel_k_series(acb_poly_t res, const acb_t nu, const acb_poly_t z, slong len, slong prec)
+
+Sets `res` to $F_\nu(z)$ with $F = J, Y, I$ or $K$ for the constant
+$\nu$ and the power series $z$, truncated to length `len`. The $J$
+functions call the generic `_gr_poly_bessel_j_series` with a complex
+ball context; as described for `arb_hypgeom_bessel_j_series`, the
+result is indeterminate if the constant term of $z$ is an inexact ball
+containing zero. The $Y$, $I$ and $K$ functions compose the jet in the
+argument (see `acb_hypgeom_bessel_j_jet`) with $z - z(0)$, and require
+that $z(0)$ does not contain zero.
+:::
+
+::: function
+void _acb_hypgeom_bessel_j_series2(acb_ptr res, acb_srcptr nu, slong nulen, acb_srcptr z, slong zlen, slong len, slong prec)
+void acb_hypgeom_bessel_j_series2(acb_poly_t res, const acb_poly_t nu, const acb_poly_t z, slong len, slong prec)
+void _acb_hypgeom_bessel_y_series2(acb_ptr res, acb_srcptr nu, slong nulen, acb_srcptr z, slong zlen, slong len, slong prec)
+void acb_hypgeom_bessel_y_series2(acb_poly_t res, const acb_poly_t nu, const acb_poly_t z, slong len, slong prec)
+void _acb_hypgeom_bessel_i_series2(acb_ptr res, acb_srcptr nu, slong nulen, acb_srcptr z, slong zlen, slong len, slong prec)
+void acb_hypgeom_bessel_i_series2(acb_poly_t res, const acb_poly_t nu, const acb_poly_t z, slong len, slong prec)
+void _acb_hypgeom_bessel_k_series2(acb_ptr res, acb_srcptr nu, slong nulen, acb_srcptr z, slong zlen, slong len, slong prec)
+void acb_hypgeom_bessel_k_series2(acb_poly_t res, const acb_poly_t nu, const acb_poly_t z, slong len, slong prec)
 
 Sets `res` to $F_{\nu}(z)$ with $F = J, Y, I$ or $K$ for the power
 series $\nu$ and $z$, truncated to length `len`. The underscore methods
-allow aliasing of the output with either input.
-
-When $\nu$ is not constant, the Cartesian jet of $F$ at
-$(\nu(0), z(0))$ (see `acb_hypgeom_bessel_j_jet`) is composed with
-$\nu - \nu(0)$ and $z - z(0)$; this requires that $z(0)$ does not contain
-zero. When $\nu$ is constant, the $J$ functions call the generic
-`_gr_poly_bessel_j_series` with a complex ball context; as described
-for `arb_hypgeom_bessel_j_series`, the result is then indeterminate if
-the constant term of $z$ is an inexact ball containing zero.
-
-The $J$ functions took $\nu$ as an `acb_t` in FLINT 3.6; a constant
-order is now passed as a polynomial of length at most 1.
+allow aliasing of the output with either input. When $\nu$ is not
+constant, the Cartesian jet of $F$ at $(\nu(0), z(0))$ (see
+`acb_hypgeom_bessel_j_jet`) is composed with $\nu - \nu(0)$ and
+$z - z(0)$; this requires that $z(0)$ does not contain zero. When $\nu$
+is constant, these are the `_series` functions above.
 :::
 
 ::: function
