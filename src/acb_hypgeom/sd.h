@@ -425,10 +425,18 @@ void _sd_series_majorant(double * lm, double aA, double anu, double adl, slong K
    the kernel from the saddle in double precision, K, r, and the ends of
    the segment Gamma_V), and the sum with its error bound E1 + E3 (the
    integral of the piece is e^(phi(w_s)) 2 (S +- err) plus the rest of
-   the contour from w_s + 2 atanh(sW[0]) and w_s + 2 atanh(sW[1])). */
+   the contour from w_s + 2 atanh(sW[0]) and w_s + 2 atanh(sW[1])).
+   With dl != 0 the expansion is at a point where phi' = dl (the factor
+   e^(2 dl s / (1 - s^2)) in rho): with A = 0 at the turning point
+   w_0 = pi i turn_k of the symmetric kernel when turn = 1, in place of
+   w_s. */
 typedef struct
 {
-    cd A, nu, c;
+    cd A, nu, c, dl;
+    int turn;
+    slong turn_k;
+    double turn_h;           /* Re phi(w_s) - Re phi(w_0) (the cancellation
+                                in the sum at w_0 where it is negative) */
     cd * path[2];
     double * re[2];
     double * seg[2];
@@ -445,14 +453,22 @@ typedef struct
 }
 sdc_plan;
 
+/* Whether the cubic series at a turning point w_0 = pi i k, with A = 0
+   and rational coefficients, applies (by binary splitting, from
+   SD_TURN_PREC bits, for exact real alpha, nu and phi'(w_0) of at most
+   prec / 64 bits; sd_series.c). */
+#define SD_TURN_PREC 20000
+int _sd_turning_ok(const sd_problem * P, slong prec);
+
 double _sd_cubic_cost_est(double absA, double anu, slong prec);
 slong _sd_cubic_K_est(double anu, slong prec);
 double _sd_series_cost_start(double absA, double as0, slong prec);
-int _sd_cubic_plan(sdc_plan * pl, cd A, cd nu, cd e, cd e0, int pair, double logtol, double Vmax, slong Kmax);
+int _sd_cubic_plan(sdc_plan * pl, cd A, cd nu, cd dl, cd e, cd e0, int pair, double logtol, double Vmax, slong Kmax);
 int _sd_cubic_reaches(cd A, cd nu, cd e, cd e0);
 void _sd_cubic_clear(sdc_plan * pl);
 slong _sd_cubic_loss(const sdc_plan * pl, const acb_t A, const acb_t nu);
-int _sd_cubic_sum(acb_t S, mag_t err, const sdc_plan * pl, const acb_t A, const acb_t nu, slong prec);
+int _sd_cubic_sum(acb_t S, mag_t err, const sdc_plan * pl, const acb_t A, const acb_t nu,
+    const acb_t dl, slong prec);
 
 /* The sum of the series at a point near the saddle with phi'' = a/D,
    nu = n/D, phi' = c/D (Gaussian integers a, n, c, D > 0): step by step

@@ -82,6 +82,27 @@
     to about prec where the Gaussian series takes over; it is cheaper
     than the quadrature from about 500 bits (at 1000 bits by up to 4
     times, at 2000-4000 bits by 3 to 15 times).
+
+    At the turning point itself.  For exact rational alpha and nu the
+    saddles are irrational close to a turning point (A = sqrt(nu^2 -
+    4 alpha^2)), but the turning point w_0 = pi i k of the symmetric
+    kernel (phi''(w_0) = 0) is not: there A = 0, the coefficient of
+    sinh u - u is a + b = nu + dl with dl = phi'(w_0) = (-1)^k 2 alpha
+    - nu, and with the same kernel 2 A s^2 + c s^3 (A = 0, c = 4 nu / 3)
+    rho gains the factor e^(2 dl s / (1 - s^2)):
+
+        log rho = ... + 2 dl s / (1 - s^2),   |.| <= 2 |dl| r / (1 - r^2),
+        (k + 1) rho_(k+1) = ... + 2 dl (rho_k + rho_(k-2)),
+
+    all with rational coefficients, so that the sum runs by binary
+    splitting as at the turning point (sdc_sum_turning_bs), with the
+    same moments.  The paths are then rays from s = 0 in the valleys of
+    c s^3; the sum cancels where the result is smaller than the first
+    term (by e^(Re phi(w_s) - Re phi(w_0)) for the lower of two real
+    saddles), which the caller adds to the loss.  The factor e^(2 |dl| r)
+    in M limits this to |dl| of up to about 100 |nu|^(1/3) (within a
+    few hundred widths of the turning point), which is the band where
+    the series at the saddles is expensive (sd_series.c chooses).
 */
 
 #include <math.h>
@@ -418,10 +439,11 @@ sdc_ray_log(cd A, cd c, cd se, cd d, double k)
 }
 
 static double
-sdc_logM(double aA, double anu, double r)
+sdc_logM(double aA, double anu, double adl, double r)
 {
     double q = 1.0 - r * r;
-    return 2.0 * aA * r * r * r * r / q + 2.0 * anu * r * r * r * r * r / q - log(q);
+    return 2.0 * aA * r * r * r * r / q + 2.0 * anu * r * r * r * r * r / q
+        + 2.0 * adl * r / q - log(q);
 }
 
 /* the path data for the plan: segments, log|s|, Re q at the vertices,
@@ -468,7 +490,8 @@ static double
 sdc_bound_K(double * rbest, int * ibest, const sdc_plan * pl, slong K, double Vmax)
 {
     double * in[2], * outK[2];
-    double best = HUGE_VAL, aA = cd_abs(pl->A), anu = cd_abs(pl->nu), lK = log((double) K);
+    double best = HUGE_VAL, aA = cd_abs(pl->A), anu = cd_abs(pl->nu), adl = cd_abs(pl->dl);
+    double lK = log((double) K);
     int side, i, n, ib[2] = { 0, 0 };
 
     for (side = 0; side < 2; side++)
@@ -503,15 +526,19 @@ sdc_bound_K(double * rbest, int * ibest, const sdc_plan * pl, slong K, double Vm
             r0 = fmin(r0, pow(K / (8.0 * aA), 0.25));
         if (anu > 0.0)
             r0 = fmin(r0, pow(K / (10.0 * anu), 0.2));
+        if (adl > 0.0)
+            r0 = fmin(r0, K / (2.0 * adl));
         r0 = fmax(r0, 1e-150);
 
         for (it = 0; it < 30; it++)
         {
             double r2 = r0 * r0, r3 = r2 * r0, r4 = r2 * r2, r5 = r4 * r0, rn;
             q = 1.0 - r2;
-            f = (8.0 * aA * r4 + 10.0 * anu * r5) / (q * q) + 2.0 * r2 / q - K;
-            df = (32.0 * aA * r3 + 50.0 * anu * r4) / (q * q)
-                + 4.0 * r0 * (8.0 * aA * r4 + 10.0 * anu * r5) / (q * q * q) + 4.0 * r0 / (q * q);
+            f = (8.0 * aA * r4 + 10.0 * anu * r5 + 2.0 * adl * r0 * (1.0 + r2)) / (q * q)
+                + 2.0 * r2 / q - K;
+            df = (32.0 * aA * r3 + 50.0 * anu * r4 + 2.0 * adl * (1.0 + 3.0 * r2)) / (q * q)
+                + 4.0 * r0 * (8.0 * aA * r4 + 10.0 * anu * r5 + 2.0 * adl * r0 * (1.0 + r2)) / (q * q * q)
+                + 4.0 * r0 / (q * q);
             rn = fmin(fmax(r0 - f / df, 0.5 * r0), 0.995);
             if (fabs(rn - r0) < 1e-6 * r0)
             {
@@ -528,7 +555,7 @@ sdc_bound_K(double * rbest, int * ibest, const sdc_plan * pl, slong K, double Vm
 
             if (!(r > 0.0 && r < 0.995))
                 continue;
-            lM = sdc_logM(aA, anu, r);
+            lM = sdc_logM(aA, anu, adl, r);
             lr = log(r);
 
             for (side = 0; side < 2; side++)
@@ -636,7 +663,7 @@ _sd_cubic_reaches(cd A, cd nu, cd e, cd e0)
 }
 
 int
-_sd_cubic_plan(sdc_plan * pl, cd A, cd nu, cd e, cd e0, int pair, double logtol, double Vmax, slong Kmax)
+_sd_cubic_plan(sdc_plan * pl, cd A, cd nu, cd dl, cd e, cd e0, int pair, double logtol, double Vmax, slong Kmax)
 {
     double depth = -logtol + 40.0, b, Kest, tdepth;
     slong K;
@@ -644,6 +671,10 @@ _sd_cubic_plan(sdc_plan * pl, cd A, cd nu, cd e, cd e0, int pair, double logtol,
 
     pl->A = A;
     pl->nu = nu;
+    pl->dl = dl;
+    pl->turn = 0;
+    pl->turn_k = 0;
+    pl->turn_h = 0.0;
     pl->c = cd_scale(nu, 4.0 / 3.0);
     pl->K = 0;
     pl->logtol = logtol;
@@ -1153,16 +1184,16 @@ cleanup:
 }
 
 /* rho_k for k < K (acb, ball arithmetic): each step one dot product
-   with the coefficients -4 nu, -4A, 8 nu, 1 - k + 8A, 0, 2k of
-   rho_(k-6), ..., rho_(k-1) */
+   with the coefficients -4 nu, -4A, 8 nu, 1 - k + 8A, 2 dl, 2k, 2 dl of
+   rho_(k-6), ..., rho_k (dl = NULL for 0) */
 static void
-sdc_rho(acb_ptr rho, const acb_t A, const acb_t nu, slong K, slong prec)
+sdc_rho(acb_ptr rho, const acb_t A, const acb_t nu, const acb_t dl, slong K, slong prec)
 {
     acb_ptr cf, r;
     acb_t a8;
-    slong k;
+    slong k, len = (dl == NULL) ? 6 : 7;
 
-    cf = _acb_vec_init(6);
+    cf = _acb_vec_init(7);
     r = _acb_vec_init(K + 6);       /* r[j + 6] = rho_j, zero for j < 0 */
     acb_init(a8);
 
@@ -1172,6 +1203,11 @@ sdc_rho(acb_ptr rho, const acb_t A, const acb_t nu, slong K, slong prec)
     acb_neg(cf + 1, cf + 1);
     acb_mul_2exp_si(cf + 2, nu, 3);
     acb_mul_2exp_si(a8, A, 3);
+    if (dl != NULL)
+    {
+        acb_mul_2exp_si(cf + 4, dl, 1);
+        acb_mul_2exp_si(cf + 6, dl, 1);
+    }
 
     acb_one(r + 6);
     for (k = 0; k + 1 < K; k++)
@@ -1180,12 +1216,12 @@ sdc_rho(acb_ptr rho, const acb_t A, const acb_t nu, slong K, slong prec)
         acb_set_si(cf + 3, 1 - k);
         acb_add(cf + 3, cf + 3, a8, prec);
         acb_set_si(cf + 5, 2 * k);
-        acb_dot(r + k + 7, NULL, 0, cf, 1, r + k, 1, 6, prec);
+        acb_dot(r + k + 7, NULL, 0, cf, 1, r + k, 1, len, prec);
         acb_div_ui(r + k + 7, r + k + 7, k + 1, prec);
     }
     _acb_vec_set(rho, r + 6, K);
 
-    _acb_vec_clear(cf, 6);
+    _acb_vec_clear(cf, 7);
     _acb_vec_clear(r, K + 6);
     acb_clear(a8);
 }
@@ -1331,7 +1367,12 @@ sdc_moments(acb_ptr M, const acb_t A, const acb_t nu, int m1, int m2, slong K, s
    rho_(3m+1)), which steps by integer 7 x 7 matrices (three steps of the
    recurrence) over integer denominators.  The products are exact up to
    about half the working precision in bits and then applied to the
-   state in ball arithmetic. */
+   state in ball arithmetic.
+
+   At the turning point w_0 with phi'(w_0) = dl = D/Q (the same series
+   with the terms 2 dl (rho_k + rho_(k-2)) added to the recurrence), the
+   moments are the same and the matrices gain the entries 2D; rho_1 =
+   2 dl, so that the second pass starts from X = (2 dl, 1, 0, ...). */
 
 #define SDC_BS_D 7
 
@@ -1344,7 +1385,7 @@ sdc_bs_node;
 
 typedef struct
 {
-    fmpz_t P, Q;     /* nu = P/Q, Q > 0 */
+    fmpz_t P, Q, D;  /* nu = P/Q, dl = D/Q, Q > 0 */
     int pass;        /* 0: S_0 from rho_(3m); 1: S_1 from rho_(3m+1) */
 }
 sdc_bs_ctx;
@@ -1381,8 +1422,10 @@ sdc_bs_leaf(sdc_bs_node * N, slong m, const sdc_bs_ctx * ctx)
     fmpz_one(den);
     for (k = k0; k < k0 + 3; k++)
     {
-        /* row 0: (0, 2kQ, 0, (1 - k) Q, 8P, 0, -4P); rows i >= 1: Q (k+1) e_(i-1) */
+        /* row 0: (2D, 2kQ, 2D, (1 - k) Q, 8P, 0, -4P); rows i >= 1: Q (k+1) e_(i-1) */
         fmpz_mat_zero(Tk);
+        fmpz_mul_2exp(fmpz_mat_entry(Tk, 0, 0), ctx->D, 1);
+        fmpz_mul_2exp(fmpz_mat_entry(Tk, 0, 2), ctx->D, 1);
         fmpz_mul_si(fmpz_mat_entry(Tk, 0, 1), ctx->Q, 2 * k);
         fmpz_mul_si(fmpz_mat_entry(Tk, 0, 3), ctx->Q, 1 - k);
         fmpz_mul_si(fmpz_mat_entry(Tk, 0, 4), ctx->P, 8);
@@ -1461,7 +1504,8 @@ sdc_bs_bsplit(sdc_bs_node * R, const sdc_bs_ctx * ctx, slong a, slong b)
     }
 }
 
-/* the sum over the leaves [0, n) from X = e_pass (rho_0 = 1, rho_1 = 0) */
+/* the sum over the leaves [0, n) from X = e_0, or (2 dl, 1, 0, ...) in
+   the second pass (rho_0 = 1, rho_1 = 2 dl) */
 static void
 sdc_bs_sum(arb_t S, const sdc_bs_ctx * ctx, slong n, slong prec)
 {
@@ -1476,6 +1520,12 @@ sdc_bs_sum(arb_t S, const sdc_bs_ctx * ctx, slong n, slong prec)
     sdc_bs_node_init(&C);
 
     arb_one(X + ctx->pass);
+    if (ctx->pass == 1 && !fmpz_is_zero(ctx->D))
+    {
+        arb_set_fmpz(X + 0, ctx->D);
+        arb_div_fmpz(X + 0, X + 0, ctx->Q, prec);
+        arb_mul_2exp_si(X + 0, X + 0, 1);
+    }
     arb_zero(S);
     arb_one(Q);
 
@@ -1513,13 +1563,14 @@ sdc_bs_sum(arb_t S, const sdc_bs_ctx * ctx, slong n, slong prec)
     sdc_bs_node_clear(&C);
 }
 
-/* S = sum_(k < K) rho_k M_k at A = 0 for exact real rational nu, by
-   binary splitting; returns 0 if this does not apply */
+/* S = sum_(k < K) rho_k M_k at A = 0 for exact real rational nu and
+   dl (or dl = NULL), by binary splitting; returns 0 if this does not
+   apply */
 static int
-sdc_sum_turning_bs(acb_t S, const sdc_plan * pl, const acb_t nu, slong K, slong prec)
+sdc_sum_turning_bs(acb_t S, const sdc_plan * pl, const acb_t nu, const acb_t dl, slong K, slong prec)
 {
     sdc_bs_ctx ctx;
-    fmpq_t q;
+    fmpq_t q, qd;
     acb_ptr M;
     acb_t u, b;
     arb_t S0, S1;
@@ -1528,16 +1579,25 @@ sdc_sum_turning_bs(acb_t S, const sdc_plan * pl, const acb_t nu, slong K, slong 
     if (!acb_is_exact(nu) || !arb_is_zero(acb_imagref(nu)) || arb_is_zero(acb_realref(nu))
         || arf_bits(arb_midref(acb_realref(nu))) > prec / 64)
         return 0;
+    if (dl != NULL && (!acb_is_exact(dl) || !arb_is_zero(acb_imagref(dl))
+        || arf_bits(arb_midref(acb_realref(dl))) > prec / 64))
+        return 0;
 
-    fmpz_init(ctx.P); fmpz_init(ctx.Q);
-    fmpq_init(q);
+    fmpz_init(ctx.P); fmpz_init(ctx.Q); fmpz_init(ctx.D);
+    fmpq_init(q); fmpq_init(qd);
     M = _acb_vec_init(2);
     acb_init(u); acb_init(b);
     arb_init(S0); arb_init(S1);
 
     arf_get_fmpq(q, arb_midref(acb_realref(nu)));
-    fmpz_set(ctx.P, fmpq_numref(q));
-    fmpz_set(ctx.Q, fmpq_denref(q));
+    if (dl != NULL)
+        arf_get_fmpq(qd, arb_midref(acb_realref(dl)));
+    /* (the common denominator) */
+    fmpz_lcm(ctx.Q, fmpq_denref(q), fmpq_denref(qd));
+    fmpz_divexact(ctx.P, ctx.Q, fmpq_denref(q));
+    fmpz_mul(ctx.P, ctx.P, fmpq_numref(q));
+    fmpz_divexact(ctx.D, ctx.Q, fmpq_denref(qd));
+    fmpz_mul(ctx.D, ctx.D, fmpq_numref(qd));
 
     ctx.pass = 0;
     sdc_bs_sum(S0, &ctx, (K + 2) / 3, prec);
@@ -1550,8 +1610,8 @@ sdc_sum_turning_bs(acb_t S, const sdc_plan * pl, const acb_t nu, slong K, slong 
     acb_addmul_arb(S, M + 1, S1, prec);
     ok = acb_is_finite(S);
 
-    fmpz_clear(ctx.P); fmpz_clear(ctx.Q);
-    fmpq_clear(q);
+    fmpz_clear(ctx.P); fmpz_clear(ctx.Q); fmpz_clear(ctx.D);
+    fmpq_clear(q); fmpq_clear(qd);
     _acb_vec_clear(M, 2);
     acb_clear(u); acb_clear(b);
     arb_clear(S0); arb_clear(S1);
@@ -1646,7 +1706,7 @@ _sd_cubic_loss(const sdc_plan * pl, const acb_t A, const acb_t nu)
     acb_ptr M01;
     acb_t u, b;
     cd Ad, nd, ud, bd;
-    sdc_cb * rho, * M, cn4, cn8, cA4, cA8, cu, cb, t;
+    sdc_cb * rho, * M, cn4, cn8, cA4, cA8, cd2, cu, cb, t;
     double * lsr, * lrr, sr, sm, lM0, rad, best;
     int ok = 1;
 
@@ -1669,6 +1729,7 @@ _sd_cubic_loss(const sdc_plan * pl, const acb_t A, const acb_t nu)
     cn8 = sdc_cb_const(cd_scale(nd, 8.0));
     cA4 = sdc_cb_const(cd_scale(Ad, -4.0));
     cA8 = sdc_cb_const(cd_scale(Ad, 8.0));
+    cd2 = sdc_cb_const(cd_scale(pl->dl, 2.0));
     cu = sdc_cb_const(ud);
     cb = sdc_cb_const(bd);
 
@@ -1689,6 +1750,8 @@ _sd_cubic_loss(const sdc_plan * pl, const acb_t A, const acb_t nu)
         t = sdc_cb_add(t, sdc_cb_mul(cn8, r[2]));
         t = sdc_cb_add(t, sdc_cb_mul(cA4, r[1]));
         t = sdc_cb_add(t, sdc_cb_mul(cn4, r[0]));
+        if (pl->dl.re != 0.0 || pl->dl.im != 0.0)
+            t = sdc_cb_add(t, sdc_cb_mul(cd2, sdc_cb_add(r[6], r[4])));
         t = sdc_cb_scale(t, 1.0 / (k + 1));
         t.rr += SDC_EPS * fabs(t.m.re);
         t.ri += SDC_EPS * fabs(t.m.im);
@@ -1763,7 +1826,8 @@ cleanup:
 }
 
 int
-_sd_cubic_sum(acb_t S, mag_t err, const sdc_plan * pl, const acb_t A, const acb_t nu, slong prec)
+_sd_cubic_sum(acb_t S, mag_t err, const sdc_plan * pl, const acb_t A, const acb_t nu,
+    const acb_t dl, slong prec)
 {
     acb_ptr rho, M;
     acb_t c, t;
@@ -1787,9 +1851,9 @@ _sd_cubic_sum(acb_t S, mag_t err, const sdc_plan * pl, const acb_t A, const acb_
     /* (at a turning point with a rational order, at high precision: by
        binary splitting) */
     if (!(acb_is_zero(A) && K >= 1000 && prec >= 20000
-            && sdc_sum_turning_bs(S, pl, nu, K, wp)))
+            && sdc_sum_turning_bs(S, pl, nu, dl, K, wp)))
     {
-        sdc_rho(rho, A, nu, K, wp);
+        sdc_rho(rho, A, nu, dl, K, wp);
         sdc_moments(M, A, nu, pl->valley[0], pl->valley[1], K, wp);
         acb_dot(S, NULL, 0, rho, 1, M, 1, K, wp);
     }
@@ -1811,6 +1875,14 @@ _sd_cubic_sum(acb_t S, mag_t err, const sdc_plan * pl, const acb_t A, const acb_
         arb_mul(x, x, anu, 64);
         arb_mul_2exp_si(x, x, 1);
         arb_add(lm, lm, x, 64);
+        if (dl != NULL)
+        {
+            /* + 2 |dl| r */
+            acb_abs(x, dl, 64);
+            arb_mul(x, x, rr, 64);
+            arb_mul_2exp_si(x, x, 1);
+            arb_add(lm, lm, x, 64);
+        }
         arb_div(lm, lm, q, 64);
         arb_log(x, q, 64);
         arb_sub(lm, lm, x, 64);

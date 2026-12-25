@@ -985,11 +985,171 @@ sds_mid(const sd_problem * P, const sd_piece * pc)
     return jb;
 }
 
+/* (see sd.h) */
+int
+_sd_turning_ok(const sd_problem * P, slong prec)
+{
+    slong lim = prec / 64;
+    acb_t d;
+    int ok, k;
+
+    if (prec < SD_TURN_PREC || !P->sym || P->xal == NULL || P->xnu == NULL
+        || !acb_is_exact(P->xal) || !acb_is_exact(P->xnu)
+        || !arb_is_zero(acb_imagref(P->xal)) || !arb_is_zero(acb_imagref(P->xnu))
+        || arb_is_zero(acb_realref(P->xnu))
+        || arf_bits(arb_midref(acb_realref(P->xal))) > lim
+        || arf_bits(arb_midref(acb_realref(P->xnu))) > lim)
+        return 0;
+
+    acb_init(d);
+    ok = 1;
+    for (k = 0; k < 2 && ok; k++)
+    {
+        acb_mul_2exp_si(d, P->xal, 1);
+        if (k)
+            acb_neg(d, d);
+        acb_sub(d, d, P->xnu, 2 * lim + 64);
+        ok = acb_is_exact(d) && arf_bits(arb_midref(acb_realref(d))) <= lim;
+    }
+    acb_clear(d);
+    return ok;
+}
+
+/* The cubic series at the turning point w_0 = pi i k of the symmetric
+   kernel (phi''(w_0) = 0) next to a pair of close saddles, in place of
+   the series at the saddle w_s: with A = 0, the same nu and the linear
+   term dl = phi'(w_0) = (-1)^k 2 alpha - nu (sd_cubic.c), all of whose
+   coefficients are rational for rational alpha and nu, so that the sum
+   runs by binary splitting (at w_s, A = sqrt(nu^2 - 4 alpha^2) is
+   irrational).  For exact real alpha and nu, and dl, of few bits at high
+   precision (w_0 and the vertices relative to the base point of the
+   frame, if any; *w0r likewise).  The tolerance is moved from
+   e^(phi(w_s)) to e^(phi(w_0)); the valleys of the cubic term are found
+   from the directions of w_0 to the vertices beyond the saddles, and
+   Vmax from the distances of the vertices to w_0 as in sds_prepare.
+   Returns 0 if this does not apply or the plan fails. */
+static int
+sds_prepare_turning(sdc_plan * cub, cd * w0r, const sd_problem * P, const sd_piece * pc,
+    cd wsr, double logtol, slong prec)
+{
+    double kd, ext[2] = { 0.0, 0.0 }, Vmax, hw0;
+    slong k;
+    cd w0, wa, c3, e, e0, ph, ph0, p1, p2, dl;
+    acb_t d;
+    int mid = sds_mid(P, pc), jj;
+
+    /* (a piece from valley to valley: not one which continues to
+       another saddle, whose end the series does not reach) */
+    if (mid < 1 || mid > pc->npts - 2 || !(pc->pair || pc->mid >= 0) || !_sd_turning_ok(P, prec))
+        return 0;
+
+    /* (w0 relative to the frame) */
+    wa = pc->fr->rel ? cd_add(wsr, pc->fr->w0) : wsr;
+    kd = floor(wa.im / SD_PI + 0.5);
+    if (!(fabs(kd) < 1e6))
+        return 0;
+    k = (slong) kd;
+    w0 = cd_make(0.0, SD_PI * kd);
+    if (!(cd_abs(cd_sub(wa, w0)) < 0.25))
+        return 0;
+    if (pc->fr->rel)
+        w0 = cd_sub(w0, pc->fr->w0);
+
+    acb_init(d);
+    acb_mul_2exp_si(d, P->xal, 1);
+    if (k & 1)
+        acb_neg(d, d);
+    acb_sub(d, d, P->xnu, ARF_PREC_EXACT);
+    dl = cd_make(arf_get_d(arb_midref(acb_realref(d)), ARF_RND_NEAR), 0.0);
+    acb_clear(d);
+
+    /* (the valleys from the directions of w_0 to the first vertices on
+       each side at 8 times the scale 2 |c|^(-1/3) of the cubic term in w
+       and 3 times the distance of the saddles, or the last ones) */
+    c3 = cd_scale(P->nu, 4.0 / 3.0);
+    {
+        double L = fmax(16.0 * pow(cd_abs(c3), -1.0 / 3.0), 3.0 * cd_abs(cd_sub(wsr, w0)));
+        int side, step;
+        cd dir[2];
+
+        for (side = 0; side < 2; side++)
+        {
+            step = side ? 1 : -1;
+            for (jj = mid + step; jj + step >= 0 && jj + step < pc->npts; jj += step)
+                if (cd_abs(cd_sub(pc->pts[jj], w0)) >= L)
+                    break;
+            dir[side] = cd_sub(pc->pts[jj], w0);
+        }
+        e0 = sds_cubic_valley_dir(c3, dir[0]);
+        e = sds_cubic_valley_dir(c3, dir[1]);
+    }
+    if (e.re == e0.re && e.im == e0.im)
+        return 0;
+
+    for (jj = 0; jj < pc->npts; jj++)
+        if (jj != mid)
+            ext[jj > mid] = fmax(ext[jj > mid], cd_abs(cd_sub(pc->pts[jj], w0)));
+    Vmax = tanh(fmin(ext[0], ext[1]));
+
+    /* the tolerance relative to e^(phi(w_0)) */
+    _sd_phi(&ph, &p1, &p2, P, pc->fr, wsr);
+    _sd_phi(&ph0, &p1, &p2, P, pc->fr, w0);
+    hw0 = ph0.re;
+    ph.re -= hw0;
+    if (!isfinite(ph.re))
+        return 0;
+    logtol += ph.re;
+
+    if (!_sd_cubic_plan(cub, cd_make(0.0, 0.0), P->nu, dl, e, e0, 0, logtol, Vmax, 8 * prec + 200))
+        return 0;
+    /* (the ends W = w_0 + 2 atanh(sW) of the segment, where the rest of
+       the contour begins, beyond the saddles, at 1.5 times their
+       distance in s, and the integrand there below the tolerance, in
+       double precision: the paths are those of the kernel, without the
+       factor e^(2 dl s / (1 - s^2)) of rho, which for large |dl| can
+       leave the integrand large on the rest of the contour, as where the
+       contour continues to the higher saddle) */
+    {
+        int side;
+        cd hs = cd_scale(cd_sub(wsr, w0), 0.5);
+        double ds = cd_abs(hs) * (1.0 + cd_abs(hs) * cd_abs(hs));   /* |tanh| <= this */
+
+        for (side = 0; side < 2; side++)
+        {
+            if (!(cd_abs(cub->sW[side]) >= 1.5 * ds))
+            {
+                _sd_cubic_clear(cub);
+                return 0;
+            }
+        }
+        for (side = 0; side < 2; side++)
+        {
+            cd sw = cub->sW[side], u, W;
+            /* 2 atanh s = log((1 + s) / (1 - s)) */
+            u = cd_div(cd_make(1.0 + sw.re, sw.im), cd_make(1.0 - sw.re, -sw.im));
+            u = cd_make(log(cd_abs(u)), cd_arg(u));
+            W = cd_add(w0, u);
+            _sd_phi(&p1, &ph0, &p2, P, pc->fr, W);
+            if (!(p1.re - hw0 <= logtol + 10.0))
+            {
+                _sd_cubic_clear(cub);
+                return 0;
+            }
+        }
+    }
+
+    cub->turn = 1;
+    cub->turn_k = k;
+    cub->turn_h = ph.re;
+    *w0r = w0;
+    return 1;
+}
+
 static int
 sds_prepare(sds_plan * pl, const sd_problem * P, const sd_piece * pc, double logL,
     slong prec, slong wp, int check, double maxcost, int rat, int exact)
 {
-    cd phi, d1, d2, e, e0, dir, ws, wsr;
+    cd phi, d1, d2, e, e0, dir, ws, wsr, w0t;
     double absA, tol, lead, top = pc->top, ctop = pc->c.re, g[2], lE, Vmax;
     int side, iter, mid = sds_mid(P, pc), npts = pc->npts, real, degenerate, pair;
 
@@ -1201,20 +1361,38 @@ sds_prepare(sds_plan * pl, const sd_problem * P, const sd_piece * pc, double log
            e^c, as above with the factor 8 of the Gaussian series */
         if (!P->sym || !exact || P->anu == 0.0)
             return 0;
-        /* (not planned if the cost with K terms, as measured or as
-           estimated for large |nu|, and without the loss, exceeds the
-           quadrature, or the quick estimate exceeds it by far) */
-        if (SDC_COSTF * sds_cost0(FLINT_MIN((slong) (0.9 * pl->prec), _sd_cubic_K_est(P->anu, pl->prec)),
-                wp - (prec - pl->prec), 0) + 150.0 > maxcost
-            || _sd_cubic_cost_est(absA, P->anu, pl->prec) > 1.5 * maxcost)
-            return 0;
-        pl->cub = flint_malloc(sizeof(sdc_plan));
-        if (!_sd_cubic_plan(pl->cub, d2, P->nu, e, e0, pair ? (pl->lower ? 2 : 1) : 0, pl->logtol, Vmax, 8 * pl->prec + 200))
+        pl->cub = flint_calloc(1, sizeof(sdc_plan));
+        /* (at high precision, for exact rational data: at the turning
+           point next to the saddle, by binary splitting) */
+        if (sds_prepare_turning(pl->cub, &w0t, P, pc, wsr, pl->logtol, pl->prec))
+        {
+            d2 = cd_make(0.0, 0.0);
+            wsr = w0t;
+        }
+        else
         {
             _sd_cubic_clear(pl->cub);
-            flint_free(pl->cub);
-            pl->cub = NULL;
-            return 0;
+            /* (a merged piece only for that, see sds_merge_turning) */
+            if (pc->pair == 2)
+            {
+                flint_free(pl->cub);
+                pl->cub = NULL;
+                return 0;
+            }
+            /* (not planned if the cost with K terms, as measured or as
+               estimated for large |nu|, and without the loss, exceeds the
+               quadrature, or the quick estimate exceeds it by far) */
+            if (SDC_COSTF * sds_cost0(FLINT_MIN((slong) (0.9 * pl->prec), _sd_cubic_K_est(P->anu, pl->prec)),
+                    wp - (prec - pl->prec), 0) + 150.0 > maxcost
+                || _sd_cubic_cost_est(absA, P->anu, pl->prec) > 1.5 * maxcost
+                || !_sd_cubic_plan(pl->cub, d2, P->nu, cd_make(0.0, 0.0), e, e0, pair ? (pl->lower ? 2 : 1) : 0,
+                    pl->logtol, Vmax, 8 * pl->prec + 200))
+            {
+                _sd_cubic_clear(pl->cub);
+                flint_free(pl->cub);
+                pl->cub = NULL;
+                return 0;
+            }
         }
         pl->K = pl->cub->K;
         pl->r = pl->cub->r;
@@ -1226,6 +1404,10 @@ sds_prepare(sds_plan * pl, const sd_problem * P, const sd_piece * pc, double log
             acb_set_d_d(Ad, d2.re, d2.im);
             acb_set_d_d(nd, P->nu.re, P->nu.im);
             pl->cub->loss = _sd_cubic_loss(pl->cub, Ad, nd);
+            /* (at the turning point, where the result is smaller than
+               the first term by e^(Re phi(w_s) - Re phi(w_0))) */
+            if (pl->cub->turn && pl->cub->turn_h < 0.0)
+                pl->cub->loss += (slong) (-pl->cub->turn_h / SD_LN2) + 1;
             acb_clear(Ad); acb_clear(nd);
         }
         /* (two recurrences and the sum of K complex terms at the
@@ -3003,10 +3185,32 @@ sds_piece(acb_t res, const sds_plan * pl, const sd_problem * P, const sd_piece *
 
         if (loss > 4 * wp + 1000)
             goto cleanup;
-        if (!sds_saddle_sym(w, A, c, alpha, P->sym, nu, ws, d2, wp + loss + 30))
-            goto cleanup;
-        if (!_sd_cubic_sum(S, err, pl->cub, A, nu, wp + loss))
-            goto cleanup;
+        if (pl->cub->turn)
+        {
+            /* at the turning point w = pi i k: A = 0, c = -pi i k nu,
+               dl = (-1)^k 2 alpha - nu (exact) */
+            slong k = pl->cub->turn_k, wq = wp + loss + 30 + sds_param_bits(P);
+
+            acb_zero(w);
+            arb_const_pi(acb_imagref(w), wq);
+            arb_mul_si(acb_imagref(w), acb_imagref(w), k, wq);
+            acb_zero(A);
+            acb_mul(c, w, nu, wq);
+            acb_neg(c, c);
+            acb_mul_2exp_si(dlt, alpha, 1);
+            if (k & 1)
+                acb_neg(dlt, dlt);
+            acb_sub(dlt, dlt, nu, wp + loss + 30);
+            if (!_sd_cubic_sum(S, err, pl->cub, A, nu, dlt, wp + loss))
+                goto cleanup;
+        }
+        else
+        {
+            if (!sds_saddle_sym(w, A, c, alpha, P->sym, nu, ws, d2, wp + loss + 30))
+                goto cleanup;
+            if (!_sd_cubic_sum(S, err, pl->cub, A, nu, NULL, wp + loss))
+                goto cleanup;
+        }
         acb_add_error_mag(S, err);
         acb_mul_2exp_si(S, S, 1);
 
@@ -4961,6 +5165,112 @@ static int
 sd_series_impl(acb_t res, const sd_contour * C, const sd_problem * P,
     const acb_t alpha, int sym, const acb_t nu, slong prec, double maxratio, int allow_rat);
 
+/* (at high precision, for exact rational data near a turning point:
+   two consecutive pieces joined at a saddle, from a valley through the
+   higher saddle to the lower one and from there to another valley, as
+   for Y of real order nu > z, are merged into one piece standing for the
+   pair (pair = 2: only for that), for the series at the turning point
+   between the saddles, see sds_prepare_turning; C2 is a shallow copy of
+   C with that piece, whose vertices are in *buf; returns the index of
+   that piece, or -1) */
+static int
+sds_merge_turning(sd_contour * C2, cd ** buf, const sd_contour * C, const sd_problem * P, slong prec)
+{
+    int i, j, nj;
+
+    if (C->npieces < 2 || !_sd_turning_ok(P, prec))
+        return -1;
+
+    for (i = 0; i + 1 < C->npieces; i++)
+    {
+        const sd_piece * a = C->piece + i, * b = C->piece + i + 1, * jp = NULL;
+        sd_piece * m;
+        cd ja, jb, off = cd_make(0.0, 0.0);
+        double kd;
+        int ma, rel = a->fr->rel;
+
+        /* (with frames: the short piece which joins the frames of the
+           two saddles, between them) */
+        nj = 0;
+        if (C->big && i + 2 < C->npieces && b->npts == 2 && b->mid < 0 && !b->pair)
+        {
+            jp = b;
+            b = C->piece + i + 2;
+            nj = 1;
+        }
+
+        if (a->mid >= 0 || b->mid >= 0 || a->pair || b->pair || b->fr->rel != rel
+            || (!rel && a->fr != b->fr) || (!rel && (a->cx != NULL || b->cx != NULL))
+            || a->sign != b->sign || a->geom != b->geom
+            || (jp != NULL && (jp->sign != a->sign || jp->geom != a->geom))
+            || a->npts < 3 || b->npts < 2)
+            continue;
+
+        /* the junction (in absolute coordinates, approximately) */
+        ja = a->pts[a->npts - 1];
+        jb = b->pts[0];
+        if (rel)
+        {
+            ja = cd_add(ja, a->fr->w0);
+            jb = cd_add(jb, b->fr->w0);
+            off = cd_sub(b->fr->w0, a->fr->w0);
+        }
+        if (!rel && (ja.re != jb.re || ja.im != jb.im))
+            continue;
+        if (rel)
+        {
+            double tol = 1e-9 * (cd_abs(ja) + cd_abs(cd_sub(ja, a->fr->w0)));
+
+            if (!(cd_abs(cd_sub(ja, jb)) <= tol))
+                continue;
+            if (jp != NULL)
+            {
+                cd j0 = jp->fr->rel ? cd_add(jp->pts[0], jp->fr->w0) : jp->pts[0];
+                cd j1 = jp->fr->rel ? cd_add(jp->pts[1], jp->fr->w0) : jp->pts[1];
+
+                if (!(cd_abs(cd_sub(ja, j0)) <= tol && cd_abs(cd_sub(jb, j1)) <= tol))
+                    continue;
+            }
+        }
+
+        /* (the junction at a saddle close to a turning point, and an
+           interior saddle in the first piece) */
+        kd = floor(ja.im / SD_PI + 0.5);
+        if (!(cd_abs(cd_sub(ja, cd_make(0.0, SD_PI * kd))) < 0.25))
+            continue;
+        ma = sds_mid(P, a);
+        if (ma < 1)
+            continue;
+
+        *C2 = *C;
+        *buf = flint_malloc(sizeof(cd) * (a->npts + b->npts - 1));
+        for (j = 0; j < a->npts; j++)
+            (*buf)[j] = a->pts[j];
+        for (j = 1; j < b->npts; j++)
+            (*buf)[a->npts - 1 + j] = cd_add(b->pts[j], off);
+
+        /* (in the frame of the first piece, with its reference value;
+           without frames, the higher one) */
+        m = C2->piece + i;
+        m->pts = *buf;
+        m->npts = a->npts + b->npts - 1;
+        if (!rel && b->top > a->top)
+        {
+            m->c = b->c;
+            m->top = b->top;
+        }
+        m->logtail[1] = b->logtail[1];
+        m->end[1] = b->end[1];
+        m->mid = -1;
+        m->pair = 2;
+        for (j = i + 1; j + 1 + nj < C->npieces; j++)
+            C2->piece[j] = C->piece[j + 1 + nj];
+        C2->npieces = C->npieces - 1 - nj;
+        return i;
+    }
+    return -1;
+}
+
 /* The expansions at Gaussian rational points can lose everything where
    the point is not close enough to the saddle for the bounds (J_nu(z)
    with nu ~ 2^500 (1 + 3/8 + 5i/8) + 1/4, z ~ 2^256 at 8192 bits: 63
@@ -4971,7 +5281,29 @@ int
 _sd_series(acb_t res, const sd_contour * C, const sd_problem * P,
     const acb_t alpha, int sym, const acb_t nu, slong prec, double maxratio)
 {
-    int ok = sd_series_impl(res, C, P, alpha, sym, nu, prec, maxratio, 1);
+    sd_contour C2;
+    cd * buf = NULL;
+    int ok, mi = -1;
+
+    /* (two pieces joined at a saddle near a turning point: first merged,
+       by the series at the turning point only; then as they are; then
+       merged with the cubic kernel at the saddle, which covers wider
+       pairs than the planner joins, at a higher cost) */
+    if (sym)
+    {
+        mi = sds_merge_turning(&C2, &buf, C, P, prec);
+        if (mi >= 0)
+        {
+            if (sd_series_impl(res, &C2, P, alpha, sym, nu, prec, maxratio, 1)
+                && acb_rel_accuracy_bits(res) >= prec - 30)
+            {
+                flint_free(buf);
+                return 1;
+            }
+        }
+    }
+
+    ok = sd_series_impl(res, C, P, alpha, sym, nu, prec, maxratio, 1);
 
     /* (not when the tests force the rational points) */
     if (ok && sym && _sd_series_rational_mode == 0 && acb_is_exact(alpha) && acb_is_exact(nu)
@@ -4985,6 +5317,21 @@ _sd_series(acb_t res, const sd_contour * C, const sd_problem * P,
             acb_swap(res, t);
         acb_clear(t);
     }
+
+    if (mi >= 0 && (!ok || acb_rel_accuracy_bits(res) < prec - 30))
+    {
+        acb_t t;
+        acb_init(t);
+        C2.piece[mi].pair = 1;
+        if (sd_series_impl(t, &C2, P, alpha, sym, nu, prec, maxratio, 1)
+            && (!ok || acb_rel_accuracy_bits(t) > acb_rel_accuracy_bits(res)))
+        {
+            acb_swap(res, t);
+            ok = 1;
+        }
+        acb_clear(t);
+    }
+    flint_free(buf);
 
     return ok;
 }

@@ -146,5 +146,54 @@ TEST_FUNCTION_START(acb_hypgeom_bessel_y, state)
         acb_clear(s);
     }
 
+    /* J and Y of real order and argument of few bits close to the
+       turning point z = nu at high precision, where the series at the
+       turning point applies (sd_series.c), against a lower precision
+       (another method) */
+    for (iter = 0; iter < 2 * flint_test_multiplier(); iter++)
+    {
+        acb_t nu, z, r1, r2, t;
+        slong prec = 20000 + n_randint(state, 2000), e = 20 + n_randint(state, 30), d;
+        int kind = n_randint(state, 2);
+
+        acb_init(nu); acb_init(z); acb_init(r1); acb_init(r2); acb_init(t);
+
+        /* nu = 2^e (2m+1)/8 + 1/4, z = nu + d 2^(e/3) / 2 */
+        acb_set_ui(nu, 2 * n_randint(state, 8) + 9);
+        acb_mul_2exp_si(nu, nu, e - 3);
+        acb_set_d(t, 0.25);
+        acb_add(nu, nu, t, ARF_PREC_EXACT);
+        d = 1 + n_randint(state, n_randint(state, 2) ? 16 : 400);
+        if (n_randint(state, 2))
+            d = -d;
+        acb_set_si(t, d);
+        acb_mul_2exp_si(t, t, e / 3 - 1);
+        acb_add(z, nu, t, ARF_PREC_EXACT);
+
+        if (kind == 0)
+        {
+            acb_hypgeom_bessel_j(r1, nu, z, prec);
+            acb_hypgeom_bessel_j(r2, nu, z, 1000);
+        }
+        else
+        {
+            acb_hypgeom_bessel_y(r1, nu, z, prec);
+            acb_hypgeom_bessel_y(r2, nu, z, 1000);
+        }
+
+        if (!acb_overlaps(r1, r2) || acb_rel_accuracy_bits(r1) < prec / 2)
+        {
+            flint_printf("FAIL: close to the turning point\n\n");
+            flint_printf("kind = %d, prec = %wd\n", kind, prec);
+            flint_printf("nu = "); acb_printd(nu, 30); flint_printf("\n\n");
+            flint_printf("z = "); acb_printd(z, 30); flint_printf("\n\n");
+            flint_printf("r1 = "); acb_printd(r1, 30); flint_printf("\n\n");
+            flint_printf("r2 = "); acb_printd(r2, 30); flint_printf("\n\n");
+            flint_abort();
+        }
+
+        acb_clear(nu); acb_clear(z); acb_clear(r1); acb_clear(r2); acb_clear(t);
+    }
+
     TEST_FUNCTION_END(state);
 }
