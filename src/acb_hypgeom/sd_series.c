@@ -4957,9 +4957,39 @@ _sd_series_line(acb_t res, const acb_t alpha, const acb_t nu, sd_end a, sd_end b
     return ok;
 }
 
+static int
+sd_series_impl(acb_t res, const sd_contour * C, const sd_problem * P,
+    const acb_t alpha, int sym, const acb_t nu, slong prec, double maxratio, int allow_rat);
+
+/* The expansions at Gaussian rational points can lose everything where
+   the point is not close enough to the saddle for the bounds (J_nu(z)
+   with nu ~ 2^500 (1 + 3/8 + 5i/8) + 1/4, z ~ 2^256 at 8192 bits: 63
+   bits, and then the quadrature, 17 s instead of 23 ms): such a result
+   is computed again at the saddles. */
 int
 _sd_series(acb_t res, const sd_contour * C, const sd_problem * P,
     const acb_t alpha, int sym, const acb_t nu, slong prec, double maxratio)
+{
+    int ok = sd_series_impl(res, C, P, alpha, sym, nu, prec, maxratio, 1);
+
+    if (ok && sym && acb_is_exact(alpha) && acb_is_exact(nu)
+        && acb_rel_accuracy_bits(res) < prec - 30
+        && (sdl_rational_choice(alpha, nu, prec, 1) | sdl_rational_choice(alpha, nu, prec, 0)))
+    {
+        acb_t t;
+        acb_init(t);
+        if (sd_series_impl(t, C, P, alpha, sym, nu, prec, maxratio, 0)
+            && acb_rel_accuracy_bits(t) > acb_rel_accuracy_bits(res))
+            acb_swap(res, t);
+        acb_clear(t);
+    }
+
+    return ok;
+}
+
+static int
+sd_series_impl(acb_t res, const sd_contour * C, const sd_problem * P,
+    const acb_t alpha, int sym, const acb_t nu, slong prec, double maxratio, int allow_rat)
 {
     sds_plan pl[SD_MAXPIECES];
     acb_t sum, gsum, t;
@@ -4986,7 +5016,7 @@ _sd_series(acb_t res, const sd_contour * C, const sd_problem * P,
        Gaussian rational points near the saddles (sd_rational.c); (inexact
        alpha and nu: at the midpoints, with the propagated error from the
        balls, see sds_piece) */
-    rat = (!sym || !acb_is_exact(alpha) || !acb_is_exact(nu)) ? 0
+    rat = (!allow_rat || !sym || !acb_is_exact(alpha) || !acb_is_exact(nu)) ? 0
         : (sdl_rational_choice(alpha, nu, prec, 1) | (sdl_rational_choice(alpha, nu, prec, 0) << 2));
 
     /* the cancellation in c = phi(w_s) = alpha (z - 1/z) - nu w_s:
