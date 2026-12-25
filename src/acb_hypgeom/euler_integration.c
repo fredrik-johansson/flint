@@ -3367,7 +3367,8 @@ loop_split_inf(acb_t res, const acb_t a1, const acb_t m1, const acb_t mu2,
             vr[1] = cand[ci][2]; vi[1] = cand[ci][3];
             qr[0] = 0.0; qi[0] = 0.0; qr[1] = vr[0]; qi[1] = vi[0];
             qr[2] = 1.0; qi[2] = 0.0; qr[3] = vr[1]; qi[3] = vi[1];
-            if (!(dd > 0.0))
+            /* (the radial one not for u2 = 1/2) */
+            if (ci == 1 && !(dd > 0.0))
                 continue;
             wn = loop_winding(qr, qi, 4, u2r, u2i);
             if (wn == 1)
@@ -3575,6 +3576,164 @@ loop_split_inf(acb_t res, const acb_t a1, const acb_t m1, const acb_t mu2,
     return ok;
 }
 
+static int loop_2f1_L(acb_t L, const acb_t a1, const acb_t m1, const acb_t mu2,
+    const acb_t z, slong prec, slong wp, slong sp, int depth);
+
+/* The loop integral of 2F1 (below), for Re(z) > 1, split at the zero
+   p = 1 / z of (1 - z t)^nu, nu = -a, Re(nu) >= 0, which lies between 0
+   and 1 (0 < Re(p) < 1), not on the segment: the loop, which does not go
+   around p, is pinched there, into the segment [0, p] out, the loop
+   from p around 1, and the segment back, where the integrand is
+   e^(2 pi i m1) times that on the way out.  With t = p s on the
+   segment and t = p + (1 - p) u on the loop (where t - 1 = (1 - p)(u - 1),
+   1 - z t = (1 - z) u and t = p (1 - (1 - z) u)),
+
+       L = -2 i sin(pi m1) p^(a1+1) J + (1 - p)^(m1+1) p^a1 (1 - z)^nu L',
+       J = int_0^1 s^a1 (1 - p s)^m1 (1 - s)^nu ds,
+
+   L' the loop integral with u^nu (u - 1)^m1 (1 - (1 - z) u)^a1: on the
+   way out arg(t - 1) = Arg(1 - p s) - pi, starting from -pi, and at p,
+   arg(t - 1) = Arg(1 - p) + arg(u - 1), arg(u - 1) = -pi, as in L', and
+   arg(1 - z t) turns from 0 by Arg((1 - p) / (-p)) = Arg(1 - z) (the
+   loop passes p on the side of the segment [0, 1]); the powers of p,
+   1 - p and 1 - z are principal.  On the cut (z > 1 with an imaginary
+   part which is zero exactly): the limit from below, with 1 / z + i0 and
+   arg(1 - z) = pi.  There is no division (by
+   sin(pi s), as in the connection formulas, which are degenerate where
+   s is an integer). */
+static int
+loop_2f1_split_right(acb_t res, const acb_t a1, const acb_t m1, const acb_t nega,
+    const acb_t z, slong prec, slong wp, slong sp)
+{
+    acb_struct mu[3], al[3], be[3];
+    acb_t p, J, Lp, t, u, w, zero, one;
+    double zr, zi;
+    int j, ok = 1;
+
+    zr = arf_get_d(arb_midref(acb_realref(z)), ARF_RND_NEAR);
+    zi = arf_get_d(arb_midref(acb_imagref(z)), ARF_RND_NEAR);
+    if (!(zr > 1.0) || (arb_contains_zero(acb_imagref(z)) && !arb_is_zero(acb_imagref(z)))
+        || !arb_is_nonnegative(acb_realref(nega)) || !arb_is_nonnegative(acb_realref(a1)))
+        return 0;
+    if (arb_is_zero(acb_imagref(z)))
+    {
+        /* (z on the cut: the limit from below, with p = 1 / z + i0) */
+        arb_t one;
+        arb_init(one);
+        arb_one(one);
+        ok = arb_gt(acb_realref(z), one);
+        arb_clear(one);
+        if (!ok)
+            return 0;
+    }
+    (void) zi;
+
+    for (j = 0; j < 3; j++)
+    {
+        acb_init(mu + j); acb_init(al + j); acb_init(be + j);
+    }
+    acb_init(p); acb_init(J); acb_init(Lp); acb_init(t); acb_init(u); acb_init(w);
+    acb_init(zero); acb_init(one);
+    acb_one(one);
+
+    acb_inv(p, z, wp);
+
+    /* J: s^a1 (1 - s)^nu (1 - p s)^m1 */
+    acb_set(mu + 0, a1); acb_zero(al + 0); acb_one(be + 0);
+    acb_set(mu + 1, nega); acb_one(al + 1); acb_set_si(be + 1, -1);
+    acb_set(mu + 2, m1); acb_one(al + 2); acb_neg(be + 2, p);
+    ok = _acb_hypgeom_integrate_exp_log(J, one, zero, mu, al, be, 3, 0, 1, 0, -INFINITY, prec);
+
+    if (ok)
+    {
+        acb_sub_ui(w, z, 1, wp);
+        acb_neg(w, w);           /* 1 - z */
+        ok = loop_2f1_L(Lp, nega, m1, a1, w, prec, wp, sp, 1);
+    }
+
+    if (ok)
+    {
+        /* -2 i sin(pi m1) p^(a1 + 1) J */
+        acb_sin_pi(t, m1, wp);
+        acb_mul_onei(t, t);
+        acb_mul_2exp_si(t, t, 1);
+        acb_neg(t, t);
+        acb_mul(J, J, t, wp);
+        acb_add_ui(t, a1, 1, wp);
+        acb_pow(t, p, t, wp);
+        acb_mul(J, J, t, wp);
+
+        /* (1 - p)^(m1 + 1) p^a1 (1 - z)^nu L' */
+        acb_sub_ui(u, p, 1, wp);
+        acb_neg(u, u);
+        acb_add_ui(t, m1, 1, wp);
+        acb_pow(u, u, t, wp);
+        acb_mul(Lp, Lp, u, wp);
+        acb_pow(u, p, a1, wp);
+        acb_mul(Lp, Lp, u, wp);
+        acb_pow(u, w, nega, wp);
+        acb_mul(Lp, Lp, u, wp);
+
+        acb_add(res, J, Lp, wp);
+        ok = acb_is_finite(res);
+    }
+
+    for (j = 0; j < 3; j++)
+    {
+        acb_clear(mu + j); acb_clear(al + j); acb_clear(be + j);
+    }
+    acb_clear(p); acb_clear(J); acb_clear(Lp); acb_clear(t); acb_clear(u); acb_clear(w);
+    acb_clear(zero); acb_clear(one);
+    return ok;
+}
+
+/* L = int_0^(1+) t^a1 (t - 1)^m1 (1 - z t)^mu2 dt (as below): split at
+   1 / z (loop_2f1_split), at infinity, in general, or (at the first
+   level, for Re(z) > 1) split at 1 / z by loop_2f1_split_right; the
+   most accurate one. */
+static int
+loop_2f1_L(acb_t L, const acb_t a1, const acb_t m1, const acb_t mu2,
+    const acb_t z, slong prec, slong wp, slong sp, int depth)
+{
+    acb_t L2, al2, be2, lam;
+    int ok1, ok2 = 0;
+
+    acb_init(L2); acb_init(al2); acb_init(be2); acb_init(lam);
+    acb_one(al2);
+    acb_neg(be2, z);
+
+    ok1 = loop_2f1_split(L, a1, m1, mu2, z, prec, wp);
+    if (!ok1 || acb_rel_accuracy_bits(L) < prec - 16)
+    {
+        ok2 = loop_split_inf(L2, a1, m1, mu2, al2, be2, prec, wp);
+        if (ok2 && (!ok1 || acb_rel_accuracy_bits(L2) > acb_rel_accuracy_bits(L)))
+        {
+            acb_swap(L, L2);
+            ok1 = 1;
+        }
+        ok2 = 0;
+    }
+    if (!ok1 || acb_rel_accuracy_bits(L) < prec - 16)
+    {
+        ok2 = loop_integral_general(L2, lam, a1, m1, mu2, al2, be2, 1, prec, wp, sp);
+        if (ok2 && (!ok1 || acb_rel_accuracy_bits(L2) > acb_rel_accuracy_bits(L)))
+        {
+            acb_swap(L, L2);
+            ok1 = 1;
+        }
+        ok2 = 0;
+    }
+    if (depth == 0 && (!ok1 || acb_rel_accuracy_bits(L) < prec - 16))
+    {
+        ok2 = loop_2f1_split_right(L2, a1, m1, mu2, z, prec, wp, sp);
+        if (ok2 && (!ok1 || acb_rel_accuracy_bits(L2) > acb_rel_accuracy_bits(L)))
+            acb_swap(L, L2);
+    }
+
+    acb_clear(L2); acb_clear(al2); acb_clear(be2); acb_clear(lam);
+    return ok1 || ok2;
+}
+
 /* The loop integral [DLMF 15.6.2]
 
        F(a, b; c; z) / Gamma(c) = Gamma(1 + b - c) / (2 pi i Gamma(b))
@@ -3593,68 +3752,47 @@ static int
 _acb_hypgeom_2f1_loop1_integration(acb_t res, const acb_t a, const acb_t b, const acb_t c,
     const acb_t z, int regularized, slong prec)
 {
-    acb_t a1, m1, mu2, al2, be2, lam, t, L;
+    acb_t a1, m1, mu2, t, L;
     slong wp, sp;
-    int ok = 0;
+    int ok = 0, oncut = 0;
 
     if (!acb_is_finite(a) || !acb_is_finite(b) || !acb_is_finite(c) || !acb_is_finite(z)
         || acb_contains_zero(z))
         return 0;
 
-    /* (z not on the cut [1, inf)) */
+    /* (z not on the cut [1, inf), except as the limit from below, which
+       only the split at 1 / z gives) */
     if (arb_contains_zero(acb_imagref(z)))
     {
         arb_t one;
         arb_init(one);
         arb_one(one);
         ok = arb_lt(acb_realref(z), one);
+        oncut = !ok && arb_is_zero(acb_imagref(z)) && arb_gt(acb_realref(z), one);
         arb_clear(one);
-        if (!ok)
+        if (!ok && !oncut)
             return 0;
     }
 
     wp = prec + 10 + euler_log_bits(a, b, c) + euler_log_bits(z, z, z);
     sp = 64 + euler_log_bits(a, b, c) + euler_log_bits(z, z, z);
 
-    acb_init(a1); acb_init(m1); acb_init(mu2); acb_init(al2); acb_init(be2);
-    acb_init(lam); acb_init(t); acb_init(L);
+    acb_init(a1); acb_init(m1); acb_init(mu2); acb_init(t); acb_init(L);
 
     acb_sub_ui(a1, b, 1, wp);
     acb_sub(m1, c, b, wp);
     acb_sub_ui(m1, m1, 1, wp);
     acb_neg(mu2, a);
-    acb_one(al2);
-    acb_neg(be2, z);
 
     /* Gamma(1 + b - c) = Gamma(-m1) */
     acb_neg(t, m1);
     ok = arb_is_nonnegative(acb_realref(a1))
         && !(acb_contains_int(t) && !arb_is_positive(acb_realref(t)));
 
-    if (ok)
-    {
-        acb_t L2;
-        int ok1, ok2 = 0;
-
-        acb_init(L2);
-        ok1 = loop_2f1_split(L, a1, m1, mu2, z, prec, wp);
-        if (!ok1 || acb_rel_accuracy_bits(L) < prec - 16)
-        {
-            ok2 = loop_split_inf(L2, a1, m1, mu2, al2, be2, prec, wp);
-            if (ok2 && (!ok1 || acb_rel_accuracy_bits(L2) > acb_rel_accuracy_bits(L)))
-            {
-                acb_swap(L, L2);
-                ok1 = 1;
-            }
-            ok2 = 0;
-        }
-        if (!ok1 || acb_rel_accuracy_bits(L) < prec - 16)
-            ok2 = loop_integral_general(L2, lam, a1, m1, mu2, al2, be2, 1, prec, wp, sp);
-        if (ok2 && (!ok1 || acb_rel_accuracy_bits(L2) > acb_rel_accuracy_bits(L)))
-            acb_swap(L, L2);
-        ok = ok1 || ok2;
-        acb_clear(L2);
-    }
+    if (ok && oncut)
+        ok = loop_2f1_split_right(L, a1, m1, mu2, z, prec, wp, sp);
+    else if (ok)
+        ok = loop_2f1_L(L, a1, m1, mu2, z, prec, wp, sp, 0);
 
     if (ok)
     {
@@ -3664,8 +3802,7 @@ _acb_hypgeom_2f1_loop1_integration(acb_t res, const acb_t a, const acb_t b, cons
             acb_set_round(res, L, prec);
     }
 
-    acb_clear(a1); acb_clear(m1); acb_clear(mu2); acb_clear(al2); acb_clear(be2);
-    acb_clear(lam); acb_clear(t); acb_clear(L);
+    acb_clear(a1); acb_clear(m1); acb_clear(mu2); acb_clear(t); acb_clear(L);
     return ok;
 }
 
@@ -3841,6 +3978,10 @@ _acb_hypgeom_2f1_loop_integration(acb_t res, const acb_t a, const acb_t b, const
 
                 acb_sub_ui(t, xs[i], 1, wp);
                 if (!arb_is_nonnegative(acb_realref(t)))
+                    continue;
+
+                /* (on the cut, z / (z - 1) > 1 is the limit from above) */
+                if (typ[i] == 1 && arb_is_zero(acb_imagref(z)) && zr > 1.0)
                     continue;
 
                 if (!_acb_hypgeom_2f1_loop1_integration(t, ys[i], xs[i], c,
