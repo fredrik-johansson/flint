@@ -24,6 +24,7 @@
 #include "t-bessel_bb.c"
 #include "t-bessel_i.c"
 #include "t-bessel_integration.c"
+#include "t-bessel_hankel.c"
 #include "t-bessel_j.c"
 #include "t-bessel_j_deriv_bound.c"
 #include "t-bessel_k.c"
@@ -119,6 +120,7 @@ test_struct tests[] =
     TEST_FUNCTION(acb_hypgeom_bessel_bb),
     TEST_FUNCTION(acb_hypgeom_bessel_i),
     TEST_FUNCTION(acb_hypgeom_bessel_integration),
+    TEST_FUNCTION(acb_hypgeom_bessel_hankel),
     TEST_FUNCTION(acb_hypgeom_bessel_j),
     TEST_FUNCTION(acb_hypgeom_bessel_j_deriv_bound),
     TEST_FUNCTION(acb_hypgeom_bessel_k),

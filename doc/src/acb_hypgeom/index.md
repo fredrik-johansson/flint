@@ -1076,6 +1076,19 @@ otherwise.
 :::
 
 ::: function
+void acb_hypgeom_bessel_h1(acb_t res, const acb_t nu, const acb_t z, slong prec)
+void acb_hypgeom_bessel_h2(acb_t res, const acb_t nu, const acb_t z, slong prec)
+
+Sets `res` to the Hankel function $H^{(1)}_\nu(z) = J_\nu(z) + i Y_\nu(z)$
+or $H^{(2)}_\nu(z) = J_\nu(z) - i Y_\nu(z)$, choosing among the asymptotic
+expansion, $J_\nu(z) \pm i Y_\nu(z)$ with the precision raised by the
+expected cancellation (where $H$ is recessive, as $H^{(1)}$ for
+$\operatorname{Im}(z) > 0$ and large $|z|$, it is smaller than $J$ and $Y$ by
+about $e^{-2 |\operatorname{Im}(z)|}$) and the integration along the Hankel
+contour, which does not cancel.
+:::
+
+::: function
 void acb_hypgeom_bessel_j_integration(acb_t res, const acb_t nu, const acb_t z, slong prec)
 void acb_hypgeom_bessel_y_integration(acb_t res, const acb_t nu, const acb_t z, slong prec)
 void acb_hypgeom_bessel_jy_integration(acb_t res1, acb_t res2, const acb_t nu, const acb_t z, slong prec)
