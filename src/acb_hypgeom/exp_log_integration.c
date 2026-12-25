@@ -3017,7 +3017,10 @@ cel_integrate(acb_t res, const acb_t dir, const acb_t lambda, acb_srcptr mu,
        the contour itself */
     target = infinite ? CEL_LINF : CEL_LE1;
     {
-        int a, b, cc, da, db, dc, len, v, v2, mid = ~(CEL_LE0 | CEL_LE1 | target);
+        /* (on a ray, also through infinity on the way: out along a line
+           and back over a saddle point, which passes a singular point on
+           the other side) */
+        int a, b, cc, da, db, dc, len, v, v2, mid = ~(CEL_LE0 | CEL_LE1);
 
         for (len = 1; len <= 3; len++)
         for (a = 0; a < ne; a++) for (da = 0; da < 2; da++)

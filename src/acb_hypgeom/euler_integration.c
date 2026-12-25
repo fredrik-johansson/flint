@@ -2460,6 +2460,142 @@ cleanup:
     return ok;
 }
 
+/* The integrals over the two paths of the Hankel loop for U (below):
+   I[0] over P_a, I[1] over P_b, from the points Sa and Sb instead of -1
+   if not NULL (in the left half-plane, where the branches of log(t) of
+   the two paths agree); oks[side] whether it was found, as for the paths
+   from -1.  With Sa = Sb = NULL, as from -1. */
+static void
+u_loop_paths(acb_ptr I, int * oks, const acb_t a1, const acb_t m1, const acb_t z,
+    const acb_t Sa, const acb_t Sb, slong wp, slong prec)
+{
+    acb_struct mu[3], al[3], be[3];
+    acb_t dir, lam, rho, t;
+    double zr, zi;
+    int side, j;
+
+    acb_init(dir); acb_init(lam); acb_init(rho); acb_init(t);
+    for (j = 0; j < 3; j++)
+    {
+        acb_init(mu + j); acb_init(al + j); acb_init(be + j);
+    }
+
+    zr = arf_get_d(arb_midref(acb_realref(z)), ARF_RND_NEAR);
+    zi = arf_get_d(arb_midref(acb_imagref(z)), ARF_RND_NEAR);
+
+    for (side = 0; side < 2; side++)
+    {
+        /* the direction rho of the ray (side 0 = P_a: below 0) in the
+           middle of the sector of decay of exp(-z t) on its side of the
+           direction 0: (-pi/2 - arg z, 0) or (0, pi/2 - arg z); as an
+           exact number of a few bits, with t = -1 + rho v (or S + rho v),
+           v >= 0 */
+        acb_srcptr S = (side == 0) ? Sa : Sb;
+        double th, az = atan2(zi, zr);
+        th = (side == 0) ? 0.5 * (-1.5707963267948966 - az) : 0.5 * (1.5707963267948966 - az);
+        oks[side] = 0;
+        if (fabs(th) < 0.02)
+            continue;
+        acb_set_d_d(rho, ldexp(floor(ldexp(cos(th), 12) + 0.5), -12),
+            ldexp(floor(ldexp(sin(th), 12) + 0.5), -12));
+
+        if (S != NULL)
+        {
+            /* (exactly) The ray from S passes below 0 (side 0) or above
+               (side 1): Re(S) < 0 and Im(S conj(rho)) < 0 or > 0 (Re(rho)
+               > 0).  And S is in the disk |t + 1| < 1 in the sector
+               between the directions rho0, rho1 of the two rays from -1:
+               Im((S + 1) conj(rho0)) > 0 and Im((S + 1) conj(rho1)) < 0,
+               where the paths from -1 to S, by way of either ray, give
+               the same branches (no singular point between them), as do
+               the paths from -1 along the rays and from -1 by way of S
+               (the half-strip between them avoids 0). */
+            acb_t s1, r0, r1, x;
+            arb_t y;
+            int good;
+            double th0 = 0.5 * (-1.5707963267948966 - az), th1 = 0.5 * (1.5707963267948966 - az);
+
+            acb_init(s1); acb_init(r0); acb_init(r1); acb_init(x); arb_init(y);
+            acb_set_d_d(r0, ldexp(floor(ldexp(cos(th0), 12) + 0.5), -12),
+                -ldexp(floor(ldexp(sin(th0), 12) + 0.5), -12));
+            acb_set_d_d(r1, ldexp(floor(ldexp(cos(th1), 12) + 0.5), -12),
+                -ldexp(floor(ldexp(sin(th1), 12) + 0.5), -12));
+            acb_conj(x, rho);
+            acb_mul(x, S, x, ARF_PREC_EXACT);
+            good = arb_is_negative(acb_realref(S)) && arb_is_positive(acb_realref(rho))
+                && ((side == 0) ? arb_is_negative(acb_imagref(x)) : arb_is_positive(acb_imagref(x)));
+            acb_add_ui(s1, S, 1, ARF_PREC_EXACT);
+            acb_mul(x, s1, r0, ARF_PREC_EXACT);
+            good = good && arb_is_positive(acb_imagref(x));
+            acb_mul(x, s1, r1, ARF_PREC_EXACT);
+            good = good && arb_is_negative(acb_imagref(x));
+            acb_abs(y, s1, 4 * wp);
+            arb_sub_ui(y, y, 1, 4 * wp);
+            good = good && arb_is_negative(y);
+            acb_clear(s1); acb_clear(r0); acb_clear(r1); acb_clear(x); arb_clear(y);
+            if (!good)
+                continue;
+        }
+
+        /* (1 + t)^(b-a-1) = (rho v)^m1, or (1 + S + rho v)^m1 */
+        acb_set(mu + 0, m1);
+        if (S == NULL)
+            acb_zero(al + 0);
+        else
+            acb_add_ui(al + 0, S, 1, ARF_PREC_EXACT);
+        acb_set(be + 0, rho);
+        /* t^(a-1): Log(c (rho v - 1)), c = i on P_a, -i on P_b (or
+           Log(c (S + rho v))) */
+        acb_set(mu + 1, a1);
+        acb_onei(t);
+        if (side == 1)
+            acb_neg(t, t);
+        if (S == NULL)
+            acb_neg(al + 1, t);
+        else
+            acb_mul(al + 1, t, S, ARF_PREC_EXACT);
+        acb_mul(be + 1, t, rho, ARF_PREC_EXACT);
+        acb_mul(lam, z, rho, wp);
+        acb_neg(lam, lam);
+        acb_one(dir);
+
+        /* (from S, where the integrand does not vanish: a term v^0
+           for the start) */
+        acb_zero(mu + 2);
+        acb_zero(al + 2);
+        acb_one(be + 2);
+        oks[side] = _acb_hypgeom_integrate_exp_log(I + side, dir, lam, mu, al, be,
+            (S == NULL) ? 2 : 3, (S == NULL) ? 0 : 2, -1, 1, -INFINITY, prec);
+
+        if (oks[side])
+        {
+            /* rho exp((a - 1) pi i / 2) exp(z) (the principal branch,
+               arg t in (-pi, pi)); exp(-z S) from S */
+            acb_mul_2exp_si(t, a1, -1);
+            if (side == 0)
+                acb_neg(t, t);
+            acb_exp_pi_i(t, t, wp);
+            acb_mul(t, t, rho, wp);
+            acb_mul(I + side, I + side, t, wp);
+            if (S == NULL)
+                acb_set(t, z);
+            else
+            {
+                acb_mul(t, z, S, wp);
+                acb_neg(t, t);
+            }
+            acb_exp(t, t, wp + euler_log_bits(z, z, z));
+            acb_mul(I + side, I + side, t, wp);
+        }
+    }
+
+    acb_clear(dir); acb_clear(lam); acb_clear(rho); acb_clear(t);
+    for (j = 0; j < 3; j++)
+    {
+        acb_clear(mu + j); acb_clear(al + j); acb_clear(be + j);
+    }
+}
+
 /* The Hankel loop integral [DLMF 13.4.14] for Re(z) > 0,
 
        U(a, b, z) = e^(-pi i a) Gamma(1 - a) / (2 pi i)
@@ -2520,52 +2656,7 @@ _acb_hypgeom_u_loop_integration(acb_t res, const acb_t a, const acb_t b, const a
     if (!(za > 0.0 && za < 1e300))
         goto cleanup;
 
-    for (side = 0; side < 2; side++)
-    {
-        /* the direction rho of the ray (side 0 = P_a: below 0) in the
-           middle of the sector of decay of exp(-z t) on its side of the
-           direction 0: (-pi/2 - arg z, 0) or (0, pi/2 - arg z); as an
-           exact number of a few bits, with t = -1 + rho v, v >= 0 */
-        double th, az = atan2(zi, zr);
-        th = (side == 0) ? 0.5 * (-1.5707963267948966 - az) : 0.5 * (1.5707963267948966 - az);
-        oks[side] = 0;
-        if (fabs(th) < 0.02)
-            continue;
-        acb_set_d_d(rho, ldexp(floor(ldexp(cos(th), 12) + 0.5), -12),
-            ldexp(floor(ldexp(sin(th), 12) + 0.5), -12));
-
-        /* (1 + t)^(b-a-1) = (rho v)^m1 */
-        acb_set(mu + 0, m1);
-        acb_zero(al + 0);
-        acb_set(be + 0, rho);
-        /* t^(a-1): Log(c (rho v - 1)), c = i on P_a, -i on P_b */
-        acb_set(mu + 1, a1);
-        acb_onei(t);
-        if (side == 1)
-            acb_neg(t, t);
-        acb_neg(al + 1, t);
-        acb_mul(be + 1, t, rho, ARF_PREC_EXACT);
-        acb_mul(lam, z, rho, wp);
-        acb_neg(lam, lam);
-        acb_one(dir);
-
-        oks[side] = _acb_hypgeom_integrate_exp_log(I[side], dir, lam, mu, al, be, 2, 0, -1, 1,
-            -INFINITY, prec);
-
-        if (oks[side])
-        {
-            /* rho exp((a - 1) pi i / 2) exp(z) (the principal branch,
-               arg t in (-pi, pi)) */
-            acb_mul_2exp_si(t, a1, -1);
-            if (side == 0)
-                acb_neg(t, t);
-            acb_exp_pi_i(t, t, wp);
-            acb_mul(t, t, rho, wp);
-            acb_mul(I[side], I[side], t, wp);
-            acb_exp(t, z, wp + euler_log_bits(z, z, z));
-            acb_mul(I[side], I[side], t, wp);
-        }
-    }
+    u_loop_paths((acb_ptr) I, oks, a1, m1, z, NULL, NULL, wp, prec);
 
     /* 1 / Gamma(a) */
     acb_rgamma(ra, a, wp);
@@ -2642,6 +2733,170 @@ _acb_hypgeom_u_loop_integration(acb_t res, const acb_t a, const acb_t b, const a
         }
     }
 
+    /* (or if those cancel: the two paths from the points s - d, s + d
+       close to a saddle point s in the left half-plane instead of -1,
+       where the loop of steepest descent around 0 can cross the real
+       line, with d along that loop: the paths share the segment from
+       -1 to s - d, on which their branches of log(t) agree, and the
+       other one goes on to s + d, so that the loop is
+       J_a - Mid - J_b with J_a, J_b from s -+ d and Mid the integral
+       from s - d to s + d (by the power series at s, see loop_mid_general);
+       as for U(-3072.3125, 2^20 + 9/16, 1.25 2^20), whose paths from -1
+       cross a saddle point between -1 and s which is higher by 15000
+       nats, whose contributions cancel) */
+    if (bestacc < prec - 16)
+    {
+        _acb_hypgeom_cd A, B, C, r, s2, sd[2];
+        double ph[2];
+        int k, order[2];
+
+        A.re = zr; A.im = zi;
+        /* z t^2 + (z - (a - 1) - m1) t - (a - 1) = 0 */
+        B.re = zr - arf_get_d(arb_midref(acb_realref(a1)), ARF_RND_NEAR)
+                  - arf_get_d(arb_midref(acb_realref(m1)), ARF_RND_NEAR);
+        B.im = zi - arf_get_d(arb_midref(acb_imagref(a1)), ARF_RND_NEAR)
+                  - arf_get_d(arb_midref(acb_imagref(m1)), ARF_RND_NEAR);
+        C.re = -arf_get_d(arb_midref(acb_realref(a1)), ARF_RND_NEAR);
+        C.im = -arf_get_d(arb_midref(acb_imagref(a1)), ARF_RND_NEAR);
+        /* (the smaller root from the product of the roots) */
+        r = _acb_hypgeom_cd_mul(B, B);
+        s2 = _acb_hypgeom_cd_mul(A, C);
+        r.re -= 4.0 * s2.re; r.im -= 4.0 * s2.im;
+        r = _acb_hypgeom_cd_sqrt(r);
+        if (B.re * r.re + B.im * r.im < 0.0)
+        {
+            r.re = -r.re;
+            r.im = -r.im;
+        }
+        s2.re = -0.5 * (B.re + r.re); s2.im = -0.5 * (B.im + r.im);
+        sd[0] = _acb_hypgeom_cd_div(s2, A);
+        sd[1] = _acb_hypgeom_cd_div(C, s2);
+
+        /* the lower one first (the real part of the exponent) */
+        for (k = 0; k < 2; k++)
+        {
+            double lt = log(hypot(sd[k].re, sd[k].im) + 1e-300), at = atan2(sd[k].im, sd[k].re);
+            double l1 = 0.5 * log((1.0 + sd[k].re) * (1.0 + sd[k].re) + sd[k].im * sd[k].im + 1e-300);
+            double at1 = atan2(sd[k].im, 1.0 + sd[k].re);
+            ph[k] = -(zr * sd[k].re - zi * sd[k].im)
+                + arf_get_d(arb_midref(acb_realref(a1)), ARF_RND_NEAR) * lt
+                - arf_get_d(arb_midref(acb_imagref(a1)), ARF_RND_NEAR) * at
+                + arf_get_d(arb_midref(acb_realref(m1)), ARF_RND_NEAR) * l1
+                - arf_get_d(arb_midref(acb_imagref(m1)), ARF_RND_NEAR) * at1;
+        }
+        order[0] = (ph[1] < ph[0]); order[1] = 1 - order[0];
+
+        for (k = 0; k < 2 && bestacc < prec - 16; k++)
+        {
+            _acb_hypgeom_cd q = sd[order[k]], d2, u1, u2, one_s, dd;
+            acb_struct tmu[2], tal[2], tbe[2], Ls[2];
+            acb_t S, D, Sa, Sb, Mid, E, nz;
+            double w;
+            slong e, ep;
+
+            if (!(q.re < 0.0 && q.re > -1e300 && hypot(q.re, q.im) > 1e-300 && ph[order[k]] == ph[order[k]]))
+                continue;
+
+            /* d = w dd, at the distance w = |phi''(s)|^(-1/2) (about the
+               width of the saddle point) in the direction of descent
+               dd (dd^2 phi''(s) < 0) with Im(dd) >= 0 */
+            u1 = _acb_hypgeom_cd_mul(q, q);
+            one_s.re = 1.0 + q.re; one_s.im = q.im;
+            u2 = _acb_hypgeom_cd_mul(one_s, one_s);
+            dd.re = arf_get_d(arb_midref(acb_realref(a1)), ARF_RND_NEAR);
+            dd.im = arf_get_d(arb_midref(acb_imagref(a1)), ARF_RND_NEAR);
+            d2 = _acb_hypgeom_cd_div(dd, u1);
+            dd.re = arf_get_d(arb_midref(acb_realref(m1)), ARF_RND_NEAR);
+            dd.im = arf_get_d(arb_midref(acb_imagref(m1)), ARF_RND_NEAR);
+            u1 = _acb_hypgeom_cd_div(dd, u2);
+            d2.re = -d2.re - u1.re; d2.im = -d2.im - u1.im;
+            w = 1.0 / sqrt(hypot(d2.re, d2.im) + 1e-300);
+            dd.re = -1.0; dd.im = 0.0;
+            dd = _acb_hypgeom_cd_div(dd, d2);
+            dd = _acb_hypgeom_cd_sqrt(dd);
+            u1.re = hypot(dd.re, dd.im);
+            if (!(u1.re > 0.0) || !(w < 0.2 * fmin(hypot(q.re, q.im), hypot(1.0 + q.re, q.im))))
+                continue;
+            dd.re /= u1.re; dd.im /= u1.re;
+            if (dd.im < 0.0)
+            {
+                dd.re = -dd.re;
+                dd.im = -dd.im;
+            }
+
+            acb_init(S); acb_init(D); acb_init(Sa); acb_init(Sb); acb_init(Mid); acb_init(E); acb_init(nz);
+            for (j = 0; j < 2; j++)
+            {
+                acb_init(tmu + j); acb_init(tal + j); acb_init(tbe + j); acb_init(Ls + j);
+            }
+
+            /* (exact, of about 40 bits) */
+            e = 40 - (slong) ceil(log2(hypot(q.re, q.im)));
+            acb_set_d_d(S, ldexp(floor(ldexp(q.re, e) + 0.5), -e), ldexp(floor(ldexp(q.im, e) + 0.5), -e));
+            e = 40 - (slong) ceil(log2(w));
+            acb_set_d_d(D, ldexp(floor(ldexp(w * dd.re, e) + 0.5), -e), ldexp(floor(ldexp(w * dd.im, e) + 0.5), -e));
+            acb_sub(Sa, S, D, ARF_PREC_EXACT);
+            acb_add(Sb, S, D, ARF_PREC_EXACT);
+
+            u_loop_paths((acb_ptr) I, oks, a1, m1, z, Sa, Sb, wp, prec);
+
+            if (oks[0] && oks[1] && arb_is_negative(acb_realref(Sa)) && arb_is_negative(acb_realref(Sb)))
+            {
+                /* Mid: e^(-z t) (1 + t)^m1 t^(a-1), with log(t) =
+                   Log(-i t) + pi i / 2 (as on P_b, in the left half-plane) */
+                ep = wp + euler_log_bits(a1, m1, z);
+                acb_neg(nz, z);
+                acb_set(tmu + 0, m1); acb_one(tal + 0); acb_one(tbe + 0);
+                acb_set(tmu + 1, a1); acb_zero(tal + 1); acb_one(tbe + 1);
+                acb_add_ui(Ls + 0, S, 1, ep);
+                acb_log(Ls + 0, Ls + 0, ep);
+                acb_div_onei(Ls + 1, S);
+                acb_log(Ls + 1, Ls + 1, ep);
+                acb_const_pi(t, ep);
+                acb_mul_2exp_si(t, t, -1);
+                acb_mul_onei(t, t);
+                acb_add(Ls + 1, Ls + 1, t, ep);
+                acb_mul(E, nz, S, ep);
+                acb_addmul(E, Ls + 0, m1, ep);
+                acb_addmul(E, Ls + 1, a1, ep);
+                acb_exp(E, E, wp);
+
+                if (loop_mid_general(Mid, S, D, nz, tmu, tal, tbe, 2, ep))
+                {
+                    acb_mul(Mid, Mid, E, wp);
+
+                    /* L = e^(pi i a) J_a - e^(-pi i a) (J_b + Mid),
+                       times Gamma(1 - a) / (2 pi i) */
+                    acb_exp_pi_i(t, a, wp);
+                    acb_mul(L, I[0], t, wp);
+                    acb_add(Mid, Mid, I[1], wp);
+                    acb_neg(u, a);
+                    acb_exp_pi_i(t, u, wp);
+                    acb_submul(L, Mid, t, wp);
+                    acb_add_ui(u, u, 1, wp);
+                    acb_gamma(t, u, wp);
+                    acb_mul(L, L, t, wp);
+                    acb_const_pi(u, wp);
+                    acb_mul_2exp_si(u, u, 1);
+                    acb_div(L, L, u, wp);
+                    acb_div_onei(L, L);
+
+                    if (acb_is_finite(L) && acb_rel_accuracy_bits(L) > bestacc)
+                    {
+                        acb_set(best, L);
+                        bestacc = acb_rel_accuracy_bits(L);
+                    }
+                }
+            }
+
+            acb_clear(S); acb_clear(D); acb_clear(Sa); acb_clear(Sb); acb_clear(Mid); acb_clear(E); acb_clear(nz);
+            for (j = 0; j < 2; j++)
+            {
+                acb_clear(tmu + j); acb_clear(tal + j); acb_clear(tbe + j); acb_clear(Ls + j);
+            }
+        }
+    }
+
     ok = (bestacc > -WORD_MAX);
     if (ok)
     {
@@ -2695,19 +2950,31 @@ _acb_hypgeom_u_integration_paths(acb_t res, const acb_t a, const acb_t b, const 
             acb_pow(c, z, c, prec + 10 + euler_log_bits(b, z, z));
             acb_mul(res2, res2, c, prec + 10);
         }
-        else if (_acb_hypgeom_u_loop_integration(res2, a, b, z, prec))
-        {
-            /* (Re(a) < 1 and Re(b - a) >= 1: the Hankel loop) */
-        }
-        else if (_acb_hypgeom_u_loop_integration(res2, c, d, z, prec))
-        {
-            acb_sub_ui(c, b, 1, prec + 20);
-            acb_neg(c, c);
-            acb_pow(c, z, c, prec + 10 + euler_log_bits(b, z, z));
-            acb_mul(res2, res2, c, prec + 10);
-        }
         else
             acb_indeterminate(res2);
+
+        /* (Re(a) < 1 and Re(b - a) >= 1: the Hankel loop, also where the
+           two integrals cancel by more than half of the bits, where the
+           function is recessive; the more accurate result) */
+        if (acb_rel_accuracy_bits(res2) < prec / 2)
+        {
+            acb_t L;
+            acb_init(L);
+            if (_acb_hypgeom_u_loop_integration(L, a, b, z, prec)
+                && acb_rel_accuracy_bits(L) > acb_rel_accuracy_bits(res2))
+                acb_swap(res2, L);
+            if (acb_rel_accuracy_bits(res2) < prec / 2
+                && _acb_hypgeom_u_loop_integration(L, c, d, z, prec))
+            {
+                acb_sub_ui(c, b, 1, prec + 20);
+                acb_neg(c, c);
+                acb_pow(c, z, c, prec + 10 + euler_log_bits(b, z, z));
+                acb_mul(L, L, c, prec + 10);
+                if (acb_rel_accuracy_bits(L) > acb_rel_accuracy_bits(res2))
+                    acb_swap(res2, L);
+            }
+            acb_clear(L);
+        }
 
         acb_clear(c);
         acb_clear(d);
