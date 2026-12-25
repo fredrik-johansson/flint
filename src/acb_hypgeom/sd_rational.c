@@ -90,6 +90,29 @@ typedef struct
 }
 sdr_node;
 
+/* |x| / D as a double, without overflow for integers beyond 2^1024
+   (the denominator of a rational point for parameters near 2^500 has
+   about 1000 bits: fmpz_get_d gave inf, the precision of the steps of
+   the sum fell to 64 bits) */
+static double
+sdr_ratio_d(const fmpzi_t x, const fmpz_t D)
+{
+    arb_t a, b;
+    double r;
+
+    arb_init(a);
+    arb_init(b);
+    arb_set_fmpz(a, fmpzi_realref(x));
+    arb_set_fmpz(b, fmpzi_imagref(x));
+    arb_hypot(a, a, b, 53);
+    arb_set_fmpz(b, D);
+    arb_div(a, a, b, 53);
+    r = arf_get_d(arb_midref(a), ARF_RND_NEAR);
+    arb_clear(a);
+    arb_clear(b);
+    return r;
+}
+
 static void
 sdr_node_init(sdr_node * N)
 {
@@ -469,12 +492,12 @@ sdr_eval(acb_ptr X, acb_t S, const sdr_ctx * ctx, slong N, slong prec)
        recurrence (as in sdr_seq_eval); the sum and the denominators are
        kept at the full precision. */
     {
-        double D = fmpz_get_d(&ctx->D), aA, anu, adl, lx, v;
+        double aA, anu, adl, lx, v;
         slong k, K = 2 * N;
 
-        aA = hypot(fmpz_get_d(fmpzi_realref(&ctx->a)), fmpz_get_d(fmpzi_imagref(&ctx->a))) / D;
-        anu = hypot(fmpz_get_d(fmpzi_realref(&ctx->n)), fmpz_get_d(fmpzi_imagref(&ctx->n))) / D;
-        adl = hypot(fmpz_get_d(fmpzi_realref(&ctx->c)), fmpz_get_d(fmpzi_imagref(&ctx->c))) / D;
+        aA = sdr_ratio_d(&ctx->a, &ctx->D);
+        anu = sdr_ratio_d(&ctx->n, &ctx->D);
+        adl = sdr_ratio_d(&ctx->c, &ctx->D);
         lm = flint_malloc(sizeof(double) * (K + 1));
         smax = flint_malloc(sizeof(double) * (K + 2));
         if (aA > 0.0 && aA < 1e300 && anu < 1e300 && adl < 1e300)
@@ -624,7 +647,7 @@ sdr_seq_eval(acb_t S, const sdr_ctx * ctx, slong K, slong wp)
     fmpz_t q, Dk;
     mag_t m0, m2, m4, mA, mD, em, tm;
     double * lm, * smax, * lr;
-    double aA, anu, adl, D, lx, la0, la2, la4;
+    double aA, anu, adl, lx, la0, la2, la4;
     slong k, J = K / 2, cur;
     int real = ctx->real;
 
@@ -641,10 +664,9 @@ sdr_seq_eval(acb_t S, const sdr_ctx * ctx, slong K, slong wp)
     mag_init(m0); mag_init(m2); mag_init(m4); mag_init(mA); mag_init(mD);
     mag_init(em); mag_init(tm);
 
-    D = fmpz_get_d(&ctx->D);
-    aA = hypot(fmpz_get_d(fmpzi_realref(&ctx->a)), fmpz_get_d(fmpzi_imagref(&ctx->a))) / D;
-    anu = hypot(fmpz_get_d(fmpzi_realref(&ctx->n)), fmpz_get_d(fmpzi_imagref(&ctx->n))) / D;
-    adl = hypot(fmpz_get_d(fmpzi_realref(&ctx->c)), fmpz_get_d(fmpzi_imagref(&ctx->c))) / D;
+    aA = sdr_ratio_d(&ctx->a, &ctx->D);
+    anu = sdr_ratio_d(&ctx->n, &ctx->D);
+    adl = sdr_ratio_d(&ctx->c, &ctx->D);
     lx = -log2(4.0 * aA);
     la0 = log2(2.0 * adl + 1e-300);
     la2 = log2(4.0 * anu + 2.0 * adl + 1e-300);

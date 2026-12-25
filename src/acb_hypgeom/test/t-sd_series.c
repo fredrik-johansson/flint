@@ -495,5 +495,37 @@ TEST_FUNCTION_START(acb_hypgeom_sd_series, state)
         flint_abort();
     }
 
+    /* The rational point for parameters near 2^500 has a denominator of
+       about 1000 bits; the precision of the steps of its sum came from
+       doubles which overflowed (63 bits at 8192 bits). */
+    {
+        acb_t nu, z, r;
+        slong prec = 8192;
+
+        acb_init(nu); acb_init(z); acb_init(r);
+        /* nu = 2^500 (11 + 5i)/8 + 1/4, z = 2^256 (13 - 3i)/8 + 3/8 */
+        acb_set_si_si(nu, 11, 5);
+        acb_mul_2exp_si(nu, nu, 497);
+        arb_set_d(acb_imagref(r), 0.25);
+        arb_add(acb_realref(nu), acb_realref(nu), acb_imagref(r), ARF_PREC_EXACT);
+        acb_set_si_si(z, 13, -3);
+        acb_mul_2exp_si(z, z, 253);
+        arb_set_d(acb_imagref(r), 0.375);
+        arb_add(acb_realref(z), acb_realref(z), acb_imagref(r), ARF_PREC_EXACT);
+
+        _sd_series_rational_mode = 1;
+        acb_hypgeom_bessel_j_integration(r, nu, z, prec);
+        _sd_series_rational_mode = 0;
+
+        if (acb_rel_accuracy_bits(r) < prec - 30)
+        {
+            flint_printf("FAIL: rational point with large parameters\n\n");
+            flint_printf("acc = %wd\n\n", acb_rel_accuracy_bits(r));
+            flint_abort();
+        }
+
+        acb_clear(nu); acb_clear(z); acb_clear(r);
+    }
+
     TEST_FUNCTION_END(state);
 }

@@ -4964,15 +4964,17 @@ sd_series_impl(acb_t res, const sd_contour * C, const sd_problem * P,
 /* The expansions at Gaussian rational points can lose everything where
    the point is not close enough to the saddle for the bounds (J_nu(z)
    with nu ~ 2^500 (1 + 3/8 + 5i/8) + 1/4, z ~ 2^256 at 8192 bits: 63
-   bits, and then the quadrature, 17 s instead of 23 ms): such a result
-   is computed again at the saddles. */
+   bits, and then the quadrature, 17 s instead of 23 ms, from the
+   precision of the steps of the sum, sd_rational.c, now fixed): such a
+   result is computed again at the saddles, as a safeguard. */
 int
 _sd_series(acb_t res, const sd_contour * C, const sd_problem * P,
     const acb_t alpha, int sym, const acb_t nu, slong prec, double maxratio)
 {
     int ok = sd_series_impl(res, C, P, alpha, sym, nu, prec, maxratio, 1);
 
-    if (ok && sym && acb_is_exact(alpha) && acb_is_exact(nu)
+    /* (not when the tests force the rational points) */
+    if (ok && sym && _sd_series_rational_mode == 0 && acb_is_exact(alpha) && acb_is_exact(nu)
         && acb_rel_accuracy_bits(res) < prec - 30
         && (sdl_rational_choice(alpha, nu, prec, 1) | sdl_rational_choice(alpha, nu, prec, 0)))
     {
