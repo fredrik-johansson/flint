@@ -1367,8 +1367,59 @@ cel_cell(cel_ctx * ctx, const acb_t u, const acb_t v, int depth)
         }
         sup -= ctx->cd.re;
 
+        /* a zero of a term (Re mu_j >= 0) on the cell or close to it
+           (where the path meets the singular point next to which it
+           crosses a saddle point): bounded if negligible, the term by
+           (|al_j + be_j m| + |be_j h|)^Re(mu_j) e^(pi |Im(mu_j)|) */
+        for (i = 0; i < K->m && !done; i++)
+        {
+            if (acb_is_zero(K->mu + i) || !arb_is_nonnegative(acb_realref(K->mu + i))
+                || !(cel_abs(cel_add(K->dal[i], cel_mul(K->dbe[i], md)))
+                    <= 2.0 * cel_abs(K->dbe[i]) * ah))
+                continue;
+
+            {
+                arb_t x, y;
+                acb_t w;
+                mag_t t;
+
+                arb_init(x); arb_init(y); acb_init(w); mag_init(t);
+
+                cel_bound(M, K, ctx->c, m, h, 0.0, i, ctx->bprec);
+                acb_mul(w, K->be + i, m, ctx->bprec);
+                acb_add(w, w, K->al + i, ctx->bprec);
+                acb_get_mag(t, w);
+                arf_set_mag(arb_midref(x), t);
+                acb_get_mag(t, K->be + i);
+                mag_mul(t, t, R);
+                arb_add_error_mag(x, t);
+                arb_get_ubound_arf(arb_midref(x), x, ctx->bprec);
+                mag_zero(arb_radref(x));
+                arb_set_round(y, acb_realref(K->mu + i), ctx->bprec);
+                arb_pow(x, x, y, ctx->bprec);
+                arb_abs(y, acb_imagref(K->mu + i));
+                arb_const_pi(acb_realref(w), ctx->bprec);
+                arb_mul(y, y, acb_realref(w), ctx->bprec);
+                arb_exp(y, y, ctx->bprec);
+                arb_mul(x, x, y, ctx->bprec);
+                arb_get_mag(t, x);
+                mag_mul(M, M, t);
+                mag_mul(M, M, R);
+                mag_mul_2exp_si(M, M, 1);
+                if (arb_is_finite(x) && cel_below_tol(M, ctx->logtol))
+                {
+                    mag_add(ctx->err, ctx->err, M);
+                    done = 1;
+                }
+
+                arb_clear(x); arb_clear(y); acb_clear(w); mag_clear(t);
+            }
+
+            break;
+        }
+
         /* negligible: bounded on the cell */
-        if (cel_cell_plan(&gi, &bestX, ctx, md, hd, 1) == 0.0)
+        if (!done && cel_cell_plan(&gi, &bestX, ctx, md, hd, 1) == 0.0)
         {
             negl = 0;
             cel_bound(M, K, ctx->c, m, h, 0.0, -1, ctx->bprec);
