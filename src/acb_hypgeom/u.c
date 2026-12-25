@@ -1430,10 +1430,48 @@ acb_hypgeom_u(acb_t res, const acb_t a, const acb_t b, const acb_t z, slong prec
         }
     }
 
+    /* A polynomial in 1/z (times a power of z) of high degree whose
+       terms grow before they decrease, as for U(-3 2^20, 1.75, 2^40):
+       the asymptotic series (which is that polynomial, with an error
+       bound before it terminates) with guard bits for the cancellation
+       of the terms, as estimated (as in the model below). */
+    if (polynomial && exact && zabs > 1e-12 && zabs < 1e100
+        && hypot(A.re, A.im) < 1e100 && hypot(B.re, B.im) < 1e100)
+    {
+        double n0, more, cancel;
+
+        if (_acb_hypgeom_est_u_asymp(&n0, &more, &cancel, A, B, Z, (goal + 3.0) / U_INVLOG2, real)
+            && cancel > 0.0)
+        {
+            double wpd = FLINT_MIN(prec, goal + 20) + 15.0
+                + 1.5 * log(1.0 + hypot(A.re, A.im) + hypot(B.re, B.im) + zabs) * U_INVLOG2
+                + cancel * U_INVLOG2;
+
+            if (wpd < 4.0 * prec + 1000.0)
+            {
+                u_series(best, a, b, z, 1, (slong) wpd, 0);
+                bestacc = acb_rel_accuracy_bits(best);
+
+                if (bestacc >= accept)
+                {
+                    acb_set_round(res, best, prec);
+                    acb_clear(best);
+                    acb_clear(t);
+                    return;
+                }
+            }
+        }
+    }
+
     if (!have_model || moderate)
     {
-        _acb_hypgeom_u_nointegration(best, a, b, z, prec);
-        bestacc = acb_rel_accuracy_bits(best);
+        _acb_hypgeom_u_nointegration(t, a, b, z, prec);
+        acc = acb_rel_accuracy_bits(t);
+        if (acc > bestacc || (acb_is_finite(t) && !acb_is_finite(best)))
+        {
+            acb_swap(best, t);
+            bestacc = acc;
+        }
 
         /* (for inexact input that is as accurate as the precision, a
            few bits less are accepted up to 1000 bits: the function at
