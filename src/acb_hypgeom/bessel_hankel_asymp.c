@@ -26,6 +26,22 @@
 #include "acb.h"
 #include "acb_hypgeom.h"
 
+/* a precision at which nu + 1/2 and 2 nu + 1 are formed without loss
+   (for exact nu of up to prec bits): prec plus the bits of |nu| */
+static slong
+nu_shift_prec(const acb_t nu, slong prec)
+{
+    mag_t m;
+    slong wp = prec + 8;
+
+    mag_init(m);
+    acb_get_mag(m, nu);
+    if (mag_cmp_2exp_si(m, 0) > 0)
+        wp += FLINT_MIN(MAG_EXP(m), 10 * prec + 1000000);
+    mag_clear(m);
+    return FLINT_MAX(wp, acb_bits(nu) + 8);
+}
+
 /* e^{+-i omega} and (2 pi z)^{-1/2} */
 static void
 hankel_asymp_prefactors(acb_t Ap, acb_t Am, acb_t C,
@@ -43,7 +59,7 @@ hankel_asymp_prefactors(acb_t Ap, acb_t Am, acb_t C,
     acb_mul_onei(t, z);
     acb_exp_invexp(Ap, Am, t, prec);
     acb_mul_2exp_si(u, nu, 1);
-    acb_add_ui(u, u, 1, FLINT_MAX(prec, acb_bits(nu) + 8));
+    acb_add_ui(u, u, 1, nu_shift_prec(nu, prec));
     acb_mul_2exp_si(u, u, -2);
     acb_exp_pi_i(t, u, prec);
     acb_mul(Am, Am, t, prec);
@@ -101,11 +117,13 @@ bessel_h_asymp(acb_t res, const acb_t nu, const acb_t z, int which, slong prec)
     else
     {
         /* s = 1/2 + nu, t = 1 + 2 nu */
+        slong xp = nu_shift_prec(nu, prec);
+
         acb_one(s);
         acb_mul_2exp_si(s, s, -1);
-        acb_add(s, s, nu, prec);
+        acb_add(s, s, nu, xp);
         acb_mul_2exp_si(t, nu, 1);
-        acb_add_ui(t, t, 1, prec);
+        acb_add_ui(t, t, 1, xp);
 
         acb_mul_onei(u, z);
         acb_mul_2exp_si(u, u, 1);
