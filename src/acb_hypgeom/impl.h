@@ -401,6 +401,10 @@ typedef int (*_acb_hypgeom_jet_bound)(mag_t M, const acb_t x, void * param);
 int _acb_hypgeom_jet_dft(acb_ptr res, _acb_hypgeom_jet_func f, _acb_hypgeom_jet_bound bound,
     void * param, const acb_t x0, const mag_t R, slong len, slong prec);
 
+/* F(nu(x), z(x)) mod x^len for kind J, Y, I or K (bessel_jet.c) */
+void _acb_hypgeom_bessel_series(acb_ptr res, int kind, acb_srcptr nu, slong nulen,
+    acb_srcptr z, slong zlen, slong len, slong prec);
+
 /* Gamma(s, z) (upper) or gamma(s, z) from the expansion at the end point z
    (Watson's lemma) for exact s, z with |z - s| >> (prec |s|)^(1/2)
    (gamma_incomplete_endpoint.c); returns 0 if not applicable.  The number

@@ -473,3 +473,132 @@ acb_hypgeom_bessel_k_jet(acb_ptr res, const acb_t nu, const acb_t z, slong nu_le
 {
     bessel_jet(res, ACB_HYPGEOM_KIND_BESSEL_K, nu, z, nu_len, z_len, prec);
 }
+
+/*
+    F(nu(x), z(x)) mod x^len for power series nu and z: the Cartesian jet
+    at (nu(0), z(0)) composed with dnu = nu - nu(0) and dz = z - z(0),
+
+        F = sum_j dnu^j g_j,   g_j = sum_k c_(j,k) dz^k mod x^(len - j),
+
+    by Horner's rule in dnu.  The jet has len terms in each direction
+    that varies (with a constant nu, the jet in z alone, and so on).
+*/
+void
+_acb_hypgeom_bessel_series(acb_ptr res, int kind, acb_srcptr nu, slong nulen,
+    acb_srcptr z, slong zlen, slong len, slong prec)
+{
+    acb_ptr c;
+    acb_t nu0, z0;
+    acb_poly_t dnu, dz, g, acc, t;
+    slong nl, zl, j, k;
+
+    if (len <= 0)
+        return;
+
+    acb_init(nu0);
+    acb_init(z0);
+    if (nulen > 0)
+        acb_set(nu0, nu);
+    if (zlen > 0)
+        acb_set(z0, z);
+
+    nl = (nulen >= 2 && len >= 2) ? len : 1;
+    zl = (zlen >= 2 && len >= 2) ? len : 1;
+
+    acb_poly_init(dnu); acb_poly_init(dz); acb_poly_init(g);
+    acb_poly_init(acc); acb_poly_init(t);
+
+    /* (copies first: res may alias nu or z) */
+    for (k = 1; k < FLINT_MIN(nulen, len); k++)
+        acb_poly_set_coeff_acb(dnu, k, nu + k);
+    for (k = 1; k < FLINT_MIN(zlen, len); k++)
+        acb_poly_set_coeff_acb(dz, k, z + k);
+
+    c = _acb_vec_init(nl * zl);
+    bessel_jet(c, kind, nu0, z0, nl, zl, prec);
+
+    for (j = nl - 1; j >= 0; j--)
+    {
+        /* g_j mod x^(len - j) */
+        acb_poly_fit_length(g, zl);
+        _acb_vec_set(g->coeffs, c + j * zl, zl);
+        _acb_poly_set_length(g, zl);
+        _acb_poly_normalise(g);
+        if (zl > 1)
+            acb_poly_compose_series(g, g, dz, len - j, prec);
+
+        if (j == nl - 1)
+            acb_poly_swap(acc, g);
+        else
+        {
+            acb_poly_mullow(t, acc, dnu, len - j, prec);
+            acb_poly_add(acc, t, g, prec);
+        }
+    }
+
+    acb_poly_truncate(acc, len);
+    for (k = 0; k < len; k++)
+        acb_poly_get_coeff_acb(res + k, acc, k);
+
+    _acb_vec_clear(c, nl * zl);
+    acb_clear(nu0);
+    acb_clear(z0);
+    acb_poly_clear(dnu); acb_poly_clear(dz); acb_poly_clear(g);
+    acb_poly_clear(acc); acb_poly_clear(t);
+}
+
+static void
+bessel_series_poly(acb_poly_t res, int kind, const acb_poly_t nu, const acb_poly_t z,
+    slong len, slong prec)
+{
+    if (len <= 0)
+    {
+        acb_poly_zero(res);
+        return;
+    }
+
+    if (nu->length < 2 && z->length < 2)
+        len = 1;
+
+    acb_poly_fit_length(res, len);
+    _acb_hypgeom_bessel_series(res->coeffs, kind, nu->coeffs, nu->length,
+        z->coeffs, z->length, len, prec);
+    _acb_poly_set_length(res, len);
+    _acb_poly_normalise(res);
+}
+
+void
+_acb_hypgeom_bessel_y_series(acb_ptr res, acb_srcptr nu, slong nulen, acb_srcptr z, slong zlen, slong len, slong prec)
+{
+    _acb_hypgeom_bessel_series(res, ACB_HYPGEOM_KIND_BESSEL_Y, nu, nulen, z, zlen, len, prec);
+}
+
+void
+_acb_hypgeom_bessel_i_series(acb_ptr res, acb_srcptr nu, slong nulen, acb_srcptr z, slong zlen, slong len, slong prec)
+{
+    _acb_hypgeom_bessel_series(res, ACB_HYPGEOM_KIND_BESSEL_I, nu, nulen, z, zlen, len, prec);
+}
+
+void
+_acb_hypgeom_bessel_k_series(acb_ptr res, acb_srcptr nu, slong nulen, acb_srcptr z, slong zlen, slong len, slong prec)
+{
+    _acb_hypgeom_bessel_series(res, ACB_HYPGEOM_KIND_BESSEL_K, nu, nulen, z, zlen, len, prec);
+}
+
+void
+acb_hypgeom_bessel_y_series(acb_poly_t res, const acb_poly_t nu, const acb_poly_t z, slong len, slong prec)
+{
+    bessel_series_poly(res, ACB_HYPGEOM_KIND_BESSEL_Y, nu, z, len, prec);
+}
+
+void
+acb_hypgeom_bessel_i_series(acb_poly_t res, const acb_poly_t nu, const acb_poly_t z, slong len, slong prec)
+{
+    bessel_series_poly(res, ACB_HYPGEOM_KIND_BESSEL_I, nu, z, len, prec);
+}
+
+void
+acb_hypgeom_bessel_k_series(acb_poly_t res, const acb_poly_t nu, const acb_poly_t z, slong len, slong prec)
+{
+    bessel_series_poly(res, ACB_HYPGEOM_KIND_BESSEL_K, nu, z, len, prec);
+}
