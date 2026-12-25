@@ -204,5 +204,57 @@ TEST_FUNCTION_START(acb_hypgeom_u_asymp, state)
         acb_clear(bm + 1);
     }
 
+    /* Parameters of magnitude 2^46 and more, which are within 0.01 of an
+       integer as doubles: the choice of the number of terms must not fast
+       forward to them (it gave the maximum, 50 + 10 prec terms, for the
+       Bessel functions with nu ~ 2e15 and z ~ nu^2). */
+    for (iter = 0; iter < 200 * 0.1 * flint_test_multiplier(); iter++)
+    {
+        acb_struct aa[2];
+        acb_t z;
+        slong prec, n;
+
+        acb_init(aa);
+        acb_init(aa + 1);
+        acb_init(z);
+
+        prec = 32 + n_randint(state, 1000);
+
+        /* aa = (nu + 1/2, 1/2 - nu), nu = 2^e (1 + u) with 46 <= e <= 70 */
+        arb_urandom(acb_realref(aa), state, 64);
+        arb_add_ui(acb_realref(aa), acb_realref(aa), 1, 64);
+        arb_mul_2exp_si(acb_realref(aa), acb_realref(aa), 46 + n_randint(state, 25));
+        if (n_randint(state, 2))
+            arb_set_round(acb_realref(aa), acb_realref(aa), 50);
+        mag_zero(arb_radref(acb_realref(aa)));
+        acb_neg(aa + 1, aa);
+        acb_set_d(z, 0.5);
+        acb_add(aa, aa, z, 200);
+        acb_add(aa + 1, aa + 1, z, 200);
+
+        /* z = -1 / (2 i x), x = nu^2 / 2^k with -2 <= k <= 2 */
+        acb_mul(z, aa, aa, 200);
+        acb_mul_2exp_si(z, z, (slong) n_randint(state, 5) - 2);
+        acb_mul_onei(z, z);
+        acb_mul_2exp_si(z, z, 1);
+        acb_inv(z, z, 200);
+        acb_neg(z, z);
+
+        n = acb_hypgeom_pfq_choose_n(aa, 2, NULL, 0, z, prec);
+
+        if (n > 50 + prec)
+        {
+            flint_printf("FAIL: number of terms with large parameters\n\n");
+            flint_printf("prec = %wd, n = %wd\n\n", prec, n);
+            flint_printf("a0 = "); acb_printd(aa, 30); flint_printf("\n\n");
+            flint_printf("z = "); acb_printd(z, 30); flint_printf("\n\n");
+            flint_abort();
+        }
+
+        acb_clear(aa);
+        acb_clear(aa + 1);
+        acb_clear(z);
+    }
+
     TEST_FUNCTION_END(state);
 }

@@ -154,9 +154,14 @@ _acb_hypgeom_pfq_choose_n_bound(mag_t C, int * have_bound, acb_srcptr a, slong p
         {
             /* If very close to an integer, we don't want to deal with it
                using doubles, so fast forward (todo: could work with the
-               log2 of the difference instead when this happens). */
+               log2 of the difference instead when this happens).  Not
+               when the factor is beyond n_max: then it does not matter,
+               and for |a| >= 2^46 or so every double is within 0.01 of
+               an integer (J_nu(z) at 1024 bits with nu ~ 2e15 and
+               z ~ nu^2 took 10290 terms of the asymptotic series instead
+               of about 200, 24 ms instead of 0.6). */
             nint = floor(are[k] + 0.5);
-            if (D_ABS(nint - are[k]) < 0.01)
+            if (D_ABS(nint - are[k]) < 0.01 && 2 - nint < n_max)
                 n_skip = FLINT_MAX(n_skip, 2 - nint);
         }
     }
@@ -188,7 +193,7 @@ _acb_hypgeom_pfq_choose_n_bound(mag_t C, int * have_bound, acb_srcptr a, slong p
             if (bre[k] <= 0.01 && D_ABS(bim[k]) < 0.01)
             {
                 nint = floor(bre[k] + 0.5);
-                if (D_ABS(nint - bre[k]) < 0.01)
+                if (D_ABS(nint - bre[k]) < 0.01 && 2 - nint < n_max)
                     n_skip = FLINT_MAX(n_skip, 2 - nint);
             }
         }
@@ -484,7 +489,7 @@ acb_hypgeom_pfq_series_choose_n(const acb_poly_struct * a, slong p,
                using doubles, so fast forward (todo: could work with the
                log2 of the difference instead when this happens). */
             nint = floor(are[k] + 0.5);
-            if (D_ABS(nint - are[k]) < 0.01)
+            if (D_ABS(nint - are[k]) < 0.01 && 2 - nint < n_max)
                 n_skip = FLINT_MAX(n_skip, 2 - nint);
         }
     }
@@ -507,7 +512,7 @@ acb_hypgeom_pfq_series_choose_n(const acb_poly_struct * a, slong p,
             if (bre[k] <= 0.01 && D_ABS(bim[k]) < 0.01)
             {
                 nint = floor(bre[k] + 0.5);
-                if (D_ABS(nint - bre[k]) < 0.01)
+                if (D_ABS(nint - bre[k]) < 0.01 && 2 - nint < n_max)
                     n_skip = FLINT_MAX(n_skip, 2 - nint);
             }
         }
