@@ -1037,6 +1037,33 @@ constant term of $z$ is an inexact ball containing zero.
 :::
 
 ::: function
+void acb_hypgeom_bessel_j_jet(acb_ptr res, const acb_t nu, const acb_t z, slong nu_len, slong z_len, slong prec)
+void acb_hypgeom_bessel_y_jet(acb_ptr res, const acb_t nu, const acb_t z, slong nu_len, slong z_len, slong prec)
+void acb_hypgeom_bessel_i_jet(acb_ptr res, const acb_t nu, const acb_t z, slong nu_len, slong z_len, slong prec)
+void acb_hypgeom_bessel_k_jet(acb_ptr res, const acb_t nu, const acb_t z, slong nu_len, slong z_len, slong prec)
+
+Sets `res` to the jet of $F = J, Y, I$ or $K$ in the order and the
+argument: for $0 \le j < \text{nu\_len}$ and $0 \le k < \text{z\_len}$,
+$$
+\texttt{res}[j \cdot \text{z\_len} + k] =
+\frac{1}{j!\,k!} \frac{\partial^{j+k}}{\partial \nu^j \partial z^k} F_\nu(z).
+$$
+With `z_len` = 1 this is the jet in the order alone, and with
+`nu_len` = 1 the jet in the argument alone.
+
+The coefficients in the order are currently computed from the values
+of $F_{\nu}(z)$ at $2\,\text{nu\_len}$ points on a circle around $\nu$
+by the discrete Fourier transform, at about $1.5$ times the precision,
+with the aliasing bounded rigorously from a bound for $|F|$ on a larger
+disk (from the integral representations). This works uniformly in the
+parameters but costs $2\,\text{nu\_len}$ evaluations. The coefficients
+in the argument follow from Bessel's differential equation, run in power
+series arithmetic in the order, from the jets of $F_{\nu}$ and
+$F_{\nu+1}$; they require that $z$ does not contain zero (otherwise the
+output is indeterminate, unless `z_len` = 1).
+:::
+
+::: function
 void acb_hypgeom_bessel_y_nointegration(acb_t res, const acb_t nu, const acb_t z, slong prec)
 void acb_hypgeom_bessel_y(acb_t res, const acb_t nu, const acb_t z, slong prec)
 

@@ -36,6 +36,13 @@
     result is rigorous whatever F is, given that f returns enclosures and
     F is analytic on the disk of radius R (the ball evaluation must then
     be finite).
+
+    The errors of the samples enter the coefficients multiplied by about
+    (R / r)^k, so an inexact x0 (or other inexact data of f) is best
+    handled by the caller: the DFT at the midpoints, and a separate bound
+    for the variation of the coefficients over the balls (as in
+    bessel_jet.c).  The sample points are formed with the bits of x0 on
+    top of wp, so that the offsets r w^j survive for large |x0|.
 */
 
 #include <math.h>
@@ -52,8 +59,8 @@ _acb_hypgeom_jet_dft(acb_ptr res, _acb_hypgeom_jet_func f, _acb_hypgeom_jet_boun
     acb_t x, t;
     arb_t u;
     mag_t M, F0, err, q;
-    double lM, lF;
-    slong N, e, wp, j, k;
+    double lr;
+    slong N, e, wp, xp, j, k;
     int ok = 0;
 
     if (len <= 0)
@@ -96,14 +103,35 @@ _acb_hypgeom_jet_dft(acb_ptr res, _acb_hypgeom_jet_func f, _acb_hypgeom_jet_boun
     acb_get_mid(x, x0);
     if (f(t, x, param, 64) && acb_is_finite(t))
         acb_get_mag_lower(F0, t);
-    lM = mag_get_d_log2_approx(M);
-    lF = mag_is_zero(F0) ? lM : mag_get_d_log2_approx(F0);
-    if (!(lM < 1e15 && lF > -1e15))
+    /* log2 (M / |F(x0)|), as a ratio (both can be far outside the
+       range of doubles) */
+    if (mag_is_zero(F0))
+        lr = 0.0;
+    else
+    {
+        mag_div(err, M, F0);
+        lr = mag_get_d_log2_approx(err);
+    }
+    lr = FLINT_MAX(lr, 0.0);
+    if (!(lr < 1e15))
         goto cleanup;
 
-    e = (slong) ceil((prec + FLINT_MAX(lM - lF, 0.0) + 10.0) / N);
+    e = (slong) ceil((prec + lr + 10.0) / N);
     e = FLINT_MAX(e, 1);
-    wp = prec + len * e + (slong) FLINT_MAX(lM - lF, 0.0) + 30;
+    wp = prec + len * e + (slong) lr + 30;
+
+    /* the precision of the sample points */
+    {
+        mag_t xm;
+        mag_init(xm);
+        acb_get_mag(xm, x0);
+        xp = wp + e + 10;
+        if (mag_cmp_2exp_si(xm, 0) > 0)
+            xp += FLINT_MIN(MAG_EXP(xm), 1000000);
+        if (MAG_EXP(R) < 0)
+            xp += FLINT_MIN(-MAG_EXP(R), 1000000);
+        mag_clear(xm);
+    }
 
     /* the samples at x0 + r w^j, r = R 2^-e */
     for (j = 0; j < N; j++)
@@ -115,7 +143,7 @@ _acb_hypgeom_jet_dft(acb_ptr res, _acb_hypgeom_jet_func f, _acb_hypgeom_jet_boun
         mag_zero(arb_radref(u));
         arb_mul_2exp_si(u, u, -e);
         acb_mul_arb(t, t, u, wp);
-        acb_add(x, x0, t, wp);
+        acb_add(x, x0, t, xp);
         if (!f(v + j, x, param, wp) || !acb_is_finite(v + j))
             goto cleanup;
     }
