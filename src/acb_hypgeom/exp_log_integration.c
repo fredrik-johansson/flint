@@ -2964,7 +2964,9 @@ cel_integrate(acb_t res, const acb_t dir, const acb_t lambda, acb_srcptr mu,
             double wb, dab;
             int negl;
 
-            if (esad[e] != 1 || elab[e][d] != 0)
+            /* (also a line with a label: through the negligible, the line
+               can also lead to an end point by a chord) */
+            if (esad[e] != 1 || (elab[e][d] & (CEL_LS(0) | CEL_LS(1))))
                 continue;
             T = tr + etr[e][d];
             k2 = 1 - efr[e];
@@ -2984,7 +2986,7 @@ cel_integrate(acb_t res, const acb_t dir, const acb_t lambda, acb_srcptr mu,
                         && cel_abs(pe) < 0.5 * cel_sing_dist(&F[k2].P, cel_mk(0.0, 0.0)))))
                 continue;
             into_saddle = 1;
-            elab[e][d] = CEL_LS(k2);
+            elab[e][d] |= CEL_LS(k2);
             for (q = 0; q < ne; q++)
                 if (esad[q] == 2 && efr[q] == k2)
                     break;
@@ -3227,11 +3229,34 @@ cel_integrate(acb_t res, const acb_t dir, const acb_t lambda, acb_srcptr mu,
             cel_cd xs[24];
             cel_piece * pc = pcs + npc;
             cel_frame * Fr = F + efr[e];
+            /* (a line into a saddle point stops at the distance r from
+               it, half that to the singular points, and at least 1e-6
+               times that to the base: closer, the cells could be too
+               small for this frame, in which the saddle point can be far
+               from the base; the junction is then in the frame of that
+               saddle point) */
+            cel_cd sin_c = cel_mk(0.0, 0.0), sout_c = cel_mk(0.0, 0.0);
+            double rin = -1.0, rout = -1.0;
 
             if (rev)
             {
                 ta = etr[e][1];
                 tb = -1;
+            }
+
+            if (lab >= CEL_LS(0) && ta >= 0)
+            {
+                int k2 = (lab == CEL_LS(0)) ? 0 : 1;
+                sin_c = cel_sub(F[k2].babs, Fr->babs);
+                rin = FLINT_MIN(FLINT_MAX(0.5 * cel_sing_dist(&F[k2].P, cel_mk(0.0, 0.0)),
+                    1e-6 * cel_abs(sin_c)), 0.25 * cel_abs(sin_c));
+            }
+            if (!last && clab[ci][i + 1] >= CEL_LS(0) && tb >= 0)
+            {
+                int k2 = (clab[ci][i + 1] == CEL_LS(0)) ? 0 : 1;
+                sout_c = cel_sub(F[k2].babs, Fr->babs);
+                rout = FLINT_MIN(FLINT_MAX(0.5 * cel_sing_dist(&F[k2].P, cel_mk(0.0, 0.0)),
+                    1e-6 * cel_abs(sout_c)), 0.25 * cel_abs(sout_c));
             }
 
             pc->f = efr[e];
@@ -3340,7 +3365,8 @@ cel_integrate(acb_t res, const acb_t dir, const acb_t lambda, acb_srcptr mu,
                    to the end point, on the first piece) */
                 kk = (i == 0) ? tr[ta].eidx[0] : tr[ta].n - 1;
                 for (k = kk; k >= 1 && okc; k--)
-                    okc = cel_piece_push(pc, tr[ta].t[k]);
+                    if (!(cel_abs(cel_sub(tr[ta].t[k], sin_c)) < rin))
+                        okc = cel_piece_push(pc, tr[ta].t[k]);
             }
             if (okc)
             {
@@ -3351,7 +3377,11 @@ cel_integrate(acb_t res, const acb_t dir, const acb_t lambda, acb_srcptr mu,
             {
                 kk = (last && !infinite) ? tr[tb].eidx[1] : tr[tb].n - 1;
                 for (k = 1; k <= kk && okc; k++)
+                {
+                    if (cel_abs(cel_sub(tr[tb].t[k], sout_c)) < rout)
+                        break;
                     okc = cel_piece_push(pc, tr[tb].t[k]);
+                }
             }
             if (last && !infinite && tb >= 0 && okc)
             {
