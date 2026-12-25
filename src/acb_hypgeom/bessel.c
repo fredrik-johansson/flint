@@ -2701,6 +2701,15 @@ bessel_slack(acb_t res, int kind, int scaled, const acb_t nu, const acb_t z, slo
             method_asymp(res, kind, scaled, nu, z, p);
             easy = 2;
         }
+        /* Y and K of a large integer order with |z|^2 << |nu|: the
+           truncated finite sum of the limit formula (whose full sum and
+           the series in the order have |nu| terms) */
+        else if ((kind == KIND_Y || kind == KIND_K) && !inexact && num >= 64.0
+            && zn * zn <= 0.5 * num && acb_is_int(nu)
+            && _acb_hypgeom_bessel_yk_int_order(res, kind, scaled, nu, z, p))
+        {
+            easy = 3;
+        }
 
         if (easy && acb_is_finite(res)
             && acb_rel_accuracy_bits(res) >= ((inexact && acb_is_exact(nu)) ? target - 2 : accept - (lazy ? LAZY_SLACK : 0)))

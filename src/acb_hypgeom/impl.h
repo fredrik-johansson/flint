@@ -388,6 +388,11 @@ int _acb_hypgeom_gamma_upper_bb(acb_t res, const acb_t s, const acb_t z, slong p
    (Watson's lemma) for exact s, z with |z - s| >> (prec |s|)^(1/2)
    (gamma_incomplete_endpoint.c); returns 0 if not applicable.  The number
    of terms, with the radius factor in *t, or 0 if it does not apply. */
+/* Y_n (kind 1) or K_n (kind 3, also scaled) for an exact integer n with
+   |n| >= 64 and |z|^2 << |n| from the truncated finite sum of the limit
+   formula (bessel_int_order.c); returns 0 if not applicable. */
+int _acb_hypgeom_bessel_yk_int_order(acb_t res, int kind, int scaled, const acb_t nu, const acb_t z, slong prec);
+
 int _acb_hypgeom_gamma_incomplete_endpoint(acb_t res, const acb_t s, const acb_t z, int upper, slong prec);
 slong _acb_hypgeom_gamma_endpoint_terms(double * t, double sr, double si, double zr, double zi, slong prec);
 
