@@ -3892,18 +3892,168 @@ static void euler_2f1_paths(acb_t res, const acb_t a, const acb_t b, const acb_t
 
        F(z) = pi / sin(pi s) (F(a, b; 1 - s; 1 - z) / (Gamma(c - a) Gamma(c - b))
                 - (1 - z)^s F(c - a, c - b; 1 + s; 1 - z) / (Gamma(a) Gamma(b))),
-       s = c - a - b, for z not in (-inf, 0] or [1, inf);
+       s = c - a - b, for z not in [1, inf);
 
        F(z) = pi / sin(pi s) ((-z)^(-a) F(a, a - c + 1; 1 - s; 1 / z) / (Gamma(b) Gamma(c - a))
                 - (-z)^(-b) F(b, b - c + 1; 1 + s; 1 / z) / (Gamma(a) Gamma(c - b))),
-       s = b - a, for z not in [0, inf),
+       s = b - a, for z not in [0, 1] or [1, inf)
 
-   (F the regularized function, times Gamma(c) for the function itself),
-   with the two functions by the integrals (without connection formulas),
-   where s is not an integer.  The more accurate of the two is kept. */
+   (which = 0, 1; F the regularized function, times Gamma(c) for the
+   function itself), with the two functions by the series or the
+   integrals (conn_comp), where s is not an integer.  For real z < 0 in
+   the first one and 0 < z < 1 in the second, those at z + i0: then
+   1 - z > 1 and 1 / z > 1 are on the cut of the two functions, which are
+   evaluated there as the limits from below, as they should be, and
+   arg(-z) = -pi.  The same for the function (Pfaff)
+
+       F(a, b; c; z) = (1 - z)^(-b) F(c - a, b; c; z / (z - 1))
+
+   (which = 2, 3): the formulas in 1 / (1 - z), with s = a - b, and in
+   1 - 1 / z, with s = a + b - c, not for z on the cut. */
+/* Whether the series of F(a, b; c; x), |x| < 1, gives prec bits within
+   nmax terms: the terms (in double arithmetic, roughly) decrease by
+   prec + 10 bits from the largest, at a ratio below 1. */
+static int
+conn_series_terms_ok(const acb_t a, const acb_t b, const acb_t c, const acb_t x,
+    slong prec, slong nmax)
+{
+    double ar, ai, br, bi, cr, ci, lx, L = 0.0, M = 0.0, num, den, r;
+    slong k;
+
+    ar = arf_get_d(arb_midref(acb_realref(a)), ARF_RND_NEAR);
+    ai = arf_get_d(arb_midref(acb_imagref(a)), ARF_RND_NEAR);
+    br = arf_get_d(arb_midref(acb_realref(b)), ARF_RND_NEAR);
+    bi = arf_get_d(arb_midref(acb_imagref(b)), ARF_RND_NEAR);
+    cr = arf_get_d(arb_midref(acb_realref(c)), ARF_RND_NEAR);
+    ci = arf_get_d(arb_midref(acb_imagref(c)), ARF_RND_NEAR);
+    lx = arf_get_d(arb_midref(acb_realref(x)), ARF_RND_NEAR);
+    r = arf_get_d(arb_midref(acb_imagref(x)), ARF_RND_NEAR);
+    lx = sqrt(lx * lx + r * r);
+
+    if (!(lx < 0.9375) || !(fabs(ar) + fabs(ai) + fabs(br) + fabs(bi)
+            + fabs(cr) + fabs(ci) < 1e300))
+        return 0;
+    if (lx == 0.0)
+        return 1;
+
+    lx = log2(lx);
+
+    /* (not if the terms still increase at the last one) */
+    k = nmax - 1;
+    num = ((ar + k) * (ar + k) + ai * ai) * ((br + k) * (br + k) + bi * bi);
+    den = ((cr + k) * (cr + k) + ci * ci) * (k + 1.0) * (k + 1.0);
+    if (num != 0.0 && !(lx + 0.5 * log2(num / fmax(den, 1e-300)) < -0.1))
+        return 0;
+
+    for (k = 0; k < nmax; k++)
+    {
+        num = ((ar + k) * (ar + k) + ai * ai) * ((br + k) * (br + k) + bi * bi);
+        den = ((cr + k) * (cr + k) + ci * ci) * (k + 1.0) * (k + 1.0);
+        r = lx + 0.5 * log2(fmax(num, 1e-300) / fmax(den, 1e-300));
+
+        if (L < M - prec - 10.0 && r < -0.1)
+            return 1;
+        if (num == 0.0)
+            return 1;
+
+        L += r;
+        M = fmax(M, L);
+    }
+
+    return 0;
+}
+
+/* F(a, b; c; x) for the connection formulas: by the series of the four
+   forms (the function, Euler's transformation for |x| < 1, Pfaff's two
+   for Re(x) < 1/2) where they converge within some terms, and (if ints)
+   by the integrals (without connection formulas) if these are not
+   accurate enough; the most accurate one. */
+static void
+conn_comp(acb_t res, const acb_t a, const acb_t b, const acb_t c, const acb_t x,
+    int regularized, slong prec, int ints)
+{
+    acb_t t, u, v, y, ca, cb;
+    slong acc, bestacc = -WORD_MAX, wp = prec + 10, nmax = 10 * prec + 1000;
+    int form, have = 0;
+
+    acb_init(t); acb_init(u); acb_init(v); acb_init(y); acb_init(ca); acb_init(cb);
+
+    acb_sub(ca, c, a, wp + 64);
+    acb_sub(cb, c, b, wp + 64);
+    acb_sub_ui(y, x, 1, wp);
+    acb_div(y, x, y, wp);          /* x / (x - 1) */
+
+    for (form = 0; form < 4; form++)
+    {
+        if (form == 0 && conn_series_terms_ok(a, b, c, x, prec, nmax))
+            acb_hypgeom_2f1_direct(t, a, b, c, x, regularized, wp);
+        else if (form == 1 && conn_series_terms_ok(ca, cb, c, x, prec, nmax))
+        {
+            acb_hypgeom_2f1_direct(t, ca, cb, c, x, regularized, wp);
+            acb_sub(u, ca, b, wp);
+            acb_sub_ui(v, x, 1, wp);
+            acb_neg(v, v);
+            acb_pow(v, v, u, wp);
+            acb_mul(t, t, v, wp);
+        }
+        else if (form >= 2 && conn_series_terms_ok((form == 2) ? a : ca,
+                (form == 2) ? cb : b, c, y, prec, nmax))
+        {
+            acb_hypgeom_2f1_direct(t, (form == 2) ? a : ca, (form == 2) ? cb : b,
+                c, y, regularized, wp);
+            acb_sub_ui(v, x, 1, wp);
+            acb_neg(v, v);
+            acb_neg(u, (form == 2) ? a : b);
+            acb_pow(v, v, u, wp);
+            acb_mul(t, t, v, wp);
+        }
+        else
+            continue;
+
+        acc = acb_rel_accuracy_bits(t);
+        if (!have || acc > bestacc)
+        {
+            acb_swap(res, t);
+            bestacc = acc;
+            have = 1;
+        }
+    }
+
+    if (!have)
+        acb_indeterminate(res);
+
+    if (ints && (!have || bestacc < prec - 16))
+    {
+        euler_2f1_paths(t, a, b, c, x, regularized, prec, 0);
+        acc = acb_rel_accuracy_bits(t);
+        if (!have || acc > bestacc)
+            acb_swap(res, t);
+    }
+
+    acb_clear(t); acb_clear(u); acb_clear(v); acb_clear(y); acb_clear(ca); acb_clear(cb);
+}
+
+/* log(-z) at -z with the argument -pi for -z < 0 (z + i0 with 0 < z < 1),
+   pi on the cut (z - i0 with z > 1) */
+static void
+conn_log(acb_t res, const acb_t mz, slong prec)
+{
+    if (arb_is_zero(acb_imagref(mz)) && arb_is_negative(acb_realref(mz)))
+    {
+        int lower = arf_cmp_si(arb_midref(acb_realref(mz)), -1) > 0;
+        acb_neg(res, mz);
+        acb_log(res, res, prec);
+        arb_const_pi(acb_imagref(res), prec);
+        if (lower)
+            arb_neg(acb_imagref(res), acb_imagref(res));
+    }
+    else
+        acb_log(res, mz, prec);
+}
+
 static int
 conn_one(acb_t res, int which, const acb_t a, const acb_t b, const acb_t c,
-    const acb_t z, int regularized, slong prec)
+    const acb_t z, int regularized, slong prec, int ints)
 {
     acb_t s, s1, p, q, w, T1, T2, t, u;
     slong wp;
@@ -3913,16 +4063,40 @@ conn_one(acb_t res, int which, const acb_t a, const acb_t b, const acb_t c,
     zr = arf_get_d(arb_midref(acb_realref(z)), ARF_RND_NEAR);
     wp = prec + 20 + euler_log_bits(a, b, c) + euler_log_bits(z, z, z);
 
-    /* 1 - z, not for z real and negative; 1 / z, not for z in (0, 1).
-       On the cut [1, inf) (with an imaginary part which is zero exactly),
+    /* On the cut [1, inf) (with an imaginary part which is zero exactly),
        the limit from below: 1 - z and -z are negative, with the argument
-       pi, and the functions are evaluated at 1 - z < 0 and 1 / z < 1. */
+       pi, and the functions are evaluated at 1 - z < 0 and 1 / z < 1.
+       Real z < 0 for 1 - z, and 0 < z < 1 for 1 / z: at z + i0. */
     if (arb_contains_zero(acb_imagref(z)) && !arb_is_zero(acb_imagref(z)))
         return 0;
-    if (which == 0 && arb_is_zero(acb_imagref(z)) && !(zr > 0.0 && (zr < 1.0 || zr > 1.0)))
+    if (arb_is_zero(acb_imagref(z)) && (arb_contains_zero(acb_realref(z))
+            || arb_contains_si(acb_realref(z), 1)))
         return 0;
-    if (which == 1 && arb_is_zero(acb_imagref(z)) && !(zr < 0.0 || zr > 1.0))
-        return 0;
+
+    if (which >= 2)
+    {
+        /* (1 - z)^(-b) F(c - a, b; c; z / (z - 1)) */
+        if (arb_is_zero(acb_imagref(z)) && zr > 1.0)
+            return 0;
+
+        acb_init(s); acb_init(w); acb_init(t);
+        acb_sub_ui(t, z, 1, wp);
+        acb_div(w, z, t, wp);
+        acb_sub(s, c, a, wp);
+        ok = conn_one(res, which - 2, s, b, c, w, regularized, prec + 5, ints);
+        if (ok)
+        {
+            acb_neg(t, t);
+            acb_neg(s, b);
+            acb_pow(t, t, s, wp);
+            acb_mul(res, res, t, wp);
+            ok = acb_is_finite(res);
+            if (ok)
+                acb_set_round(res, res, prec);
+        }
+        acb_clear(s); acb_clear(w); acb_clear(t);
+        return ok;
+    }
 
     acb_init(s); acb_init(s1); acb_init(p); acb_init(q); acb_init(w);
     acb_init(T1); acb_init(T2); acb_init(t); acb_init(u);
@@ -3948,18 +4122,18 @@ conn_one(acb_t res, int which, const acb_t a, const acb_t b, const acb_t c,
         /* the first term */
         if (which == 0)
         {
-            euler_2f1_paths(T1, a, b, s1, w, ACB_HYPGEOM_2F1_REGULARIZED, prec + 10, 0);
+            conn_comp(T1, a, b, s1, w, ACB_HYPGEOM_2F1_REGULARIZED, prec + 10, ints);
             acb_sub(t, c, a, wp); acb_rgamma(t, t, wp); acb_mul(T1, T1, t, wp);
             acb_sub(t, c, b, wp); acb_rgamma(t, t, wp); acb_mul(T1, T1, t, wp);
         }
         else
         {
             acb_sub(p, a, c, wp); acb_add_ui(p, p, 1, wp);
-            euler_2f1_paths(T1, a, p, s1, w, ACB_HYPGEOM_2F1_REGULARIZED, prec + 10, 0);
+            conn_comp(T1, a, p, s1, w, ACB_HYPGEOM_2F1_REGULARIZED, prec + 10, ints);
             acb_rgamma(t, b, wp); acb_mul(T1, T1, t, wp);
             acb_sub(t, c, a, wp); acb_rgamma(t, t, wp); acb_mul(T1, T1, t, wp);
             /* (-z)^(-a) */
-            acb_neg(t, z); acb_log(t, t, wp); acb_mul(t, t, a, wp); acb_neg(t, t);
+            acb_neg(t, z); conn_log(t, t, wp); acb_mul(t, t, a, wp); acb_neg(t, t);
             acb_exp(t, t, wp); acb_mul(T1, T1, t, wp);
         }
         ok = acb_is_finite(T1);
@@ -3971,7 +4145,7 @@ conn_one(acb_t res, int which, const acb_t a, const acb_t b, const acb_t c,
             if (which == 0)
             {
                 acb_sub(p, c, a, wp); acb_sub(q, c, b, wp);
-                euler_2f1_paths(T2, p, q, s1, w, ACB_HYPGEOM_2F1_REGULARIZED, prec + 10, 0);
+                conn_comp(T2, p, q, s1, w, ACB_HYPGEOM_2F1_REGULARIZED, prec + 10, ints);
                 acb_rgamma(t, a, wp); acb_mul(T2, T2, t, wp);
                 acb_rgamma(t, b, wp); acb_mul(T2, T2, t, wp);
                 /* (1 - z)^s */
@@ -3980,11 +4154,11 @@ conn_one(acb_t res, int which, const acb_t a, const acb_t b, const acb_t c,
             else
             {
                 acb_sub(q, b, c, wp); acb_add_ui(q, q, 1, wp);
-                euler_2f1_paths(T2, b, q, s1, w, ACB_HYPGEOM_2F1_REGULARIZED, prec + 10, 0);
+                conn_comp(T2, b, q, s1, w, ACB_HYPGEOM_2F1_REGULARIZED, prec + 10, ints);
                 acb_rgamma(t, a, wp); acb_mul(T2, T2, t, wp);
                 acb_sub(t, c, b, wp); acb_rgamma(t, t, wp); acb_mul(T2, T2, t, wp);
                 /* (-z)^(-b) */
-                acb_neg(t, z); acb_log(t, t, wp); acb_mul(t, t, b, wp); acb_neg(t, t);
+                acb_neg(t, z); conn_log(t, t, wp); acb_mul(t, t, b, wp); acb_neg(t, t);
                 acb_exp(t, t, wp); acb_mul(T2, T2, t, wp);
             }
             ok = acb_is_finite(T2);
@@ -4013,28 +4187,18 @@ conn_one(acb_t res, int which, const acb_t a, const acb_t b, const acb_t c,
     return ok;
 }
 
-/* The connection formulas [DLMF 15.10.21, 15.8.2] in the regularized form
-
-       F(z) = pi / sin(pi s) (F(a, b; 1 - s; 1 - z) / (Gamma(c - a) Gamma(c - b))
-                - (1 - z)^s F(c - a, c - b; 1 + s; 1 - z) / (Gamma(a) Gamma(b))),
-       s = c - a - b, for z not in (-inf, 0] or [1, inf);
-
-       F(z) = pi / sin(pi s) ((-z)^(-a) F(a, a - c + 1; 1 - s; 1 / z) / (Gamma(b) Gamma(c - a))
-                - (-z)^(-b) F(b, b - c + 1; 1 + s; 1 / z) / (Gamma(a) Gamma(c - b))),
-       s = b - a, for z not in [0, inf),
-
-   (F the regularized function, times Gamma(c) for the function itself),
-   with the two functions by the integrals (without connection formulas),
-   where s is not an integer.  The more accurate of the two is kept.  At
-   more than 96 bits, each one first at 64 bits, and only if that is
-   accurate to 24 bits. */
+/* The connection formulas (conn_one): the most accurate of the four, first
+   with the functions by their series alone, then the first two with the
+   integrals as well (with these, the other two find little more, at
+   about twice the cost).  At more than 96 bits, each one first at 64
+   bits, and only if that is accurate to 24 bits. */
 static int
 _acb_hypgeom_2f1_connection_integration(acb_t res, const acb_t a, const acb_t b, const acb_t c,
     const acb_t z, int regularized, slong prec)
 {
     acb_t t, best;
     slong bestacc = -WORD_MAX, acc;
-    int which, found = 0;
+    int which, pass, found = 0;
 
     if (!acb_is_finite(a) || !acb_is_finite(b) || !acb_is_finite(c) || !acb_is_finite(z)
         || acb_contains_zero(z))
@@ -4042,20 +4206,26 @@ _acb_hypgeom_2f1_connection_integration(acb_t res, const acb_t a, const acb_t b,
 
     acb_init(t); acb_init(best);
 
-    for (which = 0; which < 2 && bestacc < prec - 16; which++)
+    for (pass = 0; pass < 2 && bestacc < prec - 16; pass++)
     {
-        if (prec > 96 && !(conn_one(t, which, a, b, c, z, regularized, 64)
-                && acb_rel_accuracy_bits(t) >= 24))
-            continue;
-
-        if (conn_one(t, which, a, b, c, z, regularized, prec))
+        for (which = 0; which < 4 && bestacc < prec - 16; which++)
         {
-            acc = acb_rel_accuracy_bits(t);
-            if (acc > bestacc)
+            if (pass == 1 && which >= 2)
+                continue;
+
+            if (prec > 96 && !(conn_one(t, which, a, b, c, z, regularized, 64, pass)
+                    && acb_rel_accuracy_bits(t) >= 24))
+                continue;
+
+            if (conn_one(t, which, a, b, c, z, regularized, prec, pass))
             {
-                acb_set(best, t);
-                bestacc = acc;
-                found = 1;
+                acc = acb_rel_accuracy_bits(t);
+                if (acc > bestacc)
+                {
+                    acb_set(best, t);
+                    bestacc = acc;
+                    found = 1;
+                }
             }
         }
     }
