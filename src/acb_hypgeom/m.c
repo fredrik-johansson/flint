@@ -932,8 +932,20 @@ m_connection_u(acb_t res, const acb_t a, const acb_t b, const acb_t z,
     _acb_hypgeom_est_u_logabs(&l2, &lx, BA, B, Zn, 1e300);
     L1 = l1 - m_lgre(BA) + 3.141592653589793 * fabs(A.im);
     L2 = l2 + Z.re - m_lgre(A) + 3.141592653589793 * fabs(BA.im);
+
+    acb_init(ba);
+    acb_sub(ba, b, a, prec);
+    /* (a term with 1 / Gamma at a pole vanishes) */
+    if (m_is_nonpositive_int(ba))
+        L1 = -1e300;
+    if (m_is_nonpositive_int(a))
+        L2 = -1e300;
+    acb_clear(ba);
     LM = lm - m_lgre(B);
     guard = (FLINT_MAX(L1, L2) - LM) * M_INVLOG2;
+    /* (one term: nothing cancels) */
+    if (L1 == -1e300 || L2 == -1e300)
+        guard = 0.0;
     if (!(guard < 4.0 * prec + 1000.0))
         return 0;
     guard = FLINT_MAX(guard, 0.0);
