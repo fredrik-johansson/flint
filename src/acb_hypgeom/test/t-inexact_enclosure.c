@@ -1058,5 +1058,67 @@ TEST_FUNCTION_START(acb_hypgeom_inexact_enclosure, state)
         acb_clear(a); acb_clear(b); acb_clear(c); acb_clear(z); acb_clear(r); acb_clear(w);
     }
 
+    /* J, Y, I, K on wide balls in the order (radius up to 0.3): a finite
+       enclosure, of moderate size, containing the values at points of
+       the ball */
+    for (iter = 0; iter < 100 * 0.1 * flint_test_multiplier(); iter++)
+    {
+        acb_t nu, z, r, p, w;
+        mag_t m;
+        slong prec = 32 + n_randint(state, 200);
+        int kind = n_randint(state, 4), j;
+
+        acb_init(nu); acb_init(z); acb_init(r); acb_init(p); acb_init(w);
+        mag_init(m);
+
+        acb_set_d_d(nu, 0.25 * n_randint(state, 40), 0.25 * n_randint(state, 8));
+        acb_set_d_d(z, 0.5 + 0.25 * n_randint(state, 200), 0.125 * n_randint(state, 8));
+        mag_set_d(arb_radref(acb_realref(nu)), 0.3 * n_randint(state, 1000) / 1000.0);
+        mag_set_d(arb_radref(acb_imagref(nu)), 0.3 * n_randint(state, 1000) / 1000.0);
+
+        if (kind == 0) acb_hypgeom_bessel_j(r, nu, z, prec);
+        else if (kind == 1) acb_hypgeom_bessel_y(r, nu, z, prec);
+        else if (kind == 2) acb_hypgeom_bessel_i(r, nu, z, prec);
+        else acb_hypgeom_bessel_k(r, nu, z, prec);
+
+        for (j = 0; j < 4; j++)
+        {
+            /* a point of the ball */
+            arb_set_d(acb_realref(p), (n_randint(state, 2001) - 1000.0) / 1000.0
+                * mag_get_d(arb_radref(acb_realref(nu))) * 0.999);
+            arb_set_d(acb_imagref(p), (n_randint(state, 2001) - 1000.0) / 1000.0
+                * mag_get_d(arb_radref(acb_imagref(nu))) * 0.999);
+            acb_get_mid(w, nu);
+            acb_add(p, p, w, prec);
+            acb_get_mid(p, p);
+
+            if (kind == 0) acb_hypgeom_bessel_j(w, p, z, prec);
+            else if (kind == 1) acb_hypgeom_bessel_y(w, p, z, prec);
+            else if (kind == 2) acb_hypgeom_bessel_i(w, p, z, prec);
+            else acb_hypgeom_bessel_k(w, p, z, prec);
+
+            if (!acb_overlaps(r, w))
+            {
+                flint_printf("FAIL: wide ball in the order, kind %d\n\n", kind);
+                flint_printf("nu = "); acb_printd(nu, 20); flint_printf("\n\n");
+                flint_printf("z = "); acb_printd(z, 20); flint_printf("\n\n");
+                flint_printf("r = "); acb_printd(r, 20); flint_printf("\n\n");
+                flint_printf("w = "); acb_printd(w, 20); flint_printf("\n\n");
+                flint_abort();
+            }
+        }
+
+        if (!acb_is_finite(r))
+        {
+            flint_printf("FAIL: wide ball in the order, kind %d: not finite\n\n", kind);
+            flint_printf("nu = "); acb_printd(nu, 20); flint_printf("\n\n");
+            flint_printf("z = "); acb_printd(z, 20); flint_printf("\n\n");
+            flint_abort();
+        }
+
+        acb_clear(nu); acb_clear(z); acb_clear(r); acb_clear(p); acb_clear(w);
+        mag_clear(m);
+    }
+
     TEST_FUNCTION_END(state);
 }

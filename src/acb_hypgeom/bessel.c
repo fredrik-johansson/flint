@@ -2452,11 +2452,75 @@ bessel_real_case(int kind, const acb_t nu, const acb_t z)
         || ((kind == KIND_J || kind == KIND_I) && acb_is_int(nu));
 }
 
+static void
+bessel_slack(acb_t res, int kind, int scaled, const acb_t nu, const acb_t z, slong prec, slong slack);
+
 /* kind is J, Y, I or K; scaled is only allowed with I and K */
 static void
 bessel(acb_t res, int kind, int scaled, const acb_t nu, const acb_t z, slong prec)
 {
     bessel_slack(res, kind, scaled, nu, z, prec, 0);
+}
+
+/* the larger of the radii of the real and imaginary parts */
+static void
+bessel_rad(mag_t r, const acb_t x)
+{
+    mag_max(r, arb_radref(acb_realref(x)), arb_radref(acb_imagref(x)));
+}
+
+/* Inexact input with a poor enclosure (wide balls, where the methods
+   propagate the radii badly, as the series for nu +- 0.1 at |z| ~ 10):
+   from the bounds along the planned contours on the input balls,
+   F(m) +- (sup |dF/dnu| |nu - m_nu| + sup |dF/dz| |z - m_z|) by the mean
+   value theorem on the convex balls, and 0 +- sup |F|; the smaller of
+   these and res.  Unscaled functions only. */
+static void
+bessel_bounds_enclosure(acb_t res, int kind, const acb_t nu, const acb_t z, slong prec)
+{
+    mag_t M, Dz, Dnu, r, t, best;
+    acb_t m, nm, zm;
+
+    mag_init(M); mag_init(Dz); mag_init(Dnu); mag_init(r); mag_init(t); mag_init(best);
+    acb_init(m); acb_init(nm); acb_init(zm);
+
+    if (_acb_hypgeom_bessel_integration_bounds(M, Dz, Dnu, kind, nu, z))
+    {
+        if (acb_is_finite(res))
+            bessel_rad(best, res);
+        else
+            mag_inf(best);
+
+        /* 0 +- M */
+        if (mag_cmp(M, best) < 0)
+        {
+            acb_zero(res);
+            acb_add_error_mag(res, M);
+            mag_set(best, M);
+        }
+
+        /* F(m) +- (Dnu |nu - m_nu| + Dz |z - m_z|) */
+        mag_hypot(r, arb_radref(acb_realref(nu)), arb_radref(acb_imagref(nu)));
+        mag_mul(r, r, Dnu);
+        mag_hypot(t, arb_radref(acb_realref(z)), arb_radref(acb_imagref(z)));
+        mag_addmul(r, t, Dz);
+        if (mag_cmp(r, best) < 0)
+        {
+            acb_get_mid(nm, nu);
+            acb_get_mid(zm, z);
+            bessel(m, kind, 0, nm, zm, FLINT_MIN(prec, 128));
+            if (acb_is_finite(m))
+            {
+                acb_add_error_mag(m, r);
+                bessel_rad(t, m);
+                if (mag_cmp(t, best) < 0)
+                    acb_set_round(res, m, prec);
+            }
+        }
+    }
+
+    mag_clear(M); mag_clear(Dz); mag_clear(Dnu); mag_clear(r); mag_clear(t); mag_clear(best);
+    acb_clear(m); acb_clear(nm); acb_clear(zm);
 }
 
 /* (slack: a result which has this many bits less than what is aimed at
@@ -3213,6 +3277,9 @@ done:
     acb_clear(t);
 
 finish:
+    if (!scaled && slack == 0 && (!acb_is_exact(nu) || !acb_is_exact(z))
+        && acb_rel_accuracy_bits(res) < 4)
+        bessel_bounds_enclosure(res, kind, nu, z, prec);
     if (real_case && acb_is_finite(res))
         arb_zero(acb_imagref(res));
 }
