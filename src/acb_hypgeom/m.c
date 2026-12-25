@@ -986,6 +986,9 @@ acb_hypgeom_m(acb_t res, const acb_t a, const acb_t b, const acb_t z, int regula
     double Lam[2], kpk[2], lm, lm2, pbits, c_asymp, n_asymp[2], asymp_wp;
     slong goal, accept, acc, bestacc, in_acc, in_min, guard;
     double budget, spent, cref = 1e300, spare;
+    double lcost = 1e300, lT = 0.0, budget0;
+    slong lwp = 0;
+    int ls = 0;
     int real, exact, int_ok, tried_asymp, tried_int, iter, have_model, loop_first = 0, lazy_input;
     int moderate;
     int tried_taylor = 0, poly_z = 0;
@@ -1254,6 +1257,7 @@ acb_hypgeom_m(acb_t res, const acb_t a, const acb_t b, const acb_t z, int regula
        parameters.  (The rest is cut down after an attempt that gives
        no information.) */
     budget = 5e4 + 5.0 * m_integration_cost(FLINT_MIN(prec, goal + 30), real);
+    budget0 = budget;
     spent = 0.0;
     tried_asymp = tried_int = 0;
     series_runs[0] = series_runs[1] = 0;
@@ -1511,6 +1515,16 @@ methods:
                 /* (and the exponential or gamma function) */
                 cost[M_SERIES + s] = T[s] * m_series_term_cost(tw, pbits, real)
                     + 7e-5 * pow(tw, 1.6);
+
+                /* (the cheapest series that has not run, for a last
+                   attempt beyond the budget) */
+                if (series_runs[s] == 0 && cost[M_SERIES + s] < lcost)
+                {
+                    lcost = cost[M_SERIES + s];
+                    lT = T[s];
+                    lwp = wps[s];
+                    ls = s;
+                }
             }
 
             if (cost[M_SERIES + s] > budget - spent)
@@ -1644,6 +1658,24 @@ methods:
         && !(m_is_nonpositive_int(b) && !regularized)
         && m_connection_u(t, a, b, z, regularized, lm, FLINT_MIN(prec, goal + 20)))
     {
+        acc = acb_rel_accuracy_bits(t);
+        if (acc > bestacc || (acb_is_finite(t) && !acb_is_finite(best)))
+        {
+            acb_swap(best, t);
+            bestacc = acc;
+        }
+    }
+
+    /* A last attempt where nothing has given half of the bits: the
+       cheapest series that has not run, up to 20 times the budget (as
+       for e^z times a polynomial of degree 2^20 + 4 in 1F1(3.25,
+       -(2^20 + 3/4), -1.25 2^20), which is recessive: the integrals
+       cancel, and the terms of the polynomial do not). */
+    if (bestacc < goal / 2 && exact && have_model && lcost < 20.0 * budget0
+        && series_runs[ls] == 0)
+    {
+        _acb_hypgeom_m_1f1(t, a, b, z, regularized, lwp, FLINT_MIN(lwp, prec + 10), ls,
+            (slong) (1.25 * lT + 100.0));
         acc = acb_rel_accuracy_bits(t);
         if (acc > bestacc || (acb_is_finite(t) && !acb_is_finite(best)))
         {
