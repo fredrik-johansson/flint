@@ -979,8 +979,10 @@ acb_hypgeom_m(acb_t res, const acb_t a, const acb_t b, const acb_t z, int regula
     }
 
     /* The estimates are not available: for huge numbers, and at the poles
-       (where only a terminating series can make sense). */
-    have_model = hypot(A.re, A.im) < 1e12 && hypot(B.re, B.im) < 1e12 && hypot(Z.re, Z.im) < 1e12
+       (where only a terminating series can make sense).  (They are in
+       double arithmetic: with numbers beyond 2^53 they are rough, but
+       the error bounds do not depend on them.) */
+    have_model = hypot(A.re, A.im) < 1e100 && hypot(B.re, B.im) < 1e100 && hypot(Z.re, Z.im) < 1e100
         && !(m_is_nonpositive_int(b) && !regularized);
 
     /* Parameters of moderate size: the choice by the size of z alone is
@@ -1013,11 +1015,13 @@ acb_hypgeom_m(acb_t res, const acb_t a, const acb_t b, const acb_t z, int regula
         }
     }
 
-    /* Huge parameters (no estimates), where the terms of the series (or
-       of the series after Kummer's transformation) decrease from the
-       first one by a factor 4 or more: the series, with a tail bound
-       that covers a pole of (b)_k far out. */
-    if (!have_model && !(m_is_nonpositive_int(b) && !regularized))
+    /* Huge parameters (beyond 10^12, where the estimates are rough, or
+       none), where the terms of the series (or of the series after
+       Kummer's transformation) decrease from the first one by a factor
+       4 or more: the series, with a tail bound that covers a pole of
+       (b)_k far out. */
+    if ((!have_model || hypot(A.re, A.im) >= 1e12 || hypot(B.re, B.im) >= 1e12
+            || hypot(Z.re, Z.im) >= 1e12) && !(m_is_nonpositive_int(b) && !regularized))
     {
         double za = hypot(Z.re, Z.im), ba = hypot(B.re, B.im);
         double ra = hypot(A.re, A.im), rba = hypot(B.re - A.re, B.im - A.im);

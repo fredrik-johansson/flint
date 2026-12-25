@@ -1397,7 +1397,9 @@ acb_hypgeom_u(acb_t res, const acb_t a, const acb_t b, const acb_t z, slong prec
     intb = acb_is_int(b) || near > 0;
     limit_factor = (real ? 3.5 : 1.4) * ((near > 0) ? 0.6 + 0.35 * near : 1.0);
 
-    have_model = hypot(A.re, A.im) < 1e12 && hypot(B.re, B.im) < 1e12 && zabs < 1e12
+    /* (the estimates are in double arithmetic: with numbers beyond
+       2^53 they are rough, but the error bounds do not depend on them) */
+    have_model = hypot(A.re, A.im) < 1e100 && hypot(B.re, B.im) < 1e100 && zabs < 1e100
         && zabs > 1e-12 && !polynomial;
 
     /* A parameter a or a - b + 1 of the asymptotic series of moderate
