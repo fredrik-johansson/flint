@@ -2193,6 +2193,8 @@ typedef struct
                                  piece before */
     int e0, e1;               /* the first (last) vertex is an end point of
                                  the integral */
+    int key;                  /* the path from a zero of a term (see the
+                                 routes in cel_integrate) */
 }
 cel_piece;
 
@@ -2644,7 +2646,9 @@ cel_integrate(acb_t res, const acb_t dir, const acb_t lambda, acb_srcptr mu,
     int nf = 0, ntr = 0, npc = 0, nbest = 0, ns = 0, fdirect = -1;
     int j, k, i, ok = 1, nterm = 0, tix[CEL_MAXTERMS], sing0, sing1;
     int elab[4][2], etr[4][2], esad[4], efr[4], ne = 0;   /* the edges */
-    int cand[9][3], cdir[9][3], clab[9][3], clen[9], ncand = 0, ci, have = 0, target, direct = 0, bdirect = 0;
+    int cand[20][3], cdir[20][3], clab[20][3], clen[20], ncand = 0, ci, have = 0, target, direct = 0, bdirect = 0;
+    int ckey[20], ckv[20], ckj[20], ckend[20], ckbase[20], cfree[20], keyj = -1, keyk = 0;
+    char * abbrk = NULL;
     acb_t zero, one, konst, bkonst, c, t, u, total;
     acb_ptr ral, rbe, bal, bbe, sad, Jv, bJ, H, bH, tal;
     arb_t score, bscore, vmax, x;
@@ -2670,10 +2674,10 @@ cel_integrate(acb_t res, const acb_t dir, const acb_t lambda, acb_srcptr mu,
     bbe = _acb_vec_init(m);
     tal = _acb_vec_init(m);
     sad = _acb_vec_init(2);
-    Jv = _acb_vec_init(3);
-    bJ = _acb_vec_init(3);
-    H = _acb_vec_init(3);
-    bH = _acb_vec_init(3);
+    Jv = _acb_vec_init(4);
+    bJ = _acb_vec_init(4);
+    H = _acb_vec_init(4);
+    bH = _acb_vec_init(4);
     acb_one(one);
 
     if (!infinite)
@@ -2842,9 +2846,10 @@ cel_integrate(acb_t res, const acb_t dir, const acb_t lambda, acb_srcptr mu,
         goto cleanup;
 
     tr = flint_malloc(sizeof(cel_trace) * 6);
-    pcs = flint_malloc(sizeof(cel_piece) * 3);
-    bpc = flint_malloc(sizeof(cel_piece) * 3);
-    ab = flint_malloc(sizeof(cel_cd) * (3 * CEL_PIECEMAX + 8));
+    pcs = flint_malloc(sizeof(cel_piece) * 4);
+    bpc = flint_malloc(sizeof(cel_piece) * 4);
+    ab = flint_malloc(sizeof(cel_cd) * (4 * CEL_PIECEMAX + 8));
+    abbrk = flint_malloc(4 * CEL_PIECEMAX + 8);
 
     ok = cel_saddles(sad, &ns, &K, tix, nterm, wp0);
 
@@ -2966,6 +2971,50 @@ cel_integrate(acb_t res, const acb_t dir, const acb_t lambda, acb_srcptr mu,
                 }
             }
         }
+        for (ci = 0; ci < ncand; ci++)
+        {
+            ckey[ci] = -1;
+            cfree[ci] = 0;
+        }
+
+        /* The routes with a path from a zero (where the route passes it
+           on the other side than the contour): each route above, with an
+           edge from the zero of the term j (Re(mu_j) > 0) to an end
+           point which is not one of its own (see the integration). */
+        if (!infinite)
+        {
+            int nstd = ncand, c0, e2, dv, ee;
+
+            for (c0 = 0; c0 < nstd; c0++)
+            for (e2 = 0; e2 < ne; e2++) for (dv = 0; dv < 2; dv++)
+            for (j = 0; j < m; j++)
+            {
+                if (!esad[e2] || !(elab[e2][dv] & CEL_LV(j)) || !P0.sing[j]
+                    || j == end0 || j == end1 || !(K.dmu[j].re > 0.0) || ncand >= 19)
+                    continue;
+                for (ee = 0; ee < clen[c0]; ee++)
+                    if (cand[c0][ee] == e2)
+                        break;
+                if (ee < clen[c0])
+                    continue;
+                if (!(elab[e2][1 - dv] & (CEL_LE0 | CEL_LE1)))
+                    continue;
+                memcpy(cand[ncand], cand[c0], sizeof(cand[0]));
+                memcpy(cdir[ncand], cdir[c0], sizeof(cdir[0]));
+                memcpy(clab[ncand], clab[c0], sizeof(clab[0]));
+                clen[ncand] = clen[c0];
+                ckey[ncand] = e2;
+                ckbase[ncand] = c0;
+                cfree[ncand] = 0;
+                ckv[ncand] = dv;
+                ckj[ncand] = j;
+                ckend[ncand] = (elab[e2][1 - dv] & CEL_LE1) ? 1 : 0;
+                ncand++;
+            }
+        }
+
+        ckey[ncand] = -1;
+        cfree[ncand] = 0;
         clen[ncand++] = 0;
     }
 
@@ -2978,6 +3027,11 @@ cel_integrate(acb_t res, const acb_t dir, const acb_t lambda, acb_srcptr mu,
     int pass, narc = 0, found = 0, nroute = clen[ci];
 
     if (exclude & (1 << ci))
+        continue;
+    /* (those with a path from a zero only if no other route is found, and
+       if the route alone has a cut for the term which avoids it and
+       crosses the contour) */
+    if (ckey[ci] >= 0 && (have || !(cfree[ckbase[ci]] & (1 << ckj[ci]))))
         continue;
 
     direct = (nroute == 0);
@@ -3003,6 +3057,7 @@ cel_integrate(acb_t res, const acb_t dir, const acb_t lambda, acb_srcptr mu,
             pc->n = 0;
             pc->saddle = 0;
             pc->junction = 0;
+            pc->key = 0;
             pc->e0 = 1;
             pc->e1 = !infinite;
 
@@ -3095,6 +3150,7 @@ cel_integrate(acb_t res, const acb_t dir, const acb_t lambda, acb_srcptr mu,
             pc->sidx = -1;
             pc->saddle = esad[e];
             pc->junction = (i > 0);
+            pc->key = 0;
             pc->e0 = (i == 0);
             pc->e1 = (last && !infinite);
 
@@ -3217,6 +3273,61 @@ cel_integrate(acb_t res, const acb_t dir, const acb_t lambda, acb_srcptr mu,
             npc++;
         }
 
+        /* the path from the zero of the term ckj to the end point (or from
+           the end point to the zero): the lines of the edge, from the
+           point where the line into the zero stopped */
+        if (okc && ckey[ci] >= 0)
+        {
+            int e2 = ckey[ci], dv = ckv[ci];
+            int tv = etr[e2][dv], te = etr[e2][1 - dv], nxs;
+            cel_cd xs[24];
+            cel_piece * pc = pcs + npc;
+            cel_frame * Fr = F + efr[e2];
+
+            pc->f = efr[e2];
+            pc->n = 0;
+            pc->sidx = -1;
+            pc->saddle = 1;
+            pc->junction = 0;
+            pc->key = 1;
+            pc->e0 = (ckend[ci] == 0);
+            pc->e1 = (ckend[ci] == 1);
+
+            if (ckend[ci] == 1)
+            {
+                for (k = tr[tv].n - 1; k >= 1 && okc; k--)
+                    okc = cel_piece_push(pc, tr[tv].t[k]);
+                okc = okc && cel_piece_push(pc, cel_mk(0.0, 0.0));
+                pc->sidx = pc->n - 1;
+                for (k = 1; k <= tr[te].eidx[1] && okc; k++)
+                    okc = cel_piece_push(pc, tr[te].t[k]);
+                nxs = cel_chord_split(xs, 24, Fr, tr[te].t[tr[te].eidx[1]], Fr->P.E1);
+                for (k = 0; k < nxs && okc; k++)
+                {
+                    okc = cel_piece_push(pc, xs[k]);
+                    pc->fix[pc->n - 1] = 1;
+                }
+                okc = okc && cel_piece_push(pc, Fr->P.E1);
+            }
+            else
+            {
+                okc = cel_piece_push(pc, Fr->P.E0);
+                nxs = cel_chord_split(xs, 24, Fr, tr[te].t[tr[te].eidx[0]], Fr->P.E0);
+                for (k = nxs - 1; k >= 0 && okc; k--)
+                {
+                    okc = cel_piece_push(pc, xs[k]);
+                    pc->fix[pc->n - 1] = 1;
+                }
+                for (k = tr[te].eidx[0]; k >= 1 && okc; k--)
+                    okc = cel_piece_push(pc, tr[te].t[k]);
+                okc = okc && cel_piece_push(pc, cel_mk(0.0, 0.0));
+                pc->sidx = pc->n - 1;
+                for (k = 1; k <= tr[tv].n - 1 && okc; k++)
+                    okc = cel_piece_push(pc, tr[tv].t[k]);
+            }
+            npc++;
+        }
+
         if (!okc || npc == 0)
             break;
 
@@ -3231,13 +3342,19 @@ cel_integrate(acb_t res, const acb_t dir, const acb_t lambda, acb_srcptr mu,
             else
                 cel_piece_track(pc, F + pc->f, sing0, sing1);
             for (k = 0; k < pc->n; k++)
-                ab[na++] = cel_add(F[pc->f].babs, pc->t[k]);
+            {
+                /* (no segment from the piece before, which is not joined) */
+                abbrk[na] = (k == 0 && i > 0 && !pc->junction);
+                ab[na] = cel_add(F[pc->f].babs, pc->t[k]);
+                if (k == 0 && pc->e0)
+                    ab[na] = P0.E0;
+                if (k == pc->n - 1 && pc->e1 && !infinite)
+                    ab[na] = P0.E1;
+                na++;
+            }
         }
         if (!okc)
             break;
-        ab[0] = P0.E0;
-        if (!infinite)
-            ab[na - 1] = P0.E1;
 
         /* The cuts: for each term, the ray which avoids the path and
            the contour with the widest margin */
@@ -3266,8 +3383,13 @@ cel_integrate(acb_t res, const acb_t dir, const acb_t lambda, acb_srcptr mu,
 
                     dd = cel_scale(dd, 1.0 / cel_abs(dd));
                     for (k = 0; k + 1 < na && !meets; k++)
-                        meets = cel_ray_meets(tpabs[j], dd, ab[k], ab[k + 1]);
-                    if (via == NULL)
+                        if (!abbrk[k + 1])
+                            meets = cel_ray_meets(tpabs[j], dd, ab[k], ab[k + 1]);
+                    /* (the cut of the term of the zero of a path from a zero
+                       may cross the contour) */
+                    if (ckey[ci] >= 0 && j == ckj[ci])
+                        ;
+                    else if (via == NULL)
                         meets = meets || cel_ray_meets(tpabs[j], dd, P0.E0, far);
                     else
                         meets = meets || cel_ray_meets(tpabs[j], dd, P0.E0, dvia)
@@ -3296,7 +3418,31 @@ cel_integrate(acb_t res, const acb_t dir, const acb_t lambda, acb_srcptr mu,
                 }
 
                 if (bi < 0)
+                {
                     allok = 0;
+
+                    /* (whether some cut avoids the path, crossing the
+                       contour: for the routes with a path from a zero) */
+                    if (ckey[ci] < 0 && !infinite)
+                    {
+                        for (a2i = 0; a2i < 8; a2i++)
+                        {
+                            cel_cd cc = cel_mk(cel_rot[a2i][0], cel_rot[a2i][1]);
+                            cel_cd dd = cel_scale(cel_div(cel_mk(1.0, 0.0), cel_mul(cc, K.dbe[j])), -1.0);
+                            int meets = 0;
+
+                            dd = cel_scale(dd, 1.0 / cel_abs(dd));
+                            for (k = 0; k + 1 < na && !meets; k++)
+                                if (!abbrk[k + 1])
+                                    meets = cel_ray_meets(tpabs[j], dd, ab[k], ab[k + 1]);
+                            if (!meets)
+                            {
+                                cfree[ci] |= (1 << j);
+                                break;
+                            }
+                        }
+                    }
+                }
                 else
                 {
                     acb_set_si_si(t, cel_rot[bi][0], cel_rot[bi][1]);
@@ -3421,6 +3567,9 @@ cel_integrate(acb_t res, const acb_t dir, const acb_t lambda, acb_srcptr mu,
             acb_mul_2exp_si(half, half, -1);
         }
 
+        keyj = (ckey[bci] >= 0) ? ckj[bci] : -1;
+        keyk = 0;
+
         acb_zero(konst);
         for (j = 0; j < m && ok; j++)
         {
@@ -3430,13 +3579,79 @@ cel_integrate(acb_t res, const acb_t dir, const acb_t lambda, acb_srcptr mu,
             {
                 acb_sub(w, one, via, ARF_PREC_EXACT);
                 ok = cel_avoids_cut(al + j, be + j, zero, d, 0, j == end0, 0, wp)
-                    && cel_avoids_cut(bal + j, bbe + j, zero, d, 0, j == end0, 0, wp)
+                    && (j == keyj || cel_avoids_cut(bal + j, bbe + j, zero, d, 0, j == end0, 0, wp))
                     && cel_avoids_cut(al + j, be + j, via, w, 0, 0, j == end1, wp)
-                    && cel_avoids_cut(bal + j, bbe + j, via, w, 0, 0, j == end1, wp);
+                    && (j == keyj || cel_avoids_cut(bal + j, bbe + j, via, w, 0, 0, j == end1, wp));
             }
             else
             ok = cel_avoids_cut(al + j, be + j, zero, d, infinite, j == end0, !infinite && j == end1, wp)
-                && cel_avoids_cut(bal + j, bbe + j, zero, d, infinite, j == end0, !infinite && j == end1, wp);
+                && (j == keyj || cel_avoids_cut(bal + j, bbe + j, zero, d, infinite, j == end0, !infinite && j == end1, wp));
+
+            if (ok && j == keyj)
+            {
+                /* The term of a path from a zero, whose new cut may cross
+                   the contour: gamma at x close to 0 and at y close to 1
+                   on the contour, where the new cut does not meet the
+                   contour between them and the end points; k for the
+                   value at x, and the number of turns of the new cut
+                   along the contour, gamma(y) - gamma(x) = 2 pi i keyk. */
+                acb_t x, y, g2, e;
+                arb_t r;
+
+                acb_init(x); acb_init(y); acb_init(g2); acb_init(e);
+                arb_init(r);
+
+                acb_mul_2exp_si(x, d, -20);
+                if (via != NULL)
+                {
+                    acb_sub(e, one, via, ARF_PREC_EXACT);
+                    acb_mul_2exp_si(e, e, -20);
+                    acb_sub(y, one, e, ARF_PREC_EXACT);
+                }
+                else
+                {
+                    acb_mul_2exp_si(e, d, -20);
+                    acb_sub(y, one, e, ARF_PREC_EXACT);
+                }
+                ok = cel_avoids_cut(bal + j, bbe + j, zero, x, 0, 0, 0, wp)
+                    && cel_avoids_cut(bal + j, bbe + j, y, e, 0, 0, 0, wp);
+
+                /* lw = gamma(x), g2 = gamma(y) */
+                acb_mul(w, be + j, x, wp);
+                acb_add(w, w, al + j, wp);
+                acb_log(lw, w, wp);
+                acb_mul(w, bbe + j, x, wp);
+                acb_add(w, w, bal + j, wp);
+                acb_log(w, w, wp);
+                acb_sub(lw, lw, w, wp);
+                acb_mul(w, be + j, y, wp);
+                acb_add(w, w, al + j, wp);
+                acb_log(g2, w, wp);
+                acb_mul(w, bbe + j, y, wp);
+                acb_add(w, w, bal + j, wp);
+                acb_log(w, w, wp);
+                acb_sub(g2, g2, w, wp);
+
+                /* (g2 - lw) / (2 pi i): an integer */
+                acb_sub(g2, g2, lw, wp);
+                acb_div_onei(g2, g2);
+                arb_const_pi(r, wp);
+                arb_mul_2exp_si(r, r, 1);
+                acb_div_arb(g2, g2, r, wp);
+                if (ok)
+                {
+                    keyk = (int) arf_get_si(arb_midref(acb_realref(g2)), ARF_RND_NEAR);
+                    ok = (keyk >= -1 && keyk <= 1) && arb_contains_si(acb_realref(g2), keyk)
+                        && mag_cmp_2exp_si(arb_radref(acb_realref(g2)), -2) < 0
+                        && arb_contains_zero(acb_imagref(g2));
+                }
+                acb_addmul(konst, lw, mu + j, wp);
+
+                acb_clear(x); acb_clear(y); acb_clear(g2); acb_clear(e);
+                arb_clear(r);
+                continue;
+            }
+
             acb_mul(w, be + j, half, wp);
             acb_add(w, w, al + j, wp);
             acb_log(lw, w, wp);
@@ -3464,6 +3679,9 @@ cel_integrate(acb_t res, const acb_t dir, const acb_t lambda, acb_srcptr mu,
         cel_kernel KT = K;
         slong wp = wp0 + prec + 64;
         double logIrel, s = 0.0;
+        acb_t ykey;
+
+        acb_init(ykey);
 
         KT.al = tal;
         KT.be = bbe;
@@ -3558,15 +3776,121 @@ cel_integrate(acb_t res, const acb_t dir, const acb_t lambda, acb_srcptr mu,
                saddle-point series, where that applies) */
             if (pc->saddle && _acb_hypgeom_exp_log_series(t, lambda, mu, bal, bbe, konst, Fr->base,
                     tal, tk + i, Fr->g1, m,
-                    (pc->e0 && i == 0) ? end0 : -1, (pc->e1 && i == nbest - 1 && !infinite) ? end1 : -1,
+                    pc->e0 ? end0 : -1, (pc->e1 && !infinite) ? end1 : -1,
                     pts[i], npts[i], cs + i, logtol, prec))
                 ok = 1;
             else
                 ok = _acb_hypgeom_exp_log_path(t, lambda, mu, tal, bbe, tk + i, Fr->g1, m,
-                    (pc->e0 && i == 0) ? end0 : -1, (pc->e1 && i == nbest - 1 && !infinite) ? end1 : -1,
+                    pc->e0 ? end0 : -1, (pc->e1 && !infinite) ? end1 : -1,
                     pts[i], npts[i], cs + i, logtol, prec);
-            if (ok)
+
+            if (ok && pc->key && keyj >= 0 && keyk != 0)
+            {
+                /* The path from the zero p of the term keyj starts (or
+                   ends) at the vertex q, where the integrand is
+                   negligible: the integral over [p, q] (which avoids the
+                   cuts) is bounded by 2 |h| exp(Re(c)) M (|w(m)| + |be h|)^Re(mu)
+                   e^(pi |Im(mu)|), with m, h the midpoint and the half of
+                   [p, q], M the bound for exp(phi - c) without that term
+                   on the chord and w its argument (whose logarithm is
+                   principal on the chord, which leads straight from its
+                   zero). */
+                acb_t pz, q, mm, hh, dq;
+                arb_t xx, yy;
+                mag_t bnd, tm;
+                int jj;
+
+                acb_init(pz); acb_init(q); acb_init(mm); acb_init(hh); acb_init(dq);
+                arb_init(xx); arb_init(yy);
+                mag_init(bnd); mag_init(tm);
+
+                acb_div(pz, tal + keyj, bbe + keyj, wp);
+                acb_neg(pz, pz);
+                acb_set(q, pc->e1 ? pts[i] : pts[i] + npts[i] - 1);
+                acb_sub(dq, pz, q, wp);
+                for (jj = 0; jj < m && ok; jj++)
+                    if (!acb_is_zero(mu + jj))
+                        ok = cel_avoids_cut(tal + jj, bbe + jj, q, dq, 0, 0, jj == keyj, wp);
+                if (ok)
+                {
+                    acb_add(mm, pz, q, wp);
+                    acb_mul_2exp_si(mm, mm, -1);
+                    acb_sub(hh, q, pz, wp);
+                    acb_mul_2exp_si(hh, hh, -1);
+                    KT.konst = tk + i;
+                    cel_bound(bnd, &KT, cs + i, mm, hh, 0.0, keyj, wp0);
+                    acb_mul(dq, bbe + keyj, mm, wp);
+                    acb_add(dq, dq, tal + keyj, wp);
+                    acb_abs(xx, dq, wp);
+                    acb_mul(dq, bbe + keyj, hh, wp);
+                    acb_abs(yy, dq, wp);
+                    arb_add(xx, xx, yy, wp);
+                    arb_get_ubound_arf(arb_midref(xx), xx, wp);
+                    mag_zero(arb_radref(xx));
+                    arb_pow(xx, xx, acb_realref(mu + keyj), wp);
+                    arb_abs(yy, acb_imagref(mu + keyj));
+                    arb_const_pi(acb_realref(dq), wp);
+                    arb_mul(yy, yy, acb_realref(dq), wp);
+                    arb_add(yy, yy, acb_realref(cs + i), wp);
+                    arb_exp(yy, yy, wp);
+                    arb_mul(xx, xx, yy, wp);
+                    acb_abs(yy, hh, wp);
+                    arb_mul(xx, xx, yy, wp);
+                    arb_mul_2exp_si(xx, xx, 1);
+                    arb_get_mag(tm, xx);
+                    mag_mul(bnd, bnd, tm);
+                    ok = mag_is_finite(bnd);
+                    acb_add_error_mag(t, bnd);
+                }
+
+                acb_clear(pz); acb_clear(q); acb_clear(mm); acb_clear(hh); acb_clear(dq);
+                arb_clear(xx); arb_clear(yy);
+                mag_clear(bnd); mag_clear(tm);
+            }
+
+            if (ok && pc->key)
+            {
+                if (keyk != 0)
+                    acb_add(ykey, ykey, t, prec + 30);
+            }
+            else if (ok)
                 acb_add(total, total, t, prec + 30);
+        }
+
+        /* With the path T from the zero p of the term keyj, the cut of
+           that term avoids the route R and T, and turns keyk times
+           along the contour C (relative to its value at the start): the
+           integrand g with the new cuts is analytic in the plane cut
+           along the rays, a simply connected domain, and the integrand
+           on C is g up to the first crossing of the cut of the term,
+           e^(2 pi i keyk mu) g after the last, and in between the
+           integrals along the cut from p to each crossing cancel, so that
+
+               int_C = int_(0, p) g + e^(2 pi i keyk mu) int_(p, 1) g,
+
+           with the integrals over any paths in the cut plane: with T
+           from p to 1, int_C = int_R g + (e^(2 pi i keyk mu) - 1) int_T g;
+           with T from 0 to p, int_C = e^(2 pi i keyk mu) int_R g
+           + (1 - e^(2 pi i keyk mu)) int_T g. */
+        if (ok && keyj >= 0 && keyk != 0)
+        {
+            acb_t fk;
+            acb_init(fk);
+            acb_mul_si(fk, mu + keyj, 2 * keyk, wp);
+            acb_exp_pi_i(fk, fk, wp);
+            if (ckend[bci] == 1)
+            {
+                acb_sub_ui(t, fk, 1, wp);
+                acb_addmul(total, t, ykey, wp);
+            }
+            else
+            {
+                acb_mul(total, total, fk, wp);
+                acb_sub_ui(t, fk, 1, wp);
+                acb_submul(total, t, ykey, wp);
+            }
+            ok = acb_is_finite(total);
+            acb_clear(fk);
         }
 
         /* The tail on the ray from the last vertex T in the direction d:
@@ -3634,6 +3958,7 @@ cel_integrate(acb_t res, const acb_t dir, const acb_t lambda, acb_srcptr mu,
         _acb_vec_clear(cs, nbest);
         _acb_vec_clear(tk, nbest);
         _arb_vec_clear(vI, nbest);
+        acb_clear(ykey);
     }
 
     if (ok)
@@ -3676,6 +4001,7 @@ cleanup:
     if (pcs != NULL) flint_free(pcs);
     if (bpc != NULL) flint_free(bpc);
     if (ab != NULL) flint_free(ab);
+    if (abbrk != NULL) flint_free(abbrk);
     for (i = 0; i < nf; i++)
         cel_frame_clear(F + i, m);
     acb_clear(zero); acb_clear(one); acb_clear(konst); acb_clear(bkonst); acb_clear(c); acb_clear(t);
@@ -3687,10 +4013,10 @@ cleanup:
     _acb_vec_clear(bbe, m);
     _acb_vec_clear(tal, m);
     _acb_vec_clear(sad, 2);
-    _acb_vec_clear(Jv, 3);
-    _acb_vec_clear(bJ, 3);
-    _acb_vec_clear(H, 3);
-    _acb_vec_clear(bH, 3);
+    _acb_vec_clear(Jv, 4);
+    _acb_vec_clear(bJ, 4);
+    _acb_vec_clear(H, 4);
+    _acb_vec_clear(bH, 4);
 
     if (ok && redo != 0)
         return cel_integrate(res, dir, lambda, mu, al, be, m, end0, end1, infinite, logscale, redo, 1, via, tilted, exclude);
