@@ -1350,6 +1350,43 @@ gamma_incomplete_core_u(acb_t res, const acb_t s, const acb_t z, int upper,
     }
     int_first = int_ok && (c_int < c_first);
 
+    /* The expansion at the end point z (Watson's lemma, in
+       gamma_incomplete_endpoint.c), for exact input with a start many
+       saddle widths from the saddle s - 1: |z - s|^2 >> prec |s|.  Its
+       few terms cost little; the bound for the rest of the contour (a
+       plan from the end of the expanded segment, and Gamma(s) when that
+       runs into the valley at 0) costs about 0.1-1 ms.  (s ~ z ~ 2^300
+       complex at 1024 bits: 40 ms by the quadrature or the 2F0
+       expansion, 1 ms by this.) */
+    if (!inexact && num >= 64.0)
+    {
+        double tw, wsi, wzr, wzi, lb;
+        slong nw;
+
+        wsi = arf_get_d(arb_midref(acb_imagref(s)), ARF_RND_NEAR);
+        wzr = arf_get_d(arb_midref(acb_realref(z)), ARF_RND_NEAR);
+        wzi = arf_get_d(arb_midref(acb_imagref(z)), ARF_RND_NEAR);
+        nw = _acb_hypgeom_gamma_endpoint_terms(&tw, sre, wsi, wzr, wzi, prec + 10);
+
+        /* (the bounds cost about 0.6 ms for |s| ~ 2^300, growing like
+           the square of the bits of s) */
+        lb = log2(num) / 300.0;
+
+        if (nw > 0 && 300.0 + nw * (1.0 + prec / 500.0) + 600.0 * lb * lb
+                < fmin(c_first, int_ok ? c_int : INFINITY))
+        {
+            acb_init(t);
+            if (_acb_hypgeom_gamma_incomplete_endpoint(t, s, z, upper, prec + 10)
+                && acb_rel_accuracy_bits(t) >= accept)
+            {
+                acb_set_round(res, t, prec);
+                acb_clear(t);
+                return;
+            }
+            acb_clear(t);
+        }
+    }
+
     /* High precision, exact z of many bits, s of few bits: the
        bit-burst algorithm from a point of few bits close to z, where
        it is expected to be cheaper than the other methods.  (Its cost

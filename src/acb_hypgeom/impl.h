@@ -384,4 +384,11 @@ int _acb_hypgeom_bessel_bb(acb_t res, int kind, int scaled, const acb_t nu, cons
    exact z of many bits (gamma_upper_bb.c); returns 0 if not applicable */
 int _acb_hypgeom_gamma_upper_bb(acb_t res, const acb_t s, const acb_t z, slong prec);
 
+/* Gamma(s, z) (upper) or gamma(s, z) from the expansion at the end point z
+   (Watson's lemma) for exact s, z with |z - s| >> (prec |s|)^(1/2)
+   (gamma_incomplete_endpoint.c); returns 0 if not applicable.  The number
+   of terms, with the radius factor in *t, or 0 if it does not apply. */
+int _acb_hypgeom_gamma_incomplete_endpoint(acb_t res, const acb_t s, const acb_t z, int upper, slong prec);
+slong _acb_hypgeom_gamma_endpoint_terms(double * t, double sr, double si, double zr, double zi, slong prec);
+
 #endif

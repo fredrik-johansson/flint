@@ -243,12 +243,24 @@ _acb_hypgeom_gamma_incomplete_integration_bounds(mag_t M, mag_t Ds,
 {
     gamma_ctx G;
     int ok = 1;
+    slong wp = 64, e, e2;
 
     mag_inf(M);
     mag_inf(Ds);
 
+    /* (Log z to more bits for large s and z, as in gamma_nosplit: for an
+       exact z the rounding of Log z would otherwise dominate the bound) */
+    if (acb_is_finite(s) && acb_is_finite(z))
+    {
+        e = acb_bits_size(s);
+        e2 = acb_bits_size(z);
+        e = FLINT_MAX(e, e2);
+        if (e > 30)
+            wp += e - 18;
+    }
+
     if (!acb_is_finite(s) || !acb_is_finite(z) || acb_contains_zero(z) || crosses_cut(z)
-        || !gamma_ctx_init(&G, s, z, 0, upper, BOUND_DROP, BOUND_TAILTOL, 1.0, 64))
+        || !gamma_ctx_init(&G, s, z, 0, upper, BOUND_DROP, BOUND_TAILTOL, 1.0, wp))
         return 0;
 
     /* (the contour is planned heuristically; the bounds along it are

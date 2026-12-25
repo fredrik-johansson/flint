@@ -1,0 +1,367 @@
+/*
+    Copyright (C) 2026 Fredrik Johansson
+    Developed using Claude Opus 5.5
+
+    This file is part of FLINT.
+
+    FLINT is free software: you can redistribute it and/or modify it under
+    the terms of the GNU Lesser General Public License (LGPL) as published
+    by the Free Software Foundation; either version 3 of the License, or
+    (at your option) any later version.  See <https://www.gnu.org/licenses/>.
+*/
+
+/*
+    The incomplete gamma functions from the expansion at the end point z
+    (Watson's lemma), for a start far from the saddle point s - 1 in
+    units of its width |s|^(1/2): |z - s| >> (prec |s|)^(1/2), with |z|
+    not far beyond |s| (where the 2F0 expansion converges slowly, or not
+    at all) nor small.
+
+    With sigma = s - 1 and y = z + x,
+
+        int_z^z1 y^sigma e^(-y) dy = e^(-z) z^sigma int_0^(x1) e^(-mu x) g(x) dx,
+
+    mu = 1 - sigma/z, g(x) = exp(sigma (log(1 + x/z) - x/z)) = sum d_n x^n,
+    (n + 1) d_(n+1) = -(n/z) d_n - (sigma/z^2) d_(n-1), d_0 = 1, d_1 = 0.
+    The segment x = xi w, 0 <= xi <= rho, runs in the direction w of
+    steepest descent at z (w ~ conj(mu)/|mu|, Re(mu w) = kappa > 0).  With
+    the complete moments int_0^inf x^n e^(-mu x) dx = n!/mu^(n+1),
+
+        int_0^(x1) e^(-mu x) g(x) dx = (1/mu) sum_(n<N) e_n + eps,
+
+    e_n = d_n n!/mu^n, e_(n+1) = -n (e_n/(z - sigma) + sigma e_(n-1)/(z - sigma)^2),
+    where by the Cauchy bound |d_n| <= M r^(-n) on |x| = r = t |z| (t <= 1/2,
+    log M <= |sigma| t^2 / (2 (1 - t)) from |log(1+u) - u| <= |u|^2 / (2 (1 - |u|)))
+    and rho = r/2:
+
+        |eps| <= 2 M N! / (r^N kappa^(N+1))                        (the remainder of g on [0, rho])
+               + e^(-kappa rho)/kappa sum_(n<N) |d_n| rho^n / (1 - n/(kappa rho))
+                                                                   (the moments beyond rho).
+
+    The rest of the contour, from z1 = z + rho w, is Gamma(s, z1) (or
+    Gamma(s) - gamma(s, z1) when the descent from z1 runs into the
+    valley at 0), of the size of the integrand at z1, which is smaller
+    than at z by e^(-kappa rho) M: it is bounded rigorously along a
+    planned contour (_acb_hypgeom_gamma_incomplete_integration_bounds).
+
+    With |q| = |sigma| / |z - sigma|^2, the terms decrease roughly like
+    (n |q|)^(n/2): for |s| ~ |z| ~ 2^300, a few terms at 1024 bits, where
+    the 2F0 expansion takes thousands and the quadrature tens of ms.
+*/
+
+#include <math.h>
+#include "acb.h"
+#include "acb_hypgeom.h"
+#include "acb_hypgeom/impl.h"
+
+/* max(0, e) with |x| < 2^e (WORD_MAX / 4 if not finite or huge) */
+static slong
+_abs_exp(const acb_t x)
+{
+    mag_t m;
+    slong e;
+
+    mag_init(m);
+    acb_get_mag(m, x);
+    if (mag_cmp_2exp_si(m, 0) <= 0)
+        e = 0;
+    else if (mag_is_inf(m) || mag_cmp_2exp_si(m, WORD_MAX / 8) >= 0)
+        e = WORD_MAX / 4;
+    else
+        e = MAG_EXP(m);
+    mag_clear(m);
+    return e;
+}
+
+/* The number of terms N and the radius factor t for the given data (in
+   doubles), or 0 if the expansion does not apply */
+slong
+_acb_hypgeom_gamma_endpoint_terms(double * tt, double sr, double si,
+    double zr, double zi, slong prec)
+{
+    double sgr = sr - 1.0, sgi = si, S, az, ur, ui, lam, target, t, logM, logE1, X;
+    slong N, Nmax;
+
+    az = hypot(zr, zi);
+    S = hypot(sgr, sgi);
+    ur = zr - sgr;
+    ui = zi - sgi;
+    lam = hypot(ur, ui);   /* |z - sigma| = |z| |mu| */
+
+    if (!(az > 0.0) || !(lam > 0.0) || !isfinite(az) || !isfinite(S) || az > 1e300 || S > 1e300)
+        return 0;
+
+    target = (prec + 12) * 0.6931471805599453;
+    Nmax = FLINT_MIN(4 * prec + 100, 100000);
+
+    for (N = 1; N <= Nmax; N++)
+    {
+        t = (S > 0.0) ? sqrt((double) N / S) : 0.5;
+        t = fmin(t, 0.5);
+        logM = S * t * t / (2.0 * (1.0 - t));
+        logE1 = 0.6931471805599453 + logM + lgamma(N + 1.0) - N * log(t * lam);
+        X = 0.5 * t * lam;   /* kappa rho, with kappa ~ |mu| */
+
+        if (logE1 <= -target && X > 2.0 * N + 2.0 && X - logM - 1.4 >= target)
+        {
+            *tt = t;
+            return N;
+        }
+
+        /* (beyond the best t = 1/2, the error does not decrease) */
+        if (t >= 0.5 && logE1 > -target && N > 8 && lgamma(N + 2.0) - lgamma(N + 1.0) > log(0.5 * lam))
+            return 0;
+    }
+
+    return 0;
+}
+
+int
+_acb_hypgeom_gamma_incomplete_endpoint(acb_t res, const acb_t s, const acb_t z,
+    int upper, slong prec)
+{
+    double sr, si, zr, zi, t, mr, mi, am;
+    acb_t sig, u, q1, q2, mu, w, x1, z1, e0, e1, e2, S, P, lz;
+    arb_t kap, rho, X, c;
+    mag_t r, M, err, tmp, tmp2, absmu, zlow, sbig, Mup, Mlo, Ds, dn;
+    slong N, n, wp, wpe;
+    int ok = 0, caseA;
+
+    if (!acb_is_exact(s) || !acb_is_exact(z) || acb_contains_zero(z)
+        || !acb_is_finite(s) || !acb_is_finite(z))
+        return 0;
+
+    /* (on the cut, the principal branch is the limit from above, which
+       the segment would have to follow) */
+    if (arb_is_zero(acb_imagref(z)) && arb_is_negative(acb_realref(z)))
+        return 0;
+
+    sr = arf_get_d(arb_midref(acb_realref(s)), ARF_RND_NEAR);
+    si = arf_get_d(arb_midref(acb_imagref(s)), ARF_RND_NEAR);
+    zr = arf_get_d(arb_midref(acb_realref(z)), ARF_RND_NEAR);
+    zi = arf_get_d(arb_midref(acb_imagref(z)), ARF_RND_NEAR);
+
+    N = _acb_hypgeom_gamma_endpoint_terms(&t, sr, si, zr, zi, prec);
+    if (N == 0)
+        return 0;
+
+    wp = prec + 30 + FLINT_BIT_COUNT(N);
+
+    acb_init(sig); acb_init(u); acb_init(q1); acb_init(q2); acb_init(mu);
+    acb_init(w); acb_init(x1); acb_init(z1); acb_init(e0); acb_init(e1);
+    acb_init(e2); acb_init(S); acb_init(P); acb_init(lz);
+    arb_init(kap); arb_init(rho); arb_init(X); arb_init(c);
+    mag_init(r); mag_init(M); mag_init(err); mag_init(tmp); mag_init(tmp2);
+    mag_init(absmu); mag_init(zlow); mag_init(sbig); mag_init(Mup);
+    mag_init(Mlo); mag_init(Ds); mag_init(dn);
+
+    acb_sub_ui(sig, s, 1, wp);
+    acb_sub(u, z, sig, wp);        /* z - sigma = z mu */
+    acb_inv(q1, u, wp);
+    acb_mul(q2, q1, q1, wp);
+    acb_mul(q2, q2, sig, wp);      /* sigma / (z - sigma)^2 */
+    acb_div(mu, u, z, wp);
+
+    /* the direction w ~ conj(mu)/|mu|, exact, |w| <= 1 */
+    mr = arf_get_d(arb_midref(acb_realref(mu)), ARF_RND_NEAR);
+    mi = arf_get_d(arb_midref(acb_imagref(mu)), ARF_RND_NEAR);
+    am = hypot(mr, mi);
+    if (!(am > 0.0) || !isfinite(am))
+        goto cleanup;
+    acb_set_d_d(w, (mr / am) * (1.0 - 1e-9), (-mi / am) * (1.0 - 1e-9));
+
+    /* kappa = Re(mu w) > 0 (a lower bound) */
+    acb_mul(e0, mu, w, wp);
+    arb_set(kap, acb_realref(e0));
+    if (!arb_is_positive(kap))
+        goto cleanup;
+    arb_get_lbound_arf(arb_midref(kap), kap, MAG_BITS);
+    mag_zero(arb_radref(kap));
+
+    /* r = t |z| (with a lower bound for |z|, so that r / |z| <= t), and
+       rho = r / 2, exact */
+    acb_get_mag_lower(zlow, z);
+    mag_set_d_lower(tmp, t);
+    mag_mul_lower(r, zlow, tmp);
+    arf_set_mag(arb_midref(rho), r);
+    arb_mul_2exp_si(rho, rho, -1);
+    mag_zero(arb_radref(rho));
+    if (!arb_is_positive(rho))
+        goto cleanup;
+
+    /* x1 = rho w, z1 = z + x1 exactly */
+    acb_mul_arb(x1, w, rho, ARF_PREC_EXACT);
+    acb_add(z1, z, x1, ARF_PREC_EXACT);
+
+    /* the segment [z, z1] must not meet the cut (-inf, 0] */
+    {
+        const arb_struct * y0 = acb_imagref(z);
+        const arb_struct * y1 = acb_imagref(z1);
+
+        if (!((arb_is_positive(y0) && arb_is_positive(y1))
+            || (arb_is_negative(y0) && arb_is_negative(y1))
+            || (arb_is_positive(acb_realref(z)) && arb_is_positive(acb_realref(z1)))))
+        {
+            /* the crossing of the real line: Re(z - Im z / Im x1 * x1) > 0 */
+            if (arb_is_zero(acb_imagref(x1)))
+            {
+                if (!(arb_is_nonzero(y0) || arb_is_positive(acb_realref(z))))
+                    goto cleanup;
+            }
+            else
+            {
+                arb_div(c, y0, acb_imagref(x1), wp);
+                arb_mul(c, c, acb_realref(x1), wp);
+                arb_sub(c, acb_realref(z), c, wp);
+                if (!arb_is_positive(c))
+                    goto cleanup;
+            }
+        }
+    }
+
+    /* the sum: e_0 = 1, e_1 = 0, e_(n+1) = -n (q1 e_n + q2 e_(n-1));
+       also sum |e_n| (kappa rho)^n / n! ... for the moments beyond rho,
+       with |d_n| rho^n = |e_n| (|mu| rho)^n / n! */
+    acb_get_mag(absmu, mu);
+    arb_mul(X, kap, rho, wp);       /* kappa rho */
+    {
+        mag_t mr_rho, pw, fac;
+        arb_t one;
+
+        mag_init(mr_rho); mag_init(pw); mag_init(fac);
+        arb_init(one);
+
+        /* (|mu| rho)^n / n! / (1 - n / (kappa rho)), summed over n < N */
+        arf_get_mag(mr_rho, arb_midref(rho));
+        mag_mul(mr_rho, mr_rho, absmu);
+        mag_one(pw);
+
+        /* e0 = e_(n-2), e1 = e_(n-1), e2 = e_n */
+        acb_zero(e0);
+        acb_one(e1);
+        acb_one(S);
+        mag_one(err);   /* the term n = 0 */
+
+        for (n = 1; n < N; n++)
+        {
+            /* (|mu| rho)^n / n! */
+            mag_mul(pw, pw, mr_rho);
+            mag_div_ui(pw, pw, n);
+
+            /* e_n = -(n-1) (q1 e_(n-1) + q2 e_(n-2)) (e_1 = 0) */
+            acb_mul(e2, q1, e1, wp);
+            acb_addmul(e2, q2, e0, wp);
+            acb_mul_si(e2, e2, -(n - 1), wp);
+            acb_add(S, S, e2, wp);
+
+            /* |e_n| (|mu| rho)^n / n! / (1 - n / (kappa rho)) */
+            acb_get_mag(tmp, e2);
+            mag_mul(tmp, tmp, pw);
+            arb_set_si(c, n);
+            arb_div(c, c, X, MAG_BITS);
+            arb_sub_ui(c, c, 1, MAG_BITS);
+            arb_neg(c, c);
+            arb_get_mag_lower(fac, c);
+            if (mag_is_zero(fac))
+            {
+                mag_clear(mr_rho); mag_clear(pw); mag_clear(fac); arb_clear(one);
+                goto cleanup;
+            }
+            mag_div(tmp, tmp, fac);
+            mag_add(err, err, tmp);
+
+            acb_swap(e0, e1);
+            acb_swap(e1, e2);
+        }
+
+        mag_clear(mr_rho); mag_clear(pw); mag_clear(fac);
+        arb_clear(one);
+    }
+
+    /* E2 |mu| = |mu| e^(-kappa rho) / kappa * (the sum above) */
+    arb_neg(c, X);
+    arb_exp(c, c, MAG_BITS);
+    arb_get_mag(tmp, c);
+    mag_mul(err, err, tmp);
+    arb_get_mag_lower(tmp, kap);
+    mag_div(err, err, tmp);
+    mag_mul(err, err, absmu);
+
+    /* E1 |mu| = 2 M N! |mu| / (r^N kappa^(N+1)),
+       log M <= |sigma| t^2 / (2 (1 - t)) */
+    acb_get_mag(sbig, sig);
+    mag_set_d(tmp, t * t / (2.0 * (1.0 - t)) * (1.0 + 1e-12));
+    mag_mul(tmp, tmp, sbig);
+    mag_exp(M, tmp);
+    mag_fac_ui(tmp, N);
+    mag_mul(tmp, tmp, M);
+    mag_mul_2exp_si(tmp, tmp, 1);
+    mag_mul(tmp, tmp, absmu);
+    arb_get_mag_lower(tmp2, kap);
+    mag_mul_lower(dn, tmp2, r);
+    mag_pow_ui_lower(dn, dn, N);
+    mag_div(tmp, tmp, dn);
+    mag_div(tmp, tmp, tmp2);
+    mag_add(err, err, tmp);
+
+    acb_add_error_mag(S, err);
+
+    /* the piece W = e^(s log z - z) / (z - sigma) * S */
+    wpe = wp + FLINT_MIN(_abs_exp(z) + FLINT_BIT_COUNT(_abs_exp(z)) + _abs_exp(s) + 8, 10 * prec + 1000);
+    acb_log(lz, z, wpe);
+    acb_mul(P, s, lz, wpe);
+    acb_sub(P, P, z, wpe);
+    acb_exp(P, P, wp + FLINT_MIN(_abs_exp(P), 10 * prec + 1000));
+    acb_mul(P, P, q1, wp);
+    acb_mul(S, S, P, wp);
+
+    /* the rest of the contour from z1: the smaller of the bounds for
+       Gamma(s, z1) and gamma(s, z1) */
+    acb_get_mag_lower(tmp, S);
+    mag_mul_2exp_si(tmp, tmp, -(prec + 4));
+
+    if (!_acb_hypgeom_gamma_incomplete_integration_bounds(Mup, Ds, s, z1, 1))
+        mag_inf(Mup);
+    caseA = (mag_cmp(Mup, tmp) <= 0);
+    if (!caseA)
+    {
+        if (!_acb_hypgeom_gamma_incomplete_integration_bounds(Mlo, Ds, s, z1, 0)
+            || mag_cmp(Mlo, tmp) > 0)
+            goto cleanup;
+    }
+
+    /* Gamma(s, z) = W + Gamma(s, z1) (A) or W + Gamma(s) - gamma(s, z1) (B);
+       gamma(s, z) = Gamma(s) - Gamma(s, z) */
+    if (caseA == upper)
+    {
+        acb_set(res, S);
+        if (!upper)
+            acb_neg(res, res);
+    }
+    else
+    {
+        acb_t g;
+        slong e = _abs_exp(s);
+
+        acb_init(g);
+        acb_gamma(g, s, wp + ((e >= 44) ? FLINT_MIN(e, 4000) : 0));
+        if (upper)
+            acb_add(res, S, g, wp);
+        else
+            acb_sub(res, g, S, wp);
+        acb_clear(g);
+    }
+    acb_add_error_mag(res, caseA ? Mup : Mlo);
+    ok = acb_is_finite(res);
+
+cleanup:
+    acb_clear(sig); acb_clear(u); acb_clear(q1); acb_clear(q2); acb_clear(mu);
+    acb_clear(w); acb_clear(x1); acb_clear(z1); acb_clear(e0); acb_clear(e1);
+    acb_clear(e2); acb_clear(S); acb_clear(P); acb_clear(lz);
+    arb_clear(kap); arb_clear(rho); arb_clear(X); arb_clear(c);
+    mag_clear(r); mag_clear(M); mag_clear(err); mag_clear(tmp); mag_clear(tmp2);
+    mag_clear(absmu); mag_clear(zlow); mag_clear(sbig); mag_clear(Mup);
+    mag_clear(Mlo); mag_clear(Ds); mag_clear(dn);
+
+    return ok;
+}

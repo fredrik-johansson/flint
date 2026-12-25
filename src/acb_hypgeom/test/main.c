@@ -57,6 +57,7 @@
 #include "t-gamma_taylor.c"
 #include "t-gamma_upper.c"
 #include "t-gamma_upper_bb.c"
+#include "t-gamma_incomplete_endpoint.c"
 #include "t-gamma_upper_series.c"
 #include "t-gegenbauer_c.c"
 #include "t-hermite_h.c"
@@ -151,6 +152,7 @@ test_struct tests[] =
     TEST_FUNCTION(acb_hypgeom_gamma_taylor),
     TEST_FUNCTION(acb_hypgeom_gamma_upper),
     TEST_FUNCTION(acb_hypgeom_gamma_upper_bb),
+    TEST_FUNCTION(acb_hypgeom_gamma_incomplete_endpoint),
     TEST_FUNCTION(acb_hypgeom_gamma_upper_series),
     TEST_FUNCTION(acb_hypgeom_gegenbauer_c),
     TEST_FUNCTION(acb_hypgeom_hermite_h),
