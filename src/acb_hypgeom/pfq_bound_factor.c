@@ -369,6 +369,168 @@ _bound_factor_huge(mag_t C, acb_srcptr a, slong p, acb_srcptr b, slong q,
     arb_clear(v);
 }
 
+/* As _bound_factor_huge, for one lower parameter b_i with large negative
+   real part -beta (beta / 2 > n + 1), paired with b_j (Re(b_j + n) > 0),
+   where the uniform bound is useless because the ratio at the indices
+   closest to the pole k ~ beta exceeds 1 (J and K of order near 2^64
+   with |z|^2 ~ |nu|: 0F1(1 - nu) gave an infinite bound).  With C0 the
+   other factors at n:
+
+   - for n <= k < K1 = ceil(beta / 2), r(k) <= D1 = C0 / (x beta/2),
+     x = Re(b_j) + n;
+   - for k >= K1, r(k) <= C0 / (y |b_i + k|), y = Re(b_j) + beta/2 (or
+     beta/2 - n), which is at most 1/2 except at the at most L = 2w + 2
+     indices with |Re(b_i) + k| < w = 2 C0 / y, where it is at most
+     R2 = C0 / (y d), d the distance from b_i to the integers;
+
+   so that the tail is at most 1/(1 - D1) + D1^M 2 (L + 1) max(1, R2)^L,
+   M = K1 - n (capped, as a lower bound, at 2^40). */
+static void
+_bound_factor_huge_pole(mag_t C, acb_srcptr a, slong p, acb_srcptr b, slong q,
+    const mag_t zmag, ulong n)
+{
+    mag_t t, u, d, half_beta, x, y, C0, D1, R2, w;
+    acb_t v;
+    arb_t r;
+    slong i, j, ih = -1, jp = -1;
+    ulong L, M;
+    int ok = 1;
+
+    mag_init(t); mag_init(u); mag_init(d); mag_init(half_beta); mag_init(x);
+    mag_init(y); mag_init(C0); mag_init(D1); mag_init(R2); mag_init(w);
+    acb_init(v);
+    arb_init(r);
+
+    mag_inf(C);
+
+    /* the parameter with Re(b_i + n) <= 0 (exactly one, i >= p) */
+    for (i = 0; i < q; i++)
+    {
+        acb_add_ui(v, b + i, n, MAG_BITS);
+        if (!arb_is_positive(acb_realref(v)))
+        {
+            if (i < p || ih >= 0)
+            {
+                ok = 0;
+                break;
+            }
+            ih = i;
+        }
+    }
+    if (!ok || ih < 0)
+        goto cleanup;
+
+    /* beta/2 > n + 1 */
+    arb_neg(r, acb_realref(b + ih));
+    arb_mul_2exp_si(r, r, -1);
+    arb_get_mag_lower(half_beta, r);
+    mag_set_ui(t, n + 2);
+    if (mag_cmp(half_beta, t) <= 0)
+        goto cleanup;
+
+    /* the partner */
+    for (j = p; j < q; j++)
+    {
+        if (j == ih)
+            continue;
+        acb_add_ui(v, b + j, n, MAG_BITS);
+        if (arb_is_positive(acb_realref(v)))
+        {
+            jp = j;
+            break;
+        }
+    }
+    if (jp < 0)
+        goto cleanup;
+
+    /* C0: |z| and the other factors at n */
+    mag_set(C0, zmag);
+    for (i = 0; i < q; i++)
+    {
+        if (i == ih || i == jp)
+            continue;
+        acb_add_ui(v, b + i, n, MAG_BITS);
+        acb_get_mag_lower(u, v);
+        if (i < p)
+        {
+            acb_sub(v, a + i, b + i, MAG_BITS);
+            acb_get_mag(t, v);
+            mag_div(t, t, u);
+            mag_one(u);
+            mag_add(t, t, u);
+            mag_mul(C0, C0, t);
+        }
+        else
+            mag_div(C0, C0, u);
+    }
+    /* (an upper parameter paired with b_jp, if jp < p: not here, jp >= p) */
+
+    /* x = Re(b_j) + n, y = Re(b_j) + beta/2 (lower bounds) */
+    acb_add_ui(v, b + jp, n, MAG_BITS);
+    arb_get_mag_lower(x, acb_realref(v));
+    if (arb_is_nonnegative(acb_realref(b + jp)))
+    {
+        arb_get_mag_lower(t, acb_realref(b + jp));
+        mag_add_lower(y, t, half_beta);
+    }
+    else
+    {
+        mag_set_ui(t, n);
+        mag_sub_lower(y, half_beta, t);
+    }
+    if (mag_is_zero(x) || mag_is_zero(y))
+        goto cleanup;
+
+    /* D1 < 1 */
+    mag_mul_lower(t, x, half_beta);
+    mag_div(D1, C0, t);
+    if (mag_cmp_2exp_si(D1, 0) >= 0)
+        goto cleanup;
+
+    /* R2, w, L */
+    _lower_bound_dist_int_any(d, b + ih);
+    if (mag_is_zero(d))
+        goto cleanup;
+    mag_mul_lower(t, y, d);
+    mag_div(R2, C0, t);
+    mag_div(w, C0, y);
+    mag_mul_2exp_si(w, w, 1);
+    if (mag_cmp_2exp_si(w, 30) > 0)
+        goto cleanup;
+    L = 2 * (ulong) (mag_get_d(w) * 1.001) + 4;
+
+    /* M = K1 - n >= beta/2 - n - 1, capped */
+    mag_set_ui(t, n + 1);
+    mag_sub_lower(u, half_beta, t);
+    if (mag_cmp_2exp_si(u, 40) > 0)
+        M = UWORD(1) << 40;
+    else
+        M = (ulong) (mag_get_d(u) * 0.999);
+    if (M == 0)
+        goto cleanup;
+
+    /* C = 1/(1 - D1) + D1^M 2 (L + 1) max(1, R2)^L */
+    mag_one(t);
+    if (mag_cmp(R2, t) > 0)
+        mag_pow_ui(u, R2, L);
+    else
+        mag_one(u);
+    mag_mul_ui(u, u, 2 * (L + 1));
+    mag_pow_ui(t, D1, M);
+    mag_mul(u, u, t);
+
+    mag_one(t);
+    mag_sub_lower(w, t, D1);
+    mag_div(C, t, w);
+    mag_add(C, C, u);
+
+cleanup:
+    mag_clear(t); mag_clear(u); mag_clear(d); mag_clear(half_beta); mag_clear(x);
+    mag_clear(y); mag_clear(C0); mag_clear(D1); mag_clear(R2); mag_clear(w);
+    acb_clear(v);
+    arb_clear(r);
+}
+
 /* bound for the term ratio on [k0, k1), where k1 = 0 means infinity */
 static void
 _bound_factor_ranges_D(mag_t D, acb_srcptr a, slong p, acb_srcptr b,
@@ -950,6 +1112,12 @@ acb_hypgeom_pfq_bound_factor(mag_t C,
         if (!mag_is_finite(C) || mag_cmp_2exp_si(C, 4) > 0)
         {
             _bound_factor_huge(u, a, p, b, q, t, n);
+            mag_min(C, C, u);
+        }
+
+        if (!mag_is_finite(C) || mag_cmp_2exp_si(C, 4) > 0)
+        {
+            _bound_factor_huge_pole(u, a, p, b, q, t, n);
             mag_min(C, C, u);
         }
 

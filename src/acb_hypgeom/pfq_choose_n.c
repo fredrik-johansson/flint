@@ -503,7 +503,8 @@ acb_hypgeom_pfq_series_choose_n(const acb_poly_struct * a, slong p,
         bre[k] = arf_get_d(arb_midref(acb_realref(t)), ARF_RND_DOWN);
         bim[k] = arf_get_d(arb_midref(acb_imagref(t)), ARF_RND_DOWN);
 
-        if (bre[k] <= 0.25)
+        /* (not for a pole beyond n_max, which the terms do not reach) */
+        if (bre[k] <= 0.25 && 2 - bre[k] < n_max)
         {
             n_min = FLINT_MAX(n_min, 2 - bre[k]);
 

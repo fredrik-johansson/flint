@@ -261,5 +261,70 @@ TEST_FUNCTION_START(acb_hypgeom_pfq_bound_factor, state)
         mag_clear(M);
     }
 
+    /* A pure lower parameter b = -beta with beta beyond the machine
+       integers (beta ~ 2^62 to 2^200, not an integer), where the ratio at
+       the indices nearest the pole exceeds 1 (|z| ~ beta): the bound must
+       be finite, and the series truncated at the chosen n must agree
+       with a longer one. */
+    for (iter = 0; iter < 200 * 0.1 * flint_test_multiplier(); iter++)
+    {
+        acb_struct b[2];
+        acb_t z, r1, r2, t;
+        mag_t C;
+        slong prec, e;
+
+        acb_init(b); acb_init(b + 1);
+        acb_init(z); acb_init(r1); acb_init(r2); acb_init(t);
+        mag_init(C);
+
+        prec = 2 + n_randint(state, 300);
+        e = 62 + n_randint(state, 140);
+
+        /* b_0 = -(2^e (1 + u)) + 1/4, b_1 = 1 */
+        arb_urandom(acb_realref(b), state, 30);
+        arb_add_ui(acb_realref(b), acb_realref(b), 1, 30);
+        arb_mul_2exp_si(acb_realref(b), acb_realref(b), e);
+        arb_get_mid_arb(acb_realref(b), acb_realref(b));
+        arb_floor(acb_realref(b), acb_realref(b), 2 * e + 10);
+        arb_neg(acb_realref(b), acb_realref(b));
+        arb_set_d(acb_realref(t), 0.25);
+        arb_add(acb_realref(b), acb_realref(b), acb_realref(t), ARF_PREC_EXACT);
+        acb_one(b + 1);
+
+        /* z = 2^(e - 2) (1 + v) e^(i theta) */
+        arb_urandom(acb_realref(z), state, 30);
+        arb_add_ui(acb_realref(z), acb_realref(z), 1, 30);
+        arb_mul_2exp_si(acb_realref(z), acb_realref(z), e - 2 - (slong) n_randint(state, 3));
+        if (n_randint(state, 2))
+            acb_mul_onei(z, z);
+        acb_get_mid(z, z);
+
+        acb_hypgeom_pfq_bound_factor(C, NULL, 0, b, 2, z, 20);
+        if (!mag_is_finite(C))
+        {
+            flint_printf("FAIL: infinite bound for a huge lower parameter\n\n");
+            flint_printf("b = "); acb_printd(b, 30); flint_printf("\n\n");
+            flint_printf("z = "); acb_printd(z, 30); flint_printf("\n\n");
+            flint_abort();
+        }
+
+        acb_hypgeom_pfq_direct(r1, NULL, 0, b, 2, z, -1, prec);
+        acb_hypgeom_pfq_direct(r2, NULL, 0, b, 2, z, 100 + 2 * prec, prec + 30);
+        if (!acb_overlaps(r1, r2) || !acb_is_finite(r1))
+        {
+            flint_printf("FAIL: series with a huge lower parameter\n\n");
+            flint_printf("prec = %wd\n\n", prec);
+            flint_printf("b = "); acb_printd(b, 30); flint_printf("\n\n");
+            flint_printf("z = "); acb_printd(z, 30); flint_printf("\n\n");
+            flint_printf("r1 = "); acb_printd(r1, 30); flint_printf("\n\n");
+            flint_printf("r2 = "); acb_printd(r2, 30); flint_printf("\n\n");
+            flint_abort();
+        }
+
+        acb_clear(b); acb_clear(b + 1);
+        acb_clear(z); acb_clear(r1); acb_clear(r2); acb_clear(t);
+        mag_clear(C);
+    }
+
     TEST_FUNCTION_END(state);
 }
