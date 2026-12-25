@@ -497,5 +497,89 @@ TEST_FUNCTION_START(acb_hypgeom_bessel_j, state)
         acb_clear(zp);
     }
 
+    /* The asymptotic expansions for exact nu and z of large magnitude:
+       the phase z - (2 nu + 1) pi / 4 must not lose the bits of |z| and
+       |nu| (it did, at the working precision), so the accuracy is close
+       to prec; also the agreement with the Hankel expansions. */
+    for (iter = 0; iter < 300 * 0.1 * flint_test_multiplier(); iter++)
+    {
+        acb_t nu, z, w, h, r;
+        slong prec, acc;
+        int cplx;
+
+        acb_init(nu);
+        acb_init(z);
+        acb_init(w);
+        acb_init(h);
+        acb_init(r);
+
+        prec = 32 + n_randint(state, 500);
+        cplx = n_randint(state, 2);
+
+        /* nu up to 2^60, z with 2^(2 log2 nu + 20) <= |z| <= 2^400 */
+        arb_urandom(acb_realref(nu), state, prec);
+        arb_mul_2exp_si(acb_realref(nu), acb_realref(nu), n_randint(state, 61));
+        arf_set_round(arb_midref(acb_realref(nu)), arb_midref(acb_realref(nu)), prec, ARF_RND_NEAR);
+        mag_zero(arb_radref(acb_realref(nu)));
+
+        arb_urandom(acb_realref(z), state, prec);
+        arb_add_ui(acb_realref(z), acb_realref(z), 1, prec);
+        arb_mul_2exp_si(acb_realref(z), acb_realref(z),
+            2 * (slong) arf_abs_bound_lt_2exp_si(arb_midref(acb_realref(nu))) + 20 + n_randint(state, 260));
+        if (cplx)
+        {
+            /* Re z > 0 or Re z < 0, with |Im z| < 1 (|Im z| large makes
+               the result scale like exp(|Im z|), harmless) */
+            arb_urandom(acb_imagref(z), state, prec);
+            if (n_randint(state, 2))
+                arb_neg(acb_realref(z), acb_realref(z));
+        }
+        arf_set_round(arb_midref(acb_realref(z)), arb_midref(acb_realref(z)), prec, ARF_RND_NEAR);
+        arf_set_round(arb_midref(acb_imagref(z)), arb_midref(acb_imagref(z)), prec, ARF_RND_NEAR);
+        mag_zero(arb_radref(acb_realref(z)));
+        mag_zero(arb_radref(acb_imagref(z)));
+
+        acb_hypgeom_bessel_j_asymp(w, nu, z, prec);
+        acb_hypgeom_bessel_j(r, nu, z, prec + 50);
+        acc = acb_rel_accuracy_bits(w);
+
+        if (!acb_overlaps(w, r) || acc < prec - 30)
+        {
+            flint_printf("FAIL: asymptotic expansion of J for large |nu|, |z|\n\n");
+            flint_printf("prec = %wd, acc = %wd\n\n", prec, acc);
+            flint_printf("nu = "); acb_printd(nu, 30); flint_printf("\n\n");
+            flint_printf("z = ");  acb_printd(z, 30); flint_printf("\n\n");
+            flint_printf("w = "); acb_printd(w, 30); flint_printf("\n\n");
+            flint_printf("r = "); acb_printd(r, 30); flint_printf("\n\n");
+            flint_abort();
+        }
+
+        if (arb_is_positive(acb_realref(z)))
+        {
+            acb_hypgeom_bessel_h1_asymp(h, nu, z, prec);
+            acb_hypgeom_bessel_h2_asymp(r, nu, z, prec);
+            acb_add(h, h, r, prec);
+            acb_mul_2exp_si(h, h, -1);
+            acc = acb_rel_accuracy_bits(h);
+
+            if (!acb_overlaps(w, h) || acc < prec - 30)
+            {
+                flint_printf("FAIL: Hankel expansions for large |nu|, |z|\n\n");
+                flint_printf("prec = %wd, acc = %wd\n\n", prec, acc);
+                flint_printf("nu = "); acb_printd(nu, 30); flint_printf("\n\n");
+                flint_printf("z = ");  acb_printd(z, 30); flint_printf("\n\n");
+                flint_printf("w = "); acb_printd(w, 30); flint_printf("\n\n");
+                flint_printf("h = "); acb_printd(h, 30); flint_printf("\n\n");
+                flint_abort();
+            }
+        }
+
+        acb_clear(nu);
+        acb_clear(z);
+        acb_clear(w);
+        acb_clear(h);
+        acb_clear(r);
+    }
+
     TEST_FUNCTION_END(state);
 }

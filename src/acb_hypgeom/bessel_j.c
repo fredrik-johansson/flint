@@ -301,25 +301,78 @@ acb_hypgeom_bessel_j_asymp_prefactors_fallback(acb_t Ap, acb_t Am, acb_t C,
     acb_clear(v);
 }
 
+/* max(0, e) with |x| < 2^e (WORD_MAX / 4 if not finite or huge) */
+static slong
+_bessel_abs_exp(const acb_t x)
+{
+    mag_t m;
+    slong e;
+
+    mag_init(m);
+    acb_get_mag(m, x);
+    if (mag_cmp_2exp_si(m, 0) <= 0)
+        e = 0;
+    else if (mag_is_inf(m) || mag_cmp_2exp_si(m, WORD_MAX / 8) >= 0)
+        e = WORD_MAX / 4;
+    else
+        e = MAG_EXP(m);
+    mag_clear(m);
+    return e;
+}
+
+/* Which branch of Log(+-iz) relative to Log(z): z^nu (iz)^(-nu) =
+   exp(pi i nu (-1/2 + 2 e1)) and z^nu (-iz)^(-nu) = exp(pi i nu (1/2 - 2 e2))
+   with e1 = [arg(z) > pi/2] and e2 = [arg(z) <= -pi/2]; returns 0 if
+   undecided for the ball z. */
+static int
+_bessel_asymp_branches(int * e1, int * e2, const acb_t z)
+{
+    const arb_struct * x = acb_realref(z);
+    const arb_struct * y = acb_imagref(z);
+
+    if (arb_is_negative(x) && arb_is_nonnegative(y))
+        *e1 = 1;
+    else if (arb_is_nonnegative(x) || arb_is_negative(y))
+        *e1 = 0;
+    else
+        return 0;
+
+    if (arb_is_nonpositive(x) && arb_is_negative(y))
+        *e2 = 1;
+    else if (arb_is_positive(x) || arb_is_nonnegative(y))
+        *e2 = 0;
+    else
+        return 0;
+
+    return 1;
+}
+
 static void
 acb_hypgeom_bessel_j_asymp_prefactors(acb_t Ap, acb_t Am, acb_t C,
     const acb_t nu, const acb_t z, slong prec)
 {
-    if (arb_is_positive(acb_realref(z)))
+    acb_t t, u, v;
+    int e1, e2;
+
+    if (arb_is_positive(acb_realref(z))
+        && _bessel_abs_exp(z) < 16 * prec + 4096
+        && _bessel_abs_exp(nu) < 16 * prec + 4096)
     {
-        acb_t t, u;
+        slong wp;
 
         acb_init(t);
         acb_init(u);
 
-        /* -(2nu+1)/4 * pi + z */
+        /* -(2nu+1)/4 * pi + z, to the working precision after the binary
+           point (the bits of |z| and |nu| cancel in the exponential) */
+        wp = prec + 16 + _bessel_abs_exp(z) + _bessel_abs_exp(nu);
         acb_mul_2exp_si(t, nu, 1);
-        acb_add_ui(t, t, 1, prec);
+        acb_add_ui(t, t, 1, wp);
         acb_mul_2exp_si(t, t, -2);
         acb_neg(t, t);
-        acb_const_pi(u, prec);
-        acb_mul(t, t, u, prec);
-        acb_add(t, t, z, prec);
+        acb_const_pi(u, wp);
+        acb_mul(t, t, u, wp);
+        acb_add(t, t, z, wp);
         acb_mul_onei(t, t);
         acb_exp_invexp(Ap, Am, t, prec);
 
@@ -334,7 +387,62 @@ acb_hypgeom_bessel_j_asymp_prefactors(acb_t Ap, acb_t Am, acb_t C,
         return;
     }
 
-    acb_hypgeom_bessel_j_asymp_prefactors_fallback(Ap, Am, C, nu, z, prec);
+    if (!_bessel_asymp_branches(&e1, &e2, z))
+    {
+        acb_hypgeom_bessel_j_asymp_prefactors_fallback(Ap, Am, C, nu, z, prec);
+        return;
+    }
+
+    /* The phases separately, with the exact reduction of nu and of z
+       (z - (2 nu + 1) pi / 4 at the working precision loses the bits of
+       |z| and |nu|): Ap = (iz)^(-1/2) exp(iz) exp(pi i nu (-1/2 + 2 e1)),
+       Am = (-iz)^(-1/2) exp(-iz) exp(pi i nu (1/2 - 2 e2)); for
+       Re(z) > 0 (e1 = e2 = 0) this is exp(+-i(z - (2 nu + 1) pi / 4))
+       (2 pi z)^(-1/2) (2 pi)^(1/2). */
+    acb_init(t);
+    acb_init(u);
+    acb_init(v);
+
+    acb_mul_onei(t, z);
+    acb_exp_invexp(Ap, Am, t, prec);
+
+    /* u = nu / 2; 3u exactly for exact nu */
+    acb_mul_2exp_si(u, nu, -1);
+    if (e1)
+    {
+        acb_mul_2exp_si(v, u, 1);
+        acb_add(v, v, u, FLINT_MAX(prec, acb_bits(u) + 8));
+    }
+    else
+        acb_neg(v, u);
+    acb_exp_pi_i(v, v, prec);
+    acb_mul(Ap, Ap, v, prec);
+
+    if (e2)
+    {
+        acb_mul_2exp_si(v, u, 1);
+        acb_add(v, v, u, FLINT_MAX(prec, acb_bits(u) + 8));
+        acb_neg(v, v);
+    }
+    else
+        acb_set(v, u);
+    acb_exp_pi_i(v, v, prec);
+    acb_mul(Am, Am, v, prec);
+
+    acb_rsqrt(v, t, prec);
+    acb_mul(Ap, Ap, v, prec);
+    acb_neg(t, t);
+    acb_rsqrt(v, t, prec);
+    acb_mul(Am, Am, v, prec);
+
+    /* (2 pi)^(-1/2) */
+    acb_const_pi(C, prec);
+    acb_mul_2exp_si(C, C, 1);
+    acb_rsqrt(C, C, prec);
+
+    acb_clear(t);
+    acb_clear(u);
+    acb_clear(v);
 }
 
 void

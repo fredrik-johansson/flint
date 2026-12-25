@@ -37,16 +37,23 @@ hankel_asymp_prefactors(acb_t Ap, acb_t Am, acb_t C,
     acb_init(t);
     acb_init(u);
 
-    /* -(2nu+1)/4 * pi + z */
-    acb_mul_2exp_si(t, nu, 1);
-    acb_add_ui(t, t, 1, prec);
-    acb_mul_2exp_si(t, t, -2);
-    acb_neg(t, t);
-    acb_const_pi(u, prec);
-    acb_mul(t, t, u, prec);
-    acb_add(t, t, z, prec);
-    acb_mul_onei(t, t);
+    /* exp(+-i(z - (2nu+1)/4 pi)), with the phases separately and the
+       exact reduction of nu and of z (their difference at the working
+       precision would lose the bits of |z| and |nu|) */
+    acb_mul_onei(t, z);
     acb_exp_invexp(Ap, Am, t, prec);
+    acb_mul_2exp_si(u, nu, 1);
+    acb_add_ui(u, u, 1, FLINT_MAX(prec, acb_bits(nu) + 8));
+    acb_mul_2exp_si(u, u, -2);
+    acb_exp_pi_i(t, u, prec);
+    acb_mul(Am, Am, t, prec);
+    acb_conj(t, t);
+    if (!acb_is_real(nu))
+    {
+        acb_neg(u, u);
+        acb_exp_pi_i(t, u, prec);
+    }
+    acb_mul(Ap, Ap, t, prec);
 
     /* (2 pi z)^(-1/2) */
     acb_const_pi(C, prec);
