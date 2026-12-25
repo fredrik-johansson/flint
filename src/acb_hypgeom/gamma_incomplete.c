@@ -1372,7 +1372,16 @@ gamma_incomplete_core_u(acb_t res, const acb_t s, const acb_t z, int upper,
            the square of the bits of s) */
         lb = log2(num) / 300.0;
 
-        if (nw > 0 && 300.0 + nw * (1.0 + prec / 500.0) + 600.0 * lb * lb
+        /* (by binary splitting for short data: the terms grow by about
+           4 h + 2 log2 n bits) */
+        {
+            slong h = FLINT_MAX(acb_bits(s), acb_bits(z));
+            tw = nw * (1.0 + prec / 500.0);
+            if (nw >= 64 && h <= prec / 32)
+                tw = fmin(tw, nw * (1.0 + (4.0 * h + 40.0) * log2(nw) / 500.0));
+        }
+
+        if (nw > 0 && 300.0 + tw + 600.0 * lb * lb
                 < fmin(c_first, int_ok ? c_int : INFINITY))
         {
             acb_init(t);

@@ -116,6 +116,67 @@ _acb_hypgeom_gamma_endpoint_terms(double * tt, double sr, double si,
     return 0;
 }
 
+/* The recurrence e_(n+2) = -(n + 1) (e_(n+1) / u + sigma e_n / u^2),
+   u = z - sigma, for binary splitting (bb_taylor.c) with exact data:
+   |u|^4 e_(n+2) = -(n + 1) (conj(u) |u|^2 e_(n+1) + conj(u)^2 sigma e_n). */
+typedef struct
+{
+    acb_t P0, P1;
+    arb_t Q;
+}
+endpoint_rec;
+
+static void
+endpoint_leaf(acb_ptr c, arb_t den, slong n, const void * param)
+{
+    const endpoint_rec * E = param;
+
+    acb_mul_si(c, E->P0, -(n + 1), ARF_PREC_EXACT);
+    acb_mul_si(c + 1, E->P1, -(n + 1), ARF_PREC_EXACT);
+    arb_set(den, E->Q);
+}
+
+/* sum_(n<N) e_n by binary splitting; returns 0 if the data are not
+   short enough */
+static int
+endpoint_sum_bs(acb_t S, const acb_t u, const acb_t sig, slong N, slong prec)
+{
+    endpoint_rec E;
+    _acb_hypgeom_bbt_rec R;
+    acb_t t, S1;
+    acb_struct X[2];
+
+    if (!acb_is_exact(u) || !acb_is_exact(sig)
+        || acb_bits(u) > prec / 32 || acb_bits(sig) > prec / 32)
+        return 0;
+
+    acb_init(E.P0); acb_init(E.P1); arb_init(E.Q);
+    acb_init(t); acb_init(S1);
+    acb_init(X); acb_init(X + 1);
+
+    /* P0 = conj(u) |u|^2, P1 = conj(u)^2 sigma, Q = |u|^4 */
+    acb_conj(t, u);
+    acb_mul(E.P0, u, t, ARF_PREC_EXACT);         /* |u|^2 (real) */
+    arb_mul(E.Q, acb_realref(E.P0), acb_realref(E.P0), ARF_PREC_EXACT);
+    acb_mul(E.P0, E.P0, t, ARF_PREC_EXACT);
+    acb_mul(E.P1, t, t, ARF_PREC_EXACT);
+    acb_mul(E.P1, E.P1, sig, ARF_PREC_EXACT);
+
+    R.d = 2;
+    R.leaf = endpoint_leaf;
+    R.param = &E;
+
+    /* X = (e_1, e_0) = (0, 1) */
+    acb_zero(X);
+    acb_one(X + 1);
+    _acb_hypgeom_bbt_sum(X, S, S1, &R, N, prec);
+
+    acb_clear(E.P0); acb_clear(E.P1); arb_clear(E.Q);
+    acb_clear(t); acb_clear(S1);
+    acb_clear(X); acb_clear(X + 1);
+    return acb_is_finite(S);
+}
+
 int
 _acb_hypgeom_gamma_incomplete_endpoint(acb_t res, const acb_t s, const acb_t z,
     int upper, slong prec)
@@ -224,6 +285,29 @@ _acb_hypgeom_gamma_incomplete_endpoint(acb_t res, const acb_t s, const acb_t z,
        with |d_n| rho^n = |e_n| (|mu| rho)^n / n! */
     acb_get_mag(absmu, mu);
     arb_mul(X, kap, rho, wp);       /* kappa rho */
+
+    /* M, with log M <= |sigma| t^2 / (2 (1 - t)) */
+    acb_get_mag(sbig, sig);
+    mag_set_d(tmp, t * t / (2.0 * (1.0 - t)) * (1.0 + 1e-12));
+    mag_mul(tmp, tmp, sbig);
+    mag_exp(M, tmp);
+
+    /* For short exact data and many terms, by binary splitting; the sum
+       for the moments beyond rho then from the Cauchy bound
+       |d_n| rho^n <= M 2^(-n): at most 2 M / (1 - N / (kappa rho)) */
+    if (N >= 64 && endpoint_sum_bs(S, u, sig, N, wp))
+    {
+        arb_set_si(c, N);
+        arb_div(c, c, X, MAG_BITS);
+        arb_sub_ui(c, c, 1, MAG_BITS);
+        arb_neg(c, c);
+        arb_get_mag_lower(tmp, c);
+        if (mag_is_zero(tmp))
+            goto cleanup;
+        mag_div(err, M, tmp);
+        mag_mul_2exp_si(err, err, 1);
+    }
+    else
     {
         mag_t mr_rho, pw, fac;
         arb_t one;
@@ -287,12 +371,7 @@ _acb_hypgeom_gamma_incomplete_endpoint(acb_t res, const acb_t s, const acb_t z,
     mag_div(err, err, tmp);
     mag_mul(err, err, absmu);
 
-    /* E1 |mu| = 2 M N! |mu| / (r^N kappa^(N+1)),
-       log M <= |sigma| t^2 / (2 (1 - t)) */
-    acb_get_mag(sbig, sig);
-    mag_set_d(tmp, t * t / (2.0 * (1.0 - t)) * (1.0 + 1e-12));
-    mag_mul(tmp, tmp, sbig);
-    mag_exp(M, tmp);
+    /* E1 |mu| = 2 M N! |mu| / (r^N kappa^(N+1)) */
     mag_fac_ui(tmp, N);
     mag_mul(tmp, tmp, M);
     mag_mul_2exp_si(tmp, tmp, 1);

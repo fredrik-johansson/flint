@@ -124,5 +124,63 @@ TEST_FUNCTION_START(acb_hypgeom_gamma_incomplete_endpoint, state)
         flint_abort();
     }
 
+    /* short data (binary splitting of the sum), many terms */
+    for (iter = 0; iter < 30 * 0.1 * flint_test_multiplier(); iter++)
+    {
+        acb_t s, z, r1, r2;
+        slong prec, e;
+        int ok, upper;
+
+        acb_init(s); acb_init(z); acb_init(r1); acb_init(r2);
+
+        prec = 1000 + n_randint(state, 2000);
+        upper = n_randint(state, 2);
+        e = 8 + n_randint(state, 30);
+
+        /* s = 2^e (8 + m1 + i m2) / 8 + 1/4, z = 2^e (8 + k1 + i k2) / 8 + 3/8 */
+        arb_set_si(acb_realref(s), 8 + (slong) n_randint(state, 16) - 8);
+        arb_set_si(acb_imagref(s), (n_randint(state, 2) ? 0 : (slong) n_randint(state, 9) - 4));
+        acb_mul_2exp_si(s, s, e - 3);
+        arb_set_d(acb_realref(r1), 0.25);
+        arb_add(acb_realref(s), acb_realref(s), acb_realref(r1), ARF_PREC_EXACT);
+        arb_set_si(acb_realref(z), 8 + (slong) n_randint(state, 24) - 4);
+        arb_set_si(acb_imagref(z), (slong) n_randint(state, 17) - 8);
+        acb_mul_2exp_si(z, z, e - 3);
+        arb_set_d(acb_realref(r1), 0.375);
+        arb_add(acb_realref(z), acb_realref(z), acb_realref(r1), ARF_PREC_EXACT);
+
+        ok = _acb_hypgeom_gamma_incomplete_endpoint(r1, s, z, upper, prec);
+
+        if (ok)
+        {
+            if (upper)
+                acb_hypgeom_gamma_upper_nointegration(r2, s, z, 0, prec + 30);
+            else
+                acb_hypgeom_gamma_lower_nointegration(r2, s, z, 0, prec + 30);
+
+            if (!acb_overlaps(r1, r2))
+            {
+                flint_printf("FAIL: overlap (short data)\n\n");
+                flint_printf("upper = %d, prec = %wd\n\n", upper, prec);
+                flint_printf("s = "); acb_printd(s, 30); flint_printf("\n\n");
+                flint_printf("z = "); acb_printd(z, 30); flint_printf("\n\n");
+                flint_printf("r1 = "); acb_printd(r1, 30); flint_printf("\n\n");
+                flint_printf("r2 = "); acb_printd(r2, 30); flint_printf("\n\n");
+                flint_abort();
+            }
+
+            if (upper && acb_rel_accuracy_bits(r1) < prec - 10)
+            {
+                flint_printf("FAIL: accuracy (short data)\n\n");
+                flint_printf("prec = %wd, acc = %wd\n\n", prec, acb_rel_accuracy_bits(r1));
+                flint_printf("s = "); acb_printd(s, 30); flint_printf("\n\n");
+                flint_printf("z = "); acb_printd(z, 30); flint_printf("\n\n");
+                flint_abort();
+            }
+        }
+
+        acb_clear(s); acb_clear(z); acb_clear(r1); acb_clear(r2);
+    }
+
     TEST_FUNCTION_END(state);
 }
