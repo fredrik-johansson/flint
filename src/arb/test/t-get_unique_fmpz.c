@@ -139,5 +139,39 @@ TEST_FUNCTION_START(arb_get_unique_fmpz, state)
         fmpz_clear(exp);
     }
 
+    /* tiny balls with exponents beyond the slong range */
+    {
+        arb_t x;
+        fmpz_t y, e;
+        int i;
+
+        arb_init(x);
+        fmpz_init(y);
+        fmpz_init(e);
+
+        for (i = 0; i < 2; i++)
+        {
+            fmpz_set_si(e, -1);
+            fmpz_mul_2exp(e, e, 70);
+            arf_set_si(arb_midref(x), 3);
+            arf_mul_2exp_fmpz(arb_midref(x), arb_midref(x), e);
+            fmpz_sub_ui(e, e, 10);
+            mag_one(arb_radref(x));
+            mag_mul_2exp_fmpz(arb_radref(x), arb_radref(x), e);
+            if (i == 1)
+                mag_mul_2exp_si(arb_radref(x), arb_radref(x), 20);
+
+            if (arb_get_unique_fmpz(y, x) != i || (i == 1 && !fmpz_is_zero(y)))
+            {
+                flint_printf("FAIL (tiny exponent, %d)\n", i);
+                flint_abort();
+            }
+        }
+
+        arb_clear(x);
+        fmpz_clear(y);
+        fmpz_clear(e);
+    }
+
     TEST_FUNCTION_END(state);
 }

@@ -51,6 +51,19 @@ arb_get_unique_fmpz(fmpz_t z, const arb_t x)
             return 1;
         }
 
+        /* within (-1, 1) (also for exponents far outside the range of
+           the interval code below): only 0 is possible */
+        if (arf_cmpabs_2exp_si(arb_midref(x), -1) < 0
+            && mag_cmp_2exp_si(arb_radref(x), -1) < 0)
+        {
+            if (arb_contains_zero(x))
+            {
+                fmpz_zero(z);
+                return 1;
+            }
+            return 0;
+        }
+
         fmpz_init(a);
         fmpz_init(b);
         fmpz_init(exp);
