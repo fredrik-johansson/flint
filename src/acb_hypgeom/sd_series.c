@@ -97,6 +97,7 @@
 */
 
 #include <math.h>
+#include <string.h>
 #include "acb.h"
 #include "gr.h"
 #include "nfloat.h"
@@ -1015,6 +1016,37 @@ _sd_turning_ok(const sd_problem * P, slong prec)
     return ok;
 }
 
+/* (the ends W = w_0 + 2 atanh(sW) of the segment, where the rest of
+   the contour begins, beyond the saddles, at 1.5 times their distance
+   in s, and the integrand there below the tolerance, in double
+   precision: with the linear term in rho, the paths are those of c s^3,
+   which for large |dl| can leave the integrand large on the rest of the
+   contour, as where the contour continues to the higher saddle) */
+static int
+sds_turning_check(const sdc_plan * cub, const sd_problem * P, const sd_piece * pc,
+    cd wsr, cd w0, double hw0, double logtol)
+{
+    int side;
+    cd hs = cd_scale(cd_sub(wsr, w0), 0.5), p1, p2, p3;
+    double ds = cd_abs(hs) * (1.0 + cd_abs(hs) * cd_abs(hs));   /* |tanh| <= this */
+
+    for (side = 0; side < 2; side++)
+        if (!(cd_abs(cub->sW[side]) >= 1.5 * ds))
+            return 0;
+    for (side = 0; side < 2; side++)
+    {
+        cd sw = cub->sW[side], u, W;
+        /* 2 atanh s = log((1 + s) / (1 - s)) */
+        u = cd_div(cd_make(1.0 + sw.re, sw.im), cd_make(1.0 - sw.re, -sw.im));
+        u = cd_make(log(cd_abs(u)), cd_arg(u));
+        W = cd_add(w0, u);
+        _sd_phi(&p1, &p2, &p3, P, pc->fr, W);
+        if (!(p1.re - hw0 <= logtol + 10.0))
+            return 0;
+    }
+    return 1;
+}
+
 /* The cubic series at the turning point w_0 = pi i k of the symmetric
    kernel (phi''(w_0) = 0) next to a pair of close saddles, in place of
    the series at the saddle w_s: with A = 0, the same nu and the linear
@@ -1100,42 +1132,33 @@ sds_prepare_turning(sdc_plan * cub, cd * w0r, const sd_problem * P, const sd_pie
         return 0;
     logtol += ph.re;
 
-    if (!_sd_cubic_plan(cub, cd_make(0.0, 0.0), P->nu, dl, e, e0, 0, logtol, Vmax, 8 * prec + 200))
-        return 0;
-    /* (the ends W = w_0 + 2 atanh(sW) of the segment, where the rest of
-       the contour begins, beyond the saddles, at 1.5 times their
-       distance in s, and the integrand there below the tolerance, in
-       double precision: the paths are those of the kernel, without the
-       factor e^(2 dl s / (1 - s^2)) of rho, which for large |dl| can
-       leave the integrand large on the rest of the contour, as where the
-       contour continues to the higher saddle) */
+    /* both kernels: c s^3 with the linear term in rho, and the Airy
+       kernel 2 dl s + c s^3, whose binary splitting costs about twice
+       as much per term (sd_cubic.c); the cheaper by K that passes the
+       checks below */
     {
-        int side;
-        cd hs = cd_scale(cd_sub(wsr, w0), 0.5);
-        double ds = cd_abs(hs) * (1.0 + cd_abs(hs) * cd_abs(hs));   /* |tanh| <= this */
+        sdc_plan pls[2];
+        int mode, ok[2] = { 0, 0 };
 
-        for (side = 0; side < 2; side++)
+        for (mode = 0; mode < 2; mode++)
         {
-            if (!(cd_abs(cub->sW[side]) >= 1.5 * ds))
-            {
-                _sd_cubic_clear(cub);
-                return 0;
-            }
+            memset(pls + mode, 0, sizeof(sdc_plan));
+            ok[mode] = _sd_cubic_plan(pls + mode, cd_make(0.0, 0.0), P->nu, dl, mode, e, e0, 0,
+                logtol, Vmax, 8 * prec + 200)
+                && sds_turning_check(pls + mode, P, pc, wsr, w0, hw0, logtol);
+            if (!ok[mode])
+                _sd_cubic_clear(pls + mode);
         }
-        for (side = 0; side < 2; side++)
+        if (ok[0] && ok[1])
         {
-            cd sw = cub->sW[side], u, W;
-            /* 2 atanh s = log((1 + s) / (1 - s)) */
-            u = cd_div(cd_make(1.0 + sw.re, sw.im), cd_make(1.0 - sw.re, -sw.im));
-            u = cd_make(log(cd_abs(u)), cd_arg(u));
-            W = cd_add(w0, u);
-            _sd_phi(&p1, &ph0, &p2, P, pc->fr, W);
-            if (!(p1.re - hw0 <= logtol + 10.0))
-            {
-                _sd_cubic_clear(cub);
-                return 0;
-            }
+            mode = (pls[0].K <= 2 * pls[1].K) ? 0 : 1;
+            _sd_cubic_clear(pls + 1 - mode);
         }
+        else if (ok[0] || ok[1])
+            mode = ok[1];
+        else
+            return 0;
+        *cub = pls[mode];
     }
 
     cub->turn = 1;
@@ -1385,7 +1408,7 @@ sds_prepare(sds_plan * pl, const sd_problem * P, const sd_piece * pc, double log
             if (SDC_COSTF * sds_cost0(FLINT_MIN((slong) (0.9 * pl->prec), _sd_cubic_K_est(P->anu, pl->prec)),
                     wp - (prec - pl->prec), 0) + 150.0 > maxcost
                 || _sd_cubic_cost_est(absA, P->anu, pl->prec) > 1.5 * maxcost
-                || !_sd_cubic_plan(pl->cub, d2, P->nu, cd_make(0.0, 0.0), e, e0, pair ? (pl->lower ? 2 : 1) : 0,
+                || !_sd_cubic_plan(pl->cub, d2, P->nu, cd_make(0.0, 0.0), 0, e, e0, pair ? (pl->lower ? 2 : 1) : 0,
                     pl->logtol, Vmax, 8 * pl->prec + 200))
             {
                 _sd_cubic_clear(pl->cub);
@@ -1406,7 +1429,7 @@ sds_prepare(sds_plan * pl, const sd_problem * P, const sd_piece * pc, double log
             pl->cub->loss = _sd_cubic_loss(pl->cub, Ad, nd);
             /* (at the turning point, where the result is smaller than
                the first term by e^(Re phi(w_s) - Re phi(w_0))) */
-            if (pl->cub->turn && pl->cub->turn_h < 0.0)
+            if (pl->cub->turn && !pl->cub->airy && pl->cub->turn_h < 0.0)
                 pl->cub->loss += (slong) (-pl->cub->turn_h / SD_LN2) + 1;
             acb_clear(Ad); acb_clear(nd);
         }

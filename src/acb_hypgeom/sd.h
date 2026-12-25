@@ -427,12 +427,14 @@ void _sd_series_majorant(double * lm, double aA, double anu, double adl, slong K
    integral of the piece is e^(phi(w_s)) 2 (S +- err) plus the rest of
    the contour from w_s + 2 atanh(sW[0]) and w_s + 2 atanh(sW[1])).
    With dl != 0 the expansion is at a point where phi' = dl (the factor
-   e^(2 dl s / (1 - s^2)) in rho): with A = 0 at the turning point
-   w_0 = pi i turn_k of the symmetric kernel when turn = 1, in place of
-   w_s. */
+   e^(2 dl s / (1 - s^2)) in rho, or with airy, e^(2 dl s) in the kernel):
+   with A = 0 at the turning point w_0 = pi i turn_k of the symmetric
+   kernel when turn = 1, in place of w_s. */
 typedef struct
 {
     cd A, nu, c, dl;
+    int airy;                /* the Airy kernel: 2 dl s in q, not in rho */
+    cd lin;                  /* the linear coefficient of q: 2 dl or 0 */
     int turn;
     slong turn_k;
     double turn_h;           /* Re phi(w_s) - Re phi(w_0) (the cancellation
@@ -463,7 +465,7 @@ int _sd_turning_ok(const sd_problem * P, slong prec);
 double _sd_cubic_cost_est(double absA, double anu, slong prec);
 slong _sd_cubic_K_est(double anu, slong prec);
 double _sd_series_cost_start(double absA, double as0, slong prec);
-int _sd_cubic_plan(sdc_plan * pl, cd A, cd nu, cd dl, cd e, cd e0, int pair, double logtol, double Vmax, slong Kmax);
+int _sd_cubic_plan(sdc_plan * pl, cd A, cd nu, cd dl, int airy, cd e, cd e0, int pair, double logtol, double Vmax, slong Kmax);
 int _sd_cubic_reaches(cd A, cd nu, cd e, cd e0);
 void _sd_cubic_clear(sdc_plan * pl);
 slong _sd_cubic_loss(const sdc_plan * pl, const acb_t A, const acb_t nu);

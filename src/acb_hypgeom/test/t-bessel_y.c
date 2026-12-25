@@ -163,7 +163,7 @@ TEST_FUNCTION_START(acb_hypgeom_bessel_y, state)
         acb_mul_2exp_si(nu, nu, e - 3);
         acb_set_d(t, 0.25);
         acb_add(nu, nu, t, ARF_PREC_EXACT);
-        d = 1 + n_randint(state, n_randint(state, 2) ? 16 : 400);
+        d = 1 + n_randint(state, n_randint(state, 2) ? 16 : 2000);
         if (n_randint(state, 2))
             d = -d;
         acb_set_si(t, d);
