@@ -62,6 +62,32 @@ _acb_hypgeom_cd_sqrt(m_cd x)
     return r;
 }
 
+/* The roots of A t^2 + B t + C = 0, the smaller one from the product
+   of the roots (the textbook formula loses it to cancellation when
+   |4 A C| is small compared with |B|^2). */
+static void
+m_quadratic_roots(m_cd * t, m_cd A, m_cd B, m_cd C)
+{
+    m_cd d, u, w;
+
+    d = _acb_hypgeom_cd_mul(B, B);
+    u = _acb_hypgeom_cd_mul(A, C);
+    d.re -= 4.0 * u.re; d.im -= 4.0 * u.im;
+    d = _acb_hypgeom_cd_sqrt(d);
+    if (B.re * d.re + B.im * d.im < 0.0)
+    {
+        d.re = -d.re;
+        d.im = -d.im;
+    }
+    w.re = -0.5 * (B.re + d.re);
+    w.im = -0.5 * (B.im + d.im);
+    t[0] = _acb_hypgeom_cd_div(w, A);
+    if (w.re == 0.0 && w.im == 0.0)
+        t[1] = t[0];
+    else
+        t[1] = _acb_hypgeom_cd_div(C, w);
+}
+
 m_cd
 _acb_hypgeom_cd_log(m_cd x)
 {
@@ -148,7 +174,7 @@ m_last_index(m_cd a)
 double
 _acb_hypgeom_est_1f1_peak(double * kpk, m_cd a, m_cd b, m_cd z)
 {
-    double lz, best = 0.0, kb = 0.0, k, kprev, lo, hi, v, kmax, klast;
+    double lz, best = 0.0, kb = 0.0, k, kprev, lo, hi, v, kmax, klast, step;
     int i;
 
     lz = log(hypot(z.re, z.im) + 1e-300);
@@ -191,7 +217,7 @@ _acb_hypgeom_est_1f1_peak(double * kpk, m_cd a, m_cd b, m_cd z)
     while (hi - lo > 2.0)
     {
         double m1 = floor(lo + (hi - lo) / 3.0), m2 = ceil(hi - (hi - lo) / 3.0);
-        if (m2 <= m1)
+        if (m2 <= m1 || (m1 <= lo && m2 >= hi))
             break;
         if (m_logterm(a, b, lz, m1) < m_logterm(a, b, lz, m2))
             lo = m1;
@@ -199,8 +225,11 @@ _acb_hypgeom_est_1f1_peak(double * kpk, m_cd a, m_cd b, m_cd z)
             hi = m2;
     }
 
-    for (k = lo; k <= hi; k += 1.0)
+    /* (at most 9 points: beyond 2^53, k + 1 = k in double arithmetic) */
+    step = FLINT_MIN(hi - lo, 8.0);
+    for (i = 0; i <= step; i++)
     {
+        k = (step > 0.0) ? floor(lo + i * ((hi - lo) / step)) : lo;
         v = m_logterm(a, b, lz, k);
         if (v > best)
         {
@@ -319,7 +348,7 @@ _acb_hypgeom_est_1f1_terms(m_cd a, m_cd b, m_cd z, double kpk, double target)
 void
 _acb_hypgeom_est_1f1_logabs(double * first, double * second, m_cd a, m_cd b, m_cd z, double cap)
 {
-    m_cd a1, c1, ba, p, q, disc, t, u, phi, d2, d3, one_t, z2;
+    m_cd a1, c1, ba, p, q, t, u, phi, d2, d3, one_t, roots[2];
     double C, h, vhi = M_NEGINF, vlo = 1e300, chosen = INFINITY;
     int i, real;
 
@@ -337,19 +366,13 @@ _acb_hypgeom_est_1f1_logabs(double * first, double * second, m_cd a, m_cd b, m_c
     C = _acb_hypgeom_est_lgamma_re(b) - _acb_hypgeom_est_lgamma_re(a) - _acb_hypgeom_est_lgamma_re(ba);
 
     /* z t^2 - (z - b + 2) t - (a - 1) = 0 */
-    p.re = z.re - b.re + 2.0; p.im = z.im - b.im;
-    q.re = 4.0 * a1.re; q.im = 4.0 * a1.im;
-    disc = _acb_hypgeom_cd_mul(p, p);
-    q = _acb_hypgeom_cd_mul(q, z);
-    disc.re += q.re; disc.im += q.im;
-    disc = _acb_hypgeom_cd_sqrt(disc);
-    z2.re = 2.0 * z.re; z2.im = 2.0 * z.im;
+    p.re = -(z.re - b.re + 2.0); p.im = -(z.im - b.im);
+    q.re = -a1.re; q.im = -a1.im;
+    m_quadratic_roots(roots, z, p, q);
 
     for (i = 0; i < 2; i++)
     {
-        u.re = p.re + (i ? -disc.re : disc.re);
-        u.im = p.im + (i ? -disc.im : disc.im);
-        t = _acb_hypgeom_cd_div(u, z2);
+        t = roots[i];
         one_t.re = 1.0 - t.re; one_t.im = -t.im;
 
         if (!(hypot(t.re, t.im) > 1e-12) || !(hypot(one_t.re, one_t.im) > 1e-12))
@@ -609,7 +632,7 @@ _acb_hypgeom_est_u_asymp(double * n, double * more, double * cancel,
 void
 _acb_hypgeom_est_u_logabs(double * first, double * second, m_cd a, m_cd b, m_cd z, double cap)
 {
-    m_cd a1, c1, p, q, disc, t, u, phi, d2, d3, one_t, z2, lz, lt;
+    m_cd a1, c1, p, q, t, u, phi, d2, d3, one_t, lz, lt, roots[2];
     double C, h, vhi = M_NEGINF, vlo = 1e300, chosen = INFINITY, shift = 0.0, argz;
     int i;
 
@@ -636,18 +659,12 @@ _acb_hypgeom_est_u_logabs(double * first, double * second, m_cd a, m_cd b, m_cd 
 
     /* z t^2 + (z - b + 2) t - (a - 1) = 0 */
     p.re = z.re - b.re + 2.0; p.im = z.im - b.im;
-    q.re = 4.0 * a1.re; q.im = 4.0 * a1.im;
-    disc = _acb_hypgeom_cd_mul(p, p);
-    q = _acb_hypgeom_cd_mul(q, z);
-    disc.re += q.re; disc.im += q.im;
-    disc = _acb_hypgeom_cd_sqrt(disc);
-    z2.re = 2.0 * z.re; z2.im = 2.0 * z.im;
+    q.re = -a1.re; q.im = -a1.im;
+    m_quadratic_roots(roots, z, p, q);
 
     for (i = 0; i < 2; i++)
     {
-        u.re = -p.re + (i ? -disc.re : disc.re);
-        u.im = -p.im + (i ? -disc.im : disc.im);
-        t = _acb_hypgeom_cd_div(u, z2);
+        t = roots[i];
         one_t.re = 1.0 + t.re; one_t.im = t.im;
 
         if (!(hypot(t.re, t.im) > 1e-12) || !(hypot(one_t.re, one_t.im) > 1e-12))
@@ -872,7 +889,7 @@ f_scan(double * kpk, double * terms, m_cd a, m_cd b, m_cd c, double lz, double t
 double
 _acb_hypgeom_est_2f1_peak(double * kpk, m_cd a, m_cd b, m_cd c, double lz)
 {
-    double best = 0.0, kb = 0.0, k, kprev, lo, hi, v, kmax, klast;
+    double best = 0.0, kb = 0.0, k, kprev, lo, hi, v, kmax, klast, step;
     int i;
 
     v = f_scan(kpk, NULL, a, b, c, lz, 0.0, 1e300);
@@ -919,7 +936,7 @@ _acb_hypgeom_est_2f1_peak(double * kpk, m_cd a, m_cd b, m_cd c, double lz)
     while (hi - lo > 2.0)
     {
         double m1 = floor(lo + (hi - lo) / 3.0), m2 = ceil(hi - (hi - lo) / 3.0);
-        if (m2 <= m1)
+        if (m2 <= m1 || (m1 <= lo && m2 >= hi))
             break;
         if (f_logterm(a, b, c, lz, m1) < f_logterm(a, b, c, lz, m2))
             lo = m1;
@@ -927,8 +944,11 @@ _acb_hypgeom_est_2f1_peak(double * kpk, m_cd a, m_cd b, m_cd c, double lz)
             hi = m2;
     }
 
-    for (k = lo; k <= hi; k += 1.0)
+    /* (at most 9 points: beyond 2^53, k + 1 = k in double arithmetic) */
+    step = FLINT_MIN(hi - lo, 8.0);
+    for (i = 0; i <= step; i++)
     {
+        k = (step > 0.0) ? floor(lo + i * ((hi - lo) / step)) : lo;
         v = f_logterm(a, b, c, lz, k);
         if (v > best)
         {
