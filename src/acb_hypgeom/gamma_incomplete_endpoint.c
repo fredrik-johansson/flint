@@ -73,6 +73,20 @@ _abs_exp(const acb_t x)
     return e;
 }
 
+/* for N terms: t, log M, log E1 (relative to the leading term) and
+   X = kappa rho, with kappa ~ |mu| (in doubles) */
+static int
+endpoint_terms_eval(double * t, double * logM, double * logE1, double * X,
+    slong N, double S, double lam)
+{
+    *t = (S > 0.0) ? sqrt((double) N / S) : 0.5;
+    *t = fmin(*t, 0.5);
+    *logM = S * (*t) * (*t) / (2.0 * (1.0 - *t));
+    *logE1 = 0.6931471805599453 + *logM + lgamma(N + 1.0) - N * log((*t) * lam);
+    *X = 0.5 * (*t) * lam;
+    return isfinite(*logE1);
+}
+
 /* The number of terms N and the radius factor t for the given data (in
    doubles), or 0 if the expansion does not apply */
 slong
@@ -92,25 +106,47 @@ _acb_hypgeom_gamma_endpoint_terms(double * tt, double sr, double si,
         return 0;
 
     target = (prec + 12) * 0.6931471805599453;
-    Nmax = FLINT_MIN(4 * prec + 100, 100000);
+    Nmax = 4 * prec + 100;
 
-    for (N = 1; N <= Nmax; N++)
+    /* the least N with E1 small enough, by doubling and bisection (log E1
+       decreases in N up to N ~ lam^2 / (e S)); then the conditions on
+       the moments beyond rho */
     {
-        t = (S > 0.0) ? sqrt((double) N / S) : 0.5;
-        t = fmin(t, 0.5);
-        logM = S * t * t / (2.0 * (1.0 - t));
-        logE1 = 0.6931471805599453 + logM + lgamma(N + 1.0) - N * log(t * lam);
-        X = 0.5 * t * lam;   /* kappa rho, with kappa ~ |mu| */
+        slong lo = 0, hi = 1, mid;
+        double prev = INFINITY;
 
-        if (logE1 <= -target && X > 2.0 * N + 2.0 && X - logM - 1.4 >= target)
+        while (1)
         {
-            *tt = t;
-            return N;
+            if (hi > Nmax || !endpoint_terms_eval(&t, &logM, &logE1, &X, hi, S, lam))
+                return 0;
+            if (logE1 <= -target)
+                break;
+            if (logE1 >= prev && hi > 8)
+                return 0;
+            prev = logE1;
+            lo = hi;
+            hi = 2 * hi;
         }
-
-        /* (beyond the best t = 1/2, the error does not decrease) */
-        if (t >= 0.5 && logE1 > -target && N > 8 && lgamma(N + 2.0) - lgamma(N + 1.0) > log(0.5 * lam))
-            return 0;
+        while (hi - lo > 1)
+        {
+            mid = lo + (hi - lo) / 2;
+            endpoint_terms_eval(&t, &logM, &logE1, &X, mid, S, lam);
+            if (logE1 <= -target)
+                hi = mid;
+            else
+                lo = mid;
+        }
+        /* (a few more terms if needed for the moments beyond rho: X
+           grows like N^(1/2) and log M like N / 2) */
+        for (N = hi; N <= FLINT_MIN(Nmax, 4 * hi + 16); N += FLINT_MAX(1, N / 16))
+        {
+            endpoint_terms_eval(&t, &logM, &logE1, &X, N, S, lam);
+            if (logE1 <= -target && X > 2.0 * N + 2.0 && X - logM - 1.4 >= target)
+            {
+                *tt = t;
+                return N;
+            }
+        }
     }
 
     return 0;
