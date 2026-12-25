@@ -3578,6 +3578,8 @@ loop_split_inf(acb_t res, const acb_t a1, const acb_t m1, const acb_t mu2,
 
 static int loop_2f1_L(acb_t L, const acb_t a1, const acb_t m1, const acb_t mu2,
     const acb_t z, slong prec, slong wp, slong sp, int depth);
+static void conn_comp(acb_t res, const acb_t a, const acb_t b, const acb_t c, const acb_t x,
+    int regularized, slong prec, int ints, int depth);
 
 /* The loop integral of 2F1 (below), for Re(z) > 1, split at the zero
    p = 1 / z of (1 - z t)^nu, nu = -a, Re(nu) >= 0, which lies between 0
@@ -3644,11 +3646,67 @@ loop_2f1_split_right(acb_t res, const acb_t a1, const acb_t m1, const acb_t nega
     acb_set(mu + 2, m1); acb_one(al + 2); acb_neg(be + 2, p);
     ok = _acb_hypgeom_integrate_exp_log(J, one, zero, mu, al, be, 3, 0, 1, 0, -INFINITY, prec);
 
+    /* (or as the Euler integral J = B(a1 + 1, nu + 1)
+       F(-m1, a1 + 1; a1 + nu + 2; p), by the series) */
+    if (!ok || acb_rel_accuracy_bits(J) < prec - 16)
+    {
+        acb_t A, B, C;
+        acb_init(A); acb_init(B); acb_init(C);
+        acb_neg(A, m1);
+        acb_add_ui(B, a1, 1, wp);
+        acb_add(C, B, nega, wp);
+        acb_add_ui(C, C, 1, wp);
+        conn_comp(t, A, B, C, p, ACB_HYPGEOM_2F1_REGULARIZED, prec + 10, 0, 1);
+        /* Gamma(a1 + 1) Gamma(nu + 1) F / Gamma(a1 + nu + 2), regularized F */
+        acb_gamma(u, B, wp);
+        acb_mul(t, t, u, wp);
+        acb_add_ui(u, nega, 1, wp);
+        acb_gamma(u, u, wp);
+        acb_mul(t, t, u, wp);
+        if (acb_is_finite(t) && (!ok || acb_rel_accuracy_bits(t) > acb_rel_accuracy_bits(J)))
+        {
+            acb_swap(J, t);
+            ok = 1;
+        }
+        acb_clear(A); acb_clear(B); acb_clear(C);
+    }
+
     if (ok)
     {
+        int ok2;
+
         acb_sub_ui(w, z, 1, wp);
         acb_neg(w, w);           /* 1 - z */
-        ok = loop_2f1_L(Lp, nega, m1, a1, w, prec, wp, sp, 1);
+        ok2 = loop_2f1_L(Lp, nega, m1, a1, w, prec, wp, sp, 1);
+
+        /* (or L' = 2 pi i Gamma(nu + 1) / Gamma(-m1) F(-a1, nu + 1; m1 + nu + 2; 1 - z),
+           regularized F, by the series) */
+        if (!ok2 || acb_rel_accuracy_bits(Lp) < prec - 16)
+        {
+            acb_t A, B, C;
+            acb_init(A); acb_init(B); acb_init(C);
+            acb_neg(A, a1);
+            acb_add_ui(B, nega, 1, wp);
+            acb_add(C, B, m1, wp);
+            acb_add_ui(C, C, 1, wp);
+            conn_comp(t, A, B, C, w, ACB_HYPGEOM_2F1_REGULARIZED, prec + 10, 0, 1);
+            acb_gamma(u, B, wp);
+            acb_mul(t, t, u, wp);
+            acb_neg(u, m1);
+            acb_rgamma(u, u, wp);
+            acb_mul(t, t, u, wp);
+            acb_const_pi(u, wp);
+            acb_mul_onei(u, u);
+            acb_mul_2exp_si(u, u, 1);
+            acb_mul(t, t, u, wp);
+            if (acb_is_finite(t) && (!ok2 || acb_rel_accuracy_bits(t) > acb_rel_accuracy_bits(Lp)))
+            {
+                acb_swap(Lp, t);
+                ok2 = 1;
+            }
+            acb_clear(A); acb_clear(B); acb_clear(C);
+        }
+        ok = ok2;
     }
 
     if (ok)
@@ -4055,7 +4113,7 @@ static void euler_2f1_paths(acb_t res, const acb_t a, const acb_t b, const acb_t
    nmax terms: the terms (in double arithmetic, roughly) decrease by
    prec + 10 bits from the largest, at a ratio below 1. */
 static int
-conn_series_terms_ok(const acb_t a, const acb_t b, const acb_t c, const acb_t x,
+conn_series_terms_ok(double * maxterm, const acb_t a, const acb_t b, const acb_t c, const acb_t x,
     slong prec, slong nmax)
 {
     double ar, ai, br, bi, cr, ci, lx, L = 0.0, M = 0.0, num, den, r;
@@ -4074,6 +4132,7 @@ conn_series_terms_ok(const acb_t a, const acb_t b, const acb_t c, const acb_t x,
     if (!(lx < 0.9375) || !(fabs(ar) + fabs(ai) + fabs(br) + fabs(bi)
             + fabs(cr) + fabs(ci) < 1e300))
         return 0;
+    *maxterm = 0.0;
     if (lx == 0.0)
         return 1;
 
@@ -4092,10 +4151,11 @@ conn_series_terms_ok(const acb_t a, const acb_t b, const acb_t c, const acb_t x,
         den = ((cr + k) * (cr + k) + ci * ci) * (k + 1.0) * (k + 1.0);
         r = lx + 0.5 * log2(fmax(num, 1e-300) / fmax(den, 1e-300));
 
-        if (L < M - prec - 10.0 && r < -0.1)
+        if ((L < M - prec - 10.0 && r < -0.1) || num == 0.0)
+        {
+            *maxterm = M;
             return 1;
-        if (num == 0.0)
-            return 1;
+        }
 
         L += r;
         M = fmax(M, L);
@@ -4118,6 +4178,7 @@ conn_comp(acb_t res, const acb_t a, const acb_t b, const acb_t c, const acb_t x,
 {
     acb_t t, u, v, y, ca, cb;
     slong acc, bestacc = -WORD_MAX, wp = prec + 10, nmax = 10 * prec + 1000;
+    double lF = 1e300, lx1, ax1, lpre[4];
     int form, have = 0;
 
     acb_init(t); acb_init(u); acb_init(v); acb_init(y); acb_init(ca); acb_init(cb);
@@ -4127,32 +4188,94 @@ conn_comp(acb_t res, const acb_t a, const acb_t b, const acb_t c, const acb_t x,
     acb_sub_ui(y, x, 1, wp);
     acb_div(y, x, y, wp);          /* x / (x - 1) */
 
+    /* (the size of the function, for the guard bits against the
+       cancellation in the series: an estimate in natural logarithms) */
+    {
+        _acb_hypgeom_cd A, B, Cc, X;
+        double l2;
+        A.re = arf_get_d(arb_midref(acb_realref(a)), ARF_RND_NEAR);
+        A.im = arf_get_d(arb_midref(acb_imagref(a)), ARF_RND_NEAR);
+        B.re = arf_get_d(arb_midref(acb_realref(b)), ARF_RND_NEAR);
+        B.im = arf_get_d(arb_midref(acb_imagref(b)), ARF_RND_NEAR);
+        Cc.re = arf_get_d(arb_midref(acb_realref(c)), ARF_RND_NEAR);
+        Cc.im = arf_get_d(arb_midref(acb_imagref(c)), ARF_RND_NEAR);
+        X.re = arf_get_d(arb_midref(acb_realref(x)), ARF_RND_NEAR);
+        X.im = arf_get_d(arb_midref(acb_imagref(x)), ARF_RND_NEAR);
+        if (fabs(A.re) + fabs(A.im) + fabs(B.re) + fabs(B.im) + fabs(Cc.re) + fabs(Cc.im)
+                + fabs(X.re) + fabs(X.im) < 1e100)
+            _acb_hypgeom_est_2f1_logabs(&lF, &l2, A, B, Cc, X, 1e300);
+        lF *= 1.4426950408889634;      /* (log2) */
+        lx1 = 0.5 * log2((1.0 - X.re) * (1.0 - X.re) + X.im * X.im);
+        ax1 = atan2(-X.im, 1.0 - X.re);
+        for (form = 0; form < 4; form++)
+        {
+            /* log2 |prefactor| of the form: (1 - x)^p, p = c - a - b, -a, -b */
+            double pr, pi;
+            if (form == 0)
+                pr = pi = 0.0;
+            else if (form == 1)
+            {
+                pr = Cc.re - A.re - B.re; pi = Cc.im - A.im - B.im;
+            }
+            else if (form == 2)
+            {
+                pr = -A.re; pi = -A.im;
+            }
+            else
+            {
+                pr = -B.re; pi = -B.im;
+            }
+            lpre[form] = (form == 0) ? 0.0 : pr * lx1 - pi * ax1 * 1.4426950408889634;
+        }
+    }
+
     for (form = 0; form < 4; form++)
     {
-        if (form == 0 && conn_series_terms_ok(a, b, c, x, prec, nmax))
-            acb_hypgeom_2f1_direct(t, a, b, c, x, regularized, wp);
-        else if (form == 1 && conn_series_terms_ok(ca, cb, c, x, prec, nmax))
-        {
-            acb_hypgeom_2f1_direct(t, ca, cb, c, x, regularized, wp);
-            acb_sub(u, ca, b, wp);
-            acb_sub_ui(v, x, 1, wp);
-            acb_neg(v, v);
-            acb_pow(v, v, u, wp);
-            acb_mul(t, t, v, wp);
-        }
-        else if (form >= 2 && conn_series_terms_ok((form == 2) ? a : ca,
+        double M = 0.0;
+        slong wf;
+
+        if (form == 0 && conn_series_terms_ok(&M, a, b, c, x, prec, nmax))
+            ;
+        else if (form == 1 && conn_series_terms_ok(&M, ca, cb, c, x, prec, nmax))
+            ;
+        else if (form >= 2 && conn_series_terms_ok(&M, (form == 2) ? a : ca,
                 (form == 2) ? cb : b, c, y, prec, nmax))
-        {
-            acb_hypgeom_2f1_direct(t, (form == 2) ? a : ca, (form == 2) ? cb : b,
-                c, y, regularized, wp);
-            acb_sub_ui(v, x, 1, wp);
-            acb_neg(v, v);
-            acb_neg(u, (form == 2) ? a : b);
-            acb_pow(v, v, u, wp);
-            acb_mul(t, t, v, wp);
-        }
+            ;
         else
             continue;
+
+        /* the guard bits: the largest term over the estimated sum
+           (planned; at most 4 prec + 2000) */
+        wf = wp;
+        if (lF > -1e300 && lF < 1e300)
+        {
+            double cancel = M - (lF - lpre[form]);
+            if (cancel > 0.0)
+                wf += (slong) FLINT_MIN(cancel, 2.0 * prec + 100.0);
+        }
+
+        if (form == 0)
+            acb_hypgeom_2f1_direct(t, a, b, c, x, regularized, wf);
+        else if (form == 1)
+        {
+            acb_hypgeom_2f1_direct(t, ca, cb, c, x, regularized, wf);
+            acb_sub(u, ca, b, wf);
+            acb_sub_ui(v, x, 1, wf);
+            acb_neg(v, v);
+            acb_pow(v, v, u, wf);
+            acb_mul(t, t, v, wf);
+        }
+        else
+        {
+            acb_hypgeom_2f1_direct(t, (form == 2) ? a : ca, (form == 2) ? cb : b,
+                c, y, regularized, wf);
+            acb_sub_ui(v, x, 1, wf);
+            acb_neg(v, v);
+            acb_neg(u, (form == 2) ? a : b);
+            acb_pow(v, v, u, wf);
+            acb_mul(t, t, v, wf);
+        }
+        acb_set_round(t, t, wp);
 
         acc = acb_rel_accuracy_bits(t);
         if (!have || acc > bestacc)
