@@ -885,7 +885,8 @@ m_integrate(acb_t best, slong * bestacc, const acb_t a, const acb_t b, const acb
 }
 
 /* Outside of the domains of the integrals of 1F1 (Re(a) < 1 and
-   Re(b - a) < 1): the connection formula [DLMF 13.2.41]
+   Re(b - a) < 1), or where they fall short: the connection formula
+   [DLMF 13.2.41]
 
        M(a, b, z) / Gamma(b) = e^(-s pi i a) U(a, b, z) / Gamma(b - a)
                       + e^(s pi i (b - a)) e^z U(b - a, b, z e^(s pi i)) / Gamma(a)
@@ -1653,8 +1654,10 @@ methods:
         goto inexact_input;
     }
 
-    /* outside of the domains of the integrals: by two functions U */
-    if (bestacc < accept && int_ok == 0 && have_model && exact
+    /* outside of the domains of the integrals, or where they fall
+       short (as where M is recessive with respect to the saddle points
+       of its integrals): by two functions U */
+    if (bestacc < accept && have_model && exact
         && !(m_is_nonpositive_int(b) && !regularized)
         && m_connection_u(t, a, b, z, regularized, lm, FLINT_MIN(prec, goal + 20)))
     {
