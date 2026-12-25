@@ -1016,9 +1016,30 @@ _sd_turning_ok(const sd_problem * P, slong prec)
     return ok;
 }
 
+/* The cost (microseconds, measured at 33220 and 10^5 bits) of the series
+   at the turning point by binary splitting: per term and bit of the
+   data, 0.55 with the linear term in rho and 1.3 with the Airy kernel,
+   plus for the latter Ai and Ai' by 0F1 at the precision raised by
+   their cancellation (sd_cubic.c) */
+static double
+sds_turning_cost(const sdc_plan * cub, const sd_problem * P, slong prec)
+{
+    double lb = (double) arf_bits(arb_midref(acb_realref(P->xnu))) + 3.0;
+
+    if (!cub->airy)
+        return 0.55 * cub->K * lb + 1000.0;
+    else
+    {
+        double X = 2.0 * cd_abs(cub->dl) / cbrt(4.0 * cd_abs(cub->nu));
+        double wa = prec + fmin((4.0 / 3.0) * pow(X, 1.5) / SD_LN2, 4.0 * prec);
+        return 1.3 * cub->K * lb + 0.0135 * pow(wa, 1.5) + 1000.0;
+    }
+}
+
 /* (the ends W = w_0 + 2 atanh(sW) of the segment, where the rest of
    the contour begins, beyond the saddles, at 1.5 times their distance
-   in s, and the integrand there below the tolerance, in double
+   in s (once with the Airy kernel, or beyond the saddle of the kernel
+   on its path), and the integrand there below the tolerance, in double
    precision: with the linear term in rho, the paths are those of c s^3,
    which for large |dl| can leave the integrand large on the rest of the
    contour, as where the contour continues to the higher saddle) */
@@ -1030,8 +1051,12 @@ sds_turning_check(const sdc_plan * cub, const sd_problem * P, const sd_piece * p
     cd hs = cd_scale(cd_sub(wsr, w0), 0.5), p1, p2, p3;
     double ds = cd_abs(hs) * (1.0 + cd_abs(hs) * cd_abs(hs));   /* |tanh| <= this */
 
+    /* (with the Airy kernel, a path through a saddle of the kernel has
+       its end beyond that saddle, imin; a ray, beyond the distance of the
+       saddles) */
     for (side = 0; side < 2; side++)
-        if (!(cd_abs(cub->sW[side]) >= 1.5 * ds))
+        if (!(cub->airy && cub->imin[side] > 1)
+            && !(cd_abs(cub->sW[side]) >= (cub->airy ? 1.0 : 1.5) * ds))
             return 0;
     for (side = 0; side < 2; side++)
     {
@@ -1134,8 +1159,8 @@ sds_prepare_turning(sdc_plan * cub, cd * w0r, const sd_problem * P, const sd_pie
 
     /* both kernels: c s^3 with the linear term in rho, and the Airy
        kernel 2 dl s + c s^3, whose binary splitting costs about twice
-       as much per term (sd_cubic.c); the cheaper by K that passes the
-       checks below */
+       as much per term (sd_cubic.c); the cheaper that passes the checks
+       (sds_turning_check, sds_turning_cost) */
     {
         sdc_plan pls[2];
         int mode, ok[2] = { 0, 0 };
@@ -1143,7 +1168,7 @@ sds_prepare_turning(sdc_plan * cub, cd * w0r, const sd_problem * P, const sd_pie
         for (mode = 0; mode < 2; mode++)
         {
             memset(pls + mode, 0, sizeof(sdc_plan));
-            ok[mode] = _sd_cubic_plan(pls + mode, cd_make(0.0, 0.0), P->nu, dl, mode, e, e0, 0,
+            ok[mode] = _sd_cubic_plan(pls + mode, cd_make(0.0, 0.0), P->nu, dl, mode, cd_sub(wsr, w0), e, e0, 0,
                 logtol, Vmax, 8 * prec + 200)
                 && sds_turning_check(pls + mode, P, pc, wsr, w0, hw0, logtol);
             if (!ok[mode])
@@ -1151,7 +1176,7 @@ sds_prepare_turning(sdc_plan * cub, cd * w0r, const sd_problem * P, const sd_pie
         }
         if (ok[0] && ok[1])
         {
-            mode = (pls[0].K <= 2 * pls[1].K) ? 0 : 1;
+            mode = (sds_turning_cost(pls + 0, P, prec) <= sds_turning_cost(pls + 1, P, prec)) ? 0 : 1;
             _sd_cubic_clear(pls + 1 - mode);
         }
         else if (ok[0] || ok[1])
@@ -1174,7 +1199,7 @@ sds_prepare(sds_plan * pl, const sd_problem * P, const sd_piece * pc, double log
 {
     cd phi, d1, d2, e, e0, dir, ws, wsr, w0t;
     double absA, tol, lead, top = pc->top, ctop = pc->c.re, g[2], lE, Vmax;
-    int side, iter, mid = sds_mid(P, pc), npts = pc->npts, real, degenerate, pair;
+    int side, iter, mid = sds_mid(P, pc), npts = pc->npts, real, degenerate, pair, turn;
 
     pl->rat = 0;
     pl->quad = 0;
@@ -1371,24 +1396,78 @@ sds_prepare(sds_plan * pl, const sd_problem * P, const sd_piece * pc, double log
             + 0.95 * fmin(cd_abs(P->nu) / absA, 1.0) * fmin(cd_abs(P->nu) / absA, 1.0)) * (prec + 12.0)))
         pl->K = sds_choose(&pl->r, &pl->V, d2, P->nu, pl->rat ? SDS_RAT_DELTA : 0.0, e, pl->logtol, 8 * pl->prec + 200, Vmax);
 
+    turn = 0;
     if (pl->K != 0)
     {
         pl->cost = sds_cost(pl->K, wp - (prec - pl->prec), real);
-        if (pl->cost > maxcost)
+
+        /* (at high precision, for exact rational data near a turning
+           point: the series at the turning point if it is expected to
+           cost less; the Gaussian series at a rational point step by
+           step costs about 4e-4 us per term and bit, which sds_cost,
+           fitted below 4000 bits, overestimates) */
+        if (pl->rat != 2 && P->sym && exact && P->anu != 0.0 && pl->prec >= SD_TURN_PREC)
+        {
+            double cg = (pl->rat == 1) ? 4e-4 * pl->K * (double) (wp - (prec - pl->prec)) : pl->cost;
+            sdc_plan * cub = flint_calloc(1, sizeof(sdc_plan));
+
+            if (sds_prepare_turning(cub, &w0t, P, pc, wsr, pl->logtol, pl->prec)
+                && sds_turning_cost(cub, P, pl->prec) < cg)
+            {
+                pl->cub = cub;
+                turn = 1;
+            }
+            else
+            {
+                _sd_cubic_clear(cub);
+                flint_free(cub);
+            }
+        }
+
+        if (!turn && pl->cost > maxcost)
             return 0;
     }
-    else
+
+    if (pl->K == 0 || turn)
     {
         /* close to a turning point: the cubic kernel (exact parameters
            of moderate size); its target is for 2 (E1 + E3), relative to
            e^c, as above with the factor 8 of the Gaussian series */
         if (!P->sym || !exact || P->anu == 0.0)
             return 0;
-        pl->cub = flint_calloc(1, sizeof(sdc_plan));
+        if (!turn)
+            pl->cub = flint_calloc(1, sizeof(sdc_plan));
         /* (at high precision, for exact rational data: at the turning
            point next to the saddle, by binary splitting) */
-        if (sds_prepare_turning(pl->cub, &w0t, P, pc, wsr, pl->logtol, pl->prec))
+        if (turn || sds_prepare_turning(pl->cub, &w0t, P, pc, wsr, pl->logtol, pl->prec))
         {
+            /* (a merged piece, see sds_merge_turning: not where the
+               Gaussian series at the higher saddle, as the pieces would
+               have it, is expected to cost less, by a margin for the
+               accuracy of the estimates: saddles well apart; pair = 3
+               when the pieces have failed) */
+            if (pc->pair == 2)
+            {
+                double th = 0.5 * (SD_PI - cd_arg(d2)), rg, Vg, cg;
+                cd eg = cd_expi(th);
+                slong Kg;
+
+                dir = cd_sub(pc->pts[mid + 1], pc->pts[mid]);
+                if (eg.re * dir.re + eg.im * dir.im < 0.0)
+                    eg = cd_neg(eg);
+                Kg = (4.0 * absA > 0.3 * prec) ? sds_choose(&rg, &Vg, d2, P->nu, (rat & 3) ? SDS_RAT_DELTA : 0.0,
+                    eg, pl->logtol, 8 * pl->prec + 200, Vmax) : 0;
+                cg = (Kg == 0) ? HUGE_VAL : ((rat & 3) == 2) ? 0.0
+                    : ((rat & 3) == 1) ? 4e-4 * Kg * (double) (wp - (prec - pl->prec))
+                    : sds_cost(Kg, wp - (prec - pl->prec), real);
+                if (1.5 * cg < sds_turning_cost(pl->cub, P, pl->prec))
+                {
+                    _sd_cubic_clear(pl->cub);
+                    flint_free(pl->cub);
+                    pl->cub = NULL;
+                    return 0;
+                }
+            }
             d2 = cd_make(0.0, 0.0);
             wsr = w0t;
         }
@@ -1396,7 +1475,7 @@ sds_prepare(sds_plan * pl, const sd_problem * P, const sd_piece * pc, double log
         {
             _sd_cubic_clear(pl->cub);
             /* (a merged piece only for that, see sds_merge_turning) */
-            if (pc->pair == 2)
+            if (pc->pair == 2 || pc->pair == 3)
             {
                 flint_free(pl->cub);
                 pl->cub = NULL;
@@ -1408,7 +1487,7 @@ sds_prepare(sds_plan * pl, const sd_problem * P, const sd_piece * pc, double log
             if (SDC_COSTF * sds_cost0(FLINT_MIN((slong) (0.9 * pl->prec), _sd_cubic_K_est(P->anu, pl->prec)),
                     wp - (prec - pl->prec), 0) + 150.0 > maxcost
                 || _sd_cubic_cost_est(absA, P->anu, pl->prec) > 1.5 * maxcost
-                || !_sd_cubic_plan(pl->cub, d2, P->nu, cd_make(0.0, 0.0), 0, e, e0, pair ? (pl->lower ? 2 : 1) : 0,
+                || !_sd_cubic_plan(pl->cub, d2, P->nu, cd_make(0.0, 0.0), 0, cd_make(0.0, 0.0), e, e0, pair ? (pl->lower ? 2 : 1) : 0,
                     pl->logtol, Vmax, 8 * pl->prec + 200))
             {
                 _sd_cubic_clear(pl->cub);
@@ -1435,7 +1514,11 @@ sds_prepare(sds_plan * pl, const sd_problem * P, const sd_piece * pc, double log
         }
         /* (two recurrences and the sum of K complex terms at the
            working precision plus the loss, the Airy functions, and the
-           tracing and bounds; see SDC_COSTF) */
+           tracing and bounds; see SDC_COSTF; at the turning point by
+           binary splitting, sds_turning_cost) */
+        if (pl->cub->turn)
+            pl->cost = sds_turning_cost(pl->cub, P, pl->prec);
+        else
         {
             double w0 = wp - (prec - pl->prec), w1 = w0 + pl->cub->loss;
             pl->cost = SDC_COSTF * sds_cost0(pl->K, w0, 0) * (w1 / w0) * (w1 / w0) + 150.0;
@@ -1452,6 +1535,7 @@ sds_prepare(sds_plan * pl, const sd_problem * P, const sd_piece * pc, double log
     {
         int jj, step = side ? 1 : -1;
         double dW = 2.0 * atanh(pl->V);
+        cd uW = cd_make(0.0, 0.0), ctr = wsr;
 
         /* (the cubic kernel: |W - w_s| = |2 atanh(sW)|) */
         if (pl->cub != NULL)
@@ -1470,19 +1554,29 @@ sds_prepare(sds_plan * pl, const sd_problem * P, const sd_piece * pc, double log
                     p = cd_mul(p, s2);
                     a = cd_add(a, cd_scale(p, 1.0 / (2 * k + 1)));
                 }
-                dW = 2.0 * cd_abs(a);
+                uW = cd_scale(a, 2.0);
             }
             else
             {
                 cd q = cd_mul(cd_make(1.0 + sw.re, sw.im), cd_make(1.0 - sw.re, sw.im));
                 double d2q = (1.0 - sw.re) * (1.0 - sw.re) + sw.im * sw.im;
                 /* (1 + s) / (1 - s) = (1 + s) conj(1 - s) / |1 - s|^2 */
-                dW = hypot(log(cd_abs(q) / d2q), cd_arg(q));
+                uW = cd_make(log(cd_abs(q) / d2q), cd_arg(q));
+            }
+            dW = cd_abs(uW);
+
+            /* (at the turning point, the distances from the saddle vertex
+               of the piece, from which the polygon goes out: the end W
+               lies beyond the saddle, away from w_0) */
+            if (pl->cub->turn)
+            {
+                ctr = pc->pts[mid];
+                dW = cd_abs(cd_sub(cd_add(wsr, uW), ctr));
             }
         }
 
         for (jj = mid + step; jj >= 0 && jj < npts; jj += step)
-            if (cd_abs(cd_sub(pc->pts[jj], wsr)) >= dW)
+            if (cd_abs(cd_sub(pc->pts[jj], ctr)) >= dW)
                 break;
         if (jj < 0 || jj >= npts)
             jj -= step;
@@ -3245,7 +3339,10 @@ sds_piece(acb_t res, const sds_plan * pl, const sd_problem * P, const sd_piece *
             acb_atanh(t, t, bp);
             acb_mul_2exp_si(t, t, 1);
             acb_add(W, w, t, bp);
-            if (!sds_bound_rest(e1, P, pc, alpha, nu, W, c, pl->j[side], side, pl->logtol))
+            /* (the tolerance relative to e^c: at the turning point, moved
+               to e^(phi(w_0)) as in the plan) */
+            if (!sds_bound_rest(e1, P, pc, alpha, nu, W, c, pl->j[side], side,
+                    pl->cub->turn ? pl->cub->logtol : pl->logtol))
                 goto cleanup;
             mag_add(err, err, e1);
         }
@@ -5192,7 +5289,7 @@ sd_series_impl(acb_t res, const sd_contour * C, const sd_problem * P,
    two consecutive pieces joined at a saddle, from a valley through the
    higher saddle to the lower one and from there to another valley, as
    for Y of real order nu > z, are merged into one piece standing for the
-   pair (pair = 2: only for that), for the series at the turning point
+   pair (pair = 2 or 3: only for that), for the series at the turning point
    between the saddles, see sds_prepare_turning; C2 is a shallow copy of
    C with that piece, whose vertices are in *buf; returns the index of
    that piece, or -1) */
@@ -5306,7 +5403,7 @@ _sd_series(acb_t res, const sd_contour * C, const sd_problem * P,
 {
     sd_contour C2;
     cd * buf = NULL;
-    int ok, mi = -1;
+    int ok, mi = -1, pass;
 
     /* (two pieces joined at a saddle near a turning point: first merged,
        by the series at the turning point only; then as they are; then
@@ -5341,11 +5438,13 @@ _sd_series(acb_t res, const sd_contour * C, const sd_problem * P,
         acb_clear(t);
     }
 
-    if (mi >= 0 && (!ok || acb_rel_accuracy_bits(res) < prec - 30))
+    /* (then merged again: at the turning point without comparing with
+       the Gaussian series, then with the cubic kernel at the saddle) */
+    for (pass = 3; pass >= 1 && mi >= 0 && (!ok || acb_rel_accuracy_bits(res) < prec - 30); pass -= 2)
     {
         acb_t t;
         acb_init(t);
-        C2.piece[mi].pair = 1;
+        C2.piece[mi].pair = pass;
         if (sd_series_impl(t, &C2, P, alpha, sym, nu, prec, maxratio, 1)
             && (!ok || acb_rel_accuracy_bits(t) > acb_rel_accuracy_bits(res)))
         {

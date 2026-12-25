@@ -339,14 +339,18 @@ sdc_trace(sdc_plan * pl, int side, cd dir, double depth, double Kest, const cd *
    s_k = +-sqrt(-lin / (3c)) of q followed by a steepest descent path
    from s_k, by the largest Re q on the path (the ray rises to
    e^(Re(lin e) t) before the cubic term takes over, which the bounds
-   pay for; through a saddle on the side of the contour, they do not).
+   pay for; through a saddle on the side of the contour, they do not),
+   preferring the saddle at about the same height.  Through a saddle,
+   the end W of Gamma_V lies beyond it (imin), where the descent path of
+   q stays close to the contour planned through the saddle of phi.
    Steps as in sdc_descend. */
 static int
 sdc_trace_airy(sdc_plan * pl, int side, cd e, double depth, double Kest)
 {
     cd lin = pl->lin, A = pl->A, c = pl->c, d, sk[2], * bp, * tp;
     double ac = cd_abs(c), al = cd_abs(lin), L, beta, argcr, best = HUGE_VAL, * br, * tr;
-    int mt = sdc_valley_index(c, e), n, nb = 0, k, j, i;
+    int mt = sdc_valley_index(c, e), n, nb = 0, k, j, i, ib = 1;
+    double dbest = -2.0;
 
     if (mt < 0 || !(ac > 0.0))
         return 0;
@@ -430,11 +434,30 @@ sdc_trace_airy(sdc_plan * pl, int side, cd e, double depth, double Kest)
                     continue;
                 for (i = n; i < n2; i++)
                     mx = fmax(mx, tr[i]);
-                /* (by more than a little: the ray is simpler) */
-                if (mx < best - 1.0)
+                /* (against the ray also at about the same height: the
+                   descent path of the saddle stays close to the contour
+                   planned through the saddle of phi, so that the rest of
+                   the contour, from the end of the segment to that
+                   contour, stays low; against another saddle if lower,
+                   or at about the same height if it lies closer to the
+                   saddle of phi through which the piece goes (or to the
+                   direction of the valley): from the other one, the
+                   descent path passes closer to s = 0) */
+                {
+                    /* (closeness to the saddle of phi of the piece, if
+                       given, else to the valley) */
+                    cd h = (pl->shint.re != 0.0 || pl->shint.im != 0.0) ? pl->shint : d;
+                    double dot = (sk[k].re * h.re + sk[k].im * h.im) / (cd_abs(sk[k]) * cd_abs(h));
+
+                    if (ib == 1 ? !(mx < best + 1.0)
+                            : !(mx < best - 1.0 || (mx < best + 1.0 && dot > dbest)))
+                        continue;
+                    dbest = dot;
+                }
                 {
                     best = mx;
                     nb = n2;
+                    ib = n;
                     for (i = 0; i < n2; i++)
                     {
                         bp[i] = tp[i];
@@ -455,6 +478,7 @@ sdc_trace_airy(sdc_plan * pl, int side, cd e, double depth, double Kest)
         pl->valley[side] = mt;
         pl->dir[side] = d;
         pl->npath[side] = nb;
+        pl->imin[side] = ib;
     }
 
     flint_free(bp); flint_free(br); flint_free(tp); flint_free(tr);
@@ -742,8 +766,10 @@ sdc_bound_K(double * rbest, int * ibest, const sdc_plan * pl, slong K, double Vm
 
 #define SDC_E1(i) (lM - log1p(-vm[i] / r) - K * lr + in[side][i])
 #define SDC_E3(i) (lM + lK + _sd_logaddexp(pl->out0[side][i], outK[side][i] - K * lr))
-                /* the first i in [1, imax] with e1 >= e3 (or imax) */
-                lo = 1;
+                /* the first i in [imin, imax] with e1 >= e3 (or imax) */
+                if (pl->imin[side] > imax)
+                    continue;
+                lo = FLINT_MAX(pl->imin[side], 1);
                 hi = imax;
                 while (lo < hi)
                 {
@@ -754,7 +780,7 @@ sdc_bound_K(double * rbest, int * ibest, const sdc_plan * pl, slong K, double Vm
                         lo = mid + 1;
                 }
                 cand[0] = lo;
-                cand[1] = FLINT_MAX(lo - 1, 1);
+                cand[1] = FLINT_MAX(lo - 1, FLINT_MAX(pl->imin[side], 1));
                 for (t = 0; t < 2; t++)
                 {
                     double e = _sd_logaddexp(SDC_E1(cand[t]), SDC_E3(cand[t]));
@@ -820,7 +846,8 @@ _sd_cubic_reaches(cd A, cd nu, cd e, cd e0)
 }
 
 int
-_sd_cubic_plan(sdc_plan * pl, cd A, cd nu, cd dl, int airy, cd e, cd e0, int pair, double logtol, double Vmax, slong Kmax)
+_sd_cubic_plan(sdc_plan * pl, cd A, cd nu, cd dl, int airy, cd shint, cd e, cd e0, int pair, double logtol,
+    double Vmax, slong Kmax)
 {
     double depth = -logtol + 40.0, b, Kest, tdepth;
     slong K;
@@ -830,10 +857,12 @@ _sd_cubic_plan(sdc_plan * pl, cd A, cd nu, cd dl, int airy, cd e, cd e0, int pai
     pl->nu = nu;
     pl->dl = dl;
     pl->airy = airy;
+    pl->shint = shint;
     pl->lin = airy ? cd_scale(dl, 2.0) : cd_make(0.0, 0.0);
     pl->turn = 0;
     pl->turn_k = 0;
     pl->turn_h = 0.0;
+    pl->imin[0] = pl->imin[1] = 1;
     pl->c = cd_scale(nu, 4.0 / 3.0);
     pl->K = 0;
     pl->logtol = logtol;
@@ -1506,6 +1535,22 @@ sdc_0f1_bs(arb_t res, const fmpq_t z, slong m, slong prec)
     mag_clear(t); mag_clear(u);
 }
 
+/* the bits lost in the 0F1 series for Ai at |X| (at most): their terms
+   reach e^((2/3) |X|^(3/2)), against e^(-(2/3) |X|^(3/2)) for Ai(X) */
+static double
+sdc_airy_cancel_bits(const acb_t X)
+{
+    mag_t m;
+    double x;
+    mag_init(m);
+    acb_get_mag(m, X);
+    x = mag_get_d(m);
+    mag_clear(m);
+    if (!(x < 1e100))
+        return HUGE_VAL;
+    return (4.0 / 3.0) * pow(x, 1.5) / 0.6931471805599453;
+}
+
 /* Ai(zeta), Ai'(zeta) for zeta = -w^j lin / (4 nu)^(1/3) (w = e^(2 pi i/3),
    computed here at the working precision), zeta^3 = 9 z, z rational:
    Ai = c1 F(2/3) - c2 zeta F(4/3), Ai' = c1 (zeta^2 / 2) F(5/3) - c2 F(1/3)
@@ -1515,11 +1560,12 @@ sdc_0f1_bs(arb_t res, const fmpq_t z, slong m, slong prec)
    working precision raised by the cancellation, measured and then
    repeated once if needed */
 static void
-sdc_airy_rational(acb_t ai, acb_t aip, int j, const acb_t lin, const acb_t nu, const fmpq_t z, slong prec)
+sdc_airy_rational(acb_t ai, acb_t aip, int j, const acb_t lin, const acb_t nu, const fmpq_t z,
+    double cancel, slong prec)
 {
     arb_t f23, f43, f53, f13, c1, c2, t;
     acb_t u, v, zeta;
-    slong wp = prec + 30, iter;
+    slong wp = prec + 30 + (slong) fmin(cancel, 1e9), iter;
 
     arb_init(f23); arb_init(f43); arb_init(f53); arb_init(f13);
     arb_init(c1); arb_init(c2); arb_init(t);
@@ -1650,8 +1696,12 @@ sdc_moments01(acb_ptr M, acb_t u, acb_t b, acb_t bl, const acb_t lin, const acb_
     acb_mul(z, w, X, prec);
     /* (for the Airy kernel with exact rational data, A = 0, at high
        precision: X^3 = -lin^3 / (3c) is rational, and the 0F1 series
-       run by binary splitting) */
+       run by binary splitting, at the precision raised by their
+       cancellation (measured: up to 4 times the precision, with fewer
+       terms than acb_hypgeom_airy at the irrational point: 3 against
+       7 s for X ~ -1350 at 10^5 bits)) */
     if (lin != NULL && prec >= 4000 && acb_is_zero(A) && acb_is_exact(lin) && acb_is_exact(nu)
+        && sdc_airy_cancel_bits(X) < 4.0 * prec
         && arb_is_zero(acb_imagref(lin)) && arb_is_zero(acb_imagref(nu)) && !arb_is_zero(acb_realref(nu))
         && arf_bits(arb_midref(acb_realref(lin))) < prec / 16 && arf_bits(arb_midref(acb_realref(nu))) < prec / 16)
     {
@@ -1668,7 +1718,7 @@ sdc_moments01(acb_ptr M, acb_t u, acb_t b, acb_t bl, const acb_t lin, const acb_
             fmpq_div_fmpz(zq, zq, d36);
             fmpz_clear(d36);
         }
-        sdc_airy_rational(ai, aip, j, lin, nu, zq, prec);
+        sdc_airy_rational(ai, aip, j, lin, nu, zq, sdc_airy_cancel_bits(X), prec);
         fmpq_clear(zq); fmpq_clear(nq);
     }
     else

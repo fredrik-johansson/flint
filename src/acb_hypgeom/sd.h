@@ -435,6 +435,8 @@ typedef struct
     cd A, nu, c, dl;
     int airy;                /* the Airy kernel: 2 dl s in q, not in rho */
     cd lin;                  /* the linear coefficient of q: 2 dl or 0 */
+    cd shint;                /* the direction of the saddle of phi of the
+                                piece from the expansion point, or 0 */
     int turn;
     slong turn_k;
     double turn_h;           /* Re phi(w_s) - Re phi(w_0) (the cancellation
@@ -449,6 +451,7 @@ typedef struct
     int valley[2];
     cd dir[2];
     int iW[2];
+    int imin[2];             /* the least index of the end W of Gamma_V */
     cd sW[2];
     slong K, loss;
     double r, V, logtol;
@@ -465,7 +468,8 @@ int _sd_turning_ok(const sd_problem * P, slong prec);
 double _sd_cubic_cost_est(double absA, double anu, slong prec);
 slong _sd_cubic_K_est(double anu, slong prec);
 double _sd_series_cost_start(double absA, double as0, slong prec);
-int _sd_cubic_plan(sdc_plan * pl, cd A, cd nu, cd dl, int airy, cd e, cd e0, int pair, double logtol, double Vmax, slong Kmax);
+int _sd_cubic_plan(sdc_plan * pl, cd A, cd nu, cd dl, int airy, cd shint, cd e, cd e0, int pair,
+    double logtol, double Vmax, slong Kmax);
 int _sd_cubic_reaches(cd A, cd nu, cd e, cd e0);
 void _sd_cubic_clear(sdc_plan * pl);
 slong _sd_cubic_loss(const sdc_plan * pl, const acb_t A, const acb_t nu);
