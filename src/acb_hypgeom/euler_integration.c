@@ -3465,7 +3465,17 @@ loop_split_inf(acb_t res, const acb_t a1, const acb_t m1, const acb_t mu2,
                 double r = ldexp(1.0, -30), rn;
                 int okc = 1, j;
 
-                /* the first point: principal logarithms */
+                /* The first point: principal logarithms, except where the
+                   path starts on the other side.  The loop starts at 0
+                   just below the positive axis (arg(t - 1) = -pi), and
+                   ends there from above; the first path is its start
+                   turned in the negative sense to the direction of the
+                   path (between them is the side of 1), the second its
+                   end turned in the positive sense: with arg(t) in
+                   (-2 pi, 0] for the first path and [0, 2 pi) for the
+                   second, and arg(t - 1) close to -pi and pi, both
+                   less (more) by 2 pi where the first (second) path
+                   starts into the upper (lower) half-plane. */
                 acb_mul_2exp_si(u, via, -30);
                 acb_sub_ui(x, u, 1, wp);
                 acb_div(tp, u, x, wp);
@@ -3475,6 +3485,18 @@ loop_split_inf(acb_t res, const acb_t a1, const acb_t m1, const acb_t mu2,
                 acb_mul(x, be2, tp, wp);
                 acb_add(x, x, al2, wp);
                 acb_log(Lt + 2, x, wp);
+                if (arb_contains_zero(acb_imagref(tp)))
+                    okc = 0;
+                else if ((side == 0 && arb_is_positive(acb_imagref(tp)))
+                    || (side == 1 && arb_is_negative(acb_imagref(tp))))
+                {
+                    arb_const_pi(acb_realref(x), wp);
+                    arb_mul_2exp_si(acb_realref(x), acb_realref(x), 1);
+                    if (side == 0)
+                        arb_neg(acb_realref(x), acb_realref(x));
+                    arb_add(acb_imagref(Lt + 0), acb_imagref(Lt + 0), acb_realref(x), wp);
+                    arb_add(acb_imagref(Lt + 1), acb_imagref(Lt + 1), acb_realref(x), wp);
+                }
 
                 while (r < 1.0 && okc)
                 {
