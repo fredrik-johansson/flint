@@ -3968,9 +3968,12 @@ conn_series_terms_ok(const acb_t a, const acb_t b, const acb_t c, const acb_t x,
    for Re(x) < 1/2) where they converge within some terms, and (if ints)
    by the integrals (without connection formulas) if these are not
    accurate enough; the most accurate one. */
+static int conn_one(acb_t res, int which, const acb_t a, const acb_t b, const acb_t c,
+    const acb_t z, int regularized, slong prec, int ints, int depth);
+
 static void
 conn_comp(acb_t res, const acb_t a, const acb_t b, const acb_t c, const acb_t x,
-    int regularized, slong prec, int ints)
+    int regularized, slong prec, int ints, int depth)
 {
     acb_t t, u, v, y, ca, cb;
     slong acc, bestacc = -WORD_MAX, wp = prec + 10, nmax = 10 * prec + 1000;
@@ -4019,6 +4022,24 @@ conn_comp(acb_t res, const acb_t a, const acb_t b, const acb_t c, const acb_t x,
         }
     }
 
+    /* (no series: once more the connection formulas, with the series) */
+    if (depth == 0 && (!have || bestacc < prec - 16))
+    {
+        for (form = 0; form < 4; form++)
+        {
+            if (conn_one(t, form, a, b, c, x, regularized, prec, 0, 1))
+            {
+                acc = acb_rel_accuracy_bits(t);
+                if (!have || acc > bestacc)
+                {
+                    acb_swap(res, t);
+                    bestacc = acc;
+                    have = 1;
+                }
+            }
+        }
+    }
+
     if (!have)
         acb_indeterminate(res);
 
@@ -4053,7 +4074,7 @@ conn_log(acb_t res, const acb_t mz, slong prec)
 
 static int
 conn_one(acb_t res, int which, const acb_t a, const acb_t b, const acb_t c,
-    const acb_t z, int regularized, slong prec, int ints)
+    const acb_t z, int regularized, slong prec, int ints, int depth)
 {
     acb_t s, s1, p, q, w, T1, T2, t, u;
     slong wp;
@@ -4083,7 +4104,7 @@ conn_one(acb_t res, int which, const acb_t a, const acb_t b, const acb_t c,
         acb_sub_ui(t, z, 1, wp);
         acb_div(w, z, t, wp);
         acb_sub(s, c, a, wp);
-        ok = conn_one(res, which - 2, s, b, c, w, regularized, prec + 5, ints);
+        ok = conn_one(res, which - 2, s, b, c, w, regularized, prec + 5, ints, depth);
         if (ok)
         {
             acb_neg(t, t);
@@ -4122,14 +4143,14 @@ conn_one(acb_t res, int which, const acb_t a, const acb_t b, const acb_t c,
         /* the first term */
         if (which == 0)
         {
-            conn_comp(T1, a, b, s1, w, ACB_HYPGEOM_2F1_REGULARIZED, prec + 10, ints);
+            conn_comp(T1, a, b, s1, w, ACB_HYPGEOM_2F1_REGULARIZED, prec + 10, ints, depth);
             acb_sub(t, c, a, wp); acb_rgamma(t, t, wp); acb_mul(T1, T1, t, wp);
             acb_sub(t, c, b, wp); acb_rgamma(t, t, wp); acb_mul(T1, T1, t, wp);
         }
         else
         {
             acb_sub(p, a, c, wp); acb_add_ui(p, p, 1, wp);
-            conn_comp(T1, a, p, s1, w, ACB_HYPGEOM_2F1_REGULARIZED, prec + 10, ints);
+            conn_comp(T1, a, p, s1, w, ACB_HYPGEOM_2F1_REGULARIZED, prec + 10, ints, depth);
             acb_rgamma(t, b, wp); acb_mul(T1, T1, t, wp);
             acb_sub(t, c, a, wp); acb_rgamma(t, t, wp); acb_mul(T1, T1, t, wp);
             /* (-z)^(-a) */
@@ -4145,7 +4166,7 @@ conn_one(acb_t res, int which, const acb_t a, const acb_t b, const acb_t c,
             if (which == 0)
             {
                 acb_sub(p, c, a, wp); acb_sub(q, c, b, wp);
-                conn_comp(T2, p, q, s1, w, ACB_HYPGEOM_2F1_REGULARIZED, prec + 10, ints);
+                conn_comp(T2, p, q, s1, w, ACB_HYPGEOM_2F1_REGULARIZED, prec + 10, ints, depth);
                 acb_rgamma(t, a, wp); acb_mul(T2, T2, t, wp);
                 acb_rgamma(t, b, wp); acb_mul(T2, T2, t, wp);
                 /* (1 - z)^s */
@@ -4154,7 +4175,7 @@ conn_one(acb_t res, int which, const acb_t a, const acb_t b, const acb_t c,
             else
             {
                 acb_sub(q, b, c, wp); acb_add_ui(q, q, 1, wp);
-                conn_comp(T2, b, q, s1, w, ACB_HYPGEOM_2F1_REGULARIZED, prec + 10, ints);
+                conn_comp(T2, b, q, s1, w, ACB_HYPGEOM_2F1_REGULARIZED, prec + 10, ints, depth);
                 acb_rgamma(t, a, wp); acb_mul(T2, T2, t, wp);
                 acb_sub(t, c, b, wp); acb_rgamma(t, t, wp); acb_mul(T2, T2, t, wp);
                 /* (-z)^(-b) */
@@ -4213,11 +4234,11 @@ _acb_hypgeom_2f1_connection_integration(acb_t res, const acb_t a, const acb_t b,
             if (pass == 1 && which >= 2)
                 continue;
 
-            if (prec > 96 && !(conn_one(t, which, a, b, c, z, regularized, 64, pass)
+            if (prec > 96 && !(conn_one(t, which, a, b, c, z, regularized, 64, pass, 0)
                     && acb_rel_accuracy_bits(t) >= 24))
                 continue;
 
-            if (conn_one(t, which, a, b, c, z, regularized, prec, pass))
+            if (conn_one(t, which, a, b, c, z, regularized, prec, pass, 0))
             {
                 acc = acb_rel_accuracy_bits(t);
                 if (acc > bestacc)
