@@ -4805,9 +4805,11 @@ _acb_hypgeom_2f1_connection_integration(acb_t res, const acb_t a, const acb_t b,
 
     acb_init(t); acb_init(best);
 
-    for (pass = 0; pass < 2 && bestacc < prec - 16; pass++)
+    /* (on to the next ones while 8 bits or more are missing: the two
+       terms of one can cancel, which its guard bits do not cover) */
+    for (pass = 0; pass < 2 && bestacc < prec - 8; pass++)
     {
-        for (which = 0; which < 4 && bestacc < prec - 16; which++)
+        for (which = 0; which < 4 && bestacc < prec - 8; which++)
         {
             if (pass == 1 && which >= 2)
                 continue;
