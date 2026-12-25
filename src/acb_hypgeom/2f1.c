@@ -235,6 +235,23 @@ f_swap_flags(int flags)
     return flags;
 }
 
+/* log |x| (natural), roughly, of a finite nonzero ball */
+static double
+f_log_abs(const acb_t x)
+{
+    mag_t m;
+    double r;
+
+    mag_init(m);
+    acb_get_mag_lower(m, x);
+    if (mag_is_zero(m))
+        r = -1e300;
+    else
+        r = mag_get_d_log2_approx(m) * 0.6931471805599453;
+    mag_clear(m);
+    return r;
+}
+
 /* one of the four series at precision wp */
 static void
 f_series_form(acb_t res, int form, const acb_t a, const acb_t b, const acb_t c,
@@ -1240,6 +1257,7 @@ typedef struct
     int cpar;           /* a parameter which is not real */
     int intpar;         /* a, b and c are integers */
     int moderate;       /* parameters below 256: costs per term from timings there */
+    double tpb;         /* the terms per bit of precision that a series may have */
 }
 f_model;
 
@@ -1434,7 +1452,7 @@ f_model_precision(double * T, const f_model * M, int i, double base, double cc, 
             return 0.0;
 
         need = twmin + f_model_extra(M, i, tper);
-        need = FLINT_MAX(need, tper / 9.0);
+        need = FLINT_MAX(need, tper / M->tpb);
 
         if (need <= tw + 1.0)
             break;
@@ -1442,7 +1460,7 @@ f_model_precision(double * T, const f_model * M, int i, double base, double cc, 
         tw = FLINT_MAX(1.1 * tw, need);
 
         /* (the terms do not get fewer than 9 per bit) */
-        if (tw > 16.0 * twmin + 1000.0)
+        if (tw > 16.0 * (M->tpb / 9.0) * twmin + 1000.0)
             return 0.0;
     }
 
@@ -1557,7 +1575,7 @@ acb_hypgeom_2f1(acb_t res, const acb_t a, const acb_t b,
     double cost[F_NC + 2], T[F_NC];
     slong wps[F_NC], cancel[F_NC];
     slong std_acc = -WORD_MAX, in_min;
-    int have_costs = 0, small, easy, tried_std = 0, std_cand, zchoice;
+    int have_costs = 0, small, easy, tried_std = 0, std_cand, zchoice, probed = 0;
 
     if (!acb_is_finite(a) || !acb_is_finite(b) || !acb_is_finite(c) || !acb_is_finite(z))
     {
@@ -1657,8 +1675,10 @@ acb_hypgeom_2f1(acb_t res, const acb_t a, const acb_t b,
         special = special || f_is_nonpositive_int(t);
     }
 
-    have_model = !special && hypot(A.re, A.im) < 1e12 && hypot(B.re, B.im) < 1e12
-        && hypot(C.re, C.im) < 1e12 && hypot(Z.re, Z.im) < 1e12;
+    /* (the estimates are in double arithmetic: with parameters beyond
+       2^53 they are rough, but the error bounds do not depend on them) */
+    have_model = !special && hypot(A.re, A.im) < 1e100 && hypot(B.re, B.im) < 1e100
+        && hypot(C.re, C.im) < 1e100 && hypot(Z.re, Z.im) < 1e100;
 
     /* (a ball for z which meets the cut [1, inf) from both sides: no
        formula gives more than the jump of the function) */
@@ -1930,6 +1950,7 @@ acb_hypgeom_2f1(acb_t res, const acb_t a, const acb_t b,
     M.cpar = (A.im != 0.0 || B.im != 0.0 || C.im != 0.0);
     M.intpar = !M.cpar && A.re == floor(A.re) && B.re == floor(B.re) && C.re == floor(C.re);
     M.moderate = (M.maxpar <= 256.0);
+    M.tpb = 9.0;
 
     pref[0] = 0.0;
     pref[1] = (CA.re - B.re) * l1z.re - (CA.im - B.im) * l1z.im;
@@ -2284,6 +2305,67 @@ methods:
                 }
                 continue;
             }
+
+            /* Nor that, and nothing accurate: the series with up to 32
+               terms per bit (an argument up to 0.978) rather than 9
+               (0.926), where the connection formulas and the integrals
+               have failed, as they do with some large parameters.  And
+               the estimate of the size of the function may be far too
+               small (from a saddle point of the Euler integrand which
+               does not belong to the function: with large parameters,
+               where that integral does not converge), so that every
+               candidate seems to cancel by more bits than it can have:
+               first the cheapest one as if it did not cancel, which
+               shows the size if it is accurate at all. */
+            if (!probed && bestacc < goal / 2)
+            {
+                double tw, twj = 0.0, cj = 1e300, cc;
+                int j = -1;
+
+                probed = 1;
+                M.tpb = 32.0;
+                for (i = 0; i < F_NC; i++)
+                {
+                    if (!valid[i] || runs[i] >= 4 || !(Lam[i] > lf))
+                        continue;
+
+                    tw = f_model_precision(T + i, &M, i, (double) FLINT_MIN(prec, goal + 20),
+                        0.0, FLINT_MIN(cj, budget - spent));
+                    if (tw > 0.0)
+                    {
+                        cc = f_model_cost(&M, i, T[i], tw);
+                        if (cc < cj)
+                        {
+                            cj = cc;
+                            twj = tw;
+                            j = i;
+                        }
+                    }
+                }
+
+                if (j >= 0)
+                {
+                    spent += cj;
+                    f_model_evaluate(t, j, a, b, c, z, flags, (slong) twj);
+                    acc = acb_rel_accuracy_bits(t);
+                    runs[j]++;
+
+                    if (acc >= 4)
+                    {
+                        lf = FLINT_MAX(lf, f_log_abs(t));
+                        lf2 = 1e300;
+                    }
+
+                    if (acc > bestacc || (acb_is_finite(t) && !acb_is_finite(best)))
+                    {
+                        acb_swap(best, t);
+                        bestacc = acc;
+                    }
+
+                    continue;
+                }
+            }
+
             break;
         }
 
@@ -2353,6 +2435,10 @@ methods:
                 {
                     loss = (double) cancel[i] + (accept - macc) + 10.0;
                     lf = FLINT_MIN(lf, Lam[i] - loss / F_INVLOG2);
+                    /* (or the function is larger than estimated, and
+                       the precision did not suffice for another
+                       reason) */
+                    lf = FLINT_MAX(lf, FLINT_MIN(f_log_abs(t), Lam[i]));
                 }
                 else if (lf2 < lf - 20.0)
                 {
