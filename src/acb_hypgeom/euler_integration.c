@@ -2263,19 +2263,37 @@ _acb_hypgeom_1f1_integration_paths(acb_t res, const acb_t a, const acb_t b, cons
         else
             ok = 0;
 
-        if (!ok && arb_is_nonnegative(acb_realref(a1)))
-            ok = _acb_hypgeom_1f1_loop_integration(I, a, b, z, regularized, prec);
-
-        if (!ok && arb_is_nonnegative(acb_realref(ba1)))
+        /* (also where the two integrals cancel by more than half of
+           the bits: where the function is recessive, which the loop
+           of steepest descent gives without the cancellation; the
+           more accurate one) */
+        if ((!ok || acb_rel_accuracy_bits(I) < prec / 2) && arb_is_nonnegative(acb_realref(a1)))
         {
+            if (_acb_hypgeom_1f1_loop_integration(t, a, b, z, regularized, prec)
+                && (!ok || acb_rel_accuracy_bits(t) > acb_rel_accuracy_bits(I)))
+            {
+                acb_swap(I, t);
+                ok = 1;
+            }
+        }
+
+        if ((!ok || acb_rel_accuracy_bits(I) < prec / 2) && arb_is_nonnegative(acb_realref(ba1)))
+        {
+            acb_t L;
+            acb_init(L);
             acb_sub(ba1, b, a, wp);
             acb_neg(a1, z);
-            ok = _acb_hypgeom_1f1_loop_integration(I, ba1, b, a1, regularized, prec);
-            if (ok)
+            if (_acb_hypgeom_1f1_loop_integration(L, ba1, b, a1, regularized, prec))
             {
                 acb_exp(t, z, wp + euler_log_bits(z, z, z));
-                acb_mul(I, I, t, wp);
+                acb_mul(L, L, t, wp);
+                if (!ok || acb_rel_accuracy_bits(L) > acb_rel_accuracy_bits(I))
+                {
+                    acb_swap(I, L);
+                    ok = 1;
+                }
             }
+            acb_clear(L);
         }
 
         if (ok)

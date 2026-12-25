@@ -1714,6 +1714,14 @@ _acb_hypgeom_exp_log_path(acb_t res, const acb_t lambda, acb_srcptr mu, acb_srcp
     cancel).  k is found from the constants gamma at points of the
     contour close to its ends, and the integral from p to the first
     vertex of T, where the integrand is negligible, is bounded.
+
+    With real data, a line of one saddle point can run along the real
+    line into the other one (where the integrand is lowest among the
+    points of that line, and highest among those of its own lines).
+    The route can then go on from that saddle point along one of its
+    lines: the edges from a saddle point, like the lines of the end
+    points, are its lines, entered at the saddle point (where the line
+    into it stopped close to it, by a straight junction).
 */
 
 #define CEL_TRMAX 300
@@ -1726,6 +1734,7 @@ _acb_hypgeom_exp_log_path(acb_t res, const acb_t lambda, acb_srcptr mu, acb_srcp
 #define CEL_LE1 2
 #define CEL_LINF 4
 #define CEL_LV(j) (8 << (j))    /* the zero of the term j */
+#define CEL_LS(k) ((8 << CEL_MAXTERMS) << (k))   /* the saddle point k */
 
 typedef struct
 {
@@ -2661,7 +2670,7 @@ cel_integrate(acb_t res, const acb_t dir, const acb_t lambda, acb_srcptr mu,
     cel_cd tpabs[CEL_MAXTERMS], * ab = NULL, dummy, d1, d2;
     int nf = 0, ntr = 0, npc = 0, nbest = 0, ns = 0, fdirect = -1;
     int j, k, i, ok = 1, nterm = 0, tix[CEL_MAXTERMS], sing0, sing1;
-    int elab[4][2], etr[4][2], esad[4], efr[4], ne = 0;   /* the edges */
+    int elab[8][2], etr[8][2], esad[8], efr[8], ne = 0;   /* the edges */
     int cand[20][3], cdir[20][3], clab[20][3], clen[20], ncand = 0, ci, have = 0, target, direct = 0, bdirect = 0;
     int ckey[20], ckv[20], ckj[20], ckend[20], ckbase[20], cfree[20], keyj = -1, keyk = 0;
     char * abbrk = NULL;
@@ -2669,7 +2678,7 @@ cel_integrate(acb_t res, const acb_t dir, const acb_t lambda, acb_srcptr mu,
     acb_ptr ral, rbe, bal, bbe, sad, Jv, bJ, H, bH, tal;
     arb_t score, bscore, vmax, x;
     slong wp0, redo = 0, bits = 0;
-    int bci = -1, retry = -1, degenerate = 0;
+    int bci = -1, retry = -1, degenerate = 0, into_saddle = 0;
     double logI = 0.0, toplen = 1.0;
 
     if (m > CEL_MAXTERMS || end0 < 0 || end0 >= m || (!infinite && (end1 < 0 || end1 >= m || end1 == end0))
@@ -2937,9 +2946,73 @@ cel_integrate(acb_t res, const acb_t dir, const acb_t lambda, acb_srcptr mu,
     if (!ok)
         goto cleanup;
 
+    /* A line of a saddle point which runs into the other saddle point
+       (with real data, along the real line: the integrand is then
+       lowest at that one among the points of the line, and highest
+       among those of its own lines, across it): the route can go on
+       from there along one of its lines.  These are the edges from the
+       saddle point (esad = 2), each one of its lines, like the lines
+       from the end points. */
+    {
+        int nsad = ne, e, d, k2, q;
+
+        for (e = 0; e < nsad && ns == 2; e++)
+        for (d = 0; d < 2; d++)
+        {
+            cel_trace * T;
+            cel_cd pe, dd2, dum1, dum2;
+            double wb, dab;
+            int negl;
+
+            if (esad[e] != 1 || elab[e][d] != 0)
+                continue;
+            T = tr + etr[e][d];
+            k2 = 1 - efr[e];
+            if (efr[e] > 1 || T->n < 2)
+                continue;
+            pe = cel_sub(cel_add(F[efr[e]].babs, T->t[T->n - 1]), F[k2].babs);
+            cel_phi(&dum1, &dum2, &dd2, &F[k2].K, cel_mk(0.0, 0.0), -1);
+            wb = 1.0 / sqrt(cel_abs(dd2) + 1e-300);
+            /* (the line stops close to it: within a few widths, or
+               where the integrand is negligible, where the steps are of
+               the size of the distance to the singular points, closer
+               than half of that; the junction from there is straight) */
+            dab = cel_abs(cel_sub(F[efr[e]].babs, F[k2].babs));
+            negl = (T->phi[0].re - T->phi[T->n - 1].re >= F[efr[e]].P.D);
+            if (!(cel_abs(pe) < 4.0 * wb || cel_abs(pe) < 1e-3 * dab
+                    || (negl && cel_abs(pe) < 0.5 * dab
+                        && cel_abs(pe) < 0.5 * cel_sing_dist(&F[k2].P, cel_mk(0.0, 0.0)))))
+                continue;
+            into_saddle = 1;
+            elab[e][d] = CEL_LS(k2);
+            for (q = 0; q < ne; q++)
+                if (esad[q] == 2 && efr[q] == k2)
+                    break;
+            if (q < ne)
+                continue;
+            for (q = 0; q < nsad; q++)
+            {
+                int dq;
+                if (esad[q] != 1 || efr[q] != k2)
+                    continue;
+                for (dq = 0; dq < 2 && ne < 8; dq++)
+                {
+                    elab[ne][0] = CEL_LS(k2);
+                    elab[ne][1] = elab[q][dq];
+                    etr[ne][0] = -1;
+                    etr[ne][1] = etr[q][dq];
+                    esad[ne] = 2;
+                    efr[ne] = k2;
+                    ne++;
+                }
+            }
+        }
+    }
+
     /* The routes: the chains of at most three edges from one end to the
        other through valleys between (infinity or zeros of the
-       integrand), the shorter ones first, and last the contour itself */
+       integrand, or a saddle point), the shorter ones first, and last
+       the contour itself */
     target = infinite ? CEL_LINF : CEL_LE1;
     {
         int a, b, cc, da, db, dc, len, v, v2, mid = ~(CEL_LE0 | CEL_LE1 | target);
@@ -2953,7 +3026,7 @@ cel_integrate(acb_t res, const acb_t dir, const acb_t lambda, acb_srcptr mu,
             {
                 cand[ncand][0] = a; cdir[ncand][0] = da; clab[ncand][0] = CEL_LE0; clen[ncand++] = 1;
             }
-            for (v = 4; v < (8 << CEL_MAXTERMS); v <<= 1)
+            for (v = 4; v < CEL_LS(2); v <<= 1)
             {
                 if (!(elab[a][1 - da] & v & mid))
                     continue;
@@ -2967,7 +3040,7 @@ cel_integrate(acb_t res, const acb_t dir, const acb_t lambda, acb_srcptr mu,
                         cand[ncand][1] = b; cdir[ncand][1] = db; clab[ncand][1] = v;
                         clen[ncand++] = 2;
                     }
-                    for (v2 = 4; v2 < (8 << CEL_MAXTERMS); v2 <<= 1)
+                    for (v2 = 4; v2 < CEL_LS(2); v2 <<= 1)
                     {
                         if (!(elab[b][1 - db] & v2 & mid) || v2 == v)
                             continue;
@@ -3005,7 +3078,7 @@ cel_integrate(acb_t res, const acb_t dir, const acb_t lambda, acb_srcptr mu,
             for (e2 = 0; e2 < ne; e2++) for (dv = 0; dv < 2; dv++)
             for (j = 0; j < m; j++)
             {
-                if (!esad[e2] || !(elab[e2][dv] & CEL_LV(j)) || !P0.sing[j]
+                if (esad[e2] != 1 || !(elab[e2][dv] & CEL_LV(j)) || !P0.sing[j]
                     || j == end0 || j == end1 || !(K.dmu[j].re > 0.0) || ncand >= 19)
                     continue;
                 for (ee = 0; ee < clen[c0]; ee++)
@@ -3149,7 +3222,7 @@ cel_integrate(acb_t res, const acb_t dir, const acb_t lambda, acb_srcptr mu,
         {
             int e = cand[ci][i], da = cdir[ci][i], lab = clab[ci][i];
             int ta = etr[e][da], tb = etr[e][1 - da];
-            int rev = (!esad[e] && da == 1);   /* the line of an end point, backwards */
+            int rev = (esad[e] != 1 && da == 1);   /* the line of an end point, backwards */
             int last = (i == nroute - 1), kk, nxs;
             cel_cd xs[24];
             cel_piece * pc = pcs + npc;
@@ -3189,7 +3262,7 @@ cel_integrate(acb_t res, const acb_t dir, const acb_t lambda, acb_srcptr mu,
                    number), through the valley between: far out, or
                    around a zero */
                 cel_piece * pv = pcs + npc - 1;
-                cel_cd p1, p2 = tr[ta].t[tr[ta].n - 1];
+                cel_cd p1, p2 = (ta >= 0) ? tr[ta].t[tr[ta].n - 1] : cel_mk(0.0, 0.0);
 
                 acb_set_d_d(Jv + npc, pv->t[pv->n - 1].re, pv->t[pv->n - 1].im);
                 acb_add(Jv + npc, Jv + npc, F[pv->f].base, 4 * wp0 + 8192);
@@ -3197,7 +3270,11 @@ cel_integrate(acb_t res, const acb_t dir, const acb_t lambda, acb_srcptr mu,
                 p1 = cel_get(Jv + npc);
                 okc = cel_piece_push(pc, p1);
 
-                if (lab == CEL_LINF)
+                if (lab >= CEL_LS(0))
+                {
+                    /* (into the saddle point, or out of it, straight) */
+                }
+                else if (lab == CEL_LINF)
                 {
                     cel_cd a1 = cel_add(Fr->babs, p1), a2 = cel_add(Fr->babs, p2);
                     double r1 = cel_abs(a1), r2 = cel_abs(a2);
@@ -3550,6 +3627,7 @@ cel_integrate(acb_t res, const acb_t dir, const acb_t lambda, acb_srcptr mu,
         for (k = 0; k < ne; k++)
             if (esad[k] && (elab[k][0] == 0 || elab[k][1] == 0))
                 degenerate = 1;
+        degenerate = degenerate || into_saddle;
         ok = 0;
         goto cleanup;
     }
@@ -3790,7 +3868,7 @@ cel_integrate(acb_t res, const acb_t dir, const acb_t lambda, acb_srcptr mu,
 
             /* (through a saddle point: the segment through it by the
                saddle-point series, where that applies) */
-            if (pc->saddle && _acb_hypgeom_exp_log_series(t, lambda, mu, bal, bbe, konst, Fr->base,
+            if (pc->saddle == 1 && _acb_hypgeom_exp_log_series(t, lambda, mu, bal, bbe, konst, Fr->base,
                     tal, tk + i, Fr->g1, m,
                     pc->e0 ? end0 : -1, (pc->e1 && !infinite) ? end1 : -1,
                     pts[i], npts[i], cs + i, logtol, prec))
