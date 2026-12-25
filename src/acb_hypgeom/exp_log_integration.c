@@ -1702,6 +1702,18 @@ _acb_hypgeom_exp_log_path(acb_t res, const acb_t lambda, acb_srcptr mu, acb_srcp
     polygon is verified by the quadrature on every cell, and that they
     avoid the contour here, in ball arithmetic; nothing else about the
     path needs to be right.
+
+    A route can pass a zero p of a term j on the other side than the
+    contour, so that no cut of that term avoids both.  If an edge leads
+    from p to an end point (a path T), the cut of the term j only has
+    to avoid the route and T: in the plane cut along all the rays, the
+    integral over the contour is the integral from 0 to p plus
+    e^(2 pi i k mu_j) times the integral from p to 1, over any paths in
+    the cut plane, where k is the number of turns of the cut along the
+    contour (the parts along the cut between p and the crossings
+    cancel).  k is found from the constants gamma at points of the
+    contour close to its ends, and the integral from p to the first
+    vertex of T, where the integrand is negligible, is bounded.
 */
 
 #define CEL_TRMAX 300
