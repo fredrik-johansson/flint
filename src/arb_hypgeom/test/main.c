@@ -28,6 +28,7 @@
 #include "t-erfinv.c"
 #include "t-gamma_fmpq.c"
 #include "t-gamma_bsgs.c"
+#include "t-gamma_incomplete_series.c"
 #include "t-gamma_ball_inexact.c"
 #include "t-gamma_fmpq_saddle.c"
 #include "t-gamma_inv.c"
@@ -86,6 +87,7 @@ test_struct tests[] =
     TEST_FUNCTION(arb_hypgeom_erfinv),
     TEST_FUNCTION(arb_hypgeom_gamma_fmpq),
     TEST_FUNCTION(arb_hypgeom_gamma_bsgs),
+    TEST_FUNCTION(arb_hypgeom_gamma_incomplete_series),
     TEST_FUNCTION(arb_hypgeom_gamma_ball_inexact),
     TEST_FUNCTION(arb_hypgeom_gamma_fmpq_saddle),
     TEST_FUNCTION(arb_hypgeom_gamma_inv),

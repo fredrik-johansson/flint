@@ -57,7 +57,10 @@ _arb_hypgeom_gamma_lower_series(arb_ptr g, const arb_t s, arb_srcptr h, slong hl
 
         if (regularized == 2)
         {
-            w = _arb_vec_init(n);
+            /* (and the value at h(0) before g, which may alias h, is
+               written; in w[n]) */
+            w = _arb_vec_init(n + 1);
+            arb_hypgeom_gamma_lower(w + n, s, h, 1, prec);
             arb_neg(t, s);
             _arb_poly_pow_arb_series(w, h, hlen, t, n, prec);
         }
@@ -79,11 +82,13 @@ _arb_hypgeom_gamma_lower_series(arb_ptr g, const arb_t s, arb_srcptr h, slong hl
         }
         else if (regularized == 2)
         {
+            /* h^(-s) (P(s, h(0)) + the integral / Gamma(s)) */
             arb_rgamma(t, s, prec);
             _arb_vec_scalar_mul(g, g, n, t, prec);
+            arb_swap(g, w + n);
             _arb_vec_set(u, g, n);
             _arb_poly_mullow(g, u, n, w, n, n, prec);
-            _arb_vec_clear(w, n);
+            _arb_vec_clear(w, n + 1);
         }
 
         _arb_vec_clear(t, n);
