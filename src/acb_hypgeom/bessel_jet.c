@@ -515,7 +515,8 @@ bessel_j_asymp_regime(const acb_t nu, const acb_t z, slong prec)
     if ((nr * nr + ni * ni) / (0.5 * az) > 0.25 * (double) prec * 0.6931471805599453)
         return 0;
 
-    target = -(double) (prec + 30) * 0.6931471805599453;
+    /* (the terms must also beat the factor of the bound, exp(|nu|^2 / |z|)) */
+    target = -(double) (prec + 30) * 0.6931471805599453 - (nr * nr + ni * ni) / (0.5 * az);
     s = 0.0;
     for (j = 0; j < jmax; j++)
     {
