@@ -57,29 +57,25 @@ acb_hypgeom_u_asymp_determine_region(const mag_t r,
     return R;
 }
 
-/* computes the factors that are independent of n (all are upper bounds) */
+/* computes the factors that are independent of n (all are upper bounds),
+   from upper bounds r0 >= |b - 2a| and q0 >= |2a^2 - 2ab + b| */
 static void
-acb_hypgeom_u_asymp_bound_factors(int * R, mag_t alpha,
+acb_hypgeom_u_asymp_bound_factors_mag(int * R, mag_t alpha,
     mag_t nu, mag_t sigma, mag_t rho, mag_t zinv,
-    const acb_t a, const acb_t b, const acb_t z)
+    const mag_t r0, const mag_t q0, const acb_t z)
 {
     mag_t r, u, zlo, sigma_prime;
-    acb_t t;
 
     mag_init(r);
     mag_init(u);
     mag_init(zlo);
     mag_init(sigma_prime);
-    acb_init(t);
 
     /* upper bound for 1/|z| */
     acb_get_mag_lower(zlo, z);
     mag_inv(zinv, zlo);
 
-    /* upper bound for r = |b - 2a| */
-    acb_mul_2exp_si(t, a, 1);
-    acb_sub(t, b, t, MAG_BITS);
-    acb_get_mag(r, t);
+    mag_set(r, r0);
 
     /* determine region */
     *R = acb_hypgeom_u_asymp_determine_region(r, zlo, z);
@@ -128,12 +124,7 @@ acb_hypgeom_u_asymp_bound_factors(int * R, mag_t alpha,
         mag_mul(rho, rho, sigma_prime);
         mag_mul(rho, rho, alpha);
         mag_mul(rho, rho, alpha);
-        acb_sub(t, a, b, MAG_BITS);
-        acb_mul(t, t, a, MAG_BITS);
-        acb_mul_2exp_si(t, t, 1);
-        acb_add(t, t, b, MAG_BITS);
-        acb_get_mag(u, t);
-        mag_mul_2exp_si(u, u, -1);
+        mag_mul_2exp_si(u, q0, -1);
         mag_add(rho, rho, u);
     }
 
@@ -141,6 +132,36 @@ acb_hypgeom_u_asymp_bound_factors(int * R, mag_t alpha,
     mag_clear(u);
     mag_clear(zlo);
     mag_clear(sigma_prime);
+}
+
+static void
+acb_hypgeom_u_asymp_bound_factors(int * R, mag_t alpha,
+    mag_t nu, mag_t sigma, mag_t rho, mag_t zinv,
+    const acb_t a, const acb_t b, const acb_t z)
+{
+    mag_t r, q;
+    acb_t t;
+
+    mag_init(r);
+    mag_init(q);
+    acb_init(t);
+
+    /* upper bound for r = |b - 2a| */
+    acb_mul_2exp_si(t, a, 1);
+    acb_sub(t, b, t, MAG_BITS);
+    acb_get_mag(r, t);
+
+    /* |2a^2 - 2ab + b| */
+    acb_sub(t, a, b, MAG_BITS);
+    acb_mul(t, t, a, MAG_BITS);
+    acb_mul_2exp_si(t, t, 1);
+    acb_add(t, t, b, MAG_BITS);
+    acb_get_mag(q, t);
+
+    acb_hypgeom_u_asymp_bound_factors_mag(R, alpha, nu, sigma, rho, zinv, r, q, z);
+
+    mag_clear(r);
+    mag_clear(q);
     acb_clear(t);
 }
 
@@ -201,6 +222,59 @@ acb_hypgeom_mag_Cn(mag_t Cn, int R, const mag_t nu, const mag_t sigma, ulong n)
             mag_clear(tmp);
         }
     }
+}
+
+/* err >= the factor of |t_n| in the bound for the error of the first n
+   terms of the series of U*(a, b, z) (valid for every point of the balls
+   a, b, z); with b = NULL, for b = 2a (the Bessel functions: then
+   |b - 2a| = 0 and 2a^2 - 2ab + b = 2a(1 - a) exactly, which ball
+   arithmetic on separate balls a, b would not see); returns 0 if no
+   finite bound (the region R = 0) */
+int
+_acb_hypgeom_u_asymp_error(mag_t err, const acb_t a, const acb_t b, const acb_t z, slong n)
+{
+    mag_t C1, Cn, alpha, nu, sigma, rho, zinv, tmp;
+    int R;
+
+    mag_init(C1); mag_init(Cn); mag_init(alpha); mag_init(nu);
+    mag_init(sigma); mag_init(rho); mag_init(zinv); mag_init(tmp);
+
+    if (b != NULL)
+        acb_hypgeom_u_asymp_bound_factors(&R, alpha, nu, sigma, rho, zinv, a, b, z);
+    else
+    {
+        acb_t t;
+        mag_t r;
+        acb_init(t);
+        mag_init(r);
+        acb_sub_ui(t, a, 1, MAG_BITS);
+        acb_mul(t, t, a, MAG_BITS);
+        acb_mul_2exp_si(t, t, 1);
+        acb_get_mag(tmp, t);
+        acb_hypgeom_u_asymp_bound_factors_mag(&R, alpha, nu, sigma, rho, zinv, r, tmp, z);
+        acb_clear(t);
+        mag_clear(r);
+    }
+
+    if (R != 0)
+    {
+        acb_hypgeom_mag_Cn(C1, R, nu, sigma, 1);
+        mag_mul(tmp, C1, rho);
+        mag_mul(tmp, tmp, alpha);
+        mag_mul(tmp, tmp, zinv);
+        mag_mul_2exp_si(tmp, tmp, 1);
+        mag_exp(err, tmp);
+        mag_mul(err, err, alpha);
+        mag_mul_2exp_si(err, err, 1);
+        acb_hypgeom_mag_Cn(Cn, R, nu, sigma, n);
+        mag_mul(err, err, Cn);
+    }
+    else
+        mag_inf(err);
+
+    mag_clear(C1); mag_clear(Cn); mag_clear(alpha); mag_clear(nu);
+    mag_clear(sigma); mag_clear(rho); mag_clear(zinv); mag_clear(tmp);
+    return R != 0 && mag_is_finite(err);
 }
 
 static int

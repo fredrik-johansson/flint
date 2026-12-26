@@ -428,6 +428,70 @@ TEST_FUNCTION_START(acb_hypgeom_bessel_jet, state)
         acb_clear(nu); acb_clear(z); acb_clear(t); acb_clear(u); acb_clear(v);
     }
 
+    /* J for large |z| against small |nu| (the Hankel expansion with the
+       order as a series): the value, two precisions, the contiguous
+       relation */
+    for (iter = 0; iter < 30 * 0.1 * flint_test_multiplier(); iter++)
+    {
+        acb_ptr r1, r2, rm, rp;
+        acb_t nu, z, t, u, v;
+        slong prec = 32 + n_randint(state, 2000), len = 1 + n_randint(state, 5), j;
+
+        r1 = _acb_vec_init(len);
+        r2 = _acb_vec_init(len);
+        rm = _acb_vec_init(len);
+        rp = _acb_vec_init(len);
+        acb_init(nu); acb_init(z); acb_init(t); acb_init(u); acb_init(v);
+
+        acb_set_si(nu, (slong) n_randint(state, 161) - 80);
+        acb_mul_2exp_si(nu, nu, -2);
+        if (n_randint(state, 4) == 0)
+            arb_set_si(acb_imagref(nu), (slong) n_randint(state, 9) - 4);
+        acb_set_ui(z, 1 + n_randint(state, 1000));
+        acb_mul_2exp_si(z, z, n_randint(state, 14));
+        if (n_randint(state, 3) == 0)
+            arb_set_si(acb_imagref(z), (slong) n_randint(state, 2001) - 1000);
+
+        acb_hypgeom_bessel_j_jet(r1, nu, z, len, 1, prec);
+        acb_hypgeom_bessel_j_jet(r2, nu, z, len, 1, prec + 60);
+        acb_sub_ui(t, nu, 1, prec);
+        acb_hypgeom_bessel_j_jet(rm, t, z, len, 1, prec);
+        acb_add_ui(t, nu, 1, prec);
+        acb_hypgeom_bessel_j_jet(rp, t, z, len, 1, prec);
+        acb_hypgeom_bessel_j(v, nu, z, prec + 30);
+
+        for (j = 0; j < len; j++)
+        {
+            acb_add(t, rm + j, rp + j, prec);
+            acb_mul(u, nu, r1 + j, prec);
+            if (j > 0)
+                acb_add(u, u, r1 + j - 1, prec);
+            acb_mul_2exp_si(u, u, 1);
+            acb_div(u, u, z, prec);
+
+            if (!acb_overlaps(r1 + j, r2 + j) || !acb_overlaps(t, u)
+                || (j == 0 && !acb_overlaps(r1, v))
+                || acb_rel_accuracy_bits(r1 + j) < prec - 40)
+            {
+                flint_printf("FAIL: Hankel, j = %wd, len = %wd, prec = %wd\n\n", j, len, prec);
+                flint_printf("nu = "); acb_printd(nu, 20); flint_printf("\n\n");
+                flint_printf("z = "); acb_printd(z, 20); flint_printf("\n\n");
+                flint_printf("r1 = "); acb_printd(r1 + j, 20); flint_printf("\n\n");
+                flint_printf("r2 = "); acb_printd(r2 + j, 20); flint_printf("\n\n");
+                flint_printf("v = "); acb_printd(v, 20); flint_printf("\n\n");
+                flint_printf("lhs = "); acb_printd(t, 20); flint_printf("\n\n");
+                flint_printf("rhs = "); acb_printd(u, 20); flint_printf("\n\n");
+                flint_abort();
+            }
+        }
+
+        _acb_vec_clear(r1, len);
+        _acb_vec_clear(r2, len);
+        _acb_vec_clear(rm, len);
+        _acb_vec_clear(rp, len);
+        acb_clear(nu); acb_clear(z); acb_clear(t); acb_clear(u); acb_clear(v);
+    }
+
     /* power series in both: the contiguous relation, composition, and
        J against the constant-order code */
     for (iter = 0; iter < 100 * 0.1 * flint_test_multiplier(); iter++)

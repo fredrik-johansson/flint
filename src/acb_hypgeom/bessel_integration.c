@@ -790,6 +790,18 @@ bessel_integral_jet(acb_ptr res, bessel_ctx * B, sd_end a, sd_end b, slong len, 
     if (!bessel_ctx_prepare(B) || !_sd_plan(&C, &B->W, &B->P, a, b, 1))
         return 0;
     ok = _sd_series_jet(res, len, re, &C, &B->P, B->alpha, B->nu, B->prec);
+    /* (near the limit of the Gaussian series, the linear term r_e in its
+       bound can make it fail where the values succeed: a smaller disk,
+       at the cost of log2(r_e / r) bits per order, which the precision
+       allows for) */
+    if (!ok)
+    {
+        mag_t r;
+        mag_init(r);
+        mag_mul_2exp_si(r, re, -4);
+        ok = _sd_series_jet(res, len, r, &C, &B->P, B->alpha, B->nu, B->prec + 4 * len);
+        mag_clear(r);
+    }
     _sd_contour_clear(&C);
     return ok;
 }

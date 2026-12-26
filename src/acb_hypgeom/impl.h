@@ -244,6 +244,10 @@ int _acb_hypgeom_bessel_integration_bounds(mag_t M, mag_t Dz, mag_t Dnu, int kin
 /* the Taylor coefficients in nu of the Bessel function of the given
    kind (J, Y, H1, H2, I, K) for exact nu, z by the saddle-point series in
    series arithmetic; 0 where the planned contour needs another method */
+/* the factor of |t_n| in the error bound of the first n terms of the
+   asymptotic series of U*(a, b, z), for balls (u_asymp.c) */
+int _acb_hypgeom_u_asymp_error(mag_t err, const acb_t a, const acb_t b, const acb_t z, slong n);
+
 int _acb_hypgeom_bessel_integration_jet(acb_ptr res, int kind, const acb_t nu, const acb_t z, slong len, slong prec);
 
 /* log2 of the envelope E (the L1 norms of the integrands along the
