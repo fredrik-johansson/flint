@@ -759,5 +759,70 @@ TEST_FUNCTION_START(acb_hypgeom_bessel_integration, state)
 
     flint_set_num_threads(1);
 
+    /* the envelope: kappa = log2(E / |F|) >= -2 and the radius of F at
+       most 2^(10 - prec) E (estimates: wide margins) */
+    for (iter = 0; iter < 100 * 0.1 * flint_test_multiplier(); iter++)
+    {
+        acb_t nu, z, r;
+        arb_t lE, t;
+        mag_t m;
+        slong prec = 32 + n_randint(state, 500);
+        int kind = n_randint(state, 4), k;
+        static const int kinds[4] = { ACB_HYPGEOM_KIND_BESSEL_J, ACB_HYPGEOM_KIND_BESSEL_Y,
+            ACB_HYPGEOM_KIND_BESSEL_I, ACB_HYPGEOM_KIND_BESSEL_K };
+
+        acb_init(nu); acb_init(z); acb_init(r);
+        arb_init(lE); arb_init(t);
+        mag_init(m);
+
+        acb_randtest(nu, state, prec, 1 + n_randint(state, 12));
+        acb_randtest(z, state, prec, 1 + n_randint(state, 12));
+        acb_get_mid(nu, nu);
+        acb_get_mid(z, z);
+        if (n_randint(state, 2))
+            arb_zero(acb_imagref(nu));
+        if (n_randint(state, 2))
+        {
+            arb_zero(acb_imagref(z));
+            arb_abs(acb_realref(z), acb_realref(z));
+        }
+
+        if (!acb_is_zero(z) && _acb_hypgeom_bessel_log2_envelope(lE, kinds[kind], nu, z))
+        {
+            if (kind == 0) acb_hypgeom_bessel_j(r, nu, z, prec);
+            else if (kind == 1) acb_hypgeom_bessel_y(r, nu, z, prec);
+            else if (kind == 2) acb_hypgeom_bessel_i(r, nu, z, prec);
+            else acb_hypgeom_bessel_k(r, nu, z, prec);
+
+            for (k = 0; k < 2 && acb_is_finite(r); k++)
+            {
+                /* k = 0: log2 |F| <= log2 E + 2; k = 1: log2 rad <= log2 E - prec + 10 */
+                if (k == 0)
+                    acb_get_mag(m, r);
+                else
+                    mag_hypot(m, arb_radref(acb_realref(r)), arb_radref(acb_imagref(r)));
+                if (mag_is_zero(m))
+                    continue;
+                arb_set_fmpz(t, MAG_EXPREF(m));
+                arb_sub(t, t, lE, ARF_PREC_EXACT);
+                if (k == 1)
+                    arb_add_ui(t, t, prec, ARF_PREC_EXACT);
+                if (arf_cmp_si(arb_midref(t), k ? 10 : 2) > 0)
+                {
+                    flint_printf("FAIL: envelope (%d), kind %d, prec %wd\n\n", k, kind, prec);
+                    flint_printf("nu = "); acb_printd(nu, 20); flint_printf("\n\n");
+                    flint_printf("z = "); acb_printd(z, 20); flint_printf("\n\n");
+                    flint_printf("F = "); acb_printd(r, 20); flint_printf("\n\n");
+                    flint_printf("log2 E = "); arb_printd(lE, 20); flint_printf("\n\n");
+                    flint_abort();
+                }
+            }
+        }
+
+        acb_clear(nu); acb_clear(z); acb_clear(r);
+        arb_clear(lE); arb_clear(t);
+        mag_clear(m);
+    }
+
     TEST_FUNCTION_END(state);
 }

@@ -245,6 +245,12 @@ int _acb_hypgeom_bessel_integration_bounds(mag_t M, mag_t Dz, mag_t Dnu, int kin
    kind (J, Y, H1, H2, I, K) for exact nu, z by the saddle-point series in
    series arithmetic; 0 where the planned contour needs another method */
 int _acb_hypgeom_bessel_integration_jet(acb_ptr res, int kind, const acb_t nu, const acb_t z, slong len, slong prec);
+
+/* log2 of the envelope E (the L1 norms of the integrands along the
+   planned contours, times the factors) of the Bessel function of the
+   given kind, an estimate (accurate to O(1) also when huge); kappa =
+   log2(E / |F|) measures the cancellation.  Returns 0 if not available. */
+int _acb_hypgeom_bessel_log2_envelope(arb_t res, int kind, const acb_t nu, const acb_t z);
 int _acb_hypgeom_gamma_incomplete_integration_bounds(mag_t M, mag_t Ds, const acb_t s, const acb_t z, int upper);
 
 /* res (and res2 unless NULL) = the union of f over the parts Im >= 0 and

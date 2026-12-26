@@ -990,3 +990,157 @@ _acb_hypgeom_bessel_integration_jet(acb_ptr res, int kind, const acb_t nu, const
     mag_clear(re);
     return ok;
 }
+
+/* The envelope ***************************************************************/
+
+/*
+    log2 E for F = J, Y, H1, H2, I, K: E is the sum of the L1 norms of the
+    integrands along the planned contours of the integrals that make up
+    F, times the moduli of the factors (estimates from the plan; for large
+    parameters the plan keeps them relative to an exact reference value
+    of the phase, which is added here in ball arithmetic, so that log2 E
+    is accurate to O(1) also when it is huge).  Along a thimble the L1
+    norm is the modulus of the integral, so E = sum |c_k T_k| for the
+    decomposition into thimbles that the plan follows, and kappa =
+    log2(E / |F|) >= 0 (up to the accuracy of the estimates) measures the
+    cancellation: O(1) off the anti-Stokes set, and near a zero of F the
+    log of the relative condition number there.  Returns 0 if a contour
+    cannot be planned.
+*/
+
+/* log E of one integral (natural log) */
+static int
+bessel_integral_log_l1(arb_t logL, bessel_ctx * B, sd_end a, sd_end b)
+{
+    sd_contour C;
+    int ok;
+
+    if (!bessel_ctx_prepare(B) || !_sd_plan(&C, &B->W, &B->P, a, b, 1))
+        return 0;
+    ok = C.logL[0] > -1e300 && C.logL[0] < 1e300;
+    arb_set_d(logL, C.logL[0]);
+    if (C.big)
+        arb_add(logL, logL, acb_realref(&C.cref), ARF_PREC_EXACT);
+    _sd_contour_clear(&C);
+    return ok;
+}
+
+/* log(e^a + e^b) */
+static void
+bessel_logaddexp(arb_t res, const arb_t a, const arb_t b)
+{
+    arb_t d;
+    slong lp = 64 + FLINT_MAX(0, FLINT_MAX(arf_abs_bound_lt_2exp_si(arb_midref(a)), arf_abs_bound_lt_2exp_si(arb_midref(b))));
+    arb_init(d);
+    arb_sub(d, a, b, lp);
+    if (arf_sgn(arb_midref(d)) >= 0)
+    {
+        arb_neg(d, d);
+        arb_exp(d, d, 64);
+        arb_log1p(d, d, 64);
+        arb_add(res, a, d, lp);
+    }
+    else
+    {
+        arb_exp(d, d, 64);
+        arb_log1p(d, d, 64);
+        arb_add(res, b, d, lp);
+    }
+    arb_clear(d);
+}
+
+int
+_acb_hypgeom_bessel_log2_envelope(arb_t res, int kind, const acb_t nu, const acb_t z)
+{
+    bessel_ctx B;
+    sd_end vm = sd_end_make(SD_MINUS, 0), vp0 = sd_end_make(SD_PLUS, 0), vp1 = sd_end_make(SD_PLUS, -1);
+    arb_t L1, L2, f;
+    int ok = 1, rot = 0;
+    slong lp;
+    acb_t m, mz;
+
+    if (!acb_is_finite(nu) || !acb_is_finite(z) || acb_contains_zero(z))
+        return 0;
+    if (kind != KIND_J && kind != KIND_Y && kind != KIND_H1 && kind != KIND_H2
+        && kind != KIND_I && kind != KIND_K)
+        return 0;
+
+    acb_init(m);
+    acb_init(mz);
+    arb_init(L1); arb_init(L2); arb_init(f);
+    acb_get_mid(m, nu);
+    acb_get_mid(mz, z);
+
+    if (kind == KIND_I || kind == KIND_K)
+        rot = bessel_rot(kind, mz);
+    bessel_ctx_init(&B, m, mz, rot, 64);
+
+    if (kind == KIND_I || kind == KIND_K)
+    {
+        sd_end ea, eb;
+        if (kind == KIND_K)
+            ea = vm, eb = sd_end_make(SD_PLUS, (rot == -1) ? -1 : 0);
+        else
+            ea = vp1, eb = vp0;
+        ok = bessel_integral_log_l1(L1, &B, ea, eb);
+        /* 1/2 or 1/(2 pi), times |e^(-+ i pi nu / 2)| = e^(+- pi Im(nu) / 2) */
+        lp = 64 + FLINT_MAX(0, arf_abs_bound_lt_2exp_si(arb_midref(acb_imagref(m))));
+        arb_const_pi(f, lp);
+        arb_mul(f, f, acb_imagref(m), lp);
+        arb_mul_2exp_si(f, f, -1);
+        if ((kind == KIND_I) != (rot == 1))
+            arb_neg(f, f);
+        arb_add(L1, L1, f, ARF_PREC_EXACT);
+        arb_set_d(f, (kind == KIND_I) ? log(2.0 * SD_PI) : log(2.0));
+        arb_sub(L1, L1, f, ARF_PREC_EXACT);
+    }
+    else
+    {
+        int real = acb_is_real(m) && acb_is_real(mz) && arb_is_positive(acb_realref(mz));
+        int want_j = (kind == KIND_J), want_y = (kind == KIND_Y), direct_j, ge;
+
+        if (real)
+            ge = arf_cmpabs(arb_midref(acb_realref(mz)), arb_midref(acb_realref(m))) >= 0;
+        else
+            ge = 2.0 * bessel_abs_d(B.alpha) >= bessel_abs_d(m);
+        direct_j = want_j && !((real || want_y) && ge);
+
+        if (direct_j)
+        {
+            ok = bessel_integral_log_l1(L1, &B, vp1, vp0);
+            arb_set_d(f, log(2.0 * SD_PI));
+        }
+        else if (kind == KIND_H1 || kind == KIND_H2)
+        {
+            ok = bessel_integral_log_l1(L1, &B, vm, (kind == KIND_H1 || real) ? vp0 : vp1);
+            arb_set_d(f, log(SD_PI));
+        }
+        else
+        {
+            /* (I1 -+ I2) / (2 pi (i)) */
+            ok = bessel_integral_log_l1(L1, &B, vm, vp0);
+            if (ok && real)
+                arb_set(L2, L1);
+            else if (ok)
+                ok = bessel_integral_log_l1(L2, &B, vm, vp1);
+            if (ok)
+                bessel_logaddexp(L1, L1, L2);
+            arb_set_d(f, log(2.0 * SD_PI));
+        }
+        arb_sub(L1, L1, f, ARF_PREC_EXACT);
+    }
+
+    if (ok)
+    {
+        lp = 64 + FLINT_MAX(0, arf_abs_bound_lt_2exp_si(arb_midref(L1)));
+        arb_const_log2(f, lp);
+        arb_div(res, L1, f, lp);
+        ok = arb_is_finite(res);
+    }
+
+    bessel_ctx_clear(&B);
+    acb_clear(m);
+    acb_clear(mz);
+    arb_clear(L1); arb_clear(L2); arb_clear(f);
+    return ok;
+}
