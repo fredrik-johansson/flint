@@ -3798,8 +3798,10 @@ cel_integrate(acb_t res, const acb_t dir, const acb_t lambda, acb_srcptr mu,
     /* The pieces are integrated, each in its frame: with t = base + delta,
        the kernel has al_j + be_j base for al_j and k + lambda base for k. */
     {
-        acb_ptr * pts = flint_malloc(sizeof(acb_ptr) * nbest);
-        slong * npts = flint_malloc(sizeof(slong) * nbest);
+        /* (zeroed: the loop below stops at a failed piece, and the
+           cleanup frees the vectors of those before it) */
+        acb_ptr * pts = flint_calloc(nbest, sizeof(acb_ptr));
+        slong * npts = flint_calloc(nbest, sizeof(slong));
         int * keep = flint_malloc(sizeof(int) * CEL_PIECEMAX);
         acb_ptr cs = _acb_vec_init(nbest), tk = _acb_vec_init(nbest);
         arb_ptr vI = _arb_vec_init(nbest);
