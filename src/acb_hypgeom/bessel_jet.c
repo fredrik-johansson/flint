@@ -793,7 +793,7 @@ bessel_jet_nu(acb_ptr res, int kind, const acb_t nu, const acb_t z, slong len, s
     bessel_jet_param p;
     acb_t m, mz, b;
     mag_t R, d, rho, M, Dz, Dnu, t, u, Rd;
-    int ok, i;
+    int ok, i, small_z;
     slong k;
 
     if (len == 1)
@@ -819,7 +819,17 @@ bessel_jet_nu(acb_ptr res, int kind, const acb_t nu, const acb_t z, slong len, s
        larger disk */
     bessel_jet_scale(R, (kind == ACB_HYPGEOM_KIND_BESSEL_J || kind == ACB_HYPGEOM_KIND_BESSEL_Y) ? 1 : -1, m, mz);
     ok = 0;
-    if ((bessel_j_asymp_regime(m, mz, prec)
+    /* (small |z|: the 0F1 series first, which costs much less than even
+       the planning of a contour; J_30.5(10), len 4, 128 bits: 0.08
+       against 0.48 ms) */
+    {
+        double zr = arf_get_d(arb_midref(acb_realref(mz)), ARF_RND_NEAR);
+        double zi = arf_get_d(arb_midref(acb_imagref(mz)), ARF_RND_NEAR);
+        small_z = hypot(zr, zi) <= FLINT_MIN(0.125 * prec, 64.0) + 2.0;
+    }
+    if ((small_z && (bessel_ji_0f1_jet(res, kind, m, mz, len, prec)
+                    || bessel_yk_0f1_jet(res, kind, m, mz, len, prec)))
+        || (bessel_j_asymp_regime(m, mz, prec)
             && bessel_asymp_jet(res, kind, m, mz, len, prec))
         || _acb_hypgeom_bessel_integration_jet(res, kind, m, mz, len, prec)
         || bessel_ji_0f1_jet(res, kind, m, mz, len, prec)
