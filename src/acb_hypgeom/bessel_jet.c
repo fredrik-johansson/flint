@@ -351,9 +351,11 @@ cleanup:
     return ok;
 }
 
-/* J by the Hankel expansion with nu as a series, Re(z) > 0, exact data */
+/* J, Y by the Hankel expansion with nu as a series (Y = -i C (A1 U1 - A2 U2)),
+   and K = (pi / (2z))^(1/2) e^(-z) U*(nu + 1/2, 2 nu + 1, 2z) (no factor
+   depending on nu), Re(z) > 0, exact data */
 static int
-bessel_j_asymp_jet(acb_ptr res, const acb_t nu, const acb_t z, slong len, slong prec)
+bessel_asymp_jet(acb_ptr res, int kind, const acb_t nu, const acb_t z, slong len, slong prec)
 {
     acb_ptr U1, U2, E;
     acb_t A1, A2, C, t, u;
@@ -363,6 +365,9 @@ bessel_j_asymp_jet(acb_ptr res, const acb_t nu, const acb_t z, slong len, slong 
 
     if (!arb_is_positive(acb_realref(z)) || !acb_is_exact(nu) || !acb_is_exact(z))
         return 0;
+    if (kind != ACB_HYPGEOM_KIND_BESSEL_J && kind != ACB_HYPGEOM_KIND_BESSEL_Y
+            && kind != ACB_HYPGEOM_KIND_BESSEL_K)
+        return 0;
 
     U1 = _acb_vec_init(len);
     U2 = _acb_vec_init(len);
@@ -371,6 +376,26 @@ bessel_j_asymp_jet(acb_ptr res, const acb_t nu, const acb_t z, slong len, slong 
     mag_init(m);
 
     prec += len + 10;
+
+    if (kind == ACB_HYPGEOM_KIND_BESSEL_K)
+    {
+        acb_mul_2exp_si(t, z, 1);
+        if (!bessel_u_asymp_jet(res, nu, t, len, prec))
+            goto cleanup;
+        /* (pi / (2z))^(1/2) e^(-z) */
+        acb_const_pi(C, prec);
+        acb_div(C, C, t, prec);
+        acb_sqrt(C, C, prec);
+        acb_neg(u, z);
+        acb_exp(u, u, prec);
+        acb_mul(C, C, u, prec);
+        _acb_vec_scalar_mul(res, res, len, C, prec);
+        if (acb_is_real(nu) && acb_is_real(z))
+            for (k = 0; k < len; k++)
+                arb_zero(acb_imagref(res + k));
+        ok = _acb_vec_is_finite(res, len);
+        goto cleanup;
+    }
 
     /* A1, A2 = exp(+-i(z - (2 nu + 1) pi / 4)), with the bits of |z|, |nu| */
     acb_get_mag(m, z);
@@ -422,7 +447,14 @@ bessel_j_asymp_jet(acb_ptr res, const acb_t nu, const acb_t z, slong len, slong 
         acb_div_ui(E + k, E + k, k, prec);
     }
     _acb_poly_mullow(U1, E, len, U2, len, len, prec);
-    _acb_vec_add(res, res, U1, len, prec);
+    if (kind == ACB_HYPGEOM_KIND_BESSEL_J)
+        _acb_vec_add(res, res, U1, len, prec);
+    else
+    {
+        /* Y = -i C (A1 U1 - A2 U2) */
+        _acb_vec_sub(res, res, U1, len, prec);
+        acb_div_onei(C, C);
+    }
     _acb_vec_scalar_mul(res, res, len, C, prec);
 
     if (acb_is_real(nu) && acb_is_real(z))
@@ -515,6 +547,95 @@ bessel_ji_0f1_jet(acb_ptr res, int kind, const acb_t nu, const acb_t z, slong le
     acb_poly_clear(b); acb_poly_clear(b + 1); acb_poly_clear(w); acb_poly_clear(F);
     _acb_vec_clear(E, len);
     acb_clear(t); acb_clear(u);
+    return ok;
+}
+
+/*
+    Y and K from J and I with the order as a series:
+    Y_nu = (J_nu cos(nu pi) - J_(-nu)) / sin(nu pi),
+    K_nu = (pi / 2) (I_(-nu) - I_nu) / sin(nu pi),
+    the jets of F_(-nu_0 - e) from those at -nu_0 with (-1)^k.  At an
+    integer nu_0, sin((nu_0 + e) pi) = (-1)^nu_0 sin(e pi) vanishes at
+    e = 0, as does the numerator: one more coefficient of both, and the
+    quotient of the shifted series.
+*/
+static int
+bessel_yk_0f1_jet(acb_ptr res, int kind, const acb_t nu, const acb_t z, slong len, slong prec)
+{
+    acb_ptr A, B, S, C;
+    acb_t t, mnu;
+    slong L, k, wp;
+    int ok = 0, integer, kj;
+
+    if (kind != ACB_HYPGEOM_KIND_BESSEL_Y && kind != ACB_HYPGEOM_KIND_BESSEL_K)
+        return 0;
+    kj = (kind == ACB_HYPGEOM_KIND_BESSEL_Y) ? ACB_HYPGEOM_KIND_BESSEL_J : ACB_HYPGEOM_KIND_BESSEL_I;
+    integer = acb_is_int(nu);
+    L = len + integer;
+    wp = prec + 2 * len + 20;
+
+    A = _acb_vec_init(L);
+    B = _acb_vec_init(L);
+    S = _acb_vec_init(L);
+    C = _acb_vec_init(L);
+    acb_init(t);
+    acb_init(mnu);
+
+    acb_neg(mnu, nu);
+    if (!bessel_ji_0f1_jet(A, kj, nu, z, L, wp) || !bessel_ji_0f1_jet(B, kj, mnu, z, L, wp))
+        goto cleanup;
+    for (k = 1; k < L; k += 2)
+        acb_neg(B + k, B + k);
+
+    /* S = sin((nu + e) pi), C = cos((nu + e) pi) */
+    acb_sin_cos_pi(S, C, nu, wp);
+    if (integer)
+        acb_zero(S);
+    acb_const_pi(t, wp);
+    for (k = 1; k < L; k++)
+    {
+        /* d/de: S' = pi C, C' = -pi S */
+        acb_mul(S + k, C + k - 1, t, wp);
+        acb_div_ui(S + k, S + k, k, wp);
+        acb_mul(C + k, S + k - 1, t, wp);
+        acb_neg(C + k, C + k);
+        acb_div_ui(C + k, C + k, k, wp);
+    }
+
+    if (kind == ACB_HYPGEOM_KIND_BESSEL_Y)
+    {
+        acb_ptr T = _acb_vec_init(L);
+        _acb_poly_mullow(T, A, L, C, L, L, wp);
+        _acb_vec_sub(A, T, B, L, wp);
+        _acb_vec_clear(T, L);
+    }
+    else
+    {
+        _acb_vec_sub(A, B, A, L, wp);
+        acb_const_pi(t, wp);
+        acb_mul_2exp_si(t, t, -1);
+        _acb_vec_scalar_mul(A, A, L, t, wp);
+    }
+
+    /* (the numerator vanishes at e = 0 for an integer order) */
+    if (integer && !acb_contains_zero(A))
+        goto cleanup;
+    _acb_poly_div_series(res, A + integer, len, S + integer, len, len, wp);
+
+    if (acb_is_real(nu) && acb_is_real(z) && arb_is_positive(acb_realref(z)))
+        for (k = 0; k < len; k++)
+            arb_zero(acb_imagref(res + k));
+    for (k = 0; k < len; k++)
+        acb_set_round(res + k, res + k, prec);
+    ok = _acb_vec_is_finite(res, len);
+
+cleanup:
+    _acb_vec_clear(A, L);
+    _acb_vec_clear(B, L);
+    _acb_vec_clear(S, L);
+    _acb_vec_clear(C, L);
+    acb_clear(t);
+    acb_clear(mnu);
     return ok;
 }
 
@@ -617,10 +738,11 @@ bessel_jet_nu(acb_ptr res, int kind, const acb_t nu, const acb_t z, slong len, s
        larger disk */
     bessel_jet_scale(R, (kind == ACB_HYPGEOM_KIND_BESSEL_J || kind == ACB_HYPGEOM_KIND_BESSEL_Y) ? 1 : -1, m, mz);
     ok = 0;
-    if ((kind == ACB_HYPGEOM_KIND_BESSEL_J && bessel_j_asymp_regime(m, mz, prec)
-            && bessel_j_asymp_jet(res, m, mz, len, prec))
+    if ((kind != ACB_HYPGEOM_KIND_BESSEL_I && bessel_j_asymp_regime(m, mz, prec)
+            && bessel_asymp_jet(res, kind, m, mz, len, prec))
         || _acb_hypgeom_bessel_integration_jet(res, kind, m, mz, len, prec)
-        || bessel_ji_0f1_jet(res, kind, m, mz, len, prec))
+        || bessel_ji_0f1_jet(res, kind, m, mz, len, prec)
+        || bessel_yk_0f1_jet(res, kind, m, mz, len, prec))
     {
         slong k2;
         ok = 1;
