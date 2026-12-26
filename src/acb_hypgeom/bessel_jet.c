@@ -789,12 +789,13 @@ static int
 bessel_yk_large_order_jet(acb_ptr res, int kind, const acb_t nu, const acb_t z, slong len, slong prec)
 {
     double nr, ni, zr, zi, az, xa, lr, d, rho_d = 0.0, dmin = 0.0;
-    slong n, K, k, j, wp, M;
+    slong n, K, k, j, wp, M, sh, pk;
+    fmpz_t Nk;
     acb_ptr g, S, E, T, h;
     acb_t x, xp, t, u, nb, half_z;
     arb_t pi, a, b;
     mag_t D, Dt, m1, m2, m3, wabs, rhom;
-    int ok = 0, isY;
+    int ok = 0, isY, exactN;
     static const double rhos[5] = { 0.375, 0.3125, 0.25, 0.1875, 0.125 };
 
     if (kind != ACB_HYPGEOM_KIND_BESSEL_Y && kind != ACB_HYPGEOM_KIND_BESSEL_K)
@@ -818,12 +819,14 @@ bessel_yk_large_order_jet(acb_ptr res, int kind, const acb_t nu, const acb_t z, 
     if (!(xa <= (n - 1) / 16.0))
         return 0;
     lr = (2.0 * nr * log(0.5 * az) - lgamma(nr) - lgamma(nr + 1.0) + xa / nr + 4.0 * fabs(ni)) / log(2.0);
-    if (!(lr < -(double) prec - 20.0))
-        return 0;
+    /* (where N is not negligible, it is computed: exactN) */
+    exactN = !(lr < -(double) prec - 20.0);
 
-    /* rho: the circle at a distance >= 1/16 from n - 1, n, n + 1 */
+    /* rho: the circle at a distance >= 1/16 from n - 1, n, n + 1 (only
+       for the bound of N; with exactN, the radius of the disk for the
+       tail of P) */
     d = hypot(nr - n, ni);
-    for (j = 0; j < 5; j++)
+    for (j = 0; j < 5 && !exactN; j++)
     {
         double e0 = fabs(d - rhos[j]), e1 = fabs(hypot(nr - n + 1, ni) - rhos[j]), e2 = fabs(hypot(nr - n - 1, ni) - rhos[j]);
         if (FLINT_MIN(e0, FLINT_MIN(e1, e2)) >= 0.0625)
@@ -832,6 +835,11 @@ bessel_yk_large_order_jet(acb_ptr res, int kind, const acb_t nu, const acb_t z, 
             dmin = FLINT_MIN(e0, FLINT_MIN(e1, e2));
             break;
         }
+    }
+    if (exactN)
+    {
+        rho_d = 0.375;
+        dmin = 1.0;
     }
     if (rho_d == 0.0)
         return 0;
@@ -844,6 +852,7 @@ bessel_yk_large_order_jet(acb_ptr res, int kind, const acb_t nu, const acb_t z, 
 
     g = _acb_vec_init(len); S = _acb_vec_init(len); E = _acb_vec_init(len);
     T = _acb_vec_init(len); h = _acb_vec_init(2);
+    fmpz_init(Nk);
     acb_init(x); acb_init(xp); acb_init(t); acb_init(u); acb_init(nb); acb_init(half_z);
     arb_init(pi); arb_init(a); arb_init(b);
     mag_init(D); mag_init(Dt); mag_init(m1); mag_init(m2); mag_init(m3); mag_init(wabs); mag_init(rhom);
@@ -855,6 +864,20 @@ bessel_yk_large_order_jet(acb_ptr res, int kind, const acb_t nu, const acb_t z, 
     acb_get_mag(wabs, x);
     if (!isY)
         acb_neg(x, x);
+
+    /* (nu_0 = N 2^-sh with N of at most 50 bits, sh <= 30, for the
+       divisions below; sh = -1 otherwise) */
+    sh = -1;
+    if (acb_is_real(nu) && arf_is_int_2exp_si(arb_midref(acb_realref(nu)), -30))
+    {
+        slong e;
+        for (e = 0; e <= 30; e++)
+            if (arf_is_int_2exp_si(arb_midref(acb_realref(nu)), -e))
+                break;
+        arf_get_fmpz_fixed_si(Nk, arb_midref(acb_realref(nu)), -e);
+        if (fmpz_bits(Nk) <= 50)
+            sh = e;
+    }
 
     /* P: g = Gamma(nu - k) as a series, xp = x^k / k! */
     acb_set(h, nu);
@@ -869,31 +892,58 @@ bessel_yk_large_order_jet(acb_ptr res, int kind, const acb_t nu, const acb_t z, 
             K = n;          /* complete: no tail */
             break;
         }
-        acb_mul(t, xp, g, wp);
-        if (k >= 2 && acb_is_finite(S) && !acb_contains_zero(S))
+        /* |t_k| <= |xp| |g_0| against |S_0|: the end of the sum, and the
+           precision for the next terms, lowered by their size relative
+           to the sum (they decrease from the first) */
+        acb_get_mag(m1, xp);
+        acb_get_mag(m3, g);
+        mag_mul(m1, m1, m3);
+        pk = wp;
+        if (acb_is_finite(S) && !acb_contains_zero(S))
         {
-            acb_get_mag(m1, t);
+            double dec;
             acb_get_mag_lower(m2, S);
-            mag_mul_2exp_si(m2, m2, -wp - 4);
-            if (mag_cmp(m1, m2) < 0)
+            dec = mag_get_d_log2_approx(m2) - mag_get_d_log2_approx(m1);
+            if (k >= 2 && dec > wp + 4)
             {
                 K = k + 1;
                 break;
             }
+            if (dec > 0)
+                pk = FLINT_MAX(wp - (slong) dec + 2 * len + 16, 64);
+            pk = FLINT_MIN(pk, wp);
+            acb_set_round(xp, xp, pk);
+            _acb_vec_set_round(g, g, len, pk);
         }
         if (k > 4 * wp + 100)
             goto cleanup;
-        /* g / (nu_0 - k - 1 + e) */
-        acb_sub_ui(t, nu, k + 1, wp);
-        acb_inv(u, t, wp);
-        acb_mul(g, g, u, wp);
-        for (j = 1; j < len; j++)
+        /* g / (nu_0 - k - 1 + e); for a real nu_0 = N 2^-sh with an
+           integer N of few bits, by divisions by the integer
+           N - (k + 1) 2^sh (much cheaper than products at high precision) */
+        if (sh >= 0)
         {
-            acb_sub(g + j, g + j, g + j - 1, wp);
-            acb_mul(g + j, g + j, u, wp);
+            fmpz_sub_ui(Nk, Nk, UWORD(1) << sh);
+            for (j = 0; j < len; j++)
+            {
+                if (j > 0)
+                    acb_sub(g + j, g + j, g + j - 1, pk);
+                acb_div_fmpz(g + j, g + j, Nk, pk);
+                acb_mul_2exp_si(g + j, g + j, sh);
+            }
         }
-        acb_mul(xp, xp, x, wp);
-        acb_div_ui(xp, xp, k + 1, wp);
+        else
+        {
+            acb_sub_ui(t, nu, k + 1, pk);
+            acb_inv(u, t, pk);
+            acb_mul(g, g, u, pk);
+            for (j = 1; j < len; j++)
+            {
+                acb_sub(g + j, g + j, g + j - 1, pk);
+                acb_mul(g + j, g + j, u, pk);
+            }
+        }
+        acb_mul(xp, xp, x, pk);
+        acb_div_ui(xp, xp, k + 1, pk);
     }
 
     /* the tail sum_(K <= k < n) on the disk: |t_K| / (1 - q) */
@@ -974,6 +1024,9 @@ bessel_yk_large_order_jet(acb_ptr res, int kind, const acb_t nu, const acb_t z, 
         acb_pow(t, half_z, t, 64);
         acb_get_mag(Eb, t);
 
+        mag_zero(D);
+        if (!exactN)
+        {
         /* |J_nu| or |I_nu| <= |(z/2)^nu / Gamma(nu + 1)| e^(|w| / Re(nu + 1)) */
         acb_pow(t, half_z, nb, 64);
         acb_add_ui(u, nb, 1, 64);
@@ -1015,7 +1068,6 @@ bessel_yk_large_order_jet(acb_ptr res, int kind, const acb_t nu, const acb_t z, 
         }
         mag_mul(Tb, Tb, Eb);                /* |(z/2)^(-nu) T| */
 
-        mag_zero(D);
         for (j = 0; j < M && mag_is_finite(D); j++)
         {
             /* nb = nu + rho e^(2 pi i j / M), radius rho 2 pi / M */
@@ -1051,12 +1103,112 @@ bessel_yk_large_order_jet(acb_ptr res, int kind, const acb_t nu, const acb_t z, 
             }
             mag_max(D, D, Nb);
         }
+        }
 
         /* the tail of P: |E| |Dt| (|-1/pi| <= 1, 1/2 <= 1) */
         mag_mul(m2, Eb, Dt);
         mag_add(D, D, m2);
 
         mag_clear(Eb); mag_clear(Jb); mag_clear(Tb); mag_clear(Nb);
+    }
+
+    /* N computed: Y: (J_nu cos(nu pi) - (z/2)^(-nu) T) / sin(nu pi),
+       K: (pi / 2) ((z/2)^(-nu) T - I_nu) / sin(nu pi), with
+       T = w^n sum_j w^j / ((n + j)! Gamma(1 - nu + n + j)) by the
+       regularized series with the lower parameters n + 1 and
+       1 - nu + n (as a series); at an integer order one more
+       coefficient of both and the quotient of the shifted series, as in
+       bessel_yk_0f1_jet; near one, the bits of 1 / sin(nu_0 pi) more */
+    if (exactN)
+    {
+        acb_ptr Jv, Tv, Ev, Sv, Cv, Nv;
+        acb_poly_struct bb[2];
+        acb_poly_t ww, F;
+        slong L, wp2;
+        int integer = acb_is_int(nu);
+        double sd = fabs(sin(3.141592653589793 * (nr - n)));
+
+        L = len + integer;
+        wp2 = wp + ((integer || !(sd > 0.0)) ? 0 : (slong) FLINT_MAX(0.0, -log2(sd)));
+        Jv = _acb_vec_init(L); Tv = _acb_vec_init(L); Ev = _acb_vec_init(L);
+        Sv = _acb_vec_init(L); Cv = _acb_vec_init(L); Nv = _acb_vec_init(L);
+        acb_poly_init(bb); acb_poly_init(bb + 1); acb_poly_init(ww); acb_poly_init(F);
+
+        ok = bessel_ji_0f1_jet(Jv, isY ? ACB_HYPGEOM_KIND_BESSEL_J : ACB_HYPGEOM_KIND_BESSEL_I, nu, z, L, wp2);
+        if (ok)
+        {
+            /* T */
+            acb_set_ui(t, n + 1);
+            acb_poly_set_acb(bb, t);
+            acb_neg(t, nu);
+            acb_add_ui(t, t, n + 1, wp2);
+            acb_poly_set_coeff_acb(bb + 1, 0, t);
+            acb_poly_set_coeff_si(bb + 1, 1, -1);
+            acb_sqr(t, half_z, wp2);
+            if (isY)
+                acb_neg(t, t);
+            acb_poly_set_acb(ww, t);
+            acb_hypgeom_pfq_series_direct(F, NULL, 0, bb, 2, ww, 1, -1, L, wp2);
+            acb_poly_fit_length(F, L);
+            for (k = F->length; k < L; k++)
+                acb_zero(F->coeffs + k);
+            acb_pow_ui(u, t, n, wp2);
+            _acb_vec_scalar_mul(Tv, F->coeffs, L, u, wp2);
+
+            /* (z/2)^(-nu - e) T */
+            acb_neg(t, nu);
+            acb_pow(Ev, half_z, t, wp2);
+            acb_log(u, half_z, wp2);
+            acb_neg(u, u);
+            for (k = 1; k < L; k++)
+            {
+                acb_mul(Ev + k, Ev + k - 1, u, wp2);
+                acb_div_ui(Ev + k, Ev + k, k, wp2);
+            }
+            _acb_poly_mullow(Nv, Ev, L, Tv, L, L, wp2);
+
+            /* sin, cos of (nu + e) pi */
+            acb_sin_cos_pi(Sv, Cv, nu, wp2);
+            if (integer)
+                acb_zero(Sv);
+            acb_const_pi(u, wp2);
+            for (k = 1; k < L; k++)
+            {
+                acb_mul(Sv + k, Cv + k - 1, u, wp2);
+                acb_div_ui(Sv + k, Sv + k, k, wp2);
+                acb_mul(Cv + k, Sv + k - 1, u, wp2);
+                acb_neg(Cv + k, Cv + k);
+                acb_div_ui(Cv + k, Cv + k, k, wp2);
+            }
+
+            if (isY)
+            {
+                _acb_poly_mullow(Tv, Jv, L, Cv, L, L, wp2);
+                _acb_vec_sub(Nv, Tv, Nv, L, wp2);
+            }
+            else
+            {
+                _acb_vec_sub(Nv, Nv, Jv, L, wp2);
+                acb_const_pi(u, wp2);
+                acb_mul_2exp_si(u, u, -1);
+                _acb_vec_scalar_mul(Nv, Nv, L, u, wp2);
+            }
+
+            if (integer && !acb_contains_zero(Nv))
+                ok = 0;
+            else
+            {
+                _acb_poly_div_series(Tv, Nv + integer, len, Sv + integer, len, len, wp2);
+                _acb_vec_add(res, res, Tv, len, wp);
+            }
+        }
+
+        _acb_vec_clear(Jv, L); _acb_vec_clear(Tv, L); _acb_vec_clear(Ev, L);
+        _acb_vec_clear(Sv, L); _acb_vec_clear(Cv, L); _acb_vec_clear(Nv, L);
+        acb_poly_clear(bb); acb_poly_clear(bb + 1); acb_poly_clear(ww); acb_poly_clear(F);
+        if (!ok)
+            goto cleanup;
+        ok = 0;
     }
 
     if (!mag_is_finite(D))
@@ -1077,6 +1229,7 @@ bessel_yk_large_order_jet(acb_ptr res, int kind, const acb_t nu, const acb_t z, 
 cleanup:
     _acb_vec_clear(g, len); _acb_vec_clear(S, len); _acb_vec_clear(E, len);
     _acb_vec_clear(T, len); _acb_vec_clear(h, 2);
+    fmpz_clear(Nk);
     acb_clear(x); acb_clear(xp); acb_clear(t); acb_clear(u); acb_clear(nb); acb_clear(half_z);
     arb_clear(pi); arb_clear(a); arb_clear(b);
     mag_clear(D); mag_clear(Dt); mag_clear(m1); mag_clear(m2); mag_clear(m3); mag_clear(wabs); mag_clear(rhom);
