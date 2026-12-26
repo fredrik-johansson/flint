@@ -259,10 +259,15 @@ bessel_u_asymp_jet(acb_ptr res, const acb_t nu, const acb_t zz, slong len, slong
        / ((j+1)|zz|)).  They can grow first (|nu|^2 > |zz|) and the sum then
        cancels: the largest term goes into the working precision, and n
        is the first index where the terms (once decreasing) fall below
-       2^-(prec + moreprec + log2 max + 2 len + 40) (the bits lost to the
-       Cauchy bounds, log2(1/r) per order, and a margin). */
+       2^-(prec + moreprec + log2 max + 2 len + 40 + extra) (the bits lost
+       to the Cauchy bounds, log2(1/r) per order, and a margin).  The
+       coefficients of e^j are smaller than U* by about |zz|^(-ceil(j/2))
+       (the term k of the sum is a polynomial of degree 2k in e, divided
+       by zz^k), so for each to be accurate relative to its own size the
+       error must be smaller by extra = ceil((len - 1) / 2) log2 |zz|
+       bits, which also goes into the working precision. */
     {
-        double ar, ai, cr, ci, az, sl, smax, target, r;
+        double ar, ai, cr, ci, az, sl, smax, target, r, extra;
         slong j, jmax = 10 * prec + 1000;
         int dec = 0;
 
@@ -272,18 +277,22 @@ bessel_u_asymp_jet(acb_ptr res, const acb_t nu, const acb_t zz, slong len, slong
         ci = arf_get_d(arb_midref(acb_imagref(aa + 1)), ARF_RND_NEAR);
         az = hypot(arf_get_d(arb_midref(acb_realref(zz)), ARF_RND_NEAR),
                    arf_get_d(arb_midref(acb_imagref(zz)), ARF_RND_NEAR));
+        extra = (az > 2.0) ? ((len - 1 + 1) / 2) * log2(az) : 0.0;
         sl = smax = 0.0;
         n = -1;
         for (j = 0; j < jmax; j++)
         {
-            r = log2(hypot(ar + j, ai) * hypot(cr + j, ci) / ((j + 1) * az));
+            /* (on the disk |e| <= R, where the bound is taken: near a
+               terminating series, nu ~ 1/2, the terms on the disk) */
+            r = log2((hypot(ar + j, ai) + BESSEL_ASYMP_JET_R)
+                    * (hypot(cr + j, ci) + BESSEL_ASYMP_JET_R) / ((j + 1) * az));
             if (r < 0.0)
                 dec = 1;
             else if (dec)
                 break;
             sl += r;
             smax = FLINT_MAX(smax, sl);
-            target = -(double) (prec + moreprec + 2 * len + 40) - smax;
+            target = -(double) (prec + moreprec + 2 * len + 40) - smax - extra;
             if (sl < target)
             {
                 n = j + 1;
@@ -292,7 +301,7 @@ bessel_u_asymp_jet(acb_ptr res, const acb_t nu, const acb_t zz, slong len, slong
         }
         if (n < 0)
             goto cleanup;
-        prec += (slong) smax + 10;
+        prec += (slong) (smax + extra) + 10;
     }
 
     /* the bound on the disk: a +- r, b +- 2r; |t_n| = |(a)_n (c)_n w^n / n!| */
@@ -352,8 +361,11 @@ cleanup:
 }
 
 /* J, Y by the Hankel expansion with nu as a series (Y = -i C (A1 U1 - A2 U2)),
-   and K = (pi / (2z))^(1/2) e^(-z) U*(nu + 1/2, 2 nu + 1, 2z) (no factor
-   depending on nu), Re(z) > 0, exact data */
+   K = (pi / (2z))^(1/2) e^(-z) U*(nu + 1/2, 2 nu + 1, 2z) (no factor
+   depending on nu), and, from K_nu(z e^(-+pi i)) = e^(+-nu pi i) K_nu(z)
+   +- pi i I_nu(z) (DLMF 10.34.2) with the sign of Im z (DLMF 10.40.5),
+   I = (2 pi z)^(-1/2) (e^z U*(.., -2z) +- i e^(+-nu pi i) e^(-z) U*(.., 2z)),
+   Re(z) > 0, exact data */
 static int
 bessel_asymp_jet(acb_ptr res, int kind, const acb_t nu, const acb_t z, slong len, slong prec)
 {
@@ -366,7 +378,7 @@ bessel_asymp_jet(acb_ptr res, int kind, const acb_t nu, const acb_t z, slong len
     if (!arb_is_positive(acb_realref(z)) || !acb_is_exact(nu) || !acb_is_exact(z))
         return 0;
     if (kind != ACB_HYPGEOM_KIND_BESSEL_J && kind != ACB_HYPGEOM_KIND_BESSEL_Y
-            && kind != ACB_HYPGEOM_KIND_BESSEL_K)
+            && kind != ACB_HYPGEOM_KIND_BESSEL_K && kind != ACB_HYPGEOM_KIND_BESSEL_I)
         return 0;
 
     U1 = _acb_vec_init(len);
@@ -388,6 +400,62 @@ bessel_asymp_jet(acb_ptr res, int kind, const acb_t nu, const acb_t z, slong len
         acb_sqrt(C, C, prec);
         acb_neg(u, z);
         acb_exp(u, u, prec);
+        acb_mul(C, C, u, prec);
+        _acb_vec_scalar_mul(res, res, len, C, prec);
+        if (acb_is_real(nu) && acb_is_real(z))
+            for (k = 0; k < len; k++)
+                arb_zero(acb_imagref(res + k));
+        ok = _acb_vec_is_finite(res, len);
+        goto cleanup;
+    }
+
+    if (kind == ACB_HYPGEOM_KIND_BESSEL_I)
+    {
+        int up = arb_is_nonnegative(acb_imagref(z));   /* m = -1, else m = 1 */
+
+        /* U1 = U*(.., -2z), U2 = U*(.., 2z) */
+        acb_mul_2exp_si(t, z, 1);
+        if (!bessel_u_asymp_jet(U2, nu, t, len, prec))
+            goto cleanup;
+        acb_neg(t, t);
+        if (!bessel_u_asymp_jet(U1, nu, t, len, prec))
+            goto cleanup;
+
+        /* +- i e^(+-nu pi i) e^(-2z) as a series: the constant c and the
+           ratio +- pi i per order */
+        acb_get_mag(m, nu);
+        en = (mag_cmp_2exp_si(m, 0) > 0) ? MAG_EXP(m) : 0;
+        if (en > 16 * prec + 4096)
+            goto cleanup;
+        acb_const_pi(u, prec + en + 16);
+        acb_mul(t, nu, u, prec + en + 16);
+        acb_mul_onei(t, t);
+        if (!up)
+            acb_neg(t, t);                  /* +- nu pi i */
+        acb_mul_2exp_si(A1, z, 1);
+        acb_sub(t, t, A1, prec);            /* +- nu pi i - 2z */
+        acb_exp(E, t, prec);
+        acb_mul_onei(E, E);
+        if (!up)
+            acb_neg(E, E);
+        acb_const_pi(u, prec);
+        acb_mul_onei(u, u);
+        if (!up)
+            acb_neg(u, u);
+        for (k = 1; k < len; k++)
+        {
+            acb_mul(E + k, E + k - 1, u, prec);
+            acb_div_ui(E + k, E + k, k, prec);
+        }
+        _acb_poly_mullow(res, E, len, U2, len, len, prec);
+        _acb_vec_add(res, res, U1, len, prec);
+
+        /* (2 pi z)^(-1/2) e^z */
+        acb_const_pi(C, prec);
+        acb_mul_2exp_si(C, C, 1);
+        acb_mul(C, C, z, prec);
+        acb_rsqrt(C, C, prec);
+        acb_exp(u, z, prec);
         acb_mul(C, C, u, prec);
         _acb_vec_scalar_mul(res, res, len, C, prec);
         if (acb_is_real(nu) && acb_is_real(z))
@@ -748,7 +816,7 @@ bessel_jet_nu(acb_ptr res, int kind, const acb_t nu, const acb_t z, slong len, s
        larger disk */
     bessel_jet_scale(R, (kind == ACB_HYPGEOM_KIND_BESSEL_J || kind == ACB_HYPGEOM_KIND_BESSEL_Y) ? 1 : -1, m, mz);
     ok = 0;
-    if ((kind != ACB_HYPGEOM_KIND_BESSEL_I && bessel_j_asymp_regime(m, mz, prec)
+    if ((bessel_j_asymp_regime(m, mz, prec)
             && bessel_asymp_jet(res, kind, m, mz, len, prec))
         || _acb_hypgeom_bessel_integration_jet(res, kind, m, mz, len, prec)
         || bessel_ji_0f1_jet(res, kind, m, mz, len, prec)
