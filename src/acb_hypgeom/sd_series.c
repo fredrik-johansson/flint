@@ -6204,6 +6204,8 @@ cleanup:
     return ok;
 }
 
+#define SDS_JET_QUAD_MAXPREC 1200
+
 int
 _sd_series_jet(acb_ptr res, slong m, const mag_t re, const sd_contour * C, const sd_problem * P,
     const acb_t alpha, const acb_t nu, slong prec, int quad)
@@ -6219,6 +6221,14 @@ _sd_series_jet(acb_ptr res, slong m, const mag_t re, const sd_contour * C, const
 
     if (m <= 0)
         return 1;
+    /* (the quadrature in acb arithmetic only at moderate precision:
+       above about a thousand bits it costs more than the DFT of the
+       values, which take other routes there; Gamma(100.25, 300.75),
+       len 4: 5 against 12 ms at 1024 bits, 50 against 27 ms at 2048,
+       190 against 95 ms at 4096; Y_100000(100) at 33220 bits: 476 s
+       against 10 s by the 0F1 series) */
+    if (prec > SDS_JET_QUAD_MAXPREC)
+        quad = 0;
     if (C->npieces == 0 || (P->sym && P->has_start) || !acb_is_exact(alpha) || !acb_is_exact(nu)
         || !mag_is_finite(re) || mag_is_zero(re))
         return 0;
