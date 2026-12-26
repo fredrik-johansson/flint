@@ -5725,6 +5725,118 @@ sds_sum_jet(acb_ptr S, const acb_t A, const acb_t nu, slong m, slong K, slong wp
     acb_clear(a4); acb_clear(n4); acb_clear(x);
 }
 
+/* the jet of a cubic piece (sd_cubic.c, _sd_cubic_sum_jet), as in
+   sds_piece: 2 e^c e^(-e w) S at the saddle w, or at the turning point
+   w_0 = pi i k (A = 0, c = phi(w_0) = -pi i k nu, dl = (-1)^k 2 alpha - nu),
+   plus the rest of the contour for nu in the disk; the errors D / re^k
+   with D = 2 |e^c| (err e^(re |w|) + rest) */
+static int
+sds_piece_jet_cubic(acb_ptr res, slong m, const mag_t re, const sds_plan * pl, const sd_problem * P,
+    const sd_piece * pc, const acb_t alpha, const acb_t nu, slong wp)
+{
+    acb_t w, A, c, t, W, dlt, nub;
+    acb_ptr S, E;
+    mag_t err, e1, D, rk;
+    cd phi, d1, d2, ws, wsr;
+    int ok = 0, side, mid = sds_mid(P, pc);
+    slong bp = P->big ? P->bprec : 64, loss = pl->cub->loss, k;
+
+    if (loss > 4 * wp + 1000 || mid < 0)
+        return 0;
+
+    acb_init(w); acb_init(A); acb_init(c); acb_init(t); acb_init(W); acb_init(dlt); acb_init(nub);
+    S = _acb_vec_init(m);
+    E = _acb_vec_init(m);
+    mag_init(err); mag_init(e1); mag_init(D); mag_init(rk);
+
+    _sd_phi(&phi, &d1, &d2, P, pc->fr, pc->pts[mid]);
+    d2 = sds_mid_d2(&ws, &wsr, P, pc, mid, pl->lower);
+
+    if (pl->cub->turn)
+    {
+        slong kk = pl->cub->turn_k, wq = wp + loss + 30 + sds_param_bits(P);
+
+        acb_zero(w);
+        arb_const_pi(acb_imagref(w), wq);
+        arb_mul_si(acb_imagref(w), acb_imagref(w), kk, wq);
+        acb_zero(A);
+        acb_mul(c, w, nu, wq);
+        acb_neg(c, c);
+        acb_mul_2exp_si(dlt, alpha, 1);
+        if (kk & 1)
+            acb_neg(dlt, dlt);
+        acb_sub(dlt, dlt, nu, wp + loss + 30);
+        if (!_sd_cubic_sum_jet(S, err, pl->cub, A, nu, dlt, m, re, wp + loss))
+            goto cleanup;
+    }
+    else
+    {
+        if (!sds_saddle_sym(w, A, c, alpha, P->sym, nu, ws, d2, wp + loss + 30))
+            goto cleanup;
+        if (!_sd_cubic_sum_jet(S, err, pl->cub, A, nu, NULL, m, re, wp + loss))
+            goto cleanup;
+    }
+
+    /* D = err e^(re |w|) (the series with the factor e^(-e w) on the disk) */
+    acb_get_mag(e1, w);
+    mag_mul(e1, e1, re);
+    mag_exp(e1, e1);
+    mag_mul(D, err, e1);
+
+    /* times e^(-e w) */
+    acb_neg(t, w);
+    acb_one(E);
+    for (k = 1; k < m; k++)
+    {
+        acb_mul(E + k, E + k - 1, t, wp);
+        acb_div_ui(E + k, E + k, k, wp);
+    }
+    _acb_poly_mullow(res, S, m, E, m, m, wp);
+
+    /* the rest of the contour, for nu in the disk */
+    acb_set(nub, nu);
+    mag_add(arb_radref(acb_realref(nub)), arb_radref(acb_realref(nub)), re);
+    mag_add(arb_radref(acb_imagref(nub)), arb_radref(acb_imagref(nub)), re);
+    for (side = 0; side < 2; side++)
+    {
+        arb_set_d(acb_realref(t), pl->cub->sW[side].re);
+        arb_set_d(acb_imagref(t), pl->cub->sW[side].im);
+        acb_atanh(t, t, bp);
+        acb_mul_2exp_si(t, t, 1);
+        acb_add(W, w, t, bp);
+        if (!sds_bound_rest(e1, P, pc, alpha, nub, W, c, pl->j[side], side,
+                pl->cub->turn ? pl->cub->logtol : pl->logtol))
+            goto cleanup;
+        /* (relative to e^c; the factor 2 below applies to the series only,
+           so the rest is halved here) */
+        mag_mul_2exp_si(e1, e1, -1);
+        mag_add(D, D, e1);
+    }
+
+    /* times 2 e^c, with the errors 2 |e^c| D / re^k */
+    acb_exp(t, c, P->big ? FLINT_MAX(wp, P->bprec) : wp);
+    acb_mul_2exp_si(t, t, 1);
+    _acb_vec_scalar_mul(res, res, m, t, wp);
+    acb_get_mag(e1, t);
+    mag_mul(D, D, e1);
+    mag_one(rk);
+    for (k = 0; k < m; k++)
+    {
+        mag_div(e1, D, rk);
+        acb_add_error_mag(res + k, e1);
+        mag_mul_lower(rk, rk, re);
+    }
+
+    ok = _acb_vec_is_finite(res, m);
+
+cleanup:
+    acb_clear(w); acb_clear(A); acb_clear(c); acb_clear(t); acb_clear(W); acb_clear(dlt); acb_clear(nub);
+    _acb_vec_clear(S, m);
+    _acb_vec_clear(E, m);
+    mag_clear(err); mag_clear(e1); mag_clear(D); mag_clear(rk);
+    return ok;
+}
+
 /* the jet of a Gaussian piece (exact parameters, at the saddle), with
    the coefficients' error bounds from the disk |e| <= re */
 static int
@@ -5742,8 +5854,10 @@ sds_piece_jet(acb_ptr res, slong m, const mag_t re, const sds_plan * pl, const s
     int ok = 0, side, mid = sds_mid(P, pc);
     slong bp = P->big ? P->bprec : 64, k;
 
-    if (pl->cub != NULL || pl->start || pl->quad || pl->K <= 0)
+    if (pl->start || pl->quad || pl->K <= 0)
         return 0;
+    if (pl->cub != NULL)
+        return sds_piece_jet_cubic(res, m, re, pl, P, pc, alpha, nu, wp);
 
     acb_init(w); acb_init(A); acb_init(c); acb_init(b1); acb_init(e);
     acb_init(t); acb_init(W); acb_init(dl); acb_init(nub); acb_init(t2);
@@ -5925,7 +6039,7 @@ _sd_series_jet(acb_ptr res, slong m, const mag_t re, const sd_contour * C, const
                 && !sds_prepare(pl + i, P, C->piece + i, C->logL[0], prec, wp, pass, HUGE_VAL, rat, 1))
                 ok = 0;
     for (i = 0; i < C->npieces && ok; i++)
-        if (pl[i].cub != NULL || pl[i].quad || pl[i].K < 0)
+        if (pl[i].quad || pl[i].K < 0)
             ok = 0;
     if (!ok)
         goto cleanup;

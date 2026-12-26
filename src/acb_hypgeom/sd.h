@@ -481,6 +481,10 @@ void _sd_cubic_clear(sdc_plan * pl);
 slong _sd_cubic_loss(const sdc_plan * pl, const acb_t A, const acb_t nu);
 int _sd_cubic_sum(acb_t S, mag_t err, const sdc_plan * pl, const acb_t A, const acb_t nu,
     const acb_t dl, slong prec);
+/* the jet in nu (length m) of the same sum, with the error bound for
+   nu in the disk of radius re (sd_cubic.c) */
+int _sd_cubic_sum_jet(acb_ptr S, mag_t err, const sdc_plan * pl, const acb_t A, const acb_t nu,
+    const acb_t dl, slong m, const mag_t re, slong prec);
 
 /* The sum of the series at a point near the saddle with phi'' = a/D,
    nu = n/D, phi' = c/D (Gaussian integers a, n, c, D > 0): step by step

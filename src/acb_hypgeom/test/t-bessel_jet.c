@@ -15,6 +15,7 @@
 #include "acb_poly.h"
 #include "acb_hypgeom.h"
 #include "acb_hypgeom/sd.h"
+#include "acb_hypgeom/impl.h"
 
 /* The jets at nu = 1/2 against the closed forms as power series in the
    argument (DLMF 10.15.3, 10.15.4, 10.38.6, 10.38.7):
@@ -111,6 +112,39 @@ closed_forms(acb_poly_t f0, acb_poly_t f1, int kind, const acb_t x0, slong len, 
     acb_poly_clear(ci); acb_poly_clear(si); acb_poly_clear(e1); acb_poly_clear(ei);
     acb_poly_clear(ep); acb_poly_clear(em);
     acb_clear(t);
+}
+
+/* the reference for the jets in the order near the turning point: the
+   DFT of the values (_acb_hypgeom_jet_dft) */
+typedef struct
+{
+    int kind;
+    acb_srcptr z;
+}
+band_param;
+
+static int
+band_eval(acb_t res, const acb_t nu, void * param, slong prec)
+{
+    const band_param * p = param;
+    if (p->kind == 0)
+        acb_hypgeom_bessel_j(res, nu, p->z, prec);
+    else
+        acb_hypgeom_bessel_y(res, nu, p->z, prec);
+    return acb_is_finite(res);
+}
+
+static int
+band_bound(mag_t M, const acb_t nu, void * param)
+{
+    const band_param * p = param;
+    mag_t a, b;
+    int ok;
+    mag_init(a); mag_init(b);
+    ok = _acb_hypgeom_bessel_integration_bounds(M, a, b,
+        p->kind == 0 ? ACB_HYPGEOM_KIND_BESSEL_J : ACB_HYPGEOM_KIND_BESSEL_Y, nu, p->z);
+    mag_clear(a); mag_clear(b);
+    return ok;
 }
 
 TEST_FUNCTION_START(acb_hypgeom_bessel_jet, state)
@@ -634,6 +668,62 @@ TEST_FUNCTION_START(acb_hypgeom_bessel_jet, state)
         acb_poly_clear(F); acb_poly_clear(Fm); acb_poly_clear(Fp); acb_poly_clear(y);
         acb_poly_clear(A); acb_poly_clear(B); acb_poly_clear(t); acb_poly_clear(u);
         _acb_vec_clear(v, len);
+    }
+
+    /* near the turning point (cubic pieces in series arithmetic in the
+       order, sd_cubic.c): against the DFT of the values */
+    for (iter = 0; iter < 6 * 0.1 * flint_test_multiplier(); iter++)
+    {
+        acb_t nu, z;
+        acb_ptr A, B;
+        mag_t R;
+        band_param p;
+        slong len, prec, k;
+        double nd, d;
+        int kind;
+
+        acb_init(nu); acb_init(z);
+        mag_init(R);
+        len = 1 + n_randint(state, 5);
+        prec = 64 + n_randint(state, 400);
+        kind = n_randint(state, 2);
+        A = _acb_vec_init(len);
+        B = _acb_vec_init(len);
+
+        nd = ldexp(1.0 + n_randint(state, 1000) / 1000.0, 13 + n_randint(state, 28));
+        d = (n_randint(state, 1200) / 100.0 - 6.0) * cbrt(nd);
+        acb_set_d(nu, floor(nd) + 0.25 * n_randint(state, 4));
+        acb_set_d(z, nd + d);
+
+        if (kind == 0)
+            acb_hypgeom_bessel_j_jet(A, nu, z, len, 1, prec);
+        else
+            acb_hypgeom_bessel_y_jet(A, nu, z, len, 1, prec);
+
+        p.kind = kind;
+        p.z = z;
+        mag_set_d(R, 0.25 * cbrt(nd));
+        if (_acb_hypgeom_jet_dft(B, band_eval, band_bound, &p, nu, R, len, prec + 20))
+        {
+            for (k = 0; k < len; k++)
+            {
+                if (!acb_overlaps(A + k, B + k))
+                {
+                    flint_printf("FAIL: turning point\n");
+                    flint_printf("kind = %d, len = %wd, prec = %wd, k = %wd\n", kind, len, prec, k);
+                    flint_printf("nu = "); acb_printd(nu, 20); flint_printf("\n");
+                    flint_printf("z = "); acb_printd(z, 20); flint_printf("\n");
+                    acb_printd(A + k, 20); flint_printf("\n");
+                    acb_printd(B + k, 20); flint_printf("\n");
+                    flint_abort();
+                }
+            }
+        }
+
+        _acb_vec_clear(A, len);
+        _acb_vec_clear(B, len);
+        acb_clear(nu); acb_clear(z);
+        mag_clear(R);
     }
 
     TEST_FUNCTION_END(state);

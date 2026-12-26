@@ -2644,3 +2644,202 @@ cleanup:
     mag_clear(e1); mag_clear(in); mag_clear(out0); mag_clear(outK); mag_clear(rk); mag_clear(f);
     return ok;
 }
+
+/*
+    The jet in nu of the same sum: with nu = nu_0 + e and the expansion
+    point (the saddle, or the turning point) and the kernel q of nu_0,
+    phi(w; nu) = phi(w; nu_0) - e w, so rho gains the factor
+    e^(-e u) = e^(-2 e atanh s), which adds -2e (1 - s^2) to
+    (1 - s^2)^2 rho'/rho:
+
+        (k + 1) rho_(k+1) = [the recurrence of sdc_rho] - 2e (rho_k - rho_(k-2)),
+
+    over C[e] / e^m; the moments do not depend on e.  The bound M for
+    |rho| on |s| = r gains the factor e^(2 re atanh r) for |e| <= re
+    (|atanh s| <= atanh |s|), and err bounds E1 + E3 on that disk (the
+    caller divides by re^k).  S[j] = sum_k rho_k[j] M_k.
+*/
+int
+_sd_cubic_sum_jet(acb_ptr S, mag_t err, const sdc_plan * pl, const acb_t A, const acb_t nu,
+    const acb_t dl, slong m, const mag_t re, slong prec)
+{
+    acb_ptr cf, R, M, col;
+    acb_t a8, c, lin, x;
+    arb_t lm, y;
+    mag_t e1, in, out0, outK, rk, f;
+    slong K = pl->K, k, i, j, len;
+    double r = pl->r, V;
+    int side, ok = 0, airy = pl->airy && dl != NULL;
+
+    if (pl->airy && dl == NULL)
+        return 0;
+    if (m <= 0)
+        return 1;
+
+    cf = _acb_vec_init(7);
+    R = _acb_vec_init((K + 6) * m);         /* R[(j + 6) m + i]: rho_j, e^i */
+    M = _acb_vec_init(K);
+    col = _acb_vec_init(K);
+    acb_init(a8); acb_init(c); acb_init(lin); acb_init(x);
+    arb_init(lm); arb_init(y);
+    mag_init(e1); mag_init(in); mag_init(out0); mag_init(outK); mag_init(rk); mag_init(f);
+
+    if (airy)
+        acb_mul_2exp_si(lin, dl, 1);
+    acb_mul_2exp_si(c, nu, 2);
+    acb_div_ui(c, c, 3, 64);
+
+#define RHO(kk) (R + ((kk) + 6) * m)
+
+    /* the coefficients of sdc_rho */
+    len = (dl == NULL) ? 6 : 7;
+    acb_mul_2exp_si(cf + 0, nu, 2);
+    acb_neg(cf + 0, cf + 0);
+    acb_mul_2exp_si(cf + 1, A, 2);
+    acb_neg(cf + 1, cf + 1);
+    acb_mul_2exp_si(cf + 2, nu, 3);
+    acb_mul_2exp_si(a8, A, 3);
+    if (dl != NULL && airy)
+    {
+        acb_submul_ui(cf + 2, dl, 2, prec);
+        acb_mul_ui(cf + 4, dl, 6, prec);
+        len = 6;
+    }
+    else if (dl != NULL)
+    {
+        acb_mul_2exp_si(cf + 4, dl, 1);
+        acb_mul_2exp_si(cf + 6, dl, 1);
+    }
+
+    acb_one(RHO(0));
+    for (k = 0; k + 1 < K; k++)
+    {
+        acb_ptr t = RHO(k + 1);
+
+        acb_set_si(cf + 3, 1 - k);
+        acb_add(cf + 3, cf + 3, a8, prec);
+        acb_set_si(cf + 5, 2 * k);
+        for (i = 0; i < len; i++)
+            if (!acb_is_zero(cf + i))
+                _acb_vec_scalar_addmul(t, RHO(k - 6 + i), m, cf + i, prec);
+        /* - 2e (rho_k - rho_(k-2)) */
+        for (j = 1; j < m; j++)
+        {
+            acb_sub(x, RHO(k) + j - 1, RHO(k - 2) + j - 1, prec);
+            acb_mul_2exp_si(x, x, 1);
+            acb_sub(t + j, t + j, x, prec);
+        }
+        _acb_vec_scalar_div_ui(t, t, m, k + 1, prec);
+    }
+
+    sdc_moments(M, airy ? lin : NULL, A, nu, pl->valley[0], pl->valley[1], K, prec);
+    for (j = 0; j < m; j++)
+    {
+        for (k = 0; k < K; k++)
+            acb_set(col + k, RHO(k) + j);
+        acb_dot(S + j, NULL, 0, col, 1, M, 1, K, prec);
+    }
+
+#undef RHO
+
+    /* M >= sup |rho| on |s| = r and |e| <= re: as in _sd_cubic_sum, times
+       e^(2 re atanh r) */
+    {
+        arb_t rr, q, aA, anu;
+        arb_init(rr); arb_init(q); arb_init(aA); arb_init(anu);
+        arb_set_d(rr, r);
+        arb_mul(q, rr, rr, 64);
+        arb_sub_ui(q, q, 1, 64);
+        arb_neg(q, q);
+        acb_abs(aA, A, 64);
+        acb_abs(anu, nu, 64);
+        arb_pow_ui(y, rr, 4, 64);
+        arb_mul(y, y, aA, 64);
+        arb_mul_2exp_si(lm, y, 1);
+        arb_pow_ui(y, rr, 5, 64);
+        arb_mul(y, y, anu, 64);
+        arb_mul_2exp_si(y, y, 1);
+        arb_add(lm, lm, y, 64);
+        if (dl != NULL)
+        {
+            acb_abs(y, dl, 64);
+            arb_mul(y, y, rr, 64);
+            if (airy)
+            {
+                arb_mul(y, y, rr, 64);
+                arb_mul(y, y, rr, 64);
+            }
+            arb_mul_2exp_si(y, y, 1);
+            arb_add(lm, lm, y, 64);
+        }
+        arb_div(lm, lm, q, 64);
+        arb_log(y, q, 64);
+        arb_sub(lm, lm, y, 64);
+        /* + 2 re atanh r */
+        arb_atanh(y, rr, 64);
+        {
+            arb_t rea;
+            arb_init(rea);
+            arf_set_mag(arb_midref(rea), re);
+            arb_mul(y, y, rea, 64);
+            arb_clear(rea);
+        }
+        arb_mul_2exp_si(y, y, 1);
+        arb_add(lm, lm, y, 64);
+        arb_exp(lm, lm, 64);
+        arb_get_mag(f, lm);
+        arb_clear(rr); arb_clear(q); arb_clear(aA); arb_clear(anu);
+    }
+
+    mag_zero(err);
+    for (side = 0; side < 2; side++)
+    {
+        int iW = pl->iW[side];
+
+        V = 0.0;
+        for (i = 0; i <= iW; i++)
+            V = fmax(V, cd_abs(pl->path[side][i]) * (1.0 + 1e-14));
+        if (!(V < r))
+            goto cleanup;
+
+        if (!sdc_path_bounds(in, out0, outK, pl, side, airy ? lin : NULL, A, c, K))
+            goto cleanup;
+
+        mag_set_d_lower(rk, r * (1.0 - 1e-15));
+        mag_pow_ui_lower(rk, rk, K);
+
+        mag_div(e1, in, rk);
+        mag_mul(e1, e1, f);
+        {
+            mag_t d;
+            mag_init(d);
+            mag_set_d_lower(d, 1.0 - V / r - 1e-15);
+            if (mag_is_zero(d))
+            {
+                mag_clear(d);
+                goto cleanup;
+            }
+            mag_div(e1, e1, d);
+            mag_clear(d);
+        }
+        mag_add(err, err, e1);
+
+        mag_div(outK, outK, rk);
+        mag_add(out0, out0, outK);
+        mag_mul(out0, out0, f);
+        mag_mul_ui(out0, out0, K);
+        mag_add(err, err, out0);
+    }
+
+    ok = _acb_vec_is_finite(S, m) && mag_is_finite(err);
+
+cleanup:
+    _acb_vec_clear(cf, 7);
+    _acb_vec_clear(R, (K + 6) * m);
+    _acb_vec_clear(M, K);
+    _acb_vec_clear(col, K);
+    acb_clear(a8); acb_clear(c); acb_clear(lin); acb_clear(x);
+    arb_clear(lm); arb_clear(y);
+    mag_clear(e1); mag_clear(in); mag_clear(out0); mag_clear(outK); mag_clear(rk); mag_clear(f);
+    return ok;
+}
