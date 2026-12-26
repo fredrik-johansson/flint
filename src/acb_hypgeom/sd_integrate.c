@@ -71,11 +71,23 @@
     a formula without that cancellation (sdq_set_frame); the error
     bounds are computed from the exact points and reference values as
     before, at a higher precision.
+
+    Jets in nu (_sd_integrate_pieces_jet).  With nu = nu_0 + e, the
+    integrand is exp(phi(w; nu_0)) e^(-e w): the rule is applied to it
+    coefficientwise in e (the term of each node times (-w)^j / j!, in
+    acb arithmetic), which gives the Taylor coefficients of the rule as
+    an entire function of e exactly; its error, and the bounds of the
+    parts not integrated, are those above with nu in the disk
+    |e| <= r_e, a bound D on the disk for the error as a function of e,
+    hence D / r_e^j for the coefficient j (Cauchy).  In a frame with
+    rel = 1 the points are relative to its base, and the factor
+    e^(-e base) is restored per piece.
 */
 
 #include "thread_support.h"
 #include "arb_hypgeom.h"
 #include "acb.h"
+#include "acb_poly.h"
 #include "acb_calc/impl.h"
 #include "acb_hypgeom/sd.h"
 #include "dfloat.h"
@@ -174,6 +186,11 @@ typedef struct
     sdq_params par[4];
     int par_set[4];
     void * scratch;
+    /* jets in nu (_sd_integrate_pieces_jet): the length (0 for values),
+       and nu for the bounds, the disk |e| <= r_e around nu (nu itself
+       for values) */
+    slong jm;
+    acb_srcptr bnu;
 }
 sdq_ctx;
 
@@ -288,7 +305,7 @@ sdq_gl_error(mag_t err, const sdq_ctx * ctx, const acb_t c, const acb_t m,
         mag_set_d(R, X);
         mag_mul(R, R, ah);
         mag_add(R, R, r0);
-        _sd_bound_disk(M, ctx->alpha, ctx->sym, ctx->nu, m, R, c, ctx->P->bprec);
+        _sd_bound_disk(M, ctx->alpha, ctx->sym, ctx->bnu, m, R, c, ctx->P->bprec);
         _acb_calc_gl_error_bound(err, M, ah, X, n);
     }
 
@@ -416,6 +433,27 @@ typedef struct
     acb_ptr v;
 }
 sdq_acb_work;
+
+static void sdq_node_acb(acb_t t, const sdq_acb_work * W, slong k, acb_t w, acb_t e, arb_ptr r);
+
+/* the node k for a jet of length jm >= 1 in nu = nu_0 + e: the term
+   times e^(-e w) = sum_j (-w)^j e^j / j! (w the point in the frame) */
+static void
+sdq_node_jet(acb_ptr t, const sdq_acb_work * W, slong k, acb_t w, acb_t e, arb_ptr r)
+{
+    slong j, jm = W->ctx->jm;
+
+    sdq_node_acb(t, W, k, w, e, r);
+    if (jm > 1)
+    {
+        acb_neg(w, w);
+        for (j = 1; j < jm; j++)
+        {
+            acb_mul(t + j, t + j - 1, w, W->wp);
+            acb_div_ui(t + j, t + j, j, W->wp);
+        }
+    }
+}
 
 /* The number of bits lost to cancellation in phi(w) - c at w, plus 10:
    the smallest precision at which the exponent is accurate enough for
@@ -602,7 +640,7 @@ sdq_node_worker(slong k, void * arg)
     for (i = 0; i < 4; i++)
         arb_init(r + i);
 
-    sdq_node_acb(W->v + k, W, k, w, e, r);
+    sdq_node_jet(W->v + k * FLINT_MAX(W->ctx->jm, 1), W, k, w, e, r);
 
     acb_clear(w); acb_clear(e);
     for (i = 0; i < 4; i++)
@@ -610,17 +648,19 @@ sdq_node_worker(slong k, void * arg)
 }
 
 static void
-sdq_chord_acb(acb_t res, const sdq_ctx * ctx, const acb_t cc, double top, const acb_t a, const acb_t b,
+sdq_chord_acb(acb_ptr res, const sdq_ctx * ctx, const acb_t cc, double top, const acb_t a, const acb_t b,
     cd ad, cd bd, int gi)
 {
     sdq_acb_work W;
-    slong n = sdq_steps[gi], k, wp = ctx->wp;
-    acb_t m, h, w, e, t, sum;
+    slong n = sdq_steps[gi], k, wp = ctx->wp, len = FLINT_MAX(ctx->jm, 1);
+    acb_t m, h, w, e;
+    acb_ptr t, sum;
     arb_struct r[4];
     int i;
 
     acb_init(m); acb_init(h); acb_init(w); acb_init(e);
-    acb_init(t); acb_init(sum);
+    t = _acb_vec_init(len);
+    sum = _acb_vec_init(len);
     for (i = 0; i < 4; i++)
         arb_init(r + i);
 
@@ -658,27 +698,28 @@ sdq_chord_acb(acb_t res, const sdq_ctx * ctx, const acb_t cc, double top, const 
        the threads (some microseconds per node at a few hundred bits) */
     if (flint_get_num_threads() >= 2 && n >= 8 && (double) n * (double) wp >= 30000.0)
     {
-        W.v = _acb_vec_init(n);
+        W.v = _acb_vec_init(n * len);
         flint_parallel_do(sdq_node_worker, &W, n, -1, FLINT_PARALLEL_STRIDED);
         /* in the order of the serial loop: the result does not depend
            on the number of threads */
         for (k = 0; k < n; k++)
-            acb_add(sum, sum, W.v + k, wp);
-        _acb_vec_clear(W.v, n);
+            _acb_vec_add(sum, sum, W.v + k * len, len, wp);
+        _acb_vec_clear(W.v, n * len);
     }
     else
     {
         for (k = 0; k < n; k++)
         {
-            sdq_node_acb(t, &W, k, w, e, r);
-            acb_add(sum, sum, t, wp);
+            sdq_node_jet(t, &W, k, w, e, r);
+            _acb_vec_add(sum, sum, t, len, wp);
         }
     }
 
-    acb_mul(res, sum, h, wp);
+    _acb_vec_scalar_mul(res, sum, len, h, wp);
 
     acb_clear(m); acb_clear(h); acb_clear(w); acb_clear(e);
-    acb_clear(t); acb_clear(sum);
+    _acb_vec_clear(t, len);
+    _acb_vec_clear(sum, len);
     for (i = 0; i < 4; i++)
         arb_clear(r + i);
 }
@@ -697,7 +738,7 @@ sdq_get_cc(acb_t cc, const sdq_ctx * ctx, cd c)
 /* the rule on the chord between the vertices i and j of the piece;
    lmax is an estimate of the maximum of Re(phi - c) on the chord */
 static void
-sdq_chord(acb_t res, sdq_ctx * ctx, const sd_piece * pc, int i, int j, int gi, double lmax)
+sdq_chord(acb_ptr res, sdq_ctx * ctx, const sd_piece * pc, int i, int j, int gi, double lmax)
 {
     const void * x, * w;
     slong n = sdq_steps[gi];
@@ -743,7 +784,7 @@ sdq_chord(acb_t res, sdq_ctx * ctx, const sd_piece * pc, int i, int j, int gi, d
             tb *= z2 / ((2.0 * J + 1.0) * (2.0 * J + 2.0));
         }
 
-        if (wmax < 0.125 && 2 * J + 2 <= SDQ_REL_NC && !(i == 0 && pc->v0 != NULL))
+        if (ctx->N != 0 && wmax < 0.125 && 2 * J + 2 <= SDQ_REL_NC && !(i == 0 && pc->v0 != NULL))
         {
             mag_t t, u, v;
             acb_t c0;
@@ -814,14 +855,14 @@ sdq_chord(acb_t res, sdq_ctx * ctx, const sd_piece * pc, int i, int j, int gi, d
    first vertex of the contour; the midpoints of all the chords from
    points of the ball are within their half-length of the vertex */
 static int
-sdq_start_chord(acb_t res, sdq_ctx * ctx, const sd_piece * pc, double logtol)
+sdq_start_chord(acb_ptr res, mag_t D, sdq_ctx * ctx, const sd_piece * pc, double logtol)
 {
     double X, nreq;
     acb_t a, b, cc;
     mag_t err, ah;
     int gi, ok = 0;
 
-    acb_zero(res);
+    _acb_vec_zero(res, FLINT_MAX(ctx->jm, 1));
 
     acb_init(a);
     acb_init(b);
@@ -851,11 +892,16 @@ sdq_start_chord(acb_t res, sdq_ctx * ctx, const sd_piece * pc, double logtol)
             if (pc->fr->rel)
                 acb_sub(a, a, &pc->fr->base, ctx->hp);
             sdq_get_cc(cc, ctx, pc->c);
-            acb_set_cd(res, pc->pts[0]);
-            sdq_chord_acb(res, ctx, cc, pc->top, a, res, pc->pts[0], pc->pts[0], gi);
+            {
+                acb_t v;
+                acb_init(v);
+                acb_set_cd(v, pc->pts[0]);
+                sdq_chord_acb(res, ctx, cc, pc->top, a, v, pc->pts[0], pc->pts[0], gi);
+                acb_clear(v);
+            }
             _sd_piece_c(cc, pc);
             sdq_gl_error(err, ctx, cc, b, ah, ah, X, sdq_steps[gi]);
-            acb_add_error_mag(res, err);
+            mag_add(D, D, err);
             ok = 1;
         }
     }
@@ -868,27 +914,30 @@ sdq_start_chord(acb_t res, sdq_ctx * ctx, const sd_piece * pc, double logtol)
     return ok;
 }
 
-/* The quadrature along a piece: res (relative to exp(c)) with the tails
-   and quadrature errors as radius; returns 0 if a tail is not certified
-   or no rule is found for a chord.  The vertices where the tails begin
-   and the chords are chosen heuristically; the bounds for the tails and
-   for the errors of the rules are rigorous. */
+/* The quadrature along a piece: res (relative to exp(c)), and the
+   bounds for the tails and the quadrature errors added to D (for a jet,
+   the sup over the disk in nu, of the jet as a function of e); returns 0
+   if a tail is not certified or no rule is found for a chord.  The
+   vertices where the tails begin and the chords are chosen
+   heuristically; the bounds for the tails and for the errors of the
+   rules are rigorous. */
 static int
-sdq_piece_integrate(acb_t res, sdq_ctx * ctx, const sd_piece * pc, double logtol, double cutoff)
+sdq_piece_integrate(acb_ptr res, mag_t D, sdq_ctx * ctx, const sd_piece * pc, double logtol, double cutoff)
 {
     const sd_problem * P = ctx->P;
     const cd * pts = pc->pts;
     int npts = pc->npts, i, j, gi, gj, k, ok = 1, i0, i1;
     double * rephi, * mb, X, X2, nreq, nreq2, g[2], top = pc->top, sum;
-    slong bprec = P->bprec;
+    slong bprec = P->bprec, len = FLINT_MAX(ctx->jm, 1);
     mag_t err, ah, zero;
-    acb_t t, c, m;
+    acb_t c, m;
+    acb_ptr t;
 
-    acb_zero(res);
+    _acb_vec_zero(res, len);
     mag_init(err);
     mag_init(ah);
     mag_init(zero);
-    acb_init(t);
+    t = _acb_vec_init(len);
     acb_init(c);
     acb_init(m);
 
@@ -923,8 +972,8 @@ sdq_piece_integrate(acb_t res, sdq_ctx * ctx, const sd_piece * pc, double logtol
         sum = _sd_logaddexp(sum, mb[--i1]);
     for (k = 0; k < 2 && ok; k++)
     {
-        ok = _sd_bound_end(err, ctx->alpha, ctx->sym, ctx->nu, pc, c, k ? i1 : i0, k, P->lin_dir, P, logtol - 2.0);
-        acb_add_error_mag(res, err);
+        ok = _sd_bound_end(err, ctx->alpha, ctx->sym, ctx->bnu, pc, c, k ? i1 : i0, k, P->lin_dir, P, logtol - 2.0);
+        mag_add(D, D, err);
     }
 
     /* greedy chords [i, j] */
@@ -941,8 +990,9 @@ sdq_piece_integrate(acb_t res, sdq_ctx * ctx, const sd_piece * pc, double logtol
         {
             _sd_piece_vertex(m, pc, i);
             _sd_piece_vertex(t, pc, j);
-            _sd_bound_segment(err, 1, ctx->alpha, ctx->sym, ctx->nu, m, t, c, bprec);
-            acb_add_error_mag(res, err);
+            _sd_bound_segment(err, 1, ctx->alpha, ctx->sym, ctx->bnu, m, t, c, bprec);
+            acb_zero(t);
+            mag_add(D, D, err);
             i = j;
             continue;
         }
@@ -1007,8 +1057,8 @@ sdq_piece_integrate(acb_t res, sdq_ctx * ctx, const sd_piece * pc, double logtol
             acb_clear(b);
         }
         sdq_gl_error(err, ctx, c, m, ah, zero, X, sdq_steps[gi]);
-        acb_add_error_mag(t, err);
-        acb_add(res, res, t, ctx->wp);
+        mag_add(D, D, err);
+        _acb_vec_add(res, res, t, len, ctx->wp);
 
         i = j;
     }
@@ -1017,7 +1067,7 @@ sdq_piece_integrate(acb_t res, sdq_ctx * ctx, const sd_piece * pc, double logtol
     mag_clear(err);
     mag_clear(ah);
     mag_clear(zero);
-    acb_clear(t);
+    _acb_vec_clear(t, len);
     acb_clear(c);
     acb_clear(m);
     return ok;
@@ -1051,18 +1101,29 @@ _sd_integrate(acb_t res, const sd_contour * C, const sd_problem * P,
     return _sd_integrate_pieces(res, C, P, alpha, sym, nu, start, prec, NULL);
 }
 
-int
-_sd_integrate_pieces(acb_t res, const sd_contour * C, const sd_problem * P,
+/* The values (jm = 0, res a single number), or the jets of length jm
+   in nu = nu_0 + e with the coefficients' errors from the disk
+   |e| <= re: the integrand times e^(-e w) at the nodes, and the bounds
+   of the rules and of the tails taken for nu in the disk, as a sup D of
+   the error as a function of e, which gives D / re^k for the
+   coefficient k (Cauchy). */
+static int
+sdq_integrate(acb_ptr res, slong jm, const mag_t re, const sd_contour * C, const sd_problem * P,
     const acb_t alpha, int sym, const acb_t nu, const acb_t start, slong prec, const char * sel)
 {
     sdq_ctx ctx;
     cd cref;
     int i, k, ok = 1;
     double logL = C->logL[0], delta, cutoff, mag, wmax, xlo, xhi, qprec, relmag = 0.0;
-    acb_t sum, gsum, t, c;
+    slong len = FLINT_MAX(jm, 1);
+    acb_ptr sum, gsum, t, ts;
+    acb_t c, nub;
+    mag_t D, Dp, Ds, Dg, e1;
     arf_t u;
 
     if (C->npieces == 0)
+        return 0;
+    if (jm > 0 && (!mag_is_finite(re) || mag_is_zero(re)))
         return 0;
 
     /* The relative radius of the result due to the input balls will
@@ -1114,9 +1175,19 @@ _sd_integrate_pieces(acb_t res, const sd_contour * C, const sd_problem * P,
     if (!(mag < 1e300))
         return 0;
 
+    acb_init(nub);
+    acb_set(nub, nu);
+    if (jm > 0)
+    {
+        mag_add(arb_radref(acb_realref(nub)), arb_radref(acb_realref(nub)), re);
+        mag_add(arb_radref(acb_imagref(nub)), arb_radref(acb_imagref(nub)), re);
+    }
+
     ctx.P = P;
     ctx.alpha = alpha;
     ctx.nu = nu;
+    ctx.bnu = nub;
+    ctx.jm = jm;
     ctx.start = start;
     ctx.sym = sym;
     /* The errors are to be small compared to the integral, which is
@@ -1144,7 +1215,8 @@ _sd_integrate_pieces(acb_t res, const sd_contour * C, const sd_problem * P,
     ctx.budget = 4000 + 40 * (slong) qprec;
     ctx.scratch = NULL;
 
-    if (dfloat_is_supported() && ctx.bits <= 4 * 53)
+    /* (jets: in acb arithmetic) */
+    if (jm == 0 && dfloat_is_supported() && ctx.bits <= 4 * 53)
     {
         ctx.N = (int) ceil(fmax(ctx.bits / 53.0, 1.0));
         ctx.wp = 53 * ctx.N + 10;
@@ -1158,11 +1230,13 @@ _sd_integrate_pieces(acb_t res, const sd_contour * C, const sd_problem * P,
             && sdq_steps[ctx.imax + 1] <= 0.5 * qprec + 60.0; ctx.imax++) ;
     }
 
-    acb_init(sum);
-    acb_init(gsum);
-    acb_init(t);
+    sum = _acb_vec_init(len);
+    gsum = _acb_vec_init(len);
+    t = _acb_vec_init(len);
+    ts = _acb_vec_init(len);
     acb_init(c);
     arf_init(u);
+    mag_init(D); mag_init(Dp); mag_init(Ds); mag_init(Dg); mag_init(e1);
 
     /* sum the pieces: exp(c_piece - c_ref) times the piece integrals */
     for (i = 0; i < C->npieces && ok; i++)
@@ -1179,17 +1253,37 @@ _sd_integrate_pieces(acb_t res, const sd_contour * C, const sd_problem * P,
         if (C->big)
             ctx.cabs = fabs(pc->top);
 
-        ok = sdq_piece_integrate(t, &ctx, pc, logtol, cutoff);
+        mag_zero(Dp);
+        ok = sdq_piece_integrate(t, Dp, &ctx, pc, logtol, cutoff);
 
         if (ok && i == 0 && start != NULL)
         {
-            ok = sdq_start_chord(c, &ctx, pc, logtol);
+            ok = sdq_start_chord(ts, Dp, &ctx, pc, logtol);
             /* (the piece is traversed from the starting point: sign = 1) */
-            acb_add(t, t, c, ctx.wp);
+            _acb_vec_add(t, t, ts, len, ctx.wp);
         }
 
         if (pc->sign < 0)
-            acb_neg(t, t);
+            _acb_vec_neg(t, t, len);
+
+        /* (jets: the points in a frame with rel = 1 are relative to its
+           base: the factor e^(-e base)) */
+        if (ok && jm > 1 && pc->fr->rel)
+        {
+            acb_neg(c, &pc->fr->base);
+            acb_one(ts);
+            for (k = 1; k < jm; k++)
+            {
+                acb_mul(ts + k, ts + k - 1, c, ctx.wp);
+                acb_div_ui(ts + k, ts + k, k, ctx.wp);
+            }
+            {
+                acb_ptr tt = _acb_vec_init(jm);
+                _acb_poly_mullow(tt, t, jm, ts, jm, jm, ctx.wp);
+                _acb_vec_swap(t, tt, jm);
+                _acb_vec_clear(tt, jm);
+            }
+        }
 
         if (C->big)
         {
@@ -1207,30 +1301,72 @@ _sd_integrate_pieces(acb_t res, const sd_contour * C, const sd_problem * P,
         /* (acb_exp gives up on numbers beyond 2^(2 prec), and the
            bounds of a negligible piece can be as large) */
         acb_exp(c, c, C->big ? FLINT_MAX(ctx.wp, P->bprec) : ctx.wp);
-        acb_mul(t, t, c, ctx.wp);
-        acb_add(pc->geom ? gsum : sum, pc->geom ? gsum : sum, t, ctx.wp);
+        _acb_vec_scalar_mul(t, t, len, c, ctx.wp);
+        acb_get_mag(e1, c);
+        mag_mul(Dp, Dp, e1);
+        if (pc->geom)
+        {
+            _acb_vec_add(gsum, gsum, t, len, ctx.wp);
+            mag_add(Dg, Dg, Dp);
+        }
+        else
+        {
+            _acb_vec_add(sum, sum, t, len, ctx.wp);
+            mag_add(Ds, Ds, Dp);
+        }
     }
 
-    /* the pieces with the factor 1 / (1 - q), q = exp(-2 pi i sigma nu) */
-    if (ok && !acb_is_zero(gsum))
+    /* the pieces with the factor 1 / (1 - q), q = exp(-2 pi i sigma nu),
+       for jets q_0 e^(-2 pi i sigma e) as a series, and the bound
+       1 / (1 - |q_0| e^(2 pi re)) on the disk */
+    if (ok && (!_acb_vec_is_zero(gsum, len) || !mag_is_zero(Dg)))
     {
         acb_const_pi(c, ctx.wp);
-        acb_mul(c, c, nu, ctx.wp);
         acb_mul_onei(c, c);
         acb_mul_si(c, c, (P->lin_dir.im > 0.0) ? -2 : 2, ctx.wp);
-        acb_exp(c, c, ctx.wp);
-        /* (the geometric series must converge: |q| < 1) */
+        acb_mul(ts, c, nu, ctx.wp);
+        acb_exp(ts, ts, ctx.wp);
+        for (k = 1; k < len; k++)
+        {
+            acb_mul(ts + k, ts + k - 1, c, ctx.wp);
+            acb_div_ui(ts + k, ts + k, k, ctx.wp);
+        }
+        /* (the geometric series must converge: |q| < 1 on the disk) */
         {
             mag_t qm;
             mag_init(qm);
-            acb_get_mag(qm, c);
+            acb_get_mag(qm, ts);
+            if (jm > 0)
+            {
+                arb_t x;
+                arb_init(x);
+                arb_const_pi(x, 30);
+                arb_mul_2exp_si(x, x, 1);
+                arf_set_mag(u, re);
+                arb_mul_arf(x, x, u, 30);
+                arb_exp(x, x, 30);
+                arb_get_mag(e1, x);
+                mag_mul(qm, qm, e1);
+                arb_clear(x);
+            }
             ok = mag_cmp_2exp_si(qm, 0) < 0;
+            if (ok)
+            {
+                mag_one(e1);
+                mag_sub_lower(e1, e1, qm);
+                mag_div(Dg, Dg, e1);
+                mag_add(Ds, Ds, Dg);
+            }
             mag_clear(qm);
         }
-        acb_sub_ui(c, c, 1, ctx.wp);
-        acb_neg(c, c);
-        acb_div(gsum, gsum, c, ctx.wp);
-        acb_add(sum, sum, gsum, ctx.wp);
+        if (ok)
+        {
+            _acb_vec_neg(ts, ts, len);
+            acb_add_ui(ts, ts, 1, ctx.wp);
+            _acb_poly_inv_series(t, ts, len, len, ctx.wp);
+            _acb_poly_mullow(ts, gsum, len, t, len, len, ctx.wp);
+            _acb_vec_add(sum, sum, ts, len, ctx.wp);
+        }
     }
 
     if (ok)
@@ -1241,9 +1377,23 @@ _sd_integrate_pieces(acb_t res, const sd_contour * C, const sd_problem * P,
             acb_set_cd(c, cref);
         /* (acb_exp gives up on numbers beyond 2^(2 prec)) */
         acb_exp(c, c, C->big ? FLINT_MAX(ctx.wp, P->bprec) : ctx.wp);
-        acb_mul(res, sum, c, ctx.wp);
+        _acb_vec_scalar_mul(res, sum, len, c, ctx.wp);
+        acb_get_mag(e1, c);
+        mag_mul(D, Ds, e1);
 
-        ok = acb_is_finite(res);
+        /* the errors: D for the value, D / re^k for the coefficient k */
+        if (jm == 0)
+            acb_add_error_mag(res, D);
+        else
+        {
+            for (k = 0; k < jm; k++)
+            {
+                acb_add_error_mag(res + k, D);
+                mag_div(D, D, re);
+            }
+        }
+
+        ok = _acb_vec_is_finite(res, len);
     }
 
     flint_free(ctx.scratch);
@@ -1254,12 +1404,32 @@ _sd_integrate_pieces(acb_t res, const sd_contour * C, const sd_problem * P,
         acb_clear(&ctx.shift);
         _acb_vec_clear(ctx.coef, SDQ_REL_NC);
     }
-    acb_clear(sum);
-    acb_clear(gsum);
-    acb_clear(t);
+    _acb_vec_clear(sum, len);
+    _acb_vec_clear(gsum, len);
+    _acb_vec_clear(t, len);
+    _acb_vec_clear(ts, len);
     acb_clear(c);
+    acb_clear(nub);
     arf_clear(u);
+    mag_clear(D); mag_clear(Dp); mag_clear(Ds); mag_clear(Dg); mag_clear(e1);
     return ok;
+}
+
+int
+_sd_integrate_pieces(acb_t res, const sd_contour * C, const sd_problem * P,
+    const acb_t alpha, int sym, const acb_t nu, const acb_t start, slong prec, const char * sel)
+{
+    return sdq_integrate(res, 0, NULL, C, P, alpha, sym, nu, start, prec, sel);
+}
+
+int
+_sd_integrate_pieces_jet(acb_ptr res, slong m, const mag_t re, const sd_contour * C,
+    const sd_problem * P, const acb_t alpha, int sym, const acb_t nu, const acb_t start,
+    slong prec, const char * sel)
+{
+    if (m <= 0)
+        return 1;
+    return sdq_integrate(res, m, re, C, P, alpha, sym, nu, start, prec, sel);
 }
 
 /* Cost of the quadrature for one piece (two descent paths) with the

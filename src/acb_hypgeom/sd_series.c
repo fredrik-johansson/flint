@@ -6206,7 +6206,7 @@ cleanup:
 
 int
 _sd_series_jet(acb_ptr res, slong m, const mag_t re, const sd_contour * C, const sd_problem * P,
-    const acb_t alpha, const acb_t nu, slong prec)
+    const acb_t alpha, const acb_t nu, slong prec, int quad)
 {
     sds_plan pl[SD_MAXPIECES];
     acb_ptr sum, gsum, t, q;
@@ -6214,8 +6214,8 @@ _sd_series_jet(acb_ptr res, slong m, const mag_t re, const sd_contour * C, const
     mag_t err, rk;
     double mag = 0.0;
     slong wp, k;
-    int i, pass, ok = 1, nsel = 0, rat;
-    char sel[SD_MAXPIECES];
+    int i, pass, ok = 1, nsel = 0, nselq = 0, rat;
+    char sel[SD_MAXPIECES], selq[SD_MAXPIECES];
 
     if (m <= 0)
         return 1;
@@ -6257,8 +6257,9 @@ _sd_series_jet(acb_ptr res, slong m, const mag_t re, const sd_contour * C, const
     /* (for parameters of few bits at high precision, the rational points
        with binary splitting, as for the values) */
     rat = !P->sym ? 0 : (sdl_rational_choice(alpha, nu, prec, 1) | (sdl_rational_choice(alpha, nu, prec, 0) << 2));
-    /* (the piece from a starting point by sds_piece_jet_start, which must
-       apply: a piece left to the quadrature is not expanded in e) */
+    /* (the piece from a starting point by sds_piece_jet_start, or else
+       by the quadrature in series arithmetic, as the pieces without a
+       saddle) */
     for (pass = 0; pass < 2 && ok; pass++)
         for (i = 0; i < C->npieces && ok; i++)
         {
@@ -6266,15 +6267,24 @@ _sd_series_jet(acb_ptr res, slong m, const mag_t re, const sd_contour * C, const
             {
                 if (pass == 0 && (!sds_prepare_start(pl + i, P, C->piece + i, C->logL[0], prec, wp, HUGE_VAL)
                                     || pl[i].K <= 0))
-                    ok = 0;
+                {
+                    pl[i].start = 0;
+                    pl[i].quad = 1;
+                    pl[i].K = 0;
+                }
                 continue;
             }
-            if ((pass == 0 || pl[i].K < 0)
+            /* (a piece for which no series applies: by the quadrature,
+               as for the values) */
+            if ((pass == 0 || pl[i].K < 0) && !pl[i].quad
                 && !sds_prepare(pl + i, P, C->piece + i, C->logL[0], prec, wp, pass, HUGE_VAL, rat, 1))
-                ok = 0;
+            {
+                pl[i].quad = 1;
+                pl[i].K = 0;
+            }
         }
     for (i = 0; i < C->npieces && ok; i++)
-        if (pl[i].quad || pl[i].K < 0)
+        if (pl[i].K < 0 || (pl[i].quad && !quad))
             ok = 0;
     if (!ok)
         goto cleanup;
@@ -6290,9 +6300,11 @@ _sd_series_jet(acb_ptr res, slong m, const mag_t re, const sd_contour * C, const
     {
         const sd_piece * pc = C->piece + i;
 
-        sel[i] = (pl[i].K == 0);
+        selq[i] = pl[i].quad;
+        nselq += selq[i];
+        sel[i] = (pl[i].K == 0 && !pl[i].quad);
         nsel += sel[i];
-        if (sel[i])
+        if (sel[i] || selq[i])
             continue;
 
         ok = sds_piece_jet(t, m, re, pl + i, P, pc, alpha, nu,
@@ -6335,6 +6347,15 @@ _sd_series_jet(acb_ptr res, slong m, const mag_t re, const sd_contour * C, const
 
     /* the pieces below the tolerance: bounded by the quadrature for nu
        in the disk */
+    /* the pieces without a saddle: by the quadrature in series arithmetic */
+    if (ok && nselq > 0)
+    {
+        ok = _sd_integrate_pieces_jet(t, m, re, C, P, alpha, P->sym, nu,
+            P->has_start ? P->xstart : NULL, prec, selq);
+        if (ok)
+            _acb_vec_add(sum, sum, t, m, wp);
+    }
+
     if (ok && nsel > 0)
     {
         acb_set(nub, nu);

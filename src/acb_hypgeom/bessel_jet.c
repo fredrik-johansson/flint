@@ -23,10 +23,13 @@
     the integral representations on a disk in the order
     (_acb_hypgeom_bessel_integration_bounds), at the midpoints of the
     input, plus a bound for the variation over the input balls.  Where
-    the planned contour consists of Gaussian saddle pieces, the
-    coefficients come instead from the saddle-point series run in
-    series arithmetic in the order (_acb_hypgeom_bessel_integration_jet,
-    sd_series.c), at about (1 + len / 2) times the cost of a value.  The
+    the planned contour consists of saddle pieces (Gaussian, rational
+    points, cubic), the coefficients come instead from the saddle-point
+    series run in series arithmetic in the order
+    (_acb_hypgeom_bessel_integration_jet, sd_series.c), at about
+    (1 + len / 2) times the cost of a value; after the Hankel expansion
+    and the 0F1 series, also with the other pieces by the quadrature in
+    series arithmetic (sd_integrate.c), before the DFT.  The
     radius of the circle follows the scale of F in the order (large
     for large |nu|, |nu|^(1/3) in the Airy layer).  This is the generic
     method, with 2 nu_len evaluations (4 nu_len with z_len > 1) at about
@@ -820,7 +823,8 @@ bessel_jet_nu(acb_ptr res, int kind, const acb_t nu, const acb_t z, slong len, s
             && bessel_asymp_jet(res, kind, m, mz, len, prec))
         || _acb_hypgeom_bessel_integration_jet(res, kind, m, mz, len, prec)
         || bessel_ji_0f1_jet(res, kind, m, mz, len, prec)
-        || bessel_yk_0f1_jet(res, kind, m, mz, len, prec))
+        || bessel_yk_0f1_jet(res, kind, m, mz, len, prec)
+        || _acb_hypgeom_bessel_integration_jet_quad(res, kind, m, mz, len, prec, 1))
     {
         slong k2;
         ok = 1;

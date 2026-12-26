@@ -366,6 +366,12 @@ int _sd_integrate(acb_t res, const sd_contour * C, const sd_problem * P,
 int _sd_integrate_pieces(acb_t res, const sd_contour * C, const sd_problem * P,
     const acb_t alpha, int sym, const acb_t nu, const acb_t start, slong prec, const char * sel);
 
+/* the jets of length m in nu = nu_0 + e of the selected pieces, with the
+   coefficients' errors from the disk |e| <= re (sd_integrate.c) */
+int _sd_integrate_pieces_jet(acb_ptr res, slong m, const mag_t re, const sd_contour * C,
+    const sd_problem * P, const acb_t alpha, int sym, const acb_t nu, const acb_t start,
+    slong prec, const char * sel);
+
 /* The same integral by the saddle-point series (sd_series.c), for the
    symmetric kernel (sym = 1) without a starting point, exact alpha and
    nu, and a contour whose pieces pass through simple saddles which are
@@ -380,11 +386,14 @@ int _sd_integrate_pieces(acb_t res, const sd_contour * C, const sd_problem * P,
 int _sd_series(acb_t res, const sd_contour * C, const sd_problem * P,
     const acb_t alpha, int sym, const acb_t nu, slong prec, double maxratio);
 
-/* the jet of length m in nu of the integral (sym kernel, exact
-   parameters, Gaussian saddle pieces only; 0 otherwise), with error
-   bounds from the disk |e| <= re in nu by Cauchy */
+/* the jet of length m in nu of the integral (exact parameters), with
+   error bounds from the disk |e| <= re in nu by Cauchy: the series at
+   the saddle points (Gaussian, rational points, cubic) and from a
+   starting point in series arithmetic, and the pieces without a series,
+   if quad is set, by the quadrature in series arithmetic
+   (_sd_integrate_pieces_jet); returns 0 otherwise */
 int _sd_series_jet(acb_ptr res, slong m, const mag_t re, const sd_contour * C, const sd_problem * P,
-    const acb_t alpha, const acb_t nu, slong prec);
+    const acb_t alpha, const acb_t nu, slong prec, int quad);
 /* The generic parts, also for the series of the exp-log integrals
    (exp_log_series.c).  For the integral of e^(-Lam v^2/2) rho(v) with rho
    analytic in |v| < 1, |rho| <= M on |v| = r, over the segment |v| <= V,

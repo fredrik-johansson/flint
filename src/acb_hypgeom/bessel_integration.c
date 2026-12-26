@@ -107,12 +107,14 @@ typedef struct
     acb_srcptr nu;
     slong prec;
     int ready;
+    int quad;       /* jets: the pieces without a series by quadrature */
 }
 bessel_ctx;
 
 static int
 bessel_ctx_init(bessel_ctx * B, const acb_t nu, const acb_t z, int rot, slong prec)
 {
+    B->quad = 0;
     acb_init(B->alpha);
     bessel_alpha(B->alpha, z, rot);
     B->nu = nu;
@@ -789,7 +791,7 @@ bessel_integral_jet(acb_ptr res, bessel_ctx * B, sd_end a, sd_end b, slong len, 
 
     if (!bessel_ctx_prepare(B) || !_sd_plan(&C, &B->W, &B->P, a, b, 1))
         return 0;
-    ok = _sd_series_jet(res, len, re, &C, &B->P, B->alpha, B->nu, B->prec);
+    ok = _sd_series_jet(res, len, re, &C, &B->P, B->alpha, B->nu, B->prec, B->quad);
     /* (near the limit of the Gaussian series, the linear term r_e in its
        bound can make it fail where the values succeed: a smaller disk,
        at the cost of log2(r_e / r) bits per order, which the precision
@@ -799,7 +801,7 @@ bessel_integral_jet(acb_ptr res, bessel_ctx * B, sd_end a, sd_end b, slong len, 
         mag_t r;
         mag_init(r);
         mag_mul_2exp_si(r, re, -4);
-        ok = _sd_series_jet(res, len, r, &C, &B->P, B->alpha, B->nu, B->prec + 4 * len);
+        ok = _sd_series_jet(res, len, r, &C, &B->P, B->alpha, B->nu, B->prec + 4 * len, B->quad);
         mag_clear(r);
     }
     _sd_contour_clear(&C);
@@ -836,6 +838,13 @@ bessel_jet_radius(mag_t re, const acb_t alpha, const acb_t nu, slong len)
 int
 _acb_hypgeom_bessel_integration_jet(acb_ptr res, int kind, const acb_t nu, const acb_t z, slong len, slong prec)
 {
+    return _acb_hypgeom_bessel_integration_jet_quad(res, kind, nu, z, len, prec, 0);
+}
+
+int
+_acb_hypgeom_bessel_integration_jet_quad(acb_ptr res, int kind, const acb_t nu, const acb_t z,
+    slong len, slong prec, int quad)
+{
     bessel_ctx B;
     acb_ptr I1, I2, t, u;
     acb_t s;
@@ -869,6 +878,7 @@ _acb_hypgeom_bessel_integration_jet(acb_ptr res, int kind, const acb_t nu, const
         rot = bessel_rot(kind, z);
     if (!bessel_ctx_init(&B, nu, z, rot, jprec))
         return 0;
+    B.quad = quad;
 
     I1 = _acb_vec_init(len);
     I2 = _acb_vec_init(len);

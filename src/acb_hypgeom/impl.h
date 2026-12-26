@@ -249,6 +249,10 @@ int _acb_hypgeom_bessel_integration_bounds(mag_t M, mag_t Dz, mag_t Dnu, int kin
 int _acb_hypgeom_u_asymp_error(mag_t err, const acb_t a, const acb_t b, const acb_t z, slong n);
 
 int _acb_hypgeom_bessel_integration_jet(acb_ptr res, int kind, const acb_t nu, const acb_t z, slong len, slong prec);
+/* (with quad set, also where some pieces are left to the quadrature,
+   in series arithmetic) */
+int _acb_hypgeom_bessel_integration_jet_quad(acb_ptr res, int kind, const acb_t nu, const acb_t z,
+    slong len, slong prec, int quad);
 
 /* log2 of the envelope E (the L1 norms of the integrands along the
    planned contours, times the factors) of the Bessel function of the

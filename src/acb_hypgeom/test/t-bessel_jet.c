@@ -147,6 +147,34 @@ band_bound(mag_t M, const acb_t nu, void * param)
     return ok;
 }
 
+/* the values of J, Y, I, K (by the kind code) for the DFT reference */
+static int
+any_eval(acb_t res, const acb_t nu, void * param, slong prec)
+{
+    const band_param * p = param;
+    if (p->kind == ACB_HYPGEOM_KIND_BESSEL_J)
+        acb_hypgeom_bessel_j(res, nu, p->z, prec);
+    else if (p->kind == ACB_HYPGEOM_KIND_BESSEL_Y)
+        acb_hypgeom_bessel_y(res, nu, p->z, prec);
+    else if (p->kind == ACB_HYPGEOM_KIND_BESSEL_I)
+        acb_hypgeom_bessel_i(res, nu, p->z, prec);
+    else
+        acb_hypgeom_bessel_k(res, nu, p->z, prec);
+    return acb_is_finite(res);
+}
+
+static int
+any_bound(mag_t M, const acb_t nu, void * param)
+{
+    const band_param * p = param;
+    mag_t a, b;
+    int ok;
+    mag_init(a); mag_init(b);
+    ok = _acb_hypgeom_bessel_integration_bounds(M, a, b, p->kind, nu, p->z);
+    mag_clear(a); mag_clear(b);
+    return ok && mag_is_finite(M);
+}
+
 TEST_FUNCTION_START(acb_hypgeom_bessel_jet, state)
 {
     slong iter;
@@ -716,6 +744,62 @@ TEST_FUNCTION_START(acb_hypgeom_bessel_jet, state)
                     acb_printd(A + k, 20); flint_printf("\n");
                     acb_printd(B + k, 20); flint_printf("\n");
                     flint_abort();
+                }
+            }
+        }
+
+        _acb_vec_clear(A, len);
+        _acb_vec_clear(B, len);
+        acb_clear(nu); acb_clear(z);
+        mag_clear(R);
+    }
+
+    /* the integration jets with the pieces without a series by the
+       quadrature in series arithmetic: against the DFT of the values */
+    for (iter = 0; iter < 20 * 0.1 * flint_test_multiplier(); iter++)
+    {
+        acb_t nu, z;
+        acb_ptr A, B;
+        mag_t R;
+        band_param p;
+        slong len, prec, k;
+        double nd, ni, zr, zi;
+        static const int kinds[4] = { ACB_HYPGEOM_KIND_BESSEL_J, ACB_HYPGEOM_KIND_BESSEL_Y,
+            ACB_HYPGEOM_KIND_BESSEL_I, ACB_HYPGEOM_KIND_BESSEL_K };
+
+        acb_init(nu); acb_init(z);
+        mag_init(R);
+        len = 1 + n_randint(state, 5);
+        prec = 32 + n_randint(state, 400);
+        p.kind = kinds[n_randint(state, 4)];
+        A = _acb_vec_init(len);
+        B = _acb_vec_init(len);
+
+        nd = ldexp(1.0 + n_randint(state, 1000) / 1000.0, 3 + n_randint(state, n_randint(state, 2) ? 20 : 60));
+        ni = n_randint(state, 3) ? 0.0 : nd * (n_randint(state, 100) / 100.0 - 0.5) * 0.3;
+        zr = nd * (0.2 + n_randint(state, 300) / 100.0);
+        zi = n_randint(state, 2) ? 0.0 : zr * (n_randint(state, 200) / 100.0 - 1.0);
+        acb_set_d_d(nu, floor(nd) + 0.25 * n_randint(state, 4), ni);
+        acb_set_d_d(z, zr, zi);
+        p.z = z;
+
+        if (_acb_hypgeom_bessel_integration_jet_quad(A, p.kind, nu, z, len, prec, 1))
+        {
+            mag_set_d(R, 0.0625);
+            if (_acb_hypgeom_jet_dft(B, any_eval, any_bound, &p, nu, R, len, prec + 20))
+            {
+                for (k = 0; k < len; k++)
+                {
+                    if (!acb_overlaps(A + k, B + k))
+                    {
+                        flint_printf("FAIL: integration jet with quadrature\n");
+                        flint_printf("kind = %d, len = %wd, prec = %wd, k = %wd\n", p.kind, len, prec, k);
+                        flint_printf("nu = "); acb_printd(nu, 20); flint_printf("\n");
+                        flint_printf("z = "); acb_printd(z, 20); flint_printf("\n");
+                        acb_printd(A + k, 20); flint_printf("\n");
+                        acb_printd(B + k, 20); flint_printf("\n");
+                        flint_abort();
+                    }
                 }
             }
         }
