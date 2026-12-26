@@ -2297,7 +2297,13 @@ _acb_hypgeom_1f1_integration_paths(acb_t res, const acb_t a, const acb_t b, cons
         }
 
         if (ok)
+        {
+            /* (real for real parameters and argument: the bounds for
+               inexact input in the pieces above are complex) */
+            if (acb_is_real(a) && acb_is_real(b) && acb_is_real(z))
+                arb_zero(acb_imagref(I));
             acb_set_round(res, I, prec);
+        }
         else
             acb_indeterminate(res);
 
