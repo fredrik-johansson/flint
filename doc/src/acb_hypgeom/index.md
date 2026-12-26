@@ -758,6 +758,31 @@ as in `acb_hypgeom_gamma_lower`.
 :::
 
 ::: function
+void acb_hypgeom_gamma_upper_jet(acb_ptr res, const acb_t s, const acb_t z, slong s_len, slong z_len, int regularized, slong prec)
+void acb_hypgeom_gamma_lower_jet(acb_ptr res, const acb_t s, const acb_t z, slong s_len, slong z_len, int regularized, slong prec)
+
+Sets `res` to the jet of the upper or lower incomplete gamma function
+$F$ (with `regularized` as in `acb_hypgeom_gamma_upper` and
+`acb_hypgeom_gamma_lower`) in the parameter and the argument: for
+$0 \le j < \text{s\_len}$ and $0 \le k < \text{z\_len}$,
+$$
+\texttt{res}[j \cdot \text{z\_len} + k] =
+\frac{1}{j!\,k!} \frac{\partial^{j+k}}{\partial s^j \partial z^k} F(s, z).
+$$
+The coefficients in $s$ come from the series
+$\gamma^{*}(s,z) = e^{-z} \sum_{k \ge 0} z^k / \Gamma(s+1+k)$, which is
+entire in $s$ and $z$, in power series arithmetic in $s$ where $|s|$ and
+$|z|$ are moderate, and otherwise from the values of $F$ at $2\,\text{s\_len}$
+points on a circle around $s$ by the discrete Fourier transform, with
+the aliasing bounded rigorously from a bound for $|F|$ along the
+integration contour. The coefficients in $z$ follow from
+$\partial_z \Gamma(s,z) = -z^{s-1} e^{-z}$ in power series arithmetic in
+$s$; they require that $z$ does not contain zero (otherwise the output
+is indeterminate, unless `z_len` = 1). The output encloses the jet for
+all $s$ and $z$ in the input balls.
+:::
+
+::: function
 void acb_hypgeom_beta_lower(acb_t res, const acb_t a, const acb_t b, const acb_t z, int regularized, slong prec)
 
 Sets `res` to the incomplete beta function $B(a,b;z) = \int_0^z

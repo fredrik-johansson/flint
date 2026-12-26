@@ -1,0 +1,816 @@
+/*
+    Copyright (C) 2026 Fredrik Johansson
+    Developed using Claude Opus 5.5
+
+    This file is part of FLINT.
+
+    FLINT is free software: you can redistribute it and/or modify it under
+    the terms of the GNU Lesser General Public License (LGPL) as published
+    by the Free Software Foundation; either version 3 of the License, or
+    (at your option) any later version.  See <https://www.gnu.org/licenses/>.
+*/
+
+/*
+    Cartesian jets of the incomplete gamma functions in the parameter and
+    the argument,
+
+        res[j z_len + k] = (d/ds)^j (d/dz)^k F(s, z) / (j! k!),
+
+    j < s_len, k < z_len, for F = Gamma(s, z), Q(s, z), z^(-s) Gamma(s, z)
+    (upper, regularized = 0, 1, 2) and gamma(s, z), P(s, z),
+    gamma*(s, z) = z^(-s) P(s, z) (lower), as in acb_hypgeom_gamma_upper
+    and acb_hypgeom_gamma_lower.
+
+    In the parameter (k = 0), with s = s0 + e:
+
+    * by the series gamma*(s, z) = e^(-z) sum_k z^k / Gamma(s + 1 + k),
+      which is entire in s and z, in series arithmetic in e
+      (acb_hypgeom_pfq_series_direct with the lower parameter s + 1 + e,
+      regularized), for moderate |s| and |z|; then P = z^s gamma*,
+      gamma = Gamma(s) P, Q = 1 - P, Gamma(s, z) = Gamma(s) Q.  At a
+      nonpositive integer s0 = -m, Q vanishes at e = 0 and Gamma(s) has a
+      pole: Gamma(s, z) = [e Gamma(e - m)] [Q / e] with
+      e Gamma(e - m) = (-1)^m (pi e / sin(pi e)) / Gamma(1 + m - e).  Near
+      (but not at) such a point the product cancels and the DFT is used;
+    * else by the DFT on a circle (_acb_hypgeom_jet_dft), with the
+      aliasing bounded by the bounds along the integration contour
+      (_acb_hypgeom_gamma_incomplete_integration_bounds) times bounds for
+      1/Gamma(s) and z^(-s) on the disk, or by a ball evaluation where
+      those fail (near the poles of Gamma(s)).
+
+    At the midpoints of the input, plus a bound for the variation of the
+    coefficients over the input balls by Cauchy's estimate on a disk in s
+    and the derivative in z (as in bessel_jet.c).
+
+    In the argument (k >= 1): with s = s0 + e as a series and sgn = -1
+    (upper) or +1 (lower), d/dz Gamma(s, z) = sgn z^(s-1) e^(-z), so for
+    regularized = 0, 1 the coefficients are sgn g_(k-1) / k with
+    g(h) = (z + h)^(s-1) e^(-z-h) (divided by Gamma(s) for 1), and
+    (z + h) g' = (s - 1 - z - h) g gives
+
+        z (k+1) g_(k+1) = (s - 1 - z - k) g_k - g_(k-1),   g_0 = z^(s-1) e^(-z);
+
+    for regularized = 2, F = z^(-s) G (G = Gamma(s, z), or gamma(s, z) /
+    Gamma(s)) satisfies (z + h) F' = -s F + sgn c e^(-z-h) with c = 1, or
+    1 / Gamma(s), so
+
+        z (k+1) a_(k+1) = -(s + k) a_k + sgn c e^(-z) (-1)^k / k!.
+
+    These run in ball arithmetic on the input balls, from the jet a_0 in
+    s, which encloses the coefficients on the balls, so they need no
+    further error bound.
+*/
+
+#include <math.h>
+#include "acb.h"
+#include "acb_poly.h"
+#include "acb_hypgeom.h"
+#include "acb_hypgeom/impl.h"
+
+typedef struct
+{
+    int upper;
+    int regularized;
+    acb_srcptr z;
+}
+gjet_param;
+
+static void
+gjet_value(acb_t res, int upper, int regularized, const acb_t s, const acb_t z, slong prec)
+{
+    if (upper)
+        acb_hypgeom_gamma_upper(res, s, z, regularized, prec);
+    else
+        acb_hypgeom_gamma_lower(res, s, z, regularized, prec);
+}
+
+static int
+gjet_eval(acb_t res, const acb_t s, void * param, slong prec)
+{
+    const gjet_param * p = param;
+    gjet_value(res, p->upper, p->regularized, s, p->z, prec);
+    return acb_is_finite(res);
+}
+
+/* M >= sup |F| for s in the ball s (z the ball p->z): the bound along
+   the contour for Gamma(s, z) or gamma(s, z), times sup |1/Gamma(s)| (Q, P,
+   gamma*) and sup |z^(-s)| (z^(-s) Gamma(s, z), gamma*) on the balls; where that
+   fails (near a pole of Gamma(s)), F on the ball */
+static int
+gjet_bound_z(mag_t M, const acb_t s, const acb_t z, int upper, int regularized)
+{
+    mag_t Ds, t;
+    acb_t u;
+    int ok;
+
+    mag_init(Ds); mag_init(t);
+    acb_init(u);
+
+    ok = _acb_hypgeom_gamma_incomplete_integration_bounds(M, Ds, s, z, upper)
+            && mag_is_finite(M);
+    /* 1 / Gamma(s) for Q, P and gamma* (not for z^(-s) Gamma(s, z)) */
+    if (ok && (regularized == 1 || (regularized == 2 && !upper)))
+    {
+        acb_rgamma(u, s, 32);
+        acb_get_mag(t, u);
+        mag_mul(M, M, t);
+    }
+    if (ok && regularized == 2)
+    {
+        acb_neg(u, s);
+        acb_pow(u, z, u, 32);
+        acb_get_mag(t, u);
+        mag_mul(M, M, t);
+    }
+    ok = ok && mag_is_finite(M);
+
+    if (!ok)
+    {
+        gjet_value(u, upper, regularized, s, z, 64);
+        ok = acb_is_finite(u);
+        if (ok)
+            acb_get_mag(M, u);
+    }
+
+    mag_clear(Ds); mag_clear(t);
+    acb_clear(u);
+    return ok;
+}
+
+static int
+gjet_bound(mag_t M, const acb_t s, void * param)
+{
+    const gjet_param * p = param;
+    return gjet_bound_z(M, s, p->z, p->upper, p->regularized);
+}
+
+/* sup |dF/dz| on the balls s, z */
+static int
+gjet_bound_dz(mag_t D, const acb_t s, const acb_t z, int upper, int regularized)
+{
+    acb_t u, v;
+    mag_t t;
+    int ok = 1;
+
+    acb_init(u); acb_init(v);
+    mag_init(t);
+
+    if (regularized == 2)
+    {
+        /* |s / z| sup |F| + |e^(-z) / z| */
+        ok = gjet_bound_z(D, s, z, upper, regularized);
+        acb_div(u, s, z, 32);
+        acb_get_mag(t, u);
+        mag_mul(D, D, t);
+        acb_neg(u, z);
+        acb_exp(u, u, 32);
+        acb_div(u, u, z, 32);
+        acb_get_mag(t, u);
+        mag_add(D, D, t);
+    }
+    else
+    {
+        /* |z^(s-1) e^(-z)| (/ |Gamma(s)|) */
+        acb_sub_ui(u, s, 1, 32);
+        acb_pow(u, z, u, 32);
+        acb_neg(v, z);
+        acb_exp(v, v, 32);
+        acb_mul(u, u, v, 32);
+        if (regularized == 1)
+        {
+            acb_rgamma(v, s, 32);
+            acb_mul(u, u, v, 32);
+        }
+        acb_get_mag(D, u);
+    }
+
+    ok = ok && mag_is_finite(D);
+
+    acb_clear(u); acb_clear(v);
+    mag_clear(t);
+    return ok;
+}
+
+/* exp(e log x) x^c as a series in e, mod e^len */
+static void
+gjet_pow_series(acb_ptr res, const acb_t x, const acb_t c, slong len, slong prec)
+{
+    acb_t u;
+    slong k;
+
+    acb_init(u);
+    acb_pow(res, x, c, prec);
+    if (len > 1)
+    {
+        acb_log(u, x, prec);
+        for (k = 1; k < len; k++)
+        {
+            acb_mul(res + k, res + k - 1, u, prec);
+            acb_div_ui(res + k, res + k, k, prec);
+        }
+    }
+    acb_clear(u);
+}
+
+/*
+    The jet in s by the series for gamma*(s, z) at exact s, z.  Returns 0
+    if not applicable (the caller then checks the accuracy).
+*/
+static int
+gjet_series(acb_ptr res, int upper, int regularized, const acb_t s, const acb_t z,
+    slong len, slong prec)
+{
+    acb_poly_t a, b, w, F;
+    acb_ptr G, E, T;
+    acb_t t, u;
+    double zr, zi, zabs, sabs, loss;
+    slong wp, k, m = 0, len1;
+    int ok = 0, at_pole = 0, kummer;
+
+    if (!acb_is_exact(s) || !acb_is_exact(z) || acb_is_zero(z))
+        return 0;
+
+    zr = arf_get_d(arb_midref(acb_realref(z)), ARF_RND_NEAR);
+    zi = arf_get_d(arb_midref(acb_imagref(z)), ARF_RND_NEAR);
+    zabs = hypot(zr, zi);
+    sabs = hypot(arf_get_d(arb_midref(acb_realref(s)), ARF_RND_NEAR),
+                 arf_get_d(arb_midref(acb_imagref(s)), ARF_RND_NEAR));
+
+    /* the series costs about |z| + prec terms: only for moderate data */
+    if (!(zabs <= 2.0 * prec + 20.0) || !(sabs <= 4.0 * prec + 20.0))
+        return 0;
+
+    /* the cancellation in the sum, about (|z| - Re z) / log 2 bits for
+       sum_k z^k / Gamma(s + 1 + k) (the terms grow like |z|^k / k!, the
+       sum like e^z), and (|z| + Re z) / log 2 bits for Kummer's form
+       sum_k (s)_k (-z)^k / (Gamma(s + 1 + k) k!) (= gamma* without the
+       factor e^(-z)); the form with less */
+    kummer = (zr < 0.0);
+    loss = (zabs - fabs(zr)) * 1.4426950408889634;
+    if (!(loss <= 4.0 * (double) prec))
+        return 0;
+
+    /* Gamma(s, z) at a nonpositive integer s0 = -m: one more coefficient
+       of Q; near (not at) such a point the product cancels */
+    if (upper && regularized != 1)
+    {
+        if (acb_is_int(s) && arb_is_nonpositive(acb_realref(s)))
+        {
+            at_pole = 1;
+            m = -arf_get_si(arb_midref(acb_realref(s)), ARF_RND_DOWN);
+            if (m > 4 * prec + 20)
+                return 0;
+        }
+        else
+        {
+            /* the distance to the nonpositive integers */
+            double sr = arf_get_d(arb_midref(acb_realref(s)), ARF_RND_NEAR);
+            double si = arf_get_d(arb_midref(acb_imagref(s)), ARF_RND_NEAR);
+            if (sr < 0.5 && hypot(sr - floor(sr + 0.5), si) < 0.25)
+                return 0;
+        }
+    }
+
+    len1 = len + at_pole;
+    wp = prec + (slong) loss + 2 * len1 + 20;
+
+    acb_poly_init(a); acb_poly_init(b); acb_poly_init(w); acb_poly_init(F);
+    G = _acb_vec_init(len1);
+    E = _acb_vec_init(len1);
+    T = _acb_vec_init(len1);
+    acb_init(t); acb_init(u);
+
+    /* sum_k z^k / Gamma(s + 1 + e + k), or (Kummer) sum_k (s + e)_k (-z)^k
+       / (Gamma(s + 1 + e + k) k!) (the regularized pFq divides by
+       Gamma(b + k) for the lower parameters b = s + 1 + e and 1) */
+    acb_add_ui(t, s, 1, wp);
+    acb_poly_set_coeff_acb(b, 0, t);
+    acb_poly_set_coeff_si(b, 1, 1);
+    if (kummer)
+    {
+        acb_poly_struct bb[2];
+        acb_poly_init(bb); acb_poly_init(bb + 1);
+        acb_poly_set(bb, b);
+        acb_poly_one(bb + 1);
+        acb_poly_set_coeff_acb(a, 0, s);
+        acb_poly_set_coeff_si(a, 1, 1);
+        acb_neg(t, z);
+        acb_poly_set_acb(w, t);
+        acb_hypgeom_pfq_series_direct(F, a, 1, bb, 2, w, 1, -1, len1, wp);
+        acb_poly_clear(bb); acb_poly_clear(bb + 1);
+    }
+    else
+    {
+        acb_poly_set_acb(w, z);
+        acb_hypgeom_pfq_series_direct(F, NULL, 0, b, 1, w, 1, -1, len1, wp);
+    }
+    acb_poly_fit_length(F, len1);
+    for (k = F->length; k < len1; k++)
+        acb_zero(F->coeffs + k);
+
+    /* gamma* = e^(-z) sum, or the Kummer sum */
+    if (kummer)
+        _acb_vec_set(G, F->coeffs, len1);
+    else
+    {
+        acb_neg(t, z);
+        acb_exp(t, t, wp);
+        _acb_vec_scalar_mul(G, F->coeffs, len1, t, wp);
+    }
+
+    if (!(regularized == 2 && !upper))
+    {
+        /* P = z^(s0 + e) gamma* */
+        gjet_pow_series(E, z, s, len1, wp);
+        _acb_poly_mullow(T, E, len1, G, len1, len1, wp);
+        _acb_vec_swap(G, T, len1);
+
+        if (upper)
+        {
+            /* Q = 1 - P */
+            _acb_vec_neg(G, G, len1);
+            acb_add_ui(G, G, 1, wp);
+        }
+
+        if (regularized != 1)
+        {
+            if (at_pole)
+            {
+                /* Gamma(s, z) = [e Gamma(e - m)] [Q / e]; Q(-m, z) = 0 */
+                acb_ptr A = _acb_vec_init(len + 1), B = _acb_vec_init(len);
+
+                /* pi e / sin(pi e) = 1 / sinc(pi e) */
+                acb_zero(A);
+                if (len > 1)
+                    acb_const_pi(A + 1, wp);
+                _acb_poly_sinc_series(B, A, FLINT_MIN(len, 2), len, wp);
+                _acb_poly_inv_series(T, B, len, len, wp);
+
+                /* 1 / Gamma(1 + m - e) */
+                acb_set_si(A, m + 1);
+                if (len > 1)
+                    acb_set_si(A + 1, -1);
+                _acb_poly_rgamma_series(B, A, FLINT_MIN(len, 2), len, wp);
+                _acb_poly_mullow(E, T, len, B, len, len, wp);
+                if (m % 2)
+                    _acb_vec_neg(E, E, len);
+
+                _acb_poly_mullow(T, E, len, G + 1, len, len, wp);
+                _acb_vec_swap(G, T, len);
+
+                _acb_vec_clear(A, len + 1);
+                _acb_vec_clear(B, len);
+            }
+            else
+            {
+                /* times Gamma(s0 + e) */
+                acb_set(t, s);
+                acb_one(u);
+                if (len > 1)
+                {
+                    acb_struct h[2];
+                    h[0] = *t;
+                    h[1] = *u;
+                    _acb_poly_gamma_series(E, h, 2, len, wp);
+                }
+                else
+                    acb_gamma(E, s, wp);
+                _acb_poly_mullow(T, E, len, G, len, len, wp);
+                _acb_vec_swap(G, T, len);
+            }
+
+            if (regularized == 2)
+            {
+                /* z^(-s0 - e) */
+                acb_neg(t, s);
+                gjet_pow_series(E, z, t, len, wp);
+                /* z^(-s0) exp(e log z) -> z^(-s0) exp(-e log z) */
+                for (k = 1; k < len; k += 2)
+                    acb_neg(E + k, E + k);
+                _acb_poly_mullow(T, E, len, G, len, len, wp);
+                _acb_vec_swap(G, T, len);
+            }
+        }
+    }
+
+    for (k = 0; k < len; k++)
+        acb_set_round(res + k, G + k, prec);
+
+    if (acb_is_real(s) && acb_is_real(z) && arb_is_positive(acb_realref(z)))
+        for (k = 0; k < len; k++)
+            arb_zero(acb_imagref(res + k));
+
+    ok = _acb_vec_is_finite(res, len);
+
+    acb_poly_clear(a); acb_poly_clear(b); acb_poly_clear(w); acb_poly_clear(F);
+    _acb_vec_clear(G, len1);
+    _acb_vec_clear(E, len1);
+    _acb_vec_clear(T, len1);
+    acb_clear(t); acb_clear(u);
+    return ok;
+}
+
+/* the radius of the circle in s: the scale of F in s, about
+   1 / log(2 + |s| + |z|) (the derivative brings log t, t near the
+   saddle point or the end point); a power of two <= 1 */
+static void
+gjet_scale(mag_t R, const acb_t s, const acb_t z)
+{
+    mag_t a, b;
+    double l;
+
+    mag_init(a); mag_init(b);
+    acb_get_mag(a, s);
+    acb_get_mag(b, z);
+    mag_add(a, a, b);
+    mag_add_ui(a, a, 2);
+    l = mag_get_d_log2_approx(a) * 0.6931471805599453 + 3.2;
+    mag_one(R);
+    if (l > 1.0 && l < 1e15)
+        mag_mul_2exp_si(R, R, -(slong) ceil(log2(l)));
+    mag_clear(a); mag_clear(b);
+}
+
+/*
+    The jet in s at exact s, z from that of the upper function Gamma(s, z),
+    which is entire in s and of a uniform size on a circle around s (by
+    the DFT): Q = Gamma(s, z) / Gamma(s) and z^(-s) Gamma(s, z) as
+    products with the series of 1/Gamma and z^(-s); P = 1 - Q (the
+    constant term by the value, as it can cancel), gamma = Gamma(s) P and
+    gamma* = z^(-s) P, all without cancellation in the coefficients of
+    order >= 1.
+*/
+static int
+gjet_from_upper(acb_ptr res, int upper, int regularized, const acb_t s, const acb_t z,
+    const mag_t R, slong len, slong prec)
+{
+    gjet_param p;
+    acb_ptr U, E, T, ss;
+
+    acb_t t;
+    slong wp = prec + 10, k;
+    int ok;
+
+    p.upper = 1;
+    p.regularized = 0;
+    p.z = z;
+
+    U = _acb_vec_init(len);
+    E = _acb_vec_init(len);
+    T = _acb_vec_init(len);
+    ss = _acb_vec_init(2);
+    acb_init(t);
+
+    ok = _acb_hypgeom_jet_dft(U, gjet_eval, gjet_bound, &p, s, R, len, wp);
+
+    if (ok)
+    {
+        acb_set(ss, s);
+        acb_one(ss + 1);
+
+        if (upper && regularized == 0)
+        {
+            _acb_vec_swap(res, U, len);
+        }
+        else if (upper && regularized == 2)
+        {
+            acb_neg(t, s);
+            gjet_pow_series(E, z, t, len, wp);
+            for (k = 1; k < len; k += 2)
+                acb_neg(E + k, E + k);
+            _acb_poly_mullow(res, U, len, E, len, len, wp);
+        }
+        else
+        {
+            /* Q */
+            _acb_poly_rgamma_series(E, ss, 2, len, wp);
+            _acb_poly_mullow(T, U, len, E, len, len, wp);
+
+            if (upper)
+                _acb_vec_swap(res, T, len);
+            else
+            {
+                /* P = 1 - Q */
+                _acb_vec_neg(T, T, len);
+                gjet_value(T, 0, 1, s, z, wp);
+
+                if (regularized == 1)
+                    _acb_vec_swap(res, T, len);
+                else if (regularized == 0)
+                {
+                    _acb_poly_gamma_series(E, ss, 2, len, wp);
+                    _acb_poly_mullow(res, T, len, E, len, len, wp);
+                }
+                else
+                {
+                    acb_neg(t, s);
+                    gjet_pow_series(E, z, t, len, wp);
+                    for (k = 1; k < len; k += 2)
+                        acb_neg(E + k, E + k);
+                    _acb_poly_mullow(res, T, len, E, len, len, wp);
+                }
+            }
+        }
+
+        for (k = 0; k < len; k++)
+            acb_set_round(res + k, res + k, prec);
+        ok = _acb_vec_is_finite(res, len);
+    }
+
+    _acb_vec_clear(U, len);
+    _acb_vec_clear(E, len);
+    _acb_vec_clear(T, len);
+    _acb_vec_clear(ss, 2);
+    acb_clear(t);
+    return ok;
+}
+
+/* the jet in s at the midpoints, with the variation over the input balls */
+static int
+gjet_s(acb_ptr res, int upper, int regularized, const acb_t s, const acb_t z,
+    slong len, slong prec)
+{
+    acb_t m, mz, b;
+    mag_t R, d, rho, M, Dz, t, u, Rd, S;
+    slong k;
+    int ok = 0, i, have_series;
+
+    acb_init(m); acb_init(mz); acb_init(b);
+    mag_init(R); mag_init(d); mag_init(rho); mag_init(M); mag_init(Dz);
+    mag_init(t); mag_init(u); mag_init(Rd); mag_init(S);
+
+    acb_get_mid(m, s);
+    acb_get_mid(mz, z);
+
+    if (len == 1)
+    {
+        gjet_value(res, upper, regularized, s, z, prec);
+        ok = acb_is_finite(res);
+        goto cleanup;
+    }
+
+    gjet_scale(R, m, mz);
+
+    /* gamma(s, z) has poles at the nonpositive integers: a disk within
+       half the distance */
+    if (!upper && regularized == 0)
+    {
+        double sr = arf_get_d(arb_midref(acb_realref(m)), ARF_RND_NEAR);
+        double si = arf_get_d(arb_midref(acb_imagref(m)), ARF_RND_NEAR);
+        double dist = (sr < 0.5) ? hypot(sr - floor(sr + 0.5), si) : 1.0;
+        if (dist > 0.0 && dist < 1.0)
+        {
+            slong e = (slong) floor(log2(dist / 2.0));
+            if (MAG_EXP(R) > e)
+            {
+                mag_one(R);
+                mag_mul_2exp_si(R, R, e - 1);
+            }
+        }
+    }
+
+    have_series = gjet_series(res, upper, regularized, m, mz, len, prec);
+    if (have_series)
+    {
+        ok = 1;
+        for (k = 0; k < len && ok; k++)
+            ok = acb_rel_accuracy_bits(res + k) >= prec - 20;
+    }
+
+    if (!ok)
+    {
+        /* (both, the narrower ball for each coefficient) */
+        acb_ptr r2 = _acb_vec_init(len);
+        mag_t R2;
+        int ok2 = 0;
+
+        mag_init(R2);
+        gjet_scale(R2, m, mz);
+        for (i = 0; i < 4 && !ok2; i++)
+        {
+            ok2 = gjet_from_upper(r2, upper, regularized, m, mz, R2, len, prec);
+            if (!ok2)
+                mag_mul_2exp_si(R2, R2, -3);
+        }
+        if (ok2)
+        {
+            if (have_series)
+            {
+                for (k = 0; k < len; k++)
+                    if (acb_rel_accuracy_bits(r2 + k) > acb_rel_accuracy_bits(res + k))
+                        acb_swap(res + k, r2 + k);
+            }
+            else
+                _acb_vec_swap(res, r2, len);
+            ok = 1;
+        }
+        _acb_vec_clear(r2, len);
+        mag_clear(R2);
+    }
+
+    /* real for real s and z > 0 */
+    if (ok && acb_is_real(m) && acb_is_real(mz) && arb_is_positive(acb_realref(mz)))
+        for (k = 0; k < len; k++)
+            arb_zero(acb_imagref(res + k));
+
+    /* the variation over the balls: by Cauchy on the disks of radius S
+       around the points of the ball s (S = R), and the derivative in z */
+    if (ok && !(acb_is_exact(s) && acb_is_exact(z)))
+    {
+        mag_hypot(d, arb_radref(acb_realref(s)), arb_radref(acb_imagref(s)));
+        mag_hypot(rho, arb_radref(acb_realref(z)), arb_radref(acb_imagref(z)));
+        mag_set(S, R);
+
+        mag_add(Rd, S, d);
+        acb_set(b, s);
+        mag_add(arb_radref(acb_realref(b)), arb_radref(acb_realref(b)), Rd);
+        mag_add(arb_radref(acb_imagref(b)), arb_radref(acb_imagref(b)), Rd);
+
+        ok = gjet_bound_z(M, b, z, upper, regularized)
+            && (mag_is_zero(rho) || gjet_bound_dz(Dz, b, z, upper, regularized));
+        if (mag_is_zero(rho))
+            mag_zero(Dz);
+
+        for (k = 0; ok && k < len; k++)
+        {
+            /* the change of the k-th coefficient over the ball s:
+               M ((1 + d / S)^(k+1) - 1) / (S + d)^k ... bounded by
+               (k+1) (d / S) (1 + d / S)^k M / (S + d)^k; over the ball z:
+               rho Dz / (S + d)^k */
+            mag_div(u, d, S);
+            mag_one(t);
+            mag_add(t, t, u);
+            mag_pow_ui(t, t, k);
+            mag_mul(t, t, u);
+            mag_mul_ui(t, t, k + 1);
+            mag_mul(t, t, M);
+            mag_addmul(t, rho, Dz);
+            mag_pow_ui_lower(u, Rd, k);
+            mag_div(t, t, u);
+            acb_add_error_mag(res + k, t);
+        }
+        ok = ok && _acb_vec_is_finite(res, len);
+    }
+
+cleanup:
+    acb_clear(m); acb_clear(mz); acb_clear(b);
+    mag_clear(R); mag_clear(d); mag_clear(rho); mag_clear(M); mag_clear(Dz);
+    mag_clear(t); mag_clear(u); mag_clear(Rd); mag_clear(S);
+    return ok;
+}
+
+static void
+gjet(acb_ptr res, int upper, int regularized, const acb_t s, const acb_t z,
+    slong s_len, slong z_len, slong prec)
+{
+    acb_ptr a, g, t, ss;
+    acb_t zinv, ez, c;
+    slong j, k, m = s_len, wp;
+    int sgn = upper ? -1 : 1;
+
+    if (s_len <= 0 || z_len <= 0)
+        return;
+
+    if (regularized < 0 || regularized > 2 || !acb_is_finite(s) || !acb_is_finite(z))
+    {
+        _acb_vec_indeterminate(res, s_len * z_len);
+        return;
+    }
+
+    if (z_len == 1)
+    {
+        if (!gjet_s(res, upper, regularized, s, z, s_len, prec))
+            _acb_vec_indeterminate(res, s_len);
+        return;
+    }
+
+    if (acb_contains_zero(z))
+    {
+        _acb_vec_indeterminate(res, s_len * z_len);
+        return;
+    }
+
+    wp = prec + 2 * FLINT_BIT_COUNT(z_len) + 10;
+
+    a = _acb_vec_init(m * z_len);       /* a[k m + j]: a_k, coefficient e^j */
+    g = _acb_vec_init(m * (z_len + 1));
+    t = _acb_vec_init(m);
+    ss = _acb_vec_init(m);
+    acb_init(zinv); acb_init(ez); acb_init(c);
+
+    if (!gjet_s(a, upper, regularized, s, z, m, wp))
+    {
+        _acb_vec_indeterminate(res, s_len * z_len);
+        goto cleanup;
+    }
+
+    /* s as a series: s0 + e */
+    acb_set(ss, s);
+    if (m > 1)
+        acb_one(ss + 1);
+
+    acb_inv(zinv, z, wp);
+    acb_neg(ez, z);
+    acb_exp(ez, ez, wp);
+
+    if (regularized != 2)
+    {
+        /* g_0 = z^(s-1) e^(-z) (/ Gamma(s)) */
+        acb_sub_ui(c, s, 1, wp);
+        gjet_pow_series(g, z, c, m, wp);
+        _acb_vec_scalar_mul(g, g, m, ez, wp);
+        if (regularized == 1)
+        {
+            if (m > 1)
+                _acb_poly_rgamma_series(t, ss, 2, m, wp);
+            else
+                acb_rgamma(t, s, wp);
+            _acb_poly_mullow(g + m * z_len, g, m, t, m, m, wp);
+            _acb_vec_set(g, g + m * z_len, m);
+        }
+
+        /* z (k+1) g_(k+1) = (s - 1 - z - k) g_k - g_(k-1) */
+        for (k = 0; k + 2 < z_len; k++)
+        {
+            acb_ptr r = g + (k + 1) * m;
+
+            _acb_vec_set(t, ss, FLINT_MIN(m, 2));
+            if (m > 2)
+                _acb_vec_zero(t + 2, m - 2);
+            acb_sub(t, t, z, wp);
+            acb_sub_ui(t, t, k + 1, wp);
+            _acb_poly_mullow(r, g + k * m, m, t, FLINT_MIN(m, 2), m, wp);
+            if (k >= 1)
+                _acb_vec_sub(r, r, g + (k - 1) * m, m, wp);
+            _acb_vec_scalar_mul(r, r, m, zinv, wp);
+            _acb_vec_scalar_div_ui(r, r, m, k + 1, wp);
+        }
+
+        /* a_k = sgn g_(k-1) / k */
+        for (k = 1; k < z_len; k++)
+        {
+            _acb_vec_scalar_div_ui(a + k * m, g + (k - 1) * m, m, k, wp);
+            if (sgn < 0)
+                _acb_vec_neg(a + k * m, a + k * m, m);
+        }
+    }
+    else
+    {
+        /* z (k+1) a_(k+1) = -(s + k) a_k + sgn e^(-z) (-1)^k / k!
+           (times 1 / Gamma(s) for gamma*) */
+        acb_ptr rg = g;     /* (free here) */
+        acb_set(c, ez);
+        if (sgn < 0)
+            acb_neg(c, c);
+        if (!upper)
+        {
+            if (m > 1)
+                _acb_poly_rgamma_series(rg, ss, 2, m, wp);
+            else
+                acb_rgamma(rg, s, wp);
+        }
+        for (k = 0; k + 1 < z_len; k++)
+        {
+            acb_ptr r = a + (k + 1) * m;
+
+            _acb_vec_set(t, ss, FLINT_MIN(m, 2));
+            acb_add_ui(t, t, k, wp);
+            _acb_poly_mullow(r, a + k * m, m, t, FLINT_MIN(m, 2), m, wp);
+            _acb_vec_neg(r, r, m);
+            /* c = sgn e^(-z) (-1)^k / k! */
+            if (upper)
+                acb_add(r, r, c, wp);
+            else
+                _acb_vec_scalar_addmul(r, rg, m, c, wp);
+            acb_neg(c, c);
+            acb_div_ui(c, c, k + 1, wp);
+            _acb_vec_scalar_mul(r, r, m, zinv, wp);
+            _acb_vec_scalar_div_ui(r, r, m, k + 1, wp);
+        }
+    }
+
+    for (j = 0; j < s_len; j++)
+        for (k = 0; k < z_len; k++)
+            acb_set_round(res + j * z_len + k, a + k * m + j, prec);
+
+cleanup:
+    _acb_vec_clear(a, m * z_len);
+    _acb_vec_clear(g, m * (z_len + 1));
+    _acb_vec_clear(t, m);
+    _acb_vec_clear(ss, m);
+    acb_clear(zinv); acb_clear(ez); acb_clear(c);
+}
+
+void
+acb_hypgeom_gamma_upper_jet(acb_ptr res, const acb_t s, const acb_t z,
+    slong s_len, slong z_len, int regularized, slong prec)
+{
+    gjet(res, 1, regularized, s, z, s_len, z_len, prec);
+}
+
+void
+acb_hypgeom_gamma_lower_jet(acb_ptr res, const acb_t s, const acb_t z,
+    slong s_len, slong z_len, int regularized, slong prec)
+{
+    gjet(res, 0, regularized, s, z, s_len, z_len, prec);
+}

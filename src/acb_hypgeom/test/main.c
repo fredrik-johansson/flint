@@ -54,6 +54,7 @@
 #include "t-fresnel_series.c"
 #include "t-gamma_incomplete_integration.c"
 #include "t-gamma_bsgs.c"
+#include "t-gamma_incomplete_jet.c"
 #include "t-gamma_ball_inexact.c"
 #include "t-gamma_lower.c"
 #include "t-gamma_lower_series.c"
@@ -153,6 +154,7 @@ test_struct tests[] =
     TEST_FUNCTION(acb_hypgeom_fresnel_series),
     TEST_FUNCTION(acb_hypgeom_gamma_incomplete_integration),
     TEST_FUNCTION(acb_hypgeom_gamma_bsgs),
+    TEST_FUNCTION(acb_hypgeom_gamma_incomplete_jet),
     TEST_FUNCTION(acb_hypgeom_gamma_ball_inexact),
     TEST_FUNCTION(acb_hypgeom_gamma_lower),
     TEST_FUNCTION(acb_hypgeom_gamma_lower_series),
