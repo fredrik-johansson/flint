@@ -55,6 +55,23 @@
 #include "acb_hypgeom.h"
 #include "acb_hypgeom/impl.h"
 
+/* z1 = z + x1 with the midpoints added exactly (as the segment [z, z1]
+   is bounded from x1); returns 0 if that would need more than prec bits
+   (the exponents of z and x1 far apart, which the exact sum would make
+   enormous) */
+static int
+acb_add_exact_bounded(acb_t z1, const acb_t z, const acb_t x1, slong prec)
+{
+    int inexact;
+    inexact = arf_add(arb_midref(acb_realref(z1)), arb_midref(acb_realref(z)),
+        arb_midref(acb_realref(x1)), prec, ARF_RND_DOWN);
+    inexact |= arf_add(arb_midref(acb_imagref(z1)), arb_midref(acb_imagref(z)),
+        arb_midref(acb_imagref(x1)), prec, ARF_RND_DOWN);
+    mag_add(arb_radref(acb_realref(z1)), arb_radref(acb_realref(z)), arb_radref(acb_realref(x1)));
+    mag_add(arb_radref(acb_imagref(z1)), arb_radref(acb_imagref(z)), arb_radref(acb_imagref(x1)));
+    return !inexact;
+}
+
 /* max(0, e) with |x| < 2^e (WORD_MAX / 4 if not finite or huge) */
 static slong
 _abs_exp(const acb_t x)
@@ -289,7 +306,8 @@ _acb_hypgeom_gamma_incomplete_endpoint(acb_t res, const acb_t s, const acb_t z,
 
     /* x1 = rho w, z1 = z + x1 exactly */
     acb_mul_arb(x1, w, rho, ARF_PREC_EXACT);
-    acb_add(z1, z, x1, ARF_PREC_EXACT);
+    if (!acb_add_exact_bounded(z1, z, x1, 4 * wp + 256))
+        goto cleanup;
 
     /* the segment [z, z1] must not meet the cut (-inf, 0] */
     {
@@ -590,7 +608,8 @@ _acb_hypgeom_gamma_incomplete_endpoint_jet(acb_ptr res, const acb_t s, const acb
     if (!arb_is_positive(rho))
         goto cleanup;
     acb_mul_arb(x1, w, rho, ARF_PREC_EXACT);
-    acb_add(z1, z, x1, ARF_PREC_EXACT);
+    if (!acb_add_exact_bounded(z1, z, x1, 4 * wp + 256))
+        goto cleanup;
 
     {
         const arb_struct * y0 = acb_imagref(z);
