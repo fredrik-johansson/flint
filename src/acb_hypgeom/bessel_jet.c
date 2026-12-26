@@ -624,7 +624,32 @@ bessel_ji_0f1_jet(acb_ptr res, int kind, const acb_t nu, const acb_t z, slong le
         acb_neg(t, t);
     acb_poly_set_acb(w, t);
 
-    acb_hypgeom_pfq_series_direct(F, NULL, 0, b, 2, w, 1, -1, len, wp);
+    /* (z of many bits and short nu: rectangular splitting with exact
+       short block numerators, 3-6 times faster from 4000 bits; J_101.25(120
+       (1 + pi 2^-10)) at 10^5 bits, len 3: 1.7 -> 0.3 s) */
+    if (prec >= 1000 && acb_bits(z) > 256 && acb_bits(nu) <= 64)
+    {
+        acb_ptr bb = _acb_vec_init(4), G = _acb_vec_init(len);
+        acb_add_ui(bb, nu, 1, ARF_PREC_EXACT);
+        acb_one(bb + 1);
+        acb_one(bb + 2);
+        if (_acb_hypgeom_pfq_jet_rs(E, NULL, NULL, 0, bb, bb + 2, 2, t, len, wp))
+        {
+            acb_set(bb + 2, bb);
+            acb_one(bb + 3);
+            _acb_poly_rgamma_series(G, bb + 2, 2, len, wp);
+            acb_poly_fit_length(F, len);
+            _acb_poly_mullow(F->coeffs, E, len, G, len, len, wp);
+            _acb_poly_set_length(F, len);
+            _acb_poly_normalise(F);
+        }
+        else
+            acb_poly_zero(F);
+        _acb_vec_clear(bb, 4);
+        _acb_vec_clear(G, len);
+    }
+    if (acb_poly_is_zero(F))
+        acb_hypgeom_pfq_series_direct(F, NULL, 0, b, 2, w, 1, -1, len, wp);
 
     /* (z/2)^nu_0 exp(e log(z/2)) */
     acb_mul_2exp_si(t, z, -1);
@@ -1473,7 +1498,14 @@ bessel_jet_nu(acb_ptr res, int kind, const acb_t nu, const acb_t z, slong len, s
             acb_clear(mn);
         }
     }
-    if (bessel_yk_large_order_jet(res, kind, m, mz, len, prec)
+    /* (high precision, z of many bits and |z| >= prec / 2, short nu: the
+       bit-burst algorithm, whose cost does not grow with |z|; J_10.25 at
+       10^5 bits, len 3: 2.8 s at z ~ 10^5 against 15 s, but 3.2 against
+       2.4 s at z ~ 10^4) */
+    if ((prec >= 30000 && acb_bits(m) <= 64 && acb_bits(mz) >= 256
+            && arf_cmpabs_2exp_si(arb_midref(acb_realref(mz)), FLINT_BIT_COUNT(prec) - 2) >= 0
+            && _acb_hypgeom_bessel_bb_jet(res, kind, m, mz, len, prec))
+        || bessel_yk_large_order_jet(res, kind, m, mz, len, prec)
         || (small_z && (bessel_ji_0f1_jet(res, kind, m, mz, len, prec)
                     || bessel_yk_0f1_jet(res, kind, m, mz, len, prec)))
         || (bessel_j_asymp_regime(m, mz, prec)

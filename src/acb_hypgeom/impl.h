@@ -371,6 +371,28 @@ _acb_hypgeom_bbt_rec;
    y_n, S1 = sum_(n<N) n y_n. */
 void _acb_hypgeom_bbt_sum(acb_ptr X, acb_t S0, acb_t S1, const _acb_hypgeom_bbt_rec * R, slong N, slong prec);
 
+/* The same with c_i(n) series in e of length m: leaf(c, den, n, param)
+   sets c[i m + k], the coefficient of e^k of c_i(n); X[i m + k] the
+   coefficient of e^k of the i-th entry of the state, S0, S1 of length m. */
+typedef struct
+{
+    slong d;
+    slong m;
+    void (*leaf)(acb_ptr c, arb_t den, slong n, const void * param);
+    const void * param;
+}
+_acb_hypgeom_bbt_rec_jet;
+
+void _acb_hypgeom_bbt_sum_jet(acb_ptr X, acb_ptr S0, acb_ptr S1, const _acb_hypgeom_bbt_rec_jet * R, slong N, slong prec);
+
+/* sum_k t_k as a series in e of length m, t_0 = 1, t_(k+1) / t_k =
+   w prod_i (a_i + k + alpha_i e) / prod_j (b_j + k + beta_j e) (q > p, the
+   k! among the b_j), for exact parameters of few bits and w of any
+   precision, by rectangular splitting with exact short block numerators,
+   with the bound of the tail (pfq_jet_rs.c); returns 0 if not applicable */
+int _acb_hypgeom_pfq_jet_rs(acb_ptr res, acb_srcptr a, acb_srcptr alpha, slong p,
+    acb_srcptr b, acb_srcptr beta, slong q, const acb_t w, slong m, slong prec);
+
 /* z rounded to multiples of 2^-r, toward zero (exact) */
 void _acb_hypgeom_bb_trunc(acb_t y, const acb_t z, slong r);
 
@@ -386,6 +408,11 @@ slong _acb_hypgeom_bb_start(acb_t z0, const acb_t z, int cut);
 int _acb_hypgeom_kummer_bb(acb_t G, acb_t G1, const acb_t a, const acb_t b,
     const acb_t c, const acb_t zstart, slong r, const acb_t z, slong wp);
 
+/* The same with a = a_0 + a_1 e, b = b_0 + b_1 e (exact, length 2) and
+   G, G1 series in e of length m. */
+int _acb_hypgeom_kummer_bb_jet(acb_ptr G, acb_ptr G1, acb_srcptr a, acb_srcptr b,
+    const acb_t c, const acb_t zstart, slong r, const acb_t z, slong m, slong wp);
+
 /* M(a, b, z) (regularized if set) and U(a, b, z) by the bit-burst
    algorithm for exact a, b of few bits and exact z of many bits
    (kummer_bb.c); return 0 if not applicable or not accurate */
@@ -398,6 +425,11 @@ int _acb_hypgeom_mu_bb_preferred(const acb_t a, const acb_t b, const acb_t z, in
    bit-burst algorithm for exact nu of few bits and exact z of many bits
    (bessel_bb.c); returns 0 if not applicable or not accurate */
 int _acb_hypgeom_bessel_bb(acb_t res, int kind, int scaled, const acb_t nu, const acb_t z, slong prec);
+
+/* The same for the jets in the order: nu + e, e^k for k < len (exact nu
+   of few bits, exact z of many bits); returns 0 if not applicable or not
+   accurate */
+int _acb_hypgeom_bessel_bb_jet(acb_ptr res, int kind, const acb_t nu, const acb_t z, slong len, slong prec);
 
 /* Gamma(s, z) by the bit-burst algorithm for exact s of few bits and
    exact z of many bits (gamma_upper_bb.c); returns 0 if not applicable */

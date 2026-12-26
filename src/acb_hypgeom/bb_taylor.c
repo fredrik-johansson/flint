@@ -13,6 +13,7 @@
 #include "acb.h"
 #include "acb_hypgeom.h"
 #include "acb_mat.h"
+#include "acb_poly.h"
 #include "acb_hypgeom/impl.h"
 
 /*
@@ -199,4 +200,198 @@ _acb_hypgeom_bbt_sum(acb_ptr X, acb_t S0, acb_t S1, const _acb_hypgeom_bbt_rec *
     acb_clear(s0); acb_clear(s1);
     arb_clear(Q);
     bbt_node_clear(&C);
+}
+
+/*
+    The same with the parameters of the recurrence as series in e:
+    c_i(n) of length m (den(n) as before, constant), the state of d series
+    of length m, X[i m + k] the coefficient of e^k of the i-th entry.  The
+    products of the nodes are products of matrices of polynomials in e,
+    truncated at e^m (exact).
+*/
+
+typedef struct
+{
+    acb_ptr T;       /* d x d x m */
+    acb_ptr r;       /* 2 x d x m */
+    arb_t q;
+}
+bbtj_node;
+
+static void
+bbtj_node_init(bbtj_node * N, slong d, slong m)
+{
+    N->T = _acb_vec_init(d * d * m);
+    N->r = _acb_vec_init(2 * d * m);
+    arb_init(N->q);
+}
+
+static void
+bbtj_node_clear(bbtj_node * N, slong d, slong m)
+{
+    _acb_vec_clear(N->T, d * d * m);
+    _acb_vec_clear(N->r, 2 * d * m);
+    arb_clear(N->q);
+}
+
+/* res += a b mod e^m, exact */
+static void
+bbtj_addmul(acb_ptr res, acb_srcptr a, acb_srcptr b, slong m)
+{
+    slong i, j;
+    for (i = 0; i < m; i++)
+    {
+        if (acb_is_zero(a + i))
+            continue;
+        for (j = 0; i + j < m; j++)
+            if (!acb_is_zero(b + j))
+                acb_addmul(res + i + j, a + i, b + j, ARF_PREC_EXACT);
+    }
+}
+
+static void
+bbtj_leaf(bbtj_node * N, slong n, const _acb_hypgeom_bbt_rec_jet * R)
+{
+    slong i, j, d = R->d, m = R->m;
+    acb_ptr c = _acb_vec_init(d * m);
+    arb_t den;
+
+    arb_init(den);
+    R->leaf(c, den, n, R->param);
+
+    _acb_vec_zero(N->T, d * d * m);
+    for (j = 0; j < d; j++)
+        _acb_vec_set(N->T + j * m, c + j * m, m);
+    for (i = 1; i < d; i++)
+        acb_set_arb(N->T + (i * d + i - 1) * m, den);
+    _acb_vec_zero(N->r, 2 * d * m);
+    acb_set_arb(N->r + (d - 1) * m, den);
+    acb_set_arb(N->r + (d + d - 1) * m, den);
+    acb_mul_si(N->r + (d + d - 1) * m, N->r + (d + d - 1) * m, n, ARF_PREC_EXACT);
+    arb_swap(N->q, den);
+
+    _acb_vec_clear(c, d * m);
+    arb_clear(den);
+}
+
+/* N1 = N2 after N1: T = T2 T1, r = q2 r1 + r2 T1, q = q1 q2 */
+static void
+bbtj_combine(bbtj_node * N1, const bbtj_node * N2, slong d, slong m)
+{
+    acb_ptr P, R;
+    slong i, j, l;
+
+    P = _acb_vec_init(d * d * m);
+    R = _acb_vec_init(2 * d * m);
+
+    for (i = 0; i < d; i++)
+        for (j = 0; j < d; j++)
+            for (l = 0; l < d; l++)
+                bbtj_addmul(P + (i * d + j) * m, N2->T + (i * d + l) * m, N1->T + (l * d + j) * m, m);
+    for (i = 0; i < 2; i++)
+        for (j = 0; j < d; j++)
+        {
+            acb_ptr s = R + (i * d + j) * m;
+            _acb_vec_scalar_mul_arb(s, N1->r + (i * d + j) * m, m, N2->q, ARF_PREC_EXACT);
+            for (l = 0; l < d; l++)
+                bbtj_addmul(s, N2->r + (i * d + l) * m, N1->T + (l * d + j) * m, m);
+        }
+
+    _acb_vec_swap(N1->T, P, d * d * m);
+    _acb_vec_swap(N1->r, R, 2 * d * m);
+    arb_mul(N1->q, N1->q, N2->q, ARF_PREC_EXACT);
+
+    _acb_vec_clear(P, d * d * m);
+    _acb_vec_clear(R, 2 * d * m);
+}
+
+static void
+bbtj_bsplit(bbtj_node * R, const _acb_hypgeom_bbt_rec_jet * rec, slong a, slong b)
+{
+    if (b - a == 1)
+    {
+        bbtj_leaf(R, a, rec);
+    }
+    else
+    {
+        bbtj_node N2;
+        slong mid = a + (b - a) / 2;
+        bbtj_node_init(&N2, rec->d, rec->m);
+        bbtj_bsplit(R, rec, a, mid);
+        bbtj_bsplit(&N2, rec, mid, b);
+        bbtj_combine(R, &N2, rec->d, rec->m);
+        bbtj_node_clear(&N2, rec->d, rec->m);
+    }
+}
+
+void
+_acb_hypgeom_bbt_sum_jet(acb_ptr X, acb_ptr S0, acb_ptr S1,
+    const _acb_hypgeom_bbt_rec_jet * R, slong N, slong prec)
+{
+    slong d = R->d, m = R->m, l, len, i, j, lb;
+    acb_ptr Y, s0, s1, u;
+    arb_t Q;
+    bbtj_node C;
+
+    Y = _acb_vec_init(d * m);
+    s0 = _acb_vec_init(m);
+    s1 = _acb_vec_init(m);
+    u = _acb_vec_init(m);
+    arb_init(Q);
+    bbtj_node_init(&C, d, m);
+
+    _acb_vec_zero(S0, m);
+    _acb_vec_zero(S1, m);
+    arb_one(Q);
+
+    if (N > 0)
+    {
+        bbtj_leaf(&C, N / 2, R);
+        lb = arb_bits(C.q);
+        for (i = 0; i < d * d * m; i++)
+            lb = FLINT_MAX(lb, acb_bits(C.T + i));
+        lb = FLINT_MAX(lb, 1);
+    }
+    else
+        lb = 1;
+
+    for (l = 0; l < N; l += len)
+    {
+        len = FLINT_MAX((prec / 2 + 64) / lb, 8);
+        len = FLINT_MIN(len, N - l);
+        bbtj_bsplit(&C, R, l, l + len);
+
+        /* (X, S) = (T X, q S + r X) */
+        _acb_vec_scalar_mul_arb(s0, S0, m, C.q, prec);
+        _acb_vec_scalar_mul_arb(s1, S1, m, C.q, prec);
+        for (j = 0; j < d; j++)
+        {
+            _acb_poly_mullow(u, C.r + j * m, m, X + j * m, m, m, prec);
+            _acb_vec_add(s0, s0, u, m, prec);
+            _acb_poly_mullow(u, C.r + (d + j) * m, m, X + j * m, m, m, prec);
+            _acb_vec_add(s1, s1, u, m, prec);
+        }
+        _acb_vec_zero(Y, d * m);
+        for (i = 0; i < d; i++)
+            for (j = 0; j < d; j++)
+            {
+                _acb_poly_mullow(u, C.T + (i * d + j) * m, m, X + j * m, m, m, prec);
+                _acb_vec_add(Y + i * m, Y + i * m, u, m, prec);
+            }
+        _acb_vec_swap(S0, s0, m);
+        _acb_vec_swap(S1, s1, m);
+        _acb_vec_swap(X, Y, d * m);
+        arb_mul(Q, Q, C.q, prec);
+    }
+
+    _acb_vec_scalar_div_arb(S0, S0, m, Q, prec);
+    _acb_vec_scalar_div_arb(S1, S1, m, Q, prec);
+    _acb_vec_scalar_div_arb(X, X, d * m, Q, prec);
+
+    _acb_vec_clear(Y, d * m);
+    _acb_vec_clear(s0, m);
+    _acb_vec_clear(s1, m);
+    _acb_vec_clear(u, m);
+    arb_clear(Q);
+    bbtj_node_clear(&C, d, m);
 }

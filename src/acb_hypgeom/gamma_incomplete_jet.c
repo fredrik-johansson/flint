@@ -264,6 +264,25 @@ gjet_series(acb_ptr res, int upper, int regularized, const acb_t s, const acb_t 
             return 0;
     }
     loss = (zabs - fabs(zr)) * 1.4426950408889634;
+
+    /* (upper: and the cancellation in Q = 1 - P, where |z| exceeds |s|
+       and Q ~ z^(s-1) e^(-z) / Gamma(s) is small: Gamma(3.5, 40), len 3,
+       at 33220 bits fell 46 bits short and went to the endpoint
+       expansion, 2.6 s against 0.02 s) */
+    if (upper && zabs > sabs + 2.0)
+    {
+        acb_t lg;
+        double lq;
+        acb_init(lg);
+        acb_lgamma(lg, s, 53);
+        lq = (arf_get_d(arb_midref(acb_realref(s)), ARF_RND_NEAR) - 1.0) * log(zabs)
+            - arf_get_d(arb_midref(acb_imagref(s)), ARF_RND_NEAR) * atan2(zi, zr) - zr
+            - arf_get_d(arb_midref(acb_realref(lg)), ARF_RND_NEAR);
+        if (lq < 0.0)
+            loss += -lq * 1.4426950408889634;
+        acb_clear(lg);
+    }
+
     if (!(loss <= 4.0 * (double) prec))
         return 0;
 
@@ -303,7 +322,35 @@ gjet_series(acb_ptr res, int upper, int regularized, const acb_t s, const acb_t 
     acb_add_ui(t, s, 1, wp);
     acb_poly_set_coeff_acb(b, 0, t);
     acb_poly_set_coeff_si(b, 1, 1);
-    if (kummer)
+    /* (z of many bits and short s: rectangular splitting with exact short
+       block numerators, as for the 0F1 jets of J and I) */
+    if (prec >= 1000 && acb_bits(z) > 256 && acb_bits(s) <= 64)
+    {
+        acb_ptr pa = _acb_vec_init(6), R = _acb_vec_init(len1);
+        /* pa: a, alpha, b_0, b_1, beta_0, beta_1 */
+        acb_set(pa, s);
+        acb_one(pa + 1);
+        acb_add_ui(pa + 2, s, 1, ARF_PREC_EXACT);
+        acb_one(pa + 3);
+        acb_one(pa + 4);
+        acb_zero(pa + 5);
+        acb_neg(u, z);
+        if (kummer ? _acb_hypgeom_pfq_jet_rs(T, pa, pa + 1, 1, pa + 2, pa + 4, 2, u, len1, wp)
+                   : _acb_hypgeom_pfq_jet_rs(T, NULL, NULL, 0, pa + 2, pa + 4, 1, z, len1, wp))
+        {
+            acb_set(pa, pa + 2);
+            _acb_poly_rgamma_series(R, pa, 2, len1, wp);
+            acb_poly_fit_length(F, len1);
+            _acb_poly_mullow(F->coeffs, T, len1, R, len1, len1, wp);
+            _acb_poly_set_length(F, len1);
+            _acb_poly_normalise(F);
+        }
+        _acb_vec_clear(pa, 6);
+        _acb_vec_clear(R, len1);
+    }
+    if (!acb_poly_is_zero(F))
+        ;
+    else if (kummer)
     {
         acb_poly_struct bb[2];
         acb_poly_init(bb); acb_poly_init(bb + 1);
