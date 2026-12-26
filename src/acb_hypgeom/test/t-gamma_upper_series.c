@@ -95,13 +95,19 @@ TEST_FUNCTION_START(acb_hypgeom_gamma_upper_series, state)
         else if (regularized == 2)
         {
             /* (h(x)^-s integral(f(h(x)) h'(x)))' =
-             * h(x)^-(s+1) (h(x) f(h(x)) - s integral(f(h(x)) h'(x))) h'(x) */
+             * h(x)^-(s+1) (h(x) f(h(x)) - s (F(h(0)) + integral(f(h(x)) h'(x)))) h'(x) */
             acb_poly_t D;
             acb_poly_init(D);
 
             acb_poly_derivative(B, S, bits2);
             acb_poly_mullow(D, C, B, n1, bits2);
             acb_poly_integral(D, D, bits2);
+            /* plus the value at h(0) */
+            acb_poly_get_coeff_acb(t, S, 0);
+            acb_hypgeom_gamma_upper(t, s, t, 0, bits2);
+            acb_poly_get_coeff_acb(c, D, 0);
+            acb_add(c, c, t, bits2);
+            acb_poly_set_coeff_acb(D, 0, c);
             acb_poly_scalar_mul(D, D, s, bits2);
             acb_poly_mullow(C, C, S, n1, bits2);
             acb_poly_sub(D, C, D, bits2);
