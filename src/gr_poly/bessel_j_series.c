@@ -34,9 +34,11 @@ _gr_poly_bessel_j_series(gr_ptr res, gr_srcptr nu, gr_srcptr z, slong zlen, slon
     /* Compute jet for constant part */
     status |= gr_bessel_j_jet(t, nu, GR_ENTRY(z, 0, sz), len, ctx);
 
+    /* (a constant z: J_nu(z_0) and zeros, not the jet) */
     if (len < 2 || zlen == 1)
     {
-        _gr_vec_swap(res, t, len, ctx);
+        gr_swap(res, t, ctx);
+        status |= _gr_vec_zero(GR_ENTRY(res, 1, sz), len - 1, ctx);
         gr_heap_clear_vec(t, len, ctx);
         return status;
     }

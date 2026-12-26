@@ -161,6 +161,44 @@ test_bessel_j_series_zero(flint_rand_t state)
 }
 
 
+/* a constant z (zlen = 1) in the underscore method: J_nu(z_0) and zeros
+   (the jet in z was returned) */
+static int
+test_bessel_j_series_constant(flint_rand_t state)
+{
+    gr_ctx_t ctx;
+    gr_ptr nu, z, res;
+    slong len = 2 + n_randint(state, 5), k;
+    int status = GR_SUCCESS;
+
+    gr_ctx_init_real_arb(ctx, 64);
+    nu = gr_heap_init(ctx);
+    z = gr_heap_init(ctx);
+    res = gr_heap_init_vec(len, ctx);
+
+    status |= gr_set_si(nu, n_randint(state, 20), ctx);
+    status |= gr_set_si(z, 1 + n_randint(state, 30), ctx);
+    status |= _gr_poly_bessel_j_series(res, nu, z, 1, len, ctx);
+
+    if (status == GR_SUCCESS)
+    {
+        for (k = 1; k < len; k++)
+        {
+            if (gr_is_zero(GR_ENTRY(res, k, ctx->sizeof_elem), ctx) != T_TRUE)
+            {
+                flint_printf("FAIL: constant z\n");
+                flint_abort();
+            }
+        }
+    }
+
+    gr_heap_clear(nu, ctx);
+    gr_heap_clear(z, ctx);
+    gr_heap_clear_vec(res, len, ctx);
+    gr_ctx_clear(ctx);
+    return status;
+}
+
 TEST_FUNCTION_START(gr_poly_bessel_j_series, state)
 {
     slong iter;
@@ -173,6 +211,11 @@ TEST_FUNCTION_START(gr_poly_bessel_j_series, state)
     for (iter = 0; iter < 100 * flint_test_multiplier(); iter++)
     {
         test_bessel_j_series_zero(state);
+    }
+
+    for (iter = 0; iter < 100 * flint_test_multiplier(); iter++)
+    {
+        test_bessel_j_series_constant(state);
     }
 
 
