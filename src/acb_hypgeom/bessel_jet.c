@@ -782,8 +782,11 @@ cleanup:
     |T| <= |w|^n / n! |1 / Gamma(c)| (1 + |w| e^|w| / Re(c)), c = 1 - nu + n,
     Re(c) >= 1/8 (|c + i| >= Re(c) + i, (n + j)! >= n! j!).  The bound D on
     the circle of the omitted parts gives D / rho^k for the coefficient k.
-    Only where N is negligible, estimated by
-    log2 |(z/2)^(2 nu) / (Gamma(nu) Gamma(nu + 1))| < -prec.
+    That is where N is negligible, estimated by
+    log2 |(z/2)^(2 nu) / (Gamma(nu) Gamma(nu + 1))| < -prec; elsewhere N
+    is computed (J_nu, I_nu by the 0F1 series, T by the regularized series
+    with the lower parameters n + 1 and 1 - nu + n, both in the order),
+    and only the tail of P is bounded.
 */
 static int
 bessel_yk_large_order_jet(acb_ptr res, int kind, const acb_t nu, const acb_t z, slong len, slong prec)
