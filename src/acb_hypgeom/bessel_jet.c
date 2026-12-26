@@ -543,6 +543,43 @@ cleanup:
     return ok;
 }
 
+/* An estimate of the bits lost to cancellation in the series
+   0F1~(nu + 1; -+z^2/4) for J (-) and I (+): (|z| - |Im z|) / log 2 for J
+   and (|z| - |Re z|) / log 2 for I for small orders; for a real order and
+   J of a real argument (or I of an imaginary one) the ratio of the sum of
+   the absolute values of the terms to the sum, I_nu(x) / |J_nu(x)| with
+   x = |z| up to the factors outside, about
+   nu (eta_I(t) - eta_J(t)) / log 2, t = x / nu, by the Debye forms
+   eta_I(t) = sqrt(1 + t^2) + log(t / (1 + sqrt(1 + t^2))) and, for t < 1,
+   eta_J(t) = sqrt(1 - t^2) + log(t / (1 + sqrt(1 - t^2))) (for t >= 1, J
+   oscillates with amplitude about 1: eta_J = 0); small when nu is large
+   against |z| (no cancellation: the terms decrease from the first). */
+static double
+bessel_0f1_loss(int kind, const acb_t nu, const acb_t z)
+{
+    double zr, zi, nr, ni, az, loss, other, t, eI, eJ;
+    int J = (kind == ACB_HYPGEOM_KIND_BESSEL_J);
+
+    zr = arf_get_d(arb_midref(acb_realref(z)), ARF_RND_NEAR);
+    zi = arf_get_d(arb_midref(acb_imagref(z)), ARF_RND_NEAR);
+    nr = arf_get_d(arb_midref(acb_realref(nu)), ARF_RND_NEAR);
+    ni = arf_get_d(arb_midref(acb_imagref(nu)), ARF_RND_NEAR);
+    az = hypot(zr, zi);
+    loss = (az - (J ? fabs(zi) : fabs(zr))) * 1.4426950408889634;
+
+    if (nr >= 1.0 && fabs(ni) <= 1e-3 * nr && az > 0.0
+        && (J ? fabs(zi) : fabs(zr)) <= 1e-3 * az)
+    {
+        t = az / nr;
+        eI = sqrt(1.0 + t * t) + log(t / (1.0 + sqrt(1.0 + t * t)));
+        eJ = (t < 1.0) ? sqrt(1.0 - t * t) + log(t / (1.0 + sqrt(1.0 - t * t))) : 0.0;
+        other = nr * (eI - eJ) * 1.4426950408889634 + 0.5 * log(nr + 2.0) + 4.0;
+        if (other < loss)
+            loss = FLINT_MAX(other, 0.0);
+    }
+    return loss;
+}
+
 /*
     J and I by the series: F = (z/2)^nu 0F1~(nu + 1; -+z^2/4), with the
     order as a series (acb_hypgeom_pfq_series_direct, with its bound for
@@ -558,7 +595,7 @@ bessel_ji_0f1_jet(acb_ptr res, int kind, const acb_t nu, const acb_t z, slong le
     acb_poly_t w, F;
     acb_ptr E;
     acb_t t, u;
-    double zr, zi, loss;
+    double loss;
     slong wp, k;
     int ok = 0;
 
@@ -567,10 +604,7 @@ bessel_ji_0f1_jet(acb_ptr res, int kind, const acb_t nu, const acb_t z, slong le
     if (!acb_is_finite(nu) || !acb_is_finite(z) || acb_contains_zero(z))
         return 0;
 
-    zr = arf_get_d(arb_midref(acb_realref(z)), ARF_RND_NEAR);
-    zi = arf_get_d(arb_midref(acb_imagref(z)), ARF_RND_NEAR);
-    loss = hypot(zr, zi) - ((kind == ACB_HYPGEOM_KIND_BESSEL_J) ? fabs(zi) : fabs(zr));
-    loss *= 1.4426950408889634;
+    loss = bessel_0f1_loss(kind, nu, z);
     if (!(loss <= 4.0 * (double) prec))
         return 0;
     wp = prec + (slong) loss + 2 * len + 20;
@@ -1154,7 +1188,28 @@ bessel_jet_nu(acb_ptr res, int kind, const acb_t nu, const acb_t z, slong len, s
     {
         double zr = arf_get_d(arb_midref(acb_realref(mz)), ARF_RND_NEAR);
         double zi = arf_get_d(arb_midref(acb_imagref(mz)), ARF_RND_NEAR);
-        small_z = hypot(zr, zi) <= FLINT_MIN(0.125 * prec, 64.0) + 2.0;
+        double az = hypot(zr, zi);
+        small_z = az <= FLINT_MIN(0.125 * prec, 64.0) + 2.0;
+        /* (or a series of moderate length without much cancellation, as
+           for J_32(32) or J_32768(327) at 128 bits) */
+        if (!small_z && (kind == ACB_HYPGEOM_KIND_BESSEL_J || kind == ACB_HYPGEOM_KIND_BESSEL_I)
+            && bessel_0f1_loss(kind, m, mz) <= 0.5 * prec)
+        {
+            /* the number of terms: until |w|^k / (k! |nu + 1|_k) falls
+               2^-prec below the largest term (in doubles) */
+            double w = 0.25 * az * az, an = hypot(arf_get_d(arb_midref(acb_realref(m)), ARF_RND_NEAR),
+                arf_get_d(arb_midref(acb_imagref(m)), ARF_RND_NEAR));
+            double lt = 0.0, lmax = 0.0;
+            slong kk;
+            for (kk = 1; kk <= prec + 64; kk++)
+            {
+                lt += log(w / (kk * fmax(fabs(an - 1.0) + kk, 1.0)));
+                lmax = fmax(lmax, lt);
+                if (lt < lmax - (prec + 10) * 0.6931471805599453)
+                    break;
+            }
+            small_z = (kk <= prec + 64);
+        }
     }
     if (bessel_yk_large_order_jet(res, kind, m, mz, len, prec)
         || (small_z && (bessel_ji_0f1_jet(res, kind, m, mz, len, prec)
