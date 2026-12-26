@@ -5731,19 +5731,24 @@ static int
 sds_piece_jet(acb_ptr res, slong m, const mag_t re, const sds_plan * pl, const sd_problem * P,
     const sd_piece * pc, const acb_t alpha, const acb_t nu, slong wp)
 {
-    acb_t w, A, c, b1, e, t, W, dl, nub;
+    acb_t w, A, c, b1, e, t, W, dl, nub, t2;
     acb_ptr S, E;
+    fmpzi_t ra, rn, rc;
+    fmpz_t rD;
+    int rat = 0;
     arb_t u;
     mag_t err, e1, D, rk;
     cd dir, phi, d1, d2, ws, wsr;
     int ok = 0, side, mid = sds_mid(P, pc);
     slong bp = P->big ? P->bprec : 64, k;
 
-    if (pl->cub != NULL || pl->start || pl->rat || pl->quad || pl->K <= 0)
+    if (pl->cub != NULL || pl->start || pl->quad || pl->K <= 0)
         return 0;
 
     acb_init(w); acb_init(A); acb_init(c); acb_init(b1); acb_init(e);
-    acb_init(t); acb_init(W); acb_init(dl); acb_init(nub);
+    acb_init(t); acb_init(W); acb_init(dl); acb_init(nub); acb_init(t2);
+    fmpzi_init(ra); fmpzi_init(rn); fmpzi_init(rc);
+    fmpz_init(rD);
     S = _acb_vec_init(m);
     E = _acb_vec_init(m);
     arb_init(u);
@@ -5754,6 +5759,20 @@ sds_piece_jet(acb_ptr res, slong m, const mag_t re, const sds_plan * pl, const s
 
     if (!sds_saddle_sym(w, A, c, alpha, P->sym, nu, ws, d2, wp + 30))
         goto cleanup;
+
+    /* (at a Gaussian rational point near the saddle, with delta =
+       delta_0 - e: step by step, or by binary splitting) */
+    acb_zero(dl);
+    if (pl->rat)
+    {
+        rat = sds_rational_point(t2, A, dl, c, ra, rn, rc, rD, alpha, nu, w, wp + 30);
+        if (rat)
+            acb_swap(w, t2);
+        else if (!sds_saddle_sym(w, A, c, alpha, P->sym, nu, ws, d2, wp + 30))
+            goto cleanup;
+        if (!rat)
+            acb_zero(dl);
+    }
 
     /* b_1 = sqrt(-2/A), along the outgoing path; e = b_1 sqrt(|A| / 2) */
     acb_inv(b1, A, wp);
@@ -5775,13 +5794,15 @@ sds_piece_jet(acb_ptr res, slong m, const mag_t re, const sds_plan * pl, const s
     arb_sqrt(u, u, bp);
     acb_mul_arb(e, b1, u, bp);
 
-    /* the series, and the truncation bound on the disk (delta = -e) */
-    sds_sum_jet(S, A, nu, m, pl->K, wp);
+    /* the series, and the truncation bound on the disk (delta = delta_0 - e) */
+    if (rat)
+        _sd_series_sum_rational_jet(S, m, ra, rn, rc, rD, pl->K, wp, pl->rat == 2);
+    else
+        sds_sum_jet(S, A, nu, m, pl->K, wp);
     if (!_acb_vec_is_finite(S, m))
         goto cleanup;
-    acb_zero(dl);
-    mag_set(arb_radref(acb_realref(dl)), re);
-    mag_set(arb_radref(acb_imagref(dl)), re);
+    mag_add(arb_radref(acb_realref(dl)), arb_radref(acb_realref(dl)), re);
+    mag_add(arb_radref(acb_imagref(dl)), arb_radref(acb_imagref(dl)), re);
     if (!sds_bound_trunc(err, A, nu, dl, pl->K, pl->r, pl->V))
         goto cleanup;
 
@@ -5840,7 +5861,9 @@ sds_piece_jet(acb_ptr res, slong m, const mag_t re, const sds_plan * pl, const s
 
 cleanup:
     acb_clear(w); acb_clear(A); acb_clear(c); acb_clear(b1); acb_clear(e);
-    acb_clear(t); acb_clear(W); acb_clear(dl); acb_clear(nub);
+    acb_clear(t); acb_clear(W); acb_clear(dl); acb_clear(nub); acb_clear(t2);
+    fmpzi_clear(ra); fmpzi_clear(rn); fmpzi_clear(rc);
+    fmpz_clear(rD);
     _acb_vec_clear(S, m);
     _acb_vec_clear(E, m);
     arb_clear(u);
@@ -5858,7 +5881,7 @@ _sd_series_jet(acb_ptr res, slong m, const mag_t re, const sd_contour * C, const
     mag_t err, rk;
     double mag = 0.0;
     slong wp, k;
-    int i, pass, ok = 1, nsel = 0;
+    int i, pass, ok = 1, nsel = 0, rat;
     char sel[SD_MAXPIECES];
 
     if (m <= 0)
@@ -5893,10 +5916,13 @@ _sd_series_jet(acb_ptr res, slong m, const mag_t re, const sd_contour * C, const
     if (C->big)
         wp = prec + 16 + (P->bprec - SD_BOUND_PREC + 50);
 
+    /* (for parameters of few bits at high precision, the rational points
+       with binary splitting, as for the values) */
+    rat = sdl_rational_choice(alpha, nu, prec, 1) | (sdl_rational_choice(alpha, nu, prec, 0) << 2);
     for (pass = 0; pass < 2 && ok; pass++)
         for (i = 0; i < C->npieces && ok; i++)
             if ((pass == 0 || pl[i].K < 0)
-                && !sds_prepare(pl + i, P, C->piece + i, C->logL[0], prec, wp, pass, HUGE_VAL, 0, 1))
+                && !sds_prepare(pl + i, P, C->piece + i, C->logL[0], prec, wp, pass, HUGE_VAL, rat, 1))
                 ok = 0;
     for (i = 0; i < C->npieces && ok; i++)
         if (pl[i].cub != NULL || pl[i].quad || pl[i].K < 0)

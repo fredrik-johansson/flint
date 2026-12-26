@@ -487,6 +487,10 @@ int _sd_cubic_sum(acb_t S, mag_t err, const sdc_plan * pl, const acb_t A, const 
    or by binary splitting (sd_rational.c) */
 void _sd_series_sum_rational(acb_t S, const fmpzi_t a, const fmpzi_t n, const fmpzi_t c,
     const fmpz_t D, slong K, slong wp, int bsplit);
+/* the jet in nu (length m) of the same sum, by binary splitting over
+   Z[i][e] / e^m (nu = nu_0 + e at the same point) */
+void _sd_series_sum_rational_jet(acb_ptr S, slong m, const fmpzi_t a, const fmpzi_t n, const fmpzi_t c,
+    const fmpz_t D, slong K, slong wp, int bsplit);
 slong _sd_rational_height(const arf_t x);
 FLINT_DLL extern int _sd_series_rational_mode;   /* for testing */
 int _sd_rational_convergent(fmpq_t z1, const arb_t z0, const arb_t xs);

@@ -14,6 +14,7 @@
 #include "acb.h"
 #include "acb_poly.h"
 #include "acb_hypgeom.h"
+#include "acb_hypgeom/sd.h"
 
 /* The jets at nu = 1/2 against the closed forms as power series in the
    argument (DLMF 10.15.3, 10.15.4, 10.38.6, 10.38.7):
@@ -373,12 +374,16 @@ TEST_FUNCTION_START(acb_hypgeom_bessel_jet, state)
          else if (kind == 2) acb_hypgeom_bessel_i_jet(r, n, w, len, 1, p); \
          else acb_hypgeom_bessel_k_jet(r, n, w, len, 1, p); } while (0)
 
+        /* (also the expansions at rational points, step by step or by
+           binary splitting, forced at low precision) */
+        _sd_series_rational_mode = n_randint(state, 3);
         JET(r1, nu, z, prec);
         JET(r2, nu, z, prec + 60);
         acb_sub_ui(t, nu, 1, prec);
         JET(rm, t, z, prec);
         acb_add_ui(t, nu, 1, prec);
         JET(rp, t, z, prec);
+        _sd_series_rational_mode = 0;
 
         if (kind == 0) acb_hypgeom_bessel_j(v, nu, z, prec + 30);
         else if (kind == 1) acb_hypgeom_bessel_y(v, nu, z, prec + 30);

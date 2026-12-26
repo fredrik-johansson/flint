@@ -980,3 +980,528 @@ _sd_rational_convergent(fmpq_t z1, const arb_t z0, const arb_t xs)
     arb_clear(t); mag_clear(m);
     return ok;
 }
+
+/* Jets in nu ****************************************************************/
+
+/*
+    For nu = nu_0 + e at the same point w~ (a - b = nu_0 + delta_0 fixed by
+    the point), phi(w~ + u) - phi(w~) gains -e u, and the recurrence
+    -2e (rho_k - rho_(k-2)) (sd_series.c, sds_sum_jet): in row 0 of T(k),
+    2c becomes 2c - 2D e and 4n + 2c becomes 4n + 2c + 2D e.  A two-step
+    leaf is then a polynomial of degree 2 in e, computed from the leaves
+    at e = 0, 1, -1 (integer data, so sdr_leaf applies with c -/+ D,
+    n +/- D); q does not depend on e.  The products of the binary
+    splitting are over Z[i][e] / e^m, with the coefficients of e^k as
+    matrices; the state and the sum are series in e.
+*/
+
+typedef struct
+{
+    sdr_node * T;     /* T[k]: the coefficient of e^k (q of T[0] used) */
+    slong m;
+}
+sdrj_node;
+
+static void
+sdrj_node_init(sdrj_node * N, slong m)
+{
+    slong k;
+    N->m = m;
+    N->T = flint_malloc(sizeof(sdr_node) * m);
+    for (k = 0; k < m; k++)
+        sdr_node_init(N->T + k);
+}
+
+static void
+sdrj_node_clear(sdrj_node * N)
+{
+    slong k;
+    for (k = 0; k < N->m; k++)
+        sdr_node_clear(N->T + k);
+    flint_free(N->T);
+}
+
+static void
+sdrj_leaf(sdrj_node * N, slong j, const sdr_ctx * ctx)
+{
+    sdr_ctx cp = *ctx, cm = *ctx;
+    sdr_node P, M;
+    fmpz_t cpr, cmr, npr, nmr;
+    slong m = N->m, k;
+    int real = ctx->real;
+
+    sdr_leaf(N->T + 0, j, ctx);
+    for (k = 1; k < m; k++)
+    {
+        fmpz_mat_zero(N->T[k].Tr);
+        if (!real)
+            fmpz_mat_zero(N->T[k].Ti);
+    }
+    if (m == 1)
+        return;
+
+    fmpz_init(cpr); fmpz_init(cmr); fmpz_init(npr); fmpz_init(nmr);
+    sdr_node_init(&P);
+    sdr_node_init(&M);
+
+    /* e = 1: c - D, n + D; e = -1: c + D, n - D (real parts) */
+    fmpz_sub(cpr, fmpzi_realref(&ctx->c), &ctx->D);
+    fmpz_add(npr, fmpzi_realref(&ctx->n), &ctx->D);
+    fmpz_add(cmr, fmpzi_realref(&ctx->c), &ctx->D);
+    fmpz_sub(nmr, fmpzi_realref(&ctx->n), &ctx->D);
+    cp.c = ctx->c; cp.n = ctx->n;
+    cm.c = ctx->c; cm.n = ctx->n;
+    *fmpzi_realref(&cp.c) = *cpr;
+    *fmpzi_realref(&cp.n) = *npr;
+    *fmpzi_realref(&cm.c) = *cmr;
+    *fmpzi_realref(&cm.n) = *nmr;
+
+    sdr_leaf(&P, j, &cp);
+    sdr_leaf(&M, j, &cm);
+
+    /* T1 = (P - M) / 2, T2 = (P + M) / 2 - T0 */
+    fmpz_mat_sub(N->T[1].Tr, P.Tr, M.Tr);
+    fmpz_mat_scalar_divexact_si(N->T[1].Tr, N->T[1].Tr, 2);
+    if (!real)
+    {
+        fmpz_mat_sub(N->T[1].Ti, P.Ti, M.Ti);
+        fmpz_mat_scalar_divexact_si(N->T[1].Ti, N->T[1].Ti, 2);
+    }
+    if (m > 2)
+    {
+        fmpz_mat_add(N->T[2].Tr, P.Tr, M.Tr);
+        fmpz_mat_scalar_divexact_si(N->T[2].Tr, N->T[2].Tr, 2);
+        fmpz_mat_sub(N->T[2].Tr, N->T[2].Tr, N->T[0].Tr);
+        if (!real)
+        {
+            fmpz_mat_add(N->T[2].Ti, P.Ti, M.Ti);
+            fmpz_mat_scalar_divexact_si(N->T[2].Ti, N->T[2].Ti, 2);
+            fmpz_mat_sub(N->T[2].Ti, N->T[2].Ti, N->T[0].Ti);
+        }
+    }
+
+    /* (the accumulator row: q e_0, constant) */
+    fmpz_zero(fmpz_mat_entry(N->T[1].Tr, SDR_D, 0));
+    if (m > 2)
+        fmpz_zero(fmpz_mat_entry(N->T[2].Tr, SDR_D, 0));
+
+    sdr_node_clear(&P);
+    sdr_node_clear(&M);
+    fmpz_clear(cpr); fmpz_clear(cmr); fmpz_clear(npr); fmpz_clear(nmr);
+}
+
+/* (Pr + i Pi) += (Ar + i Ai)(Br + i Bi), A (d+1) x d, B d x d */
+static void
+sdrj_addmul(fmpz_mat_t Pr, fmpz_mat_t Pi, const fmpz_mat_t Ar, const fmpz_mat_t Ai,
+    const fmpz_mat_t Br, const fmpz_mat_t Bi, int real)
+{
+    fmpz_mat_t P, Q, U, S2, S1;
+    slong d = SDR_D;
+
+    fmpz_mat_init(P, d + 1, d);
+    sdr_mat_mul(P, Ar, Br);
+    if (real)
+    {
+        fmpz_mat_add(Pr, Pr, P);
+        fmpz_mat_clear(P);
+        return;
+    }
+    fmpz_mat_init(Q, d + 1, d);
+    fmpz_mat_init(U, d + 1, d);
+    fmpz_mat_init(S2, d + 1, d);
+    fmpz_mat_init(S1, d, d);
+    fmpz_mat_add(S2, Ar, Ai);
+    fmpz_mat_add(S1, Br, Bi);
+    sdr_mat_mul(Q, Ai, Bi);
+    sdr_mat_mul(U, S2, S1);
+    fmpz_mat_sub(U, U, P);
+    fmpz_mat_sub(U, U, Q);
+    fmpz_mat_sub(P, P, Q);
+    fmpz_mat_add(Pr, Pr, P);
+    fmpz_mat_add(Pi, Pi, U);
+    fmpz_mat_clear(P); fmpz_mat_clear(Q); fmpz_mat_clear(U);
+    fmpz_mat_clear(S2); fmpz_mat_clear(S1);
+}
+
+/* N1 = N2 N1 over Z[i][e] / e^m */
+static void
+sdrj_combine(sdrj_node * N1, const sdrj_node * N2, int real)
+{
+    slong m = N1->m, d = SDR_D, i, k, j;
+    fmpz_mat_struct * Pr, * Pi;
+
+    Pr = flint_malloc(sizeof(fmpz_mat_struct) * m);
+    Pi = flint_malloc(sizeof(fmpz_mat_struct) * m);
+    for (k = 0; k < m; k++)
+    {
+        fmpz_mat_init(Pr + k, d + 1, d);
+        fmpz_mat_init(Pi + k, d + 1, d);
+    }
+
+    for (k = 0; k < m; k++)
+    {
+        for (i = 0; i <= k; i++)
+        {
+            fmpz_mat_t Rr, Ri;
+            fmpz_mat_window_init(Rr, N1->T[k - i].Tr, 0, 0, d, d);
+            fmpz_mat_window_init(Ri, N1->T[k - i].Ti, 0, 0, d, d);
+            if (!fmpz_mat_is_zero(N2->T[i].Tr) || (!real && !fmpz_mat_is_zero(N2->T[i].Ti)))
+                sdrj_addmul(Pr + k, Pi + k, N2->T[i].Tr, N2->T[i].Ti, Rr, Ri, real);
+            fmpz_mat_window_clear(Rr);
+            fmpz_mat_window_clear(Ri);
+        }
+        /* last row += q2 c1_k */
+        for (j = 0; j < d; j++)
+        {
+            fmpz_addmul(fmpz_mat_entry(Pr + k, d, j), N2->T[0].q, fmpz_mat_entry(N1->T[k].Tr, d, j));
+            if (!real)
+                fmpz_addmul(fmpz_mat_entry(Pi + k, d, j), N2->T[0].q, fmpz_mat_entry(N1->T[k].Ti, d, j));
+        }
+    }
+
+    for (k = 0; k < m; k++)
+    {
+        fmpz_mat_swap(N1->T[k].Tr, Pr + k);
+        if (!real)
+            fmpz_mat_swap(N1->T[k].Ti, Pi + k);
+        fmpz_mat_clear(Pr + k);
+        fmpz_mat_clear(Pi + k);
+    }
+    fmpz_mul(N1->T[0].q, N1->T[0].q, N2->T[0].q);
+    flint_free(Pr);
+    flint_free(Pi);
+}
+
+static void
+sdrj_bsplit(sdrj_node * R, const sdr_ctx * ctx, slong a, slong b)
+{
+    if (b - a == 1)
+    {
+        sdrj_leaf(R, a, ctx);
+    }
+    else
+    {
+        sdrj_node N2;
+        slong mid = a + (b - a) / 2;
+
+        sdrj_node_init(&N2, R->m);
+        sdrj_bsplit(R, ctx, a, mid);
+        sdrj_bsplit(&N2, ctx, mid, b);
+        sdrj_combine(R, &N2, ctx->real);
+        sdrj_node_clear(&N2);
+    }
+}
+
+/* (X, S) = (T X, q S + T[d] X) over series in e: X[i * m + k] is the
+   coefficient of e^k of state i */
+static void
+sdrj_apply(acb_ptr X, acb_ptr S, const sdrj_node * N, int real, slong xprec, slong prec)
+{
+    slong m = N->m, d = SDR_D, i, j, k;
+    acb_ptr Y, xs, ys;
+    acb_t s;
+
+    Y = _acb_vec_init((d + 1) * m);
+    xs = _acb_vec_init(d);
+    ys = _acb_vec_init(d + 1);
+    acb_init(s);
+
+    for (k = 0; k < m; k++)
+    {
+        for (j = 0; j <= k; j++)
+        {
+            const sdr_node * T = N->T + j;
+            /* the states' coefficients of e^(k - j) */
+            for (i = 0; i < d; i++)
+                acb_set(xs + i, X + i * m + (k - j));
+            for (i = 0; i <= d; i++)
+            {
+                slong p = (i < d) ? xprec : prec;
+                acb_ptr y = Y + i * m + k;
+
+                arb_dot_fmpz(acb_realref(y), acb_realref(y), 0, acb_realref(xs), 2,
+                    fmpz_mat_entry(T->Tr, i, 0), 1, d, p);
+                arb_dot_fmpz(acb_imagref(y), acb_imagref(y), 0, acb_imagref(xs), 2,
+                    fmpz_mat_entry(T->Tr, i, 0), 1, d, p);
+                if (!real)
+                {
+                    arb_dot_fmpz(acb_realref(y), acb_realref(y), 1, acb_imagref(xs), 2,
+                        fmpz_mat_entry(T->Ti, i, 0), 1, d, p);
+                    arb_dot_fmpz(acb_imagref(y), acb_imagref(y), 0, acb_realref(xs), 2,
+                        fmpz_mat_entry(T->Ti, i, 0), 1, d, p);
+                }
+            }
+        }
+        /* S_k = q S_k + (T[d] X)_k */
+        acb_mul_fmpz(s, S + k, N->T[0].q, prec);
+        acb_add(S + k, s, Y + d * m + k, prec);
+    }
+
+    _acb_vec_set(X, Y, d * m);
+
+    _acb_vec_clear(Y, (d + 1) * m);
+    _acb_vec_clear(xs, d);
+    _acb_vec_clear(ys, d + 1);
+    acb_clear(s);
+}
+
+/* step by step, in ball arithmetic (multiplications by the short Gaussian
+   integers of the recurrence), with the sum by Horner's rule on blocks
+   of SDRJ_BLOCK terms (x = -1/(4A) = -D conj(a) / (4 |a|^2) by short
+   integers; between the blocks the factor (2j-1)!! x^j as a ball): O(m)
+   memory per block */
+#define SDRJ_BLOCK 64
+
+/* z = x (2j+1) g / nq */
+static void
+sdrj_mulx(acb_t z, const acb_t x, ulong f, const fmpzi_t g, const fmpz_t nq, int real, slong wp)
+{
+    sdr_mul_fmpzi(z, x, g, 0, real, wp);
+    acb_mul_ui(z, z, f, wp);
+    acb_div_fmpz(z, z, nq, wp);
+}
+
+static void
+sdrj_seq_eval(acb_ptr S, slong m, const sdr_ctx * ctx, slong K, slong wp)
+{
+    acb_ptr st[6], nw, buf, T;
+    acb_t t, u, lam;
+    fmpzi_t c0, c2, c3, c5, g;
+    fmpz_t Dk, q, nq;
+    slong k, j, i, b, nb = 0, j0 = 0, J = K / 2;
+    int real = ctx->real;
+
+    for (i = 0; i < 6; i++)
+        st[i] = _acb_vec_init(m);
+    buf = _acb_vec_init(SDRJ_BLOCK * m);
+    T = _acb_vec_init(m);
+    acb_init(t); acb_init(u); acb_init(lam);
+    fmpzi_init(c0); fmpzi_init(c2); fmpzi_init(c3); fmpzi_init(c5); fmpzi_init(g);
+    fmpz_init(Dk); fmpz_init(q); fmpz_init(nq);
+
+    /* 2c, 4n + 2c, -4a; g = -D conj(a), nq = 4 |a|^2 */
+    fmpz_mul_2exp(fmpzi_realref(c0), fmpzi_realref(&ctx->c), 1);
+    fmpz_mul_2exp(fmpzi_imagref(c0), fmpzi_imagref(&ctx->c), 1);
+    fmpz_mul_2exp(fmpzi_realref(c2), fmpzi_realref(&ctx->n), 2);
+    fmpz_add(fmpzi_realref(c2), fmpzi_realref(c2), fmpzi_realref(c0));
+    fmpz_mul_2exp(fmpzi_imagref(c2), fmpzi_imagref(&ctx->n), 2);
+    fmpz_add(fmpzi_imagref(c2), fmpzi_imagref(c2), fmpzi_imagref(c0));
+    fmpz_mul_si(fmpzi_realref(c5), fmpzi_realref(&ctx->a), -4);
+    fmpz_mul_si(fmpzi_imagref(c5), fmpzi_imagref(&ctx->a), -4);
+    fmpzi_conj(g, &ctx->a);
+    fmpz_neg(fmpzi_realref(g), fmpzi_realref(g));
+    fmpz_neg(fmpzi_imagref(g), fmpzi_imagref(g));
+    fmpz_mul(fmpzi_realref(g), fmpzi_realref(g), &ctx->D);
+    fmpz_mul(fmpzi_imagref(g), fmpzi_imagref(g), &ctx->D);
+    fmpzi_norm(nq, &ctx->a);
+    fmpz_mul_2exp(nq, nq, 2);
+
+    _acb_vec_zero(S, m);
+    acb_one(lam);
+    acb_one(st[0]);
+    k = 0;
+
+    for (;;)
+    {
+        /* rho_k, k = 2 (j0 + nb), into the block */
+        _acb_vec_set(buf + nb * m, st[0], m);
+        nb++;
+
+        /* the block: S += lam sum_b (lam_(j0+b) / lam_(j0)) rho_(2(j0+b)) */
+        if (nb == SDRJ_BLOCK || j0 + nb == J)
+        {
+            _acb_vec_set(T, buf + (nb - 1) * m, m);
+            for (b = nb - 2; b >= 0; b--)
+                for (j = 0; j < m; j++)
+                {
+                    sdrj_mulx(t, T + j, 2 * (j0 + b) + 1, g, nq, real, wp);
+                    acb_add(T + j, t, buf + b * m + j, wp);
+                }
+            for (j = 0; j < m; j++)
+                acb_addmul(S + j, T + j, lam, wp);
+            for (b = 0; b < nb; b++)
+                sdrj_mulx(lam, lam, 2 * (j0 + b) + 1, g, nq, real, wp);
+            j0 += nb;
+            nb = 0;
+            if (j0 == J)
+                break;
+        }
+
+        /* two steps of the recurrence:
+           D (k+1) rho_(k+1) = 2c rho_k + 2kD rho_(k-1) + (4n + 2c) rho_(k-2)
+             + ((1 - k) D + 8a) rho_(k-3) - 4a rho_(k-5)
+             - 2D e (rho_k - rho_(k-2)) */
+        for (i = 0; i < 2; i++, k++)
+        {
+            nw = st[5];
+            fmpz_mul_si(fmpzi_realref(c3), &ctx->D, 1 - k);
+            fmpz_addmul_ui(fmpzi_realref(c3), fmpzi_realref(&ctx->a), 8);
+            fmpz_mul_ui(fmpzi_imagref(c3), fmpzi_imagref(&ctx->a), 8);
+            fmpz_mul_si(Dk, &ctx->D, 2 * k);
+            fmpz_mul_ui(q, &ctx->D, k + 1);
+
+            /* (nw = st[5]: rho_(k-5) at the same index only) */
+            for (j = m - 1; j >= 0; j--)
+            {
+                sdr_mul_fmpzi(u, st[5] + j, c5, 0, real, wp);
+                sdr_mul_fmpzi(u, st[0] + j, c0, 1, real, wp);
+                arb_addmul_fmpz(acb_realref(u), acb_realref(st[1] + j), Dk, wp);
+                arb_addmul_fmpz(acb_imagref(u), acb_imagref(st[1] + j), Dk, wp);
+                sdr_mul_fmpzi(u, st[2] + j, c2, 1, real, wp);
+                sdr_mul_fmpzi(u, st[3] + j, c3, 1, real, wp);
+                if (j > 0)
+                {
+                    acb_sub(t, st[0] + j - 1, st[2] + j - 1, wp);
+                    acb_mul_fmpz(t, t, &ctx->D, wp);
+                    acb_mul_2exp_si(t, t, 1);
+                    acb_sub(u, u, t, wp);
+                }
+                acb_div_fmpz(nw + j, u, q, wp);
+            }
+            {
+                int ii;
+                for (ii = 5; ii > 0; ii--)
+                    st[ii] = st[ii - 1];
+                st[0] = nw;
+            }
+        }
+    }
+
+    for (i = 0; i < 6; i++)
+        _acb_vec_clear(st[i], m);
+    _acb_vec_clear(buf, SDRJ_BLOCK * m);
+    _acb_vec_clear(T, m);
+    acb_clear(t); acb_clear(u); acb_clear(lam);
+    fmpzi_clear(c0); fmpzi_clear(c2); fmpzi_clear(c3); fmpzi_clear(c5); fmpzi_clear(g);
+    fmpz_clear(Dk); fmpz_clear(q); fmpz_clear(nq);
+}
+
+void
+_sd_series_sum_rational_jet(acb_ptr S, slong m, const fmpzi_t a, const fmpzi_t n, const fmpzi_t c,
+    const fmpz_t D, slong K, slong wp, int bsplit)
+{
+    sdr_ctx ctx;
+    acb_ptr X;
+    sdrj_node C;
+    arb_t Q;
+    fmpzi_t ar, nr, cr;
+    fmpz_t Dr, g;
+    double * smax = NULL, * lm = NULL;
+    slong N = K / 2, l, len, k;
+
+    _acb_vec_zero(S, m);
+    if (K < 2 || m <= 0)
+    {
+        if (m > 0)
+            acb_one(S);
+        return;
+    }
+
+    /* (without the common content of a, n, c and D, as for the values:
+       the e-terms are multiples of D, so the same scaling applies) */
+    fmpzi_init(ar); fmpzi_init(nr); fmpzi_init(cr);
+    fmpz_init(Dr); fmpz_init(g);
+    fmpz_gcd(g, D, fmpzi_realref(a));
+    fmpz_gcd(g, g, fmpzi_imagref(a));
+    fmpz_gcd(g, g, fmpzi_realref(n));
+    fmpz_gcd(g, g, fmpzi_imagref(n));
+    fmpz_gcd(g, g, fmpzi_realref(c));
+    fmpz_gcd(g, g, fmpzi_imagref(c));
+    if (fmpz_is_zero(g))
+        fmpz_one(g);
+    fmpz_divexact(fmpzi_realref(ar), fmpzi_realref(a), g);
+    fmpz_divexact(fmpzi_imagref(ar), fmpzi_imagref(a), g);
+    fmpz_divexact(fmpzi_realref(nr), fmpzi_realref(n), g);
+    fmpz_divexact(fmpzi_imagref(nr), fmpzi_imagref(n), g);
+    fmpz_divexact(fmpzi_realref(cr), fmpzi_realref(c), g);
+    fmpz_divexact(fmpzi_imagref(cr), fmpzi_imagref(c), g);
+    fmpz_divexact(Dr, D, g);
+    if (fmpz_sgn(Dr) < 0)
+    {
+        fmpz_neg(Dr, Dr);
+        fmpzi_neg(ar, ar);
+        fmpzi_neg(nr, nr);
+        fmpzi_neg(cr, cr);
+    }
+
+    ctx.a = *ar;
+    ctx.n = *nr;
+    ctx.c = *cr;
+    ctx.D = *Dr;
+    ctx.real = fmpz_is_zero(fmpzi_imagref(a)) && fmpz_is_zero(fmpzi_imagref(n))
+        && fmpz_is_zero(fmpzi_imagref(c));
+
+    if (!bsplit)
+    {
+        sdrj_seq_eval(S, m, &ctx, K, wp);
+        goto cleanup;
+    }
+
+    /* the precision of the state for the steps from l, as in sdr_eval
+       (with the linear term widened by 1 for the jet) */
+    lm = flint_malloc(sizeof(double) * (K + 1));
+    smax = flint_malloc(sizeof(double) * (K + 2));
+    {
+        double aA, anu, adl, lx, v;
+
+        aA = sdr_ratio_d(&ctx.a, &ctx.D);
+        anu = sdr_ratio_d(&ctx.n, &ctx.D);
+        adl = sdr_ratio_d(&ctx.c, &ctx.D) + 1.0;
+        if (aA > 0.0 && aA < 1e300 && anu < 1e300 && adl < 1e300)
+        {
+            lx = -log2(4.0 * aA);
+            _sd_series_majorant(lm, aA, anu, adl, K);
+            smax[K] = smax[K + 1] = -1e300;
+            for (k = K - 1; k >= 0; k--)
+            {
+                v = -1e300;
+                if (k % 2 == 0)
+                    v = lm[k] + sdr_lfac_dfac(k / 2) + (k / 2) * lx;
+                smax[k] = FLINT_MAX(v, smax[k + 1]);
+            }
+        }
+        else
+        {
+            for (k = 0; k <= K + 1; k++)
+                smax[k] = 0.0;
+        }
+    }
+
+    X = _acb_vec_init(SDR_D * m);
+    acb_one(X + 0);
+    arb_init(Q);
+    arb_one(Q);
+    sdrj_node_init(&C, m);
+
+    for (l = 0; l < N; l += len)
+    {
+        slong xprec = wp, chunk_bits;
+
+        if (smax[2 * l] > -1e100 && smax[0] > -1e100)
+            xprec = wp + (slong) ceil(FLINT_MIN(smax[2 * l] - smax[0], 0.0)) + 8 + FLINT_BIT_COUNT(N);
+        xprec = FLINT_MAX(xprec, 64);
+        xprec = FLINT_MIN(xprec, wp);
+        chunk_bits = (slong) (SDR_CHUNK_FRAC * xprec) + 64;
+
+        len = chunk_bits / (sdr_leaf_bits(&ctx, l) + 2);
+        len = FLINT_MAX(len, SDR_CHUNK_MIN_LEN);
+        len = FLINT_MIN(len, N - l);
+        sdrj_bsplit(&C, &ctx, l, l + len);
+        sdrj_apply(X, S, &C, ctx.real, xprec, wp);
+        arb_mul_fmpz(Q, Q, C.T[0].q, wp);
+    }
+
+    arb_inv(Q, Q, wp);
+    for (k = 0; k < m; k++)
+        acb_mul_arb(S + k, S + k, Q, wp);
+
+    sdrj_node_clear(&C);
+    _acb_vec_clear(X, SDR_D * m);
+    arb_clear(Q);
+
+cleanup:
+    flint_free(lm);
+    flint_free(smax);
+    fmpzi_clear(ar); fmpzi_clear(nr); fmpzi_clear(cr);
+    fmpz_clear(Dr); fmpz_clear(g);
+}

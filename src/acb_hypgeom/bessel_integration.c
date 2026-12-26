@@ -846,8 +846,11 @@ _acb_hypgeom_bessel_integration_jet(acb_ptr res, int kind, const acb_t nu, const
         return 0;
 
     /* (the planning tolerance and the precision with the bits for the
-       Cauchy bounds of the coefficients) */
-    jprec = prec + 2 * len + 10;
+       Cauchy bounds of the coefficients; and a margin for the depth of
+       the contour, whose tail bound on a short side of the polygon fell
+       short of the tolerance by some 190 bits at 170000 bits: J_nu(x),
+       nu = 3 2^18, x = 1.5 nu) */
+    jprec = prec + 2 * len + 10 + 64 + prec / 256;
     wp = jprec + 20;
 
     if (kind == KIND_I || kind == KIND_K)
