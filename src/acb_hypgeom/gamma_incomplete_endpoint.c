@@ -51,6 +51,7 @@
 
 #include <math.h>
 #include "acb.h"
+#include "acb_poly.h"
 #include "acb_hypgeom.h"
 #include "acb_hypgeom/impl.h"
 
@@ -478,5 +479,292 @@ cleanup:
     mag_clear(absmu); mag_clear(zlow); mag_clear(sbig); mag_clear(Mup);
     mag_clear(Mlo); mag_clear(Ds); mag_clear(dn);
 
+    return ok;
+}
+
+/*
+    The jet of Gamma(s + e, z) in e (length len) by the same expansion, for
+    exact s, z: with sigma = s - 1 + e and u = z - sigma = u_0 - e, the
+    recurrence e_(n+1) = -n (e_n / u + sigma e_(n-1) / u^2) runs over
+    C[e] / e^len, and the piece is e^((s + e) log z - z) S / u.  The
+    segment (its direction w, rho, z1) is that of s; the bounds hold for
+    e in the disk |e| <= re: kappa >= kappa_0 - re / |z|, |mu| <= |mu_0| +
+    re / |z|, |sigma| <= |sigma_0| + re in M, the moments beyond rho by
+    the Cauchy bound (2 M / (1 - N / (kappa rho))), and the rest of the
+    contour from z1 by the integration bounds with s +- re.  A bound D on
+    the disk bounds the error of the k-th coefficient by D / re^k.  The
+    radius: re = min(1/8, 1 / (2 |log z|), |u_0| / 4).
+*/
+int
+_acb_hypgeom_gamma_incomplete_endpoint_jet(acb_ptr res, const acb_t s, const acb_t z,
+    slong len, slong prec)
+{
+    double sr, si, zr, zi, t, mr, mi, am, red, lzd;
+    acb_t sig, u, mu, w, x1, z1, e0, lz, sb, P0, g;
+    acb_ptr Q1, Q2, SG, E0, E1, E2, S, T, P;
+    arb_t kap, rho, X, c;
+    mag_t r, M, err, tmp, tmp2, absmu, zlow, sbig, Mup, Mlo, Ds, dn, re, D;
+    slong N, n, wp, wpe, k;
+    int ok = 0, caseA;
+
+    if (len < 1 || !acb_is_exact(s) || !acb_is_exact(z) || acb_contains_zero(z)
+        || !acb_is_finite(s) || !acb_is_finite(z))
+        return 0;
+    if (arb_is_zero(acb_imagref(z)) && arb_is_negative(acb_realref(z)))
+        return 0;
+
+    sr = arf_get_d(arb_midref(acb_realref(s)), ARF_RND_NEAR);
+    si = arf_get_d(arb_midref(acb_imagref(s)), ARF_RND_NEAR);
+    zr = arf_get_d(arb_midref(acb_realref(z)), ARF_RND_NEAR);
+    zi = arf_get_d(arb_midref(acb_imagref(z)), ARF_RND_NEAR);
+
+    /* (the coefficients lose about log2(k! / re^k) bits against the
+       scale of the bound: a few more terms) */
+    N = _acb_hypgeom_gamma_endpoint_terms(&t, sr, si, zr, zi, prec + 3 * len + 10);
+    if (N == 0)
+        return 0;
+
+    wp = prec + 3 * len + 30 + FLINT_BIT_COUNT(N);
+
+    acb_init(sig); acb_init(u); acb_init(mu); acb_init(w); acb_init(x1); acb_init(z1);
+    acb_init(e0); acb_init(lz); acb_init(sb); acb_init(P0); acb_init(g);
+    Q1 = _acb_vec_init(len); Q2 = _acb_vec_init(len); SG = _acb_vec_init(len);
+    E0 = _acb_vec_init(len); E1 = _acb_vec_init(len); E2 = _acb_vec_init(len);
+    S = _acb_vec_init(len); T = _acb_vec_init(len); P = _acb_vec_init(len);
+    arb_init(kap); arb_init(rho); arb_init(X); arb_init(c);
+    mag_init(r); mag_init(M); mag_init(err); mag_init(tmp); mag_init(tmp2);
+    mag_init(absmu); mag_init(zlow); mag_init(sbig); mag_init(Mup);
+    mag_init(Mlo); mag_init(Ds); mag_init(dn); mag_init(re); mag_init(D);
+
+    acb_sub_ui(sig, s, 1, wp);
+    acb_sub(u, z, sig, wp);
+    acb_div(mu, u, z, wp);
+
+    /* the radius */
+    wpe = wp + FLINT_MIN(_abs_exp(z) + FLINT_BIT_COUNT(_abs_exp(z)) + _abs_exp(s) + 8, 10 * prec + 1000);
+    acb_log(lz, z, wpe);
+    lzd = hypot(log(hypot(zr, zi)), atan2(zi, zr));
+    red = fmin(0.125, 0.5 / fmax(1.0, lzd));
+    red = fmin(red, 0.25 * hypot(zr - sr + 1.0, zi - si));
+    if (!(red > 0.0))
+        goto cleanup;
+    mag_set_d_lower(re, red);
+    /* (a power of two) */
+    {
+        slong ex = MAG_EXP(re);
+        mag_one(re);
+        mag_mul_2exp_si(re, re, ex - 2);
+    }
+
+    /* the direction w ~ conj(mu)/|mu| */
+    mr = arf_get_d(arb_midref(acb_realref(mu)), ARF_RND_NEAR);
+    mi = arf_get_d(arb_midref(acb_imagref(mu)), ARF_RND_NEAR);
+    am = hypot(mr, mi);
+    if (!(am > 0.0) || !isfinite(am))
+        goto cleanup;
+    acb_set_d_d(w, (mr / am) * (1.0 - 1e-9), (-mi / am) * (1.0 - 1e-9));
+
+    /* kappa >= Re(mu_0 w) - re / |z| on the disk */
+    acb_get_mag_lower(zlow, z);
+    acb_mul(e0, mu, w, wp);
+    arb_set(kap, acb_realref(e0));
+    mag_div(tmp, re, zlow);
+    {
+        arb_t q;
+        arb_init(q);
+        arf_set_mag(arb_midref(q), tmp);
+        arb_sub(kap, kap, q, wp);
+        arb_clear(q);
+    }
+    if (!arb_is_positive(kap))
+        goto cleanup;
+    arb_get_lbound_arf(arb_midref(kap), kap, MAG_BITS);
+    mag_zero(arb_radref(kap));
+
+    /* r = t |z|, rho = r / 2, x1 = rho w, z1 = z + x1 */
+    mag_set_d_lower(tmp, t);
+    mag_mul_lower(r, zlow, tmp);
+    arf_set_mag(arb_midref(rho), r);
+    arb_mul_2exp_si(rho, rho, -1);
+    mag_zero(arb_radref(rho));
+    if (!arb_is_positive(rho))
+        goto cleanup;
+    acb_mul_arb(x1, w, rho, ARF_PREC_EXACT);
+    acb_add(z1, z, x1, ARF_PREC_EXACT);
+
+    {
+        const arb_struct * y0 = acb_imagref(z);
+        const arb_struct * y1 = acb_imagref(z1);
+
+        if (!((arb_is_positive(y0) && arb_is_positive(y1))
+            || (arb_is_negative(y0) && arb_is_negative(y1))
+            || (arb_is_positive(acb_realref(z)) && arb_is_positive(acb_realref(z1)))))
+        {
+            if (arb_is_zero(acb_imagref(x1)))
+            {
+                if (!(arb_is_nonzero(y0) || arb_is_positive(acb_realref(z))))
+                    goto cleanup;
+            }
+            else
+            {
+                arb_div(c, y0, acb_imagref(x1), wp);
+                arb_mul(c, c, acb_realref(x1), wp);
+                arb_sub(c, acb_realref(z), c, wp);
+                if (!arb_is_positive(c))
+                    goto cleanup;
+            }
+        }
+    }
+
+    /* the series: sigma = sigma_0 + e, q1 = 1 / (u_0 - e), q2 = sigma q1^2 */
+    acb_set(SG, sig);
+    if (len > 1)
+        acb_one(SG + 1);
+    acb_set(T, u);
+    if (len > 1)
+        acb_set_si(T + 1, -1);
+    _acb_poly_inv_series(Q1, T, FLINT_MIN(len, 2), len, wp);
+    _acb_poly_mullow(T, Q1, len, Q1, len, len, wp);
+    _acb_poly_mullow(Q2, T, len, SG, FLINT_MIN(len, 2), len, wp);
+
+    /* e_0 = 1, e_1 = 0, e_n = -(n - 1) (q1 e_(n-1) + q2 e_(n-2)) */
+    _acb_vec_zero(E0, len);
+    _acb_vec_zero(E1, len);
+    acb_one(E1);
+    _acb_vec_zero(S, len);
+    acb_one(S);
+    for (n = 1; n < N; n++)
+    {
+        _acb_poly_mullow(E2, Q1, len, E1, len, len, wp);
+        _acb_poly_mullow(T, Q2, len, E0, len, len, wp);
+        _acb_vec_add(E2, E2, T, len, wp);
+        _acb_vec_scalar_mul_si(E2, E2, len, -(n - 1), wp);
+        _acb_vec_add(S, S, E2, len, wp);
+        _acb_vec_swap(E0, E1, len);
+        _acb_vec_swap(E1, E2, len);
+    }
+
+    /* the bounds on the disk */
+    acb_get_mag(absmu, mu);
+    mag_div(tmp, re, zlow);
+    mag_add(absmu, absmu, tmp);
+    arb_mul(X, kap, rho, wp);
+
+    acb_get_mag(sbig, sig);
+    mag_add(sbig, sbig, re);
+    mag_set_d(tmp, t * t / (2.0 * (1.0 - t)) * (1.0 + 1e-12));
+    mag_mul(tmp, tmp, sbig);
+    mag_exp(M, tmp);
+
+    /* E2 |mu| <= 2 M / (1 - N / (kappa rho)) e^(-kappa rho) / kappa |mu| */
+    arb_set_si(c, N);
+    arb_div(c, c, X, MAG_BITS);
+    arb_sub_ui(c, c, 1, MAG_BITS);
+    arb_neg(c, c);
+    arb_get_mag_lower(tmp, c);
+    if (mag_is_zero(tmp))
+        goto cleanup;
+    mag_div(err, M, tmp);
+    mag_mul_2exp_si(err, err, 1);
+    arb_neg(c, X);
+    arb_exp(c, c, MAG_BITS);
+    arb_get_mag(tmp, c);
+    mag_mul(err, err, tmp);
+    arb_get_mag_lower(tmp, kap);
+    mag_div(err, err, tmp);
+    mag_mul(err, err, absmu);
+
+    /* E1 |mu| = 2 M N! |mu| / (r^N kappa^(N+1)) */
+    mag_fac_ui(tmp, N);
+    mag_mul(tmp, tmp, M);
+    mag_mul_2exp_si(tmp, tmp, 1);
+    mag_mul(tmp, tmp, absmu);
+    arb_get_mag_lower(tmp2, kap);
+    mag_mul_lower(dn, tmp2, r);
+    mag_pow_ui_lower(dn, dn, N);
+    mag_div(tmp, tmp, dn);
+    mag_div(tmp, tmp, tmp2);
+    mag_add(err, err, tmp);
+
+    /* the prefactor e^((s + e) log z - z) / (u_0 - e) as a series, and its
+       sup on the disk */
+    acb_mul(P0, s, lz, wpe);
+    acb_sub(P0, P0, z, wpe);
+    acb_exp(P0, P0, wp + FLINT_MIN(_abs_exp(P0), 10 * prec + 1000));
+    acb_set(P, P0);
+    for (k = 1; k < len; k++)
+    {
+        acb_mul(P + k, P + k - 1, lz, wp);
+        acb_div_ui(P + k, P + k, k, wp);
+    }
+    _acb_poly_mullow(T, P, len, Q1, len, len, wp);
+    _acb_vec_swap(P, T, len);
+    _acb_poly_mullow(res, P, len, S, len, len, wp);
+
+    acb_set(sb, s);
+    mag_add(arb_radref(acb_realref(sb)), arb_radref(acb_realref(sb)), re);
+    mag_add(arb_radref(acb_imagref(sb)), arb_radref(acb_imagref(sb)), re);
+    {
+        acb_t q, v;
+        acb_init(q); acb_init(v);
+        acb_mul(q, sb, lz, 64 + _abs_exp(sb) + _abs_exp(lz));
+        acb_sub(q, q, z, 64 + _abs_exp(z));
+        acb_exp(q, q, 64);
+        acb_sub_ui(v, sb, 1, 64);
+        acb_sub(v, z, v, 64 + _abs_exp(z));
+        acb_div(q, q, v, 64);
+        acb_get_mag(tmp, q);
+        acb_clear(q); acb_clear(v);
+    }
+    mag_mul(D, err, tmp);
+
+    /* the rest of the contour from z1, for s in the disk */
+    acb_get_mag_lower(tmp, res);
+    mag_mul_2exp_si(tmp, tmp, -(prec + 4));
+    if (!_acb_hypgeom_gamma_incomplete_integration_bounds(Mup, Ds, sb, z1, 1))
+        mag_inf(Mup);
+    caseA = (mag_cmp(Mup, tmp) <= 0);
+    if (!caseA)
+    {
+        if (!_acb_hypgeom_gamma_incomplete_integration_bounds(Mlo, Ds, sb, z1, 0)
+            || mag_cmp(Mlo, tmp) > 0)
+            goto cleanup;
+        /* + Gamma(s + e) */
+        {
+            slong e = _abs_exp(s);
+            acb_ptr h = _acb_vec_init(2);
+            acb_set(h, s);
+            acb_one(h + 1);
+            if (len > 1)
+                _acb_poly_gamma_series(T, h, 2, len, wp + ((e >= 44) ? FLINT_MIN(e, 4000) : 0));
+            else
+                acb_gamma(T, s, wp + ((e >= 44) ? FLINT_MIN(e, 4000) : 0));
+            _acb_vec_add(res, res, T, len, wp);
+            _acb_vec_clear(h, 2);
+        }
+    }
+    mag_add(D, D, caseA ? Mup : Mlo);
+
+    /* D / re^k */
+    mag_one(tmp);
+    for (k = 0; k < len; k++)
+    {
+        mag_div(tmp2, D, tmp);
+        acb_add_error_mag(res + k, tmp2);
+        mag_mul_lower(tmp, tmp, re);
+    }
+
+    ok = _acb_vec_is_finite(res, len);
+
+cleanup:
+    acb_clear(sig); acb_clear(u); acb_clear(mu); acb_clear(w); acb_clear(x1); acb_clear(z1);
+    acb_clear(e0); acb_clear(lz); acb_clear(sb); acb_clear(P0); acb_clear(g);
+    _acb_vec_clear(Q1, len); _acb_vec_clear(Q2, len); _acb_vec_clear(SG, len);
+    _acb_vec_clear(E0, len); _acb_vec_clear(E1, len); _acb_vec_clear(E2, len);
+    _acb_vec_clear(S, len); _acb_vec_clear(T, len); _acb_vec_clear(P, len);
+    arb_clear(kap); arb_clear(rho); arb_clear(X); arb_clear(c);
+    mag_clear(r); mag_clear(M); mag_clear(err); mag_clear(tmp); mag_clear(tmp2);
+    mag_clear(absmu); mag_clear(zlow); mag_clear(sbig); mag_clear(Mup);
+    mag_clear(Mlo); mag_clear(Ds); mag_clear(dn); mag_clear(re); mag_clear(D);
     return ok;
 }

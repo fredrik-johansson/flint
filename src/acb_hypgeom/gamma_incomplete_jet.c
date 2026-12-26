@@ -434,7 +434,8 @@ gjet_scale(mag_t R, const acb_t s, const acb_t z)
 /*
     The jet in s at exact s, z from that of the upper function Gamma(s, z),
     which is entire in s and of a uniform size on a circle around s (by
-    the DFT): Q = Gamma(s, z) / Gamma(s) and z^(-s) Gamma(s, z) as
+    the expansion at the end point where it applies,
+    _acb_hypgeom_gamma_incomplete_endpoint_jet, else by the DFT): Q = Gamma(s, z) / Gamma(s) and z^(-s) Gamma(s, z) as
     products with the series of 1/Gamma and z^(-s); P = 1 - Q (the
     constant term by the value, as it can cancel), gamma = Gamma(s) P and
     gamma* = z^(-s) P, all without cancellation in the coefficients of
@@ -461,7 +462,13 @@ gjet_from_upper(acb_ptr res, int upper, int regularized, const acb_t s, const ac
     ss = _acb_vec_init(2);
     acb_init(t);
 
-    ok = _acb_hypgeom_jet_dft(U, gjet_eval, gjet_bound, &p, s, R, len, wp);
+    /* by the expansion at the end point where it applies (far from the
+       saddle point), else by the DFT */
+    ok = _acb_hypgeom_gamma_incomplete_endpoint_jet(U, s, z, len, wp);
+    for (k = 0; ok && k < len; k++)
+        ok = acb_rel_accuracy_bits(U + k) >= wp - 20;
+    if (!ok)
+        ok = _acb_hypgeom_jet_dft(U, gjet_eval, gjet_bound, &p, s, R, len, wp);
 
     if (ok)
     {

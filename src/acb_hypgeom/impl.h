@@ -426,5 +426,7 @@ void _acb_hypgeom_bessel_series(acb_ptr res, int kind, acb_srcptr nu, slong nule
    of terms, with the radius factor in *t, or 0 if it does not apply. */
 int _acb_hypgeom_gamma_incomplete_endpoint(acb_t res, const acb_t s, const acb_t z, int upper, slong prec);
 slong _acb_hypgeom_gamma_endpoint_terms(double * t, double sr, double si, double zr, double zi, slong prec);
+/* the jet of Gamma(s + e, z) in e by the same expansion (exact s, z) */
+int _acb_hypgeom_gamma_incomplete_endpoint_jet(acb_ptr res, const acb_t s, const acb_t z, slong len, slong prec);
 
 #endif

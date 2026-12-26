@@ -10,10 +10,12 @@
     (at your option) any later version.  See <https://www.gnu.org/licenses/>.
 */
 
+#include <math.h>
 #include "test_helpers.h"
 #include "acb.h"
 #include "acb_poly.h"
 #include "acb_hypgeom.h"
+#include "acb_hypgeom/impl.h"
 
 /* Checks of the Cartesian jets of the incomplete gamma functions:
 
@@ -54,6 +56,25 @@ static int
 ok_jet(acb_srcptr a, slong len)
 {
     return _acb_vec_is_finite(a, len);
+}
+
+/* the reference for large data: the DFT of the values of Gamma(s, z) */
+static int
+ref_eval(acb_t res, const acb_t s, void * param, slong prec)
+{
+    acb_hypgeom_gamma_upper(res, s, (acb_srcptr) param, 0, prec);
+    return acb_is_finite(res);
+}
+
+static int
+ref_bound(mag_t M, const acb_t s, void * param)
+{
+    mag_t D;
+    int ok;
+    mag_init(D);
+    ok = _acb_hypgeom_gamma_incomplete_integration_bounds(M, D, s, (acb_srcptr) param, 1);
+    mag_clear(D);
+    return ok && mag_is_finite(M);
 }
 
 TEST_FUNCTION_START(acb_hypgeom_gamma_incomplete_jet, state)
@@ -307,6 +328,55 @@ TEST_FUNCTION_START(acb_hypgeom_gamma_incomplete_jet, state)
         _acb_vec_clear(D, sl + 1);
         acb_clear(s); acb_clear(z); acb_clear(t); acb_clear(u); acb_clear(s1);
         acb_poly_clear(P); acb_poly_clear(Z);
+    }
+
+    /* large data (the expansion at the end point, or the DFT): against
+       the DFT of the values */
+    for (iter = 0; iter < 30 * 0.1 * flint_test_multiplier(); iter++)
+    {
+        acb_t s, z;
+        acb_ptr A, B;
+        mag_t R;
+        slong len, prec, k;
+        double sa, ph, q;
+
+        acb_init(s); acb_init(z);
+        mag_init(R);
+        len = 1 + n_randint(state, 5);
+        prec = 64 + n_randint(state, 600);
+        A = _acb_vec_init(len);
+        B = _acb_vec_init(len);
+
+        sa = ldexp(1.0 + n_randint(state, 1000) / 1000.0, 6 + n_randint(state, 34));
+        ph = (n_randint(state, 2) ? 0.0 : (n_randint(state, 1000) / 1000.0 - 0.5));
+        q = 0.2 + n_randint(state, 400) / 100.0;
+        acb_set_d_d(s, sa * cos(ph), sa * sin(ph));
+        acb_set_d_d(z, q * sa, (n_randint(state, 2) ? 0.0 : 0.3 * q * sa * (n_randint(state, 100) / 50.0 - 1.0)));
+
+        acb_hypgeom_gamma_upper_jet(A, s, z, len, 1, 0, prec);
+
+        mag_set_d(R, 0.0625);
+        if (_acb_hypgeom_jet_dft(B, ref_eval, ref_bound, (void *) z, s, R, len, prec + 20))
+        {
+            for (k = 0; k < len; k++)
+            {
+                if (!acb_overlaps(A + k, B + k))
+                {
+                    flint_printf("FAIL: large data\n");
+                    flint_printf("len = %wd, prec = %wd, k = %wd\n", len, prec, k);
+                    flint_printf("s = "); acb_printd(s, 20); flint_printf("\n");
+                    flint_printf("z = "); acb_printd(z, 20); flint_printf("\n");
+                    acb_printd(A + k, 20); flint_printf("\n");
+                    acb_printd(B + k, 20); flint_printf("\n");
+                    flint_abort();
+                }
+            }
+        }
+
+        _acb_vec_clear(A, len);
+        _acb_vec_clear(B, len);
+        acb_clear(s); acb_clear(z);
+        mag_clear(R);
     }
 
     TEST_FUNCTION_END(state);
