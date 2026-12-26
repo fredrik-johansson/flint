@@ -244,19 +244,22 @@ gjet_series(acb_ptr res, int upper, int regularized, const acb_t s, const acb_t 
     kummer = (zr < 0.0);
 
     /* The number of terms: for the first form, with the ratio
-       |z| / |s + 1 + k| of the terms, about prec log(2) / log(|s| / |z|)
-       for |z| < |s| (the terms decrease from the start), otherwise about
-       |z| - |s| + 2 prec; for Kummer's form about |z| + prec.  Only for
-       moderate numbers of terms (as for s = 10^4, z = 5000 at 1024 bits,
-       about 1000 terms). */
+       |z| / |s + 1 + k| ~ (|z| / |s|) e^(-k / |s|) of the terms, N with
+       N L + N^2 / (2 |s|) = prec log 2, L = log(|s| / |z|), that is
+       N = |s| (sqrt(L^2 + 2 prec log 2 / |s|) - L) (also for |z| > |s|,
+       where the terms grow first); for Kummer's form about |z| + 2 prec.
+       Only for at most about 4 prec terms, where the series costs less
+       than the integration (s = 10^4, z = 9900: 1024 bits, 3700 terms,
+       10 against 13 ms; 256 bits, 1800 terms, 3.5 against 1.5 ms). */
     {
         double nt;
         if (kummer)
             nt = zabs + 2.0 * prec;
-        else if (zabs < 0.98 * sabs)
-            nt = 0.7 * prec / log(sabs / zabs) + 10.0;
         else
-            nt = zabs - sabs + 2.0 * prec;
+        {
+            double L = log((sabs + 1.0) / zabs);
+            nt = (sabs + 1.0) * (sqrt(L * L + 2.0 * (prec + 10) * 0.6931471805599453 / (sabs + 1.0)) - L) + 10.0;
+        }
         if (!(nt <= 4.0 * prec + 100.0))
             return 0;
     }
