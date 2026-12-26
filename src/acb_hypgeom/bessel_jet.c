@@ -407,6 +407,84 @@ cleanup:
     return ok;
 }
 
+/*
+    J and I by the series: F = (z/2)^nu 0F1~(nu + 1; -+z^2/4), with the
+    order as a series (acb_hypgeom_pfq_series_direct, with its bound for
+    the tail), (z/2)^(nu_0 + e) = (z/2)^nu_0 exp(e log(z/2)).  The working
+    precision has the cancellation of the series on top: about
+    (|z| - |Im z|) / log 2 bits for J, (|z| - |Re z|) / log 2 for I.
+    Returns 0 where that exceeds 4 prec.
+*/
+static int
+bessel_ji_0f1_jet(acb_ptr res, int kind, const acb_t nu, const acb_t z, slong len, slong prec)
+{
+    acb_poly_struct b[2];
+    acb_poly_t w, F;
+    acb_ptr E;
+    acb_t t, u;
+    double zr, zi, loss;
+    slong wp, k;
+    int ok = 0;
+
+    if (kind != ACB_HYPGEOM_KIND_BESSEL_J && kind != ACB_HYPGEOM_KIND_BESSEL_I)
+        return 0;
+    if (!acb_is_finite(nu) || !acb_is_finite(z) || acb_contains_zero(z))
+        return 0;
+
+    zr = arf_get_d(arb_midref(acb_realref(z)), ARF_RND_NEAR);
+    zi = arf_get_d(arb_midref(acb_imagref(z)), ARF_RND_NEAR);
+    loss = hypot(zr, zi) - ((kind == ACB_HYPGEOM_KIND_BESSEL_J) ? fabs(zi) : fabs(zr));
+    loss *= 1.4426950408889634;
+    if (!(loss <= 4.0 * (double) prec))
+        return 0;
+    wp = prec + (slong) loss + 2 * len + 20;
+
+    acb_poly_init(b); acb_poly_init(b + 1); acb_poly_init(w); acb_poly_init(F);
+    E = _acb_vec_init(len);
+    acb_init(t); acb_init(u);
+
+    /* b = (nu + 1 + e, 1) (the second for the k! of pFq), w = -+z^2/4 */
+    acb_poly_one(b + 1);
+    acb_add_ui(t, nu, 1, wp);
+    acb_poly_set_coeff_acb(b, 0, t);
+    acb_poly_set_coeff_si(b, 1, 1);
+    acb_sqr(t, z, wp);
+    acb_mul_2exp_si(t, t, -2);
+    if (kind == ACB_HYPGEOM_KIND_BESSEL_J)
+        acb_neg(t, t);
+    acb_poly_set_acb(w, t);
+
+    acb_hypgeom_pfq_series_direct(F, NULL, 0, b, 2, w, 1, -1, len, wp);
+
+    /* (z/2)^nu_0 exp(e log(z/2)) */
+    acb_mul_2exp_si(t, z, -1);
+    acb_pow(E, t, nu, wp);
+    acb_log(u, t, wp);
+    for (k = 1; k < len; k++)
+    {
+        acb_mul(E + k, E + k - 1, u, wp);
+        acb_div_ui(E + k, E + k, k, wp);
+    }
+
+    acb_poly_fit_length(F, len);
+    for (k = F->length; k < len; k++)
+        acb_zero(F->coeffs + k);
+    _acb_poly_mullow(res, E, len, F->coeffs, len, len, wp);
+
+    if (acb_is_real(nu) && acb_is_real(z) && arb_is_positive(acb_realref(z)))
+        for (k = 0; k < len; k++)
+            arb_zero(acb_imagref(res + k));
+    for (k = 0; k < len; k++)
+        acb_set_round(res + k, res + k, prec);
+
+    ok = _acb_vec_is_finite(res, len);
+
+    acb_poly_clear(b); acb_poly_clear(b + 1); acb_poly_clear(w); acb_poly_clear(F);
+    _acb_vec_clear(E, len);
+    acb_clear(t); acb_clear(u);
+    return ok;
+}
+
 /* whether the terms of the Hankel expansion of J_nu(z), |t_k| =
    prod_(j<k) |nu^2 - (j + 1/2)^2| / ((j + 1) |2z|), fall below
    2^-(prec + 30) before they grow again (an estimate in double precision; the
@@ -507,7 +585,8 @@ bessel_jet_nu(acb_ptr res, int kind, const acb_t nu, const acb_t z, slong len, s
     ok = 0;
     if ((kind == ACB_HYPGEOM_KIND_BESSEL_J && bessel_j_asymp_regime(m, mz, prec)
             && bessel_j_asymp_jet(res, m, mz, len, prec))
-        || _acb_hypgeom_bessel_integration_jet(res, kind, m, mz, len, prec))
+        || _acb_hypgeom_bessel_integration_jet(res, kind, m, mz, len, prec)
+        || bessel_ji_0f1_jet(res, kind, m, mz, len, prec))
     {
         slong k2;
         ok = 1;
