@@ -794,6 +794,7 @@ bessel_yk_large_order_jet(acb_ptr res, int kind, const acb_t nu, const acb_t z, 
     double nr, ni, zr, zi, az, xa, lr, d, rho_d = 0.0, dmin = 0.0;
     slong n, K, k, j, wp, M, sh, pk;
     fmpz_t Nk;
+    acb_ptr G0;
     acb_ptr g, S, E, T, h;
     acb_t x, xp, t, u, nb, half_z;
     arb_t pi, a, b;
@@ -888,6 +889,7 @@ bessel_yk_large_order_jet(acb_ptr res, int kind, const acb_t nu, const acb_t z, 
     g = _acb_vec_init(len); S = _acb_vec_init(len); E = _acb_vec_init(len);
     T = _acb_vec_init(len); h = _acb_vec_init(2);
     fmpz_init(Nk);
+    G0 = _acb_vec_init(len + 1);
     acb_init(x); acb_init(xp); acb_init(t); acb_init(u); acb_init(nb); acb_init(half_z);
     arb_init(pi); arb_init(a); arb_init(b);
     mag_init(D); mag_init(Dt); mag_init(m1); mag_init(m2); mag_init(m3); mag_init(wabs); mag_init(rhom);
@@ -917,7 +919,9 @@ bessel_yk_large_order_jet(acb_ptr res, int kind, const acb_t nu, const acb_t z, 
     /* P: g = Gamma(nu - k) as a series, xp = x^k / k! */
     acb_set(h, nu);
     acb_one(h + 1);
-    _acb_poly_gamma_series(g, h, 2, len, wp);
+    /* (to len + 1 terms: also for 1 / Gamma(nu + 1 + e) in N, below) */
+    _acb_poly_gamma_series(G0, h, 2, len + 1, wp);
+    _acb_vec_set(g, G0, len);
     acb_one(xp);
     for (k = 0; ; k++)
     {
@@ -1178,7 +1182,52 @@ bessel_yk_large_order_jet(acb_ptr res, int kind, const acb_t nu, const acb_t z, 
         Sv = _acb_vec_init(L); Cv = _acb_vec_init(L); Nv = _acb_vec_init(L);
         acb_poly_init(bb); acb_poly_init(bb + 1); acb_poly_init(ww); acb_poly_init(F);
 
-        ok = bessel_ji_0f1_jet(Jv, isY ? ACB_HYPGEOM_KIND_BESSEL_J : ACB_HYPGEOM_KIND_BESSEL_I, nu, z, L, wp2);
+        /* J_nu or I_nu = (z/2)^(nu + e) / Gamma(nu + 1 + e) sum_k (-+z^2/4)^k
+           / ((nu + 1 + e)_k k!), with 1 / Gamma(nu + 1 + e) = 1 / ((nu + e)
+           Gamma(nu + e)) from the series above (each series of Gamma costs
+           some 50 ms at 33220 bits); the cancellation of the sum, from
+           bessel_0f1_loss, on top of the precision */
+        {
+            acb_ptr R, Q;
+            slong wj = wp2 + (slong) bessel_0f1_loss(isY ? ACB_HYPGEOM_KIND_BESSEL_J
+                : ACB_HYPGEOM_KIND_BESSEL_I, nu, z);
+            R = _acb_vec_init(L);
+            Q = _acb_vec_init(L);
+            acb_poly_one(bb + 1);
+            acb_add_ui(t, nu, 1, wj);
+            acb_poly_set_coeff_acb(bb, 0, t);
+            acb_poly_set_coeff_si(bb, 1, 1);
+            acb_sqr(t, half_z, wj);
+            if (isY)
+                acb_neg(t, t);
+            acb_poly_set_acb(ww, t);
+            acb_hypgeom_pfq_series_direct(F, NULL, 0, bb, 2, ww, 0, -1, L, wj);
+            acb_poly_fit_length(F, L);
+            for (k = F->length; k < L; k++)
+                acb_zero(F->coeffs + k);
+            /* 1 / ((nu + e) Gamma(nu + e)) */
+            acb_mul(Q, G0, nu, wj);
+            for (k = 1; k < L; k++)
+            {
+                acb_mul(Q + k, G0 + k, nu, wj);
+                acb_add(Q + k, Q + k, G0 + k - 1, wj);
+            }
+            _acb_poly_inv_series(R, Q, L, L, wj);
+            _acb_poly_mullow(Q, F->coeffs, L, R, L, L, wj);
+            /* (z/2)^(nu + e) */
+            acb_pow(R, half_z, nu, wj);
+            acb_log(u, half_z, wj);
+            for (k = 1; k < L; k++)
+            {
+                acb_mul(R + k, R + k - 1, u, wj);
+                acb_div_ui(R + k, R + k, k, wj);
+            }
+            _acb_poly_mullow(Jv, Q, L, R, L, L, wj);
+            ok = _acb_vec_is_finite(Jv, L);
+            acb_poly_zero(bb); acb_poly_zero(bb + 1);
+            _acb_vec_clear(R, L);
+            _acb_vec_clear(Q, L);
+        }
         if (ok)
         {
             /* T */
@@ -1274,6 +1323,7 @@ cleanup:
     _acb_vec_clear(g, len); _acb_vec_clear(S, len); _acb_vec_clear(E, len);
     _acb_vec_clear(T, len); _acb_vec_clear(h, 2);
     fmpz_clear(Nk);
+    _acb_vec_clear(G0, len + 1);
     flint_free(sufmax);
     acb_clear(x); acb_clear(xp); acb_clear(t); acb_clear(u); acb_clear(nb); acb_clear(half_z);
     arb_clear(pi); arb_clear(a); arb_clear(b);
