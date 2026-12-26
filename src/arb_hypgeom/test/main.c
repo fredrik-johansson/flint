@@ -16,6 +16,7 @@
 #include "t-airy_zero.c"
 #include "t-bessel_i_integration.c"
 #include "t-bessel_j.c"
+#include "t-bessel_jet.c"
 #include "t-bessel_k_integration.c"
 #include "t-bessel_y.c"
 #include "t-beta_inv.c"
@@ -75,6 +76,7 @@ test_struct tests[] =
     TEST_FUNCTION(arb_hypgeom_airy_zero),
     TEST_FUNCTION(arb_hypgeom_bessel_i_integration),
     TEST_FUNCTION(arb_hypgeom_bessel_j),
+    TEST_FUNCTION(arb_hypgeom_bessel_jet),
     TEST_FUNCTION(arb_hypgeom_bessel_k_integration),
     TEST_FUNCTION(arb_hypgeom_bessel_y),
     TEST_FUNCTION(arb_hypgeom_beta_inv),

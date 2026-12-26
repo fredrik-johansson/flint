@@ -143,6 +143,25 @@ void arb_hypgeom_bessel_i(arb_t res, const arb_t nu, const arb_t z, slong prec);
 void arb_hypgeom_bessel_k(arb_t res, const arb_t nu, const arb_t z, slong prec);
 void _arb_hypgeom_bessel_j_series(arb_ptr res, const arb_t nu, arb_srcptr z, slong zlen, slong len, slong prec);
 void arb_hypgeom_bessel_j_series(arb_poly_t res, const arb_t nu, const arb_poly_t z, slong len, slong prec);
+void _arb_hypgeom_bessel_y_series(arb_ptr res, const arb_t nu, arb_srcptr z, slong zlen, slong len, slong prec);
+void arb_hypgeom_bessel_y_series(arb_poly_t res, const arb_t nu, const arb_poly_t z, slong len, slong prec);
+void _arb_hypgeom_bessel_i_series(arb_ptr res, const arb_t nu, arb_srcptr z, slong zlen, slong len, slong prec);
+void arb_hypgeom_bessel_i_series(arb_poly_t res, const arb_t nu, const arb_poly_t z, slong len, slong prec);
+void _arb_hypgeom_bessel_k_series(arb_ptr res, const arb_t nu, arb_srcptr z, slong zlen, slong len, slong prec);
+void arb_hypgeom_bessel_k_series(arb_poly_t res, const arb_t nu, const arb_poly_t z, slong len, slong prec);
+void _arb_hypgeom_bessel_j_series2(arb_ptr res, arb_srcptr nu, slong nulen, arb_srcptr z, slong zlen, slong len, slong prec);
+void arb_hypgeom_bessel_j_series2(arb_poly_t res, const arb_poly_t nu, const arb_poly_t z, slong len, slong prec);
+void _arb_hypgeom_bessel_y_series2(arb_ptr res, arb_srcptr nu, slong nulen, arb_srcptr z, slong zlen, slong len, slong prec);
+void arb_hypgeom_bessel_y_series2(arb_poly_t res, const arb_poly_t nu, const arb_poly_t z, slong len, slong prec);
+void _arb_hypgeom_bessel_i_series2(arb_ptr res, arb_srcptr nu, slong nulen, arb_srcptr z, slong zlen, slong len, slong prec);
+void arb_hypgeom_bessel_i_series2(arb_poly_t res, const arb_poly_t nu, const arb_poly_t z, slong len, slong prec);
+void _arb_hypgeom_bessel_k_series2(arb_ptr res, arb_srcptr nu, slong nulen, arb_srcptr z, slong zlen, slong len, slong prec);
+void arb_hypgeom_bessel_k_series2(arb_poly_t res, const arb_poly_t nu, const arb_poly_t z, slong len, slong prec);
+
+void arb_hypgeom_bessel_j_jet(arb_ptr res, const arb_t nu, const arb_t z, slong nu_len, slong z_len, slong prec);
+void arb_hypgeom_bessel_y_jet(arb_ptr res, const arb_t nu, const arb_t z, slong nu_len, slong z_len, slong prec);
+void arb_hypgeom_bessel_i_jet(arb_ptr res, const arb_t nu, const arb_t z, slong nu_len, slong z_len, slong prec);
+void arb_hypgeom_bessel_k_jet(arb_ptr res, const arb_t nu, const arb_t z, slong nu_len, slong z_len, slong prec);
 
 void arb_hypgeom_bessel_i_scaled(arb_t res, const arb_t nu, const arb_t z, slong prec);
 void arb_hypgeom_bessel_k_scaled(arb_t res, const arb_t nu, const arb_t z, slong prec);
@@ -173,6 +192,9 @@ void arb_hypgeom_gamma_lower_series(arb_poly_t g, const arb_t s, const arb_poly_
 void arb_hypgeom_gamma_upper(arb_t res, const arb_t s, const arb_t z, int regularized, slong prec);
 void _arb_hypgeom_gamma_upper_series(arb_ptr g, const arb_t s, arb_srcptr h, slong hlen, int regularized, slong n, slong prec);
 void arb_hypgeom_gamma_upper_series(arb_poly_t g, const arb_t s, const arb_poly_t h, int regularized, slong n, slong prec);
+
+void arb_hypgeom_gamma_upper_jet(arb_ptr res, const arb_t s, const arb_t z, slong s_len, slong z_len, int regularized, slong prec);
+void arb_hypgeom_gamma_lower_jet(arb_ptr res, const arb_t s, const arb_t z, slong s_len, slong z_len, int regularized, slong prec);
 
 void arb_hypgeom_gamma_upper_integration(arb_t res, const arb_t s, const arb_t z, int regularized, slong prec);
 

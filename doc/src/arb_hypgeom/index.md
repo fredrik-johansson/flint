@@ -722,6 +722,18 @@ as in `arb_hypgeom_gamma_lower`.
 :::
 
 ::: function
+void arb_hypgeom_gamma_upper_jet(arb_ptr res, const arb_t s, const arb_t z, slong s_len, slong z_len, int regularized, slong prec)
+void arb_hypgeom_gamma_lower_jet(arb_ptr res, const arb_t s, const arb_t z, slong s_len, slong z_len, int regularized, slong prec)
+
+Sets `res[j z_len + k]` to the Taylor coefficient of $\varepsilon^j h^k$
+of the upper or lower incomplete gamma function at $(s + \varepsilon, z + h)$,
+for $j < s\_len$ and $k < z\_len$, with `regularized` as in
+`arb_hypgeom_gamma_upper` and `arb_hypgeom_gamma_lower`. These call
+`acb_hypgeom_gamma_upper_jet` and `acb_hypgeom_gamma_lower_jet` and
+take the real parts; the result is indeterminate unless $z > 0$.
+:::
+
+::: function
 void arb_hypgeom_gamma_lower_inv(arb_t res, const arb_t s, const arb_t p, slong prec)
 void arb_hypgeom_gamma_upper_inv(arb_t res, const arb_t s, const arb_t q, slong prec)
 
@@ -1004,6 +1016,41 @@ recurrence divides by $z_0^2$, so the result is indeterminate if $z_0$
 is an inexact ball containing zero; for $z_0 = 0$ exactly and an
 integer $\nu$ the coefficients are computed directly.
 :::
+:::
+
+::: function
+void _arb_hypgeom_bessel_y_series(arb_ptr res, const arb_t nu, arb_srcptr z, slong zlen, slong len, slong prec)
+void arb_hypgeom_bessel_y_series(arb_poly_t res, const arb_t nu, const arb_poly_t z, slong len, slong prec)
+void _arb_hypgeom_bessel_i_series(arb_ptr res, const arb_t nu, arb_srcptr z, slong zlen, slong len, slong prec)
+void arb_hypgeom_bessel_i_series(arb_poly_t res, const arb_t nu, const arb_poly_t z, slong len, slong prec)
+void _arb_hypgeom_bessel_k_series(arb_ptr res, const arb_t nu, arb_srcptr z, slong zlen, slong len, slong prec)
+void arb_hypgeom_bessel_k_series(arb_poly_t res, const arb_t nu, const arb_poly_t z, slong len, slong prec)
+void _arb_hypgeom_bessel_j_series2(arb_ptr res, arb_srcptr nu, slong nulen, arb_srcptr z, slong zlen, slong len, slong prec)
+void arb_hypgeom_bessel_j_series2(arb_poly_t res, const arb_poly_t nu, const arb_poly_t z, slong len, slong prec)
+void _arb_hypgeom_bessel_y_series2(arb_ptr res, arb_srcptr nu, slong nulen, arb_srcptr z, slong zlen, slong len, slong prec)
+void arb_hypgeom_bessel_y_series2(arb_poly_t res, const arb_poly_t nu, const arb_poly_t z, slong len, slong prec)
+void _arb_hypgeom_bessel_i_series2(arb_ptr res, arb_srcptr nu, slong nulen, arb_srcptr z, slong zlen, slong len, slong prec)
+void arb_hypgeom_bessel_i_series2(arb_poly_t res, const arb_poly_t nu, const arb_poly_t z, slong len, slong prec)
+void _arb_hypgeom_bessel_k_series2(arb_ptr res, arb_srcptr nu, slong nulen, arb_srcptr z, slong zlen, slong len, slong prec)
+void arb_hypgeom_bessel_k_series2(arb_poly_t res, const arb_poly_t nu, const arb_poly_t z, slong len, slong prec)
+
+Sets `res` to $F_\nu(z)$ with $F = J, Y, I$ or $K$ for the constant
+(`_series`) or power series (`_series2`) $\nu$ and the power series $z$,
+truncated to length `len`. These call the corresponding `acb_hypgeom`
+functions and take the real parts; the result is indeterminate unless
+the constant term of $z$ is positive.
+:::
+
+::: function
+void arb_hypgeom_bessel_j_jet(arb_ptr res, const arb_t nu, const arb_t z, slong nu_len, slong z_len, slong prec)
+void arb_hypgeom_bessel_y_jet(arb_ptr res, const arb_t nu, const arb_t z, slong nu_len, slong z_len, slong prec)
+void arb_hypgeom_bessel_i_jet(arb_ptr res, const arb_t nu, const arb_t z, slong nu_len, slong z_len, slong prec)
+void arb_hypgeom_bessel_k_jet(arb_ptr res, const arb_t nu, const arb_t z, slong nu_len, slong z_len, slong prec)
+
+Sets `res[j z_len + k]` to the Taylor coefficient of
+$\varepsilon^j h^k$ of $F_{\nu + \varepsilon}(z + h)$ with $F = J, Y, I$
+or $K$, for $j < nu\_len$ and $k < z\_len$ (see
+`acb_hypgeom_bessel_j_jet`); the result is indeterminate unless $z > 0$.
 :::
 
 ## Airy functions {#airy}
