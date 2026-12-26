@@ -1210,6 +1210,20 @@ bessel_jet_nu(acb_ptr res, int kind, const acb_t nu, const acb_t z, slong len, s
             }
             small_z = (kk <= prec + 64);
         }
+        /* (Y and K from J and I of orders +-nu: for |z| up to prec / 2
+           where the series of the order -nu cancels by at most prec / 2;
+           Y_32.25(32) at 128 bits: 0.85 -> 0.42 ms) */
+        if (!small_z && (kind == ACB_HYPGEOM_KIND_BESSEL_Y || kind == ACB_HYPGEOM_KIND_BESSEL_K)
+            && az <= 0.5 * prec)
+        {
+            acb_t mn;
+            acb_init(mn);
+            acb_neg(mn, m);
+            small_z = bessel_0f1_loss((kind == ACB_HYPGEOM_KIND_BESSEL_Y) ? ACB_HYPGEOM_KIND_BESSEL_J
+                : ACB_HYPGEOM_KIND_BESSEL_I, mn, mz)
+                + ((kind == ACB_HYPGEOM_KIND_BESSEL_K) ? 2.885 * fabs(zr) : 0.0) <= 0.5 * prec;
+            acb_clear(mn);
+        }
     }
     if (bessel_yk_large_order_jet(res, kind, m, mz, len, prec)
         || (small_z && (bessel_ji_0f1_jet(res, kind, m, mz, len, prec)
