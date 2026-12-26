@@ -330,8 +330,9 @@ TEST_FUNCTION_START(acb_hypgeom_gamma_incomplete_jet, state)
         acb_poly_clear(P); acb_poly_clear(Z);
     }
 
-    /* large data (the expansion at the end point, or the DFT): against
-       the DFT of the values */
+    /* large data (the expansion at the end point, the series from the
+       start near the saddle point, or the DFT): against the DFT of the
+       values */
     for (iter = 0; iter < 30 * 0.1 * flint_test_multiplier(); iter++)
     {
         acb_t s, z;
@@ -349,7 +350,12 @@ TEST_FUNCTION_START(acb_hypgeom_gamma_incomplete_jet, state)
 
         sa = ldexp(1.0 + n_randint(state, 1000) / 1000.0, 6 + n_randint(state, 34));
         ph = (n_randint(state, 2) ? 0.0 : (n_randint(state, 1000) / 1000.0 - 0.5));
-        q = 0.2 + n_randint(state, 400) / 100.0;
+        /* (half of the time near the saddle point z = s, where the
+           series from the start applies) */
+        if (n_randint(state, 2))
+            q = 0.2 + n_randint(state, 400) / 100.0;
+        else
+            q = 0.85 + n_randint(state, 300) / 1000.0;
         acb_set_d_d(s, sa * cos(ph), sa * sin(ph));
         acb_set_d_d(z, q * sa, (n_randint(state, 2) ? 0.0 : 0.3 * q * sa * (n_randint(state, 100) / 50.0 - 1.0)));
 
@@ -372,6 +378,24 @@ TEST_FUNCTION_START(acb_hypgeom_gamma_incomplete_jet, state)
                 }
             }
         }
+
+            /* the series from the start by itself, where it applies */
+            if (_acb_hypgeom_gamma_incomplete_integration_jet(A, s, z, len, prec))
+            {
+                for (k = 0; k < len; k++)
+                {
+                    if (!acb_overlaps(A + k, B + k))
+                    {
+                        flint_printf("FAIL: large data (integration jet)\n");
+                        flint_printf("len = %wd, prec = %wd, k = %wd\n", len, prec, k);
+                        flint_printf("s = "); acb_printd(s, 20); flint_printf("\n");
+                        flint_printf("z = "); acb_printd(z, 20); flint_printf("\n");
+                        acb_printd(A + k, 20); flint_printf("\n");
+                        acb_printd(B + k, 20); flint_printf("\n");
+                        flint_abort();
+                    }
+                }
+            }
 
         _acb_vec_clear(A, len);
         _acb_vec_clear(B, len);

@@ -46,6 +46,7 @@
 */
 
 #include "acb.h"
+#include "acb_poly.h"
 #include "acb_hypgeom.h"
 #include "acb_hypgeom/impl.h"
 #include "acb_hypgeom/sd.h"
@@ -307,6 +308,93 @@ _acb_hypgeom_gamma_incomplete_integration_bounds(mag_t M, mag_t Ds,
         mag_clear(t);
     }
 
+    gamma_ctx_clear(&G);
+    return ok;
+}
+
+/*
+    The jet of Gamma(s + e, z) in e by the saddle-point series (exact s and
+    z, z not on the cut): the series of sd_series.c over C[e] / e^len in
+    nu = -s - e (_sd_series_jet), with the Cauchy bounds of the
+    coefficients from the disk |e| <= r_e; Gamma(s + e) minus the lower
+    function where the contour was planned for that.  The radius allows
+    for the factor e^(-e w) on the contour, |w| ~ |Log s| near the saddle.
+    Returns 0 if this does not apply (the caller falls back to other
+    methods); the result may also fall short of the precision.
+*/
+int
+_acb_hypgeom_gamma_incomplete_integration_jet(acb_ptr res, const acb_t s, const acb_t z,
+    slong len, slong prec)
+{
+    gamma_ctx G;
+    acb_ptr T, U;
+    mag_t re;
+    double tol, sr, si, L;
+    slong jprec, wp, e, e2, k;
+    int ok;
+
+    if (len <= 0)
+        return 1;
+    if (!acb_is_exact(s) || !acb_is_exact(z) || !acb_is_finite(s) || !acb_is_finite(z)
+        || acb_is_zero(z) || crosses_cut(z)
+        || (arb_is_zero(acb_imagref(z)) && arb_is_negative(acb_realref(z))))
+        return 0;
+
+    jprec = prec + 2 * len + 10 + 64 + prec / 256;
+    wp = jprec + 30;
+    e = acb_bits_size(s);
+    e2 = acb_bits_size(z);
+    e = FLINT_MAX(e, e2);
+    if (e > 30)
+        wp += e - 18;
+    tol = jprec * SD_LN2 + 12.0;
+
+    if (!gamma_ctx_init(&G, s, z, 0, 1, tol, tol, QUAD_MAXDROP, wp))
+        return 0;
+
+    T = _acb_vec_init(len);
+    U = _acb_vec_init(len);
+    mag_init(re);
+
+    sr = arf_get_d(arb_midref(acb_realref(s)), ARF_RND_NEAR);
+    si = arf_get_d(arb_midref(acb_imagref(s)), ARF_RND_NEAR);
+    L = fabs(0.5 * log(sr * sr + si * si)) + 4.0;
+    if (!(L < 1e300) || L != L)
+        L = 4.0;
+    mag_set_d(re, 1.0 / L);
+
+    ok = _sd_series_jet(T, len, re, &G.C, &G.P, G.alpha, G.nu, jprec);
+    if (!ok)
+    {
+        mag_mul_2exp_si(re, re, -4);
+        ok = _sd_series_jet(T, len, re, &G.C, &G.P, G.alpha, G.nu, jprec + 4 * len);
+    }
+
+    if (ok)
+    {
+        /* nu = -s - e */
+        for (k = 1; k < len; k += 2)
+            acb_neg(T + k, T + k);
+        if (!G.upper)
+        {
+            _acb_vec_neg(T, T, len);
+            acb_set(U, s);
+            acb_one(U + 1);
+            {
+                acb_ptr g = _acb_vec_init(len);
+                _acb_poly_gamma_series(g, U, 2, len, prec + 20 + gamma_large_bits(s));
+                _acb_vec_sub(T, g, T, len, prec + 20);
+                _acb_vec_clear(g, len);
+            }
+        }
+        for (k = 0; k < len; k++)
+            acb_set_round(res + k, T + k, prec);
+        ok = _acb_vec_is_finite(res, len);
+    }
+
+    _acb_vec_clear(T, len);
+    _acb_vec_clear(U, len);
+    mag_clear(re);
     gamma_ctx_clear(&G);
     return ok;
 }

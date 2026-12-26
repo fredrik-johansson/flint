@@ -429,4 +429,7 @@ slong _acb_hypgeom_gamma_endpoint_terms(double * t, double sr, double si, double
 /* the jet of Gamma(s + e, z) in e by the same expansion (exact s, z) */
 int _acb_hypgeom_gamma_incomplete_endpoint_jet(acb_ptr res, const acb_t s, const acb_t z, slong len, slong prec);
 
+/* the jet of Gamma(s + e, z) by the saddle-point series (gamma_incomplete_integration.c) */
+int _acb_hypgeom_gamma_incomplete_integration_jet(acb_ptr res, const acb_t s, const acb_t z, slong len, slong prec);
+
 #endif

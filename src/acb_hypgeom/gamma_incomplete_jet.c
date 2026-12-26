@@ -468,6 +468,12 @@ gjet_from_upper(acb_ptr res, int upper, int regularized, const acb_t s, const ac
     for (k = 0; ok && k < len; k++)
         ok = acb_rel_accuracy_bits(U + k) >= wp - 20;
     if (!ok)
+    {
+        ok = _acb_hypgeom_gamma_incomplete_integration_jet(U, s, z, len, wp);
+        for (k = 0; ok && k < len; k++)
+            ok = acb_rel_accuracy_bits(U + k) >= wp - 20;
+    }
+    if (!ok)
         ok = _acb_hypgeom_jet_dft(U, gjet_eval, gjet_bound, &p, s, R, len, wp);
 
     if (ok)

@@ -5837,6 +5837,223 @@ cleanup:
     return ok;
 }
 
+/* the jet of the piece from a starting point (exact parameters), as in
+   sds_piece_start with nu = nu_0 + e at the saddle w_s and the start of
+   nu_0: rho gains e^(-e u) = e^(-2 e atanh s), so the recurrence of
+   sds_sum_start gets -2e (rho_k - rho_(k-2)) over C[e]/e^m and the
+   moments m_k are unchanged; the bound of sds_bound_start is linear in M,
+   which gains e^(2 re atanh r) on the disk |e| <= re; the piece is
+   e^c e^(-e w_s) 2 S, plus the rest beyond W for nu in the disk; the
+   errors D / re^k */
+static int
+sds_piece_jet_start(acb_ptr res, slong m, const mag_t re, const sds_plan * pl, const sd_problem * P,
+    const sd_piece * pc, const acb_t alpha, const acb_t nu, slong wp)
+{
+    acb_t w, A, c, s0, d, kappa, t, W, w0m, nub, E0, a4, p, x;
+    acb_ptr R, mo, S, E, col, cf;
+    arb_t u;
+    mag_t err, e1, D, rk;
+    slong bp = P->big ? P->bprec : 64, K = pl->K, k, j, wq = wp + pl->loss;
+    int ok = 0;
+
+    if (K < 2)
+        return 0;
+
+    acb_init(w); acb_init(A); acb_init(c); acb_init(s0); acb_init(d); acb_init(kappa);
+    acb_init(t); acb_init(W); acb_init(w0m); acb_init(nub); acb_init(E0); acb_init(a4);
+    acb_init(p); acb_init(x);
+    R = _acb_vec_init((K + 5) * m);
+    mo = _acb_vec_init(K);
+    S = _acb_vec_init(m);
+    E = _acb_vec_init(m);
+    col = _acb_vec_init(K);
+    cf = _acb_vec_init(5);
+    arb_init(u);
+    mag_init(err); mag_init(e1); mag_init(D); mag_init(rk);
+
+    if (!sds_saddle_sym(w, A, c, alpha, 0, nu, pl->ws, P->nu, wq + 30))
+        goto cleanup;
+
+    acb_get_mid(w0m, P->xstart);
+    acb_sub(t, w0m, w, wq + 30);
+    acb_mul_2exp_si(t, t, -1);
+    acb_tanh(s0, t, wq + 30);
+
+    acb_abs(u, A, wq);
+    acb_set_arb(t, u);
+    acb_neg(t, t);
+    acb_div(t, t, A, wq);
+    acb_sqrt(d, t, wq);
+    {
+        double dr = arf_get_d(arb_midref(acb_realref(d)), ARF_RND_NEAR);
+        double di = arf_get_d(arb_midref(acb_imagref(d)), ARF_RND_NEAR);
+        double dot = dr * pl->d.re + di * pl->d.im;
+        if (!(fabs(dot) > 0.5))
+            goto cleanup;
+        if (dot < 0.0)
+            acb_neg(d, d);
+    }
+    arb_mul_2exp_si(u, u, 1);
+    arb_sqrt(u, u, wq);
+    acb_conj(kappa, d);
+    acb_mul_arb(kappa, kappa, u, wq);
+
+#define RHO(kk) (R + ((kk) + 5) * m)
+    /* (k+1) rho_(k+1) = -4A rho_(k-5) + (1 - k + 8A) rho_(k-3) + 4 nu rho_(k-2)
+       + 2k rho_(k-1) - 2e (rho_k - rho_(k-2)) */
+    acb_mul_2exp_si(cf + 0, A, 2);
+    acb_neg(cf + 0, cf + 0);
+    acb_mul_2exp_si(cf + 3, nu, 2);
+    acb_mul_2exp_si(a4, A, 3);
+    acb_one(RHO(0));
+    for (k = 0; k + 1 < K; k++)
+    {
+        acb_ptr r = RHO(k + 1);
+        acb_set_si(cf + 2, 1 - k);
+        acb_add(cf + 2, cf + 2, a4, wq);
+        acb_set_si(cf + 4, 2 * k);
+        for (j = 0; j < 5; j++)
+            if (!acb_is_zero(cf + j))
+                _acb_vec_scalar_addmul(r, RHO(k - 5 + j), m, cf + j, wq);
+        for (j = 1; j < m; j++)
+        {
+            acb_sub(x, RHO(k) + j - 1, RHO(k - 2) + j - 1, wq);
+            acb_mul_2exp_si(x, x, 1);
+            acb_sub(r + j, r + j, x, wq);
+        }
+        _acb_vec_scalar_div_ui(r, r, m, k + 1, wq);
+    }
+
+    /* the moments, as in sds_sum_start */
+    acb_mul(t, kappa, s0, wq);
+    acb_hypgeom_erfc(mo + 0, t, wq);
+    acb_const_pi(x, wq);
+    acb_sqrt(x, x, wq);
+    acb_div(x, x, kappa, wq);
+    acb_mul_2exp_si(x, x, -1);
+    acb_mul(mo + 0, mo + 0, x, wq);
+    acb_mul(E0, s0, s0, wq);
+    acb_mul(E0, E0, A, wq);
+    acb_mul_2exp_si(E0, E0, 1);
+    acb_exp(E0, E0, wq);
+    acb_mul_2exp_si(a4, A, 2);
+    acb_inv(a4, a4, wq);
+    acb_neg(a4, a4);
+    acb_set(p, E0);
+    for (k = 1; k < K; k++)
+    {
+        if (k >= 2)
+        {
+            acb_mul(p, p, s0, wq);
+            acb_mul_ui(t, mo + k - 2, k - 1, wq);
+            acb_add(t, t, p, wq);
+        }
+        else
+            acb_set(t, p);
+        acb_mul(mo + k, t, a4, wq);
+    }
+
+    for (j = 0; j < m; j++)
+    {
+        for (k = 0; k < K; k++)
+            acb_set(col + k, RHO(k) + j);
+        acb_dot(S + j, NULL, 0, col, 1, mo, 1, K, wq);
+    }
+#undef RHO
+    if (!_acb_vec_is_finite(S, m))
+        goto cleanup;
+
+    /* the bound, times e^(2 re atanh r), and e^(re |w_s|) for e^(-e w_s) */
+    if (!sds_bound_start(err, A, nu, s0, d, K, pl->r, pl->V))
+        goto cleanup;
+    {
+        arb_t rr, rea, q;
+        arb_init(rr); arb_init(rea); arb_init(q);
+        arb_set_d(rr, pl->r);
+        arb_atanh(rr, rr, 64);
+        arf_set_mag(arb_midref(rea), re);
+        arb_mul(rr, rr, rea, 64);
+        arb_mul_2exp_si(rr, rr, 1);
+        acb_get_mag(e1, w);
+        arf_set_mag(arb_midref(q), e1);
+        arb_mul(q, q, rea, 64);
+        arb_add(rr, rr, q, 64);
+        arb_exp(rr, rr, 64);
+        arb_get_mag(e1, rr);
+        arb_clear(rr); arb_clear(rea); arb_clear(q);
+    }
+    mag_mul(D, err, e1);
+    mag_mul_2exp_si(D, D, 1);           /* 2 S */
+
+    /* 2 S e^(-e w_s) */
+    _acb_vec_scalar_mul_2exp_si(S, S, m, 1);
+    acb_neg(t, w);
+    acb_one(E);
+    for (k = 1; k < m; k++)
+    {
+        acb_mul(E + k, E + k - 1, t, wp);
+        acb_div_ui(E + k, E + k, k, wp);
+    }
+    _acb_poly_mullow(res, S, m, E, m, m, wp);
+
+    /* the rest beyond W = w_s + 2 atanh(d V), for nu in the disk */
+    acb_set(nub, nu);
+    mag_add(arb_radref(acb_realref(nub)), arb_radref(acb_realref(nub)), re);
+    mag_add(arb_radref(acb_imagref(nub)), arb_radref(acb_imagref(nub)), re);
+    arb_set_d(u, pl->V);
+    acb_mul_arb(t, d, u, bp);
+    acb_atanh(t, t, bp);
+    acb_mul_2exp_si(t, t, 1);
+    acb_add(W, w, t, bp);
+    if (!sds_bound_rest(e1, P, pc, alpha, nub, W, c, pl->j[1], 1, pl->logtol))
+        goto cleanup;
+    mag_add(D, D, e1);
+
+    /* the start ball: rad sup |e^(phi - c)| on the disk around the
+       midpoint, for nu in the disk */
+    {
+        mag_t rr;
+        mag_init(rr);
+        mag_hypot(rr, arb_radref(acb_realref(P->xstart)), arb_radref(acb_imagref(P->xstart)));
+        if (!mag_is_zero(rr))
+        {
+            _sd_bound_disk(e1, alpha, 0, nub, w0m, rr, c, bp);
+            mag_mul(e1, e1, rr);
+            mag_add(D, D, e1);
+        }
+        mag_clear(rr);
+    }
+
+    /* times e^c */
+    acb_exp(t, c, wp);
+    _acb_vec_scalar_mul(res, res, m, t, wp);
+    acb_get_mag(e1, t);
+    mag_mul(D, D, e1);
+    mag_one(rk);
+    for (k = 0; k < m; k++)
+    {
+        mag_div(e1, D, rk);
+        acb_add_error_mag(res + k, e1);
+        mag_mul_lower(rk, rk, re);
+    }
+
+    ok = _acb_vec_is_finite(res, m);
+
+cleanup:
+    acb_clear(w); acb_clear(A); acb_clear(c); acb_clear(s0); acb_clear(d); acb_clear(kappa);
+    acb_clear(t); acb_clear(W); acb_clear(w0m); acb_clear(nub); acb_clear(E0); acb_clear(a4);
+    acb_clear(p); acb_clear(x);
+    _acb_vec_clear(R, (K + 5) * m);
+    _acb_vec_clear(mo, K);
+    _acb_vec_clear(S, m);
+    _acb_vec_clear(E, m);
+    _acb_vec_clear(col, K);
+    _acb_vec_clear(cf, 5);
+    arb_clear(u);
+    mag_clear(err); mag_clear(e1); mag_clear(D); mag_clear(rk);
+    return ok;
+}
+
 /* the jet of a Gaussian piece (exact parameters, at the saddle), with
    the coefficients' error bounds from the disk |e| <= re */
 static int
@@ -5854,8 +6071,10 @@ sds_piece_jet(acb_ptr res, slong m, const mag_t re, const sds_plan * pl, const s
     int ok = 0, side, mid = sds_mid(P, pc);
     slong bp = P->big ? P->bprec : 64, k;
 
-    if (pl->start || pl->quad || pl->K <= 0)
+    if (pl->quad || pl->K <= 0)
         return 0;
+    if (pl->start)
+        return sds_piece_jet_start(res, m, re, pl, P, pc, alpha, nu, wp);
     if (pl->cub != NULL)
         return sds_piece_jet_cubic(res, m, re, pl, P, pc, alpha, nu, wp);
 
@@ -6000,7 +6219,7 @@ _sd_series_jet(acb_ptr res, slong m, const mag_t re, const sd_contour * C, const
 
     if (m <= 0)
         return 1;
-    if (C->npieces == 0 || !P->sym || P->has_start || !acb_is_exact(alpha) || !acb_is_exact(nu)
+    if (C->npieces == 0 || (P->sym && P->has_start) || !acb_is_exact(alpha) || !acb_is_exact(nu)
         || !mag_is_finite(re) || mag_is_zero(re))
         return 0;
 
@@ -6016,12 +6235,17 @@ _sd_series_jet(acb_ptr res, slong m, const mag_t re, const sd_contour * C, const
     {
         const sd_piece * pc = C->piece + i;
         int mid = sds_mid(P, pc);
-        if (mid < 0)
+        cd wm;
+        if (i == 0 && P->has_start)
+            wm = P->start;
+        else if (mid < 0)
             continue;
-        mag = fmax(mag, P->aal * exp(fabs(pc->pts[mid].re)) * 2.0
-            + P->anu * cd_abs(pc->pts[mid]) + cd_abs(pc->c) + 2.0);
+        else
+            wm = pc->pts[mid];
+        mag = fmax(mag, P->aal * exp(fabs(wm.re)) * 2.0
+            + P->anu * cd_abs(wm) + cd_abs(pc->c) + 2.0);
     }
-    if (!(mag < 1e300))
+    if (!(mag >= 1.0 && mag < 1e300))
     {
         ok = 0;
         goto cleanup;
@@ -6032,12 +6256,23 @@ _sd_series_jet(acb_ptr res, slong m, const mag_t re, const sd_contour * C, const
 
     /* (for parameters of few bits at high precision, the rational points
        with binary splitting, as for the values) */
-    rat = sdl_rational_choice(alpha, nu, prec, 1) | (sdl_rational_choice(alpha, nu, prec, 0) << 2);
+    rat = !P->sym ? 0 : (sdl_rational_choice(alpha, nu, prec, 1) | (sdl_rational_choice(alpha, nu, prec, 0) << 2));
+    /* (the piece from a starting point by sds_piece_jet_start, which must
+       apply: a piece left to the quadrature is not expanded in e) */
     for (pass = 0; pass < 2 && ok; pass++)
         for (i = 0; i < C->npieces && ok; i++)
+        {
+            if (i == 0 && P->has_start)
+            {
+                if (pass == 0 && (!sds_prepare_start(pl + i, P, C->piece + i, C->logL[0], prec, wp, HUGE_VAL)
+                                    || pl[i].K <= 0))
+                    ok = 0;
+                continue;
+            }
             if ((pass == 0 || pl[i].K < 0)
                 && !sds_prepare(pl + i, P, C->piece + i, C->logL[0], prec, wp, pass, HUGE_VAL, rat, 1))
                 ok = 0;
+        }
     for (i = 0; i < C->npieces && ok; i++)
         if (pl[i].quad || pl[i].K < 0)
             ok = 0;
@@ -6105,7 +6340,7 @@ _sd_series_jet(acb_ptr res, slong m, const mag_t re, const sd_contour * C, const
         acb_set(nub, nu);
         mag_add(arb_radref(acb_realref(nub)), arb_radref(acb_realref(nub)), re);
         mag_add(arb_radref(acb_imagref(nub)), arb_radref(acb_imagref(nub)), re);
-        ok = _sd_integrate_pieces(s, C, P, alpha, 1, nub, NULL, prec, sel);
+        ok = _sd_integrate_pieces(s, C, P, alpha, P->sym, nub, P->has_start ? P->xstart : NULL, prec, sel);
         if (ok)
         {
             acb_get_mag(err, s);
