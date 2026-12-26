@@ -754,6 +754,63 @@ TEST_FUNCTION_START(acb_hypgeom_bessel_jet, state)
         mag_clear(R);
     }
 
+    /* Y and K for an order large against the argument (the finite sums
+       by the reflection formula): against the DFT of the values */
+    for (iter = 0; iter < 30 * 0.1 * flint_test_multiplier(); iter++)
+    {
+        acb_t nu, z;
+        acb_ptr A, B;
+        mag_t R;
+        band_param p;
+        slong len, prec, k;
+        double nr, ni, za, th;
+        static const double fracs[6] = { 0.0, 0.5, 0.25, 0.0625, 0.9375, 0.001 };
+
+        acb_init(nu); acb_init(z);
+        mag_init(R);
+        len = 1 + n_randint(state, 5);
+        prec = 32 + n_randint(state, 600);
+        p.kind = n_randint(state, 2) ? ACB_HYPGEOM_KIND_BESSEL_Y : ACB_HYPGEOM_KIND_BESSEL_K;
+        A = _acb_vec_init(len);
+        B = _acb_vec_init(len);
+
+        nr = ldexp(1.0 + n_randint(state, 1000) / 1000.0, 4 + n_randint(state, 16));
+        ni = n_randint(state, 3) ? 0.0 : nr * 0.05 * (n_randint(state, 100) / 50.0 - 1.0);
+        acb_set_d_d(nu, floor(nr) + fracs[n_randint(state, 6)], ni);
+        za = 0.5 * sqrt(nr) * (n_randint(state, 100) / 100.0) + 0.01;
+        th = n_randint(state, 2) ? 0.0 : (n_randint(state, 100) / 100.0 - 0.5) * 3.0;
+        acb_set_d_d(z, za * cos(th), za * sin(th));
+        p.z = z;
+
+        if (p.kind == ACB_HYPGEOM_KIND_BESSEL_Y)
+            acb_hypgeom_bessel_y_jet(A, nu, z, len, 1, prec);
+        else
+            acb_hypgeom_bessel_k_jet(A, nu, z, len, 1, prec);
+
+        mag_set_d(R, 0.0625);
+        if (_acb_hypgeom_jet_dft(B, any_eval, any_bound, &p, nu, R, len, prec + 20))
+        {
+            for (k = 0; k < len; k++)
+            {
+                if (!acb_overlaps(A + k, B + k) || acb_rel_accuracy_bits(A + k) < prec - 30)
+                {
+                    flint_printf("FAIL: large order, small argument\n");
+                    flint_printf("kind = %d, len = %wd, prec = %wd, k = %wd\n", p.kind, len, prec, k);
+                    flint_printf("nu = "); acb_printd(nu, 20); flint_printf("\n");
+                    flint_printf("z = "); acb_printd(z, 20); flint_printf("\n");
+                    acb_printd(A + k, 20); flint_printf("\n");
+                    acb_printd(B + k, 20); flint_printf("\n");
+                    flint_abort();
+                }
+            }
+        }
+
+        _acb_vec_clear(A, len);
+        _acb_vec_clear(B, len);
+        acb_clear(nu); acb_clear(z);
+        mag_clear(R);
+    }
+
     /* the integration jets with the pieces without a series by the
        quadrature in series arithmetic: against the DFT of the values */
     for (iter = 0; iter < 20 * 0.1 * flint_test_multiplier(); iter++)

@@ -720,6 +720,335 @@ cleanup:
     return ok;
 }
 
+/*
+    Y and K for an order large against the argument, |z|^2 / 4 <= (n - 1) / 16
+    with n the integer nearest to Re(nu): by the reflection formula
+    1 / Gamma(1 - nu + k) = (-1)^k Gamma(nu - k) sin(pi nu) / pi for k < n,
+    J_(-nu) / sin(nu pi) and I_(-nu) / sin(nu pi) are
+
+        (z/2)^(-nu) / pi sum_(k<n) (+-z^2/4)^k Gamma(nu - k) / k!
+
+    plus (z/2)^(-nu) T / sin(nu pi), T = sum_(k>=n) w^k / (k! Gamma(1 - nu + k))
+    (w = -+z^2/4), so that
+
+        Y_nu = -(z/2)^(-nu) / pi P + N_Y,   N_Y = J_nu cot(nu pi) - (z/2)^(-nu) T / sin(nu pi),
+        K_nu = (z/2)^(-nu) / 2 P + N_K,     N_K = (pi / 2) ((z/2)^(-nu) T - I_nu) / sin(nu pi),
+
+    with P = sum_(k<n) x^k Gamma(nu - k) / k!, x = +-z^2/4: the classical
+    finite sums, which no longer pass the poles of 1 / Gamma(1 - nu + k)
+    that the series of J_(-nu) with the order as a series sums through
+    (about nu terms).  P is summed with nu = nu_0 + e as a series (Gamma(nu - k)
+    by division by nu_0 - k - 1 + e) while its terms are not negligible,
+    the rest bounded on the disk |e| <= rho by the ratio of the terms
+    |x| / ((k + 1) |nu - k - 1|), at most q < 1 from K on.  N_Y and N_K
+    are analytic (as Y, K and the P part are) and of the size of J_nu,
+    I_nu: they are bounded on the circle |e| = rho (covered by balls
+    which avoid the integers, where sin(nu pi) vanishes) by
+    |J_nu|, |I_nu| <= |(z/2)^nu / Gamma(nu + 1)| e^(|w| / Re(nu + 1)) and
+    |T| <= |w|^n / n! |1 / Gamma(c)| (1 + |w| e^|w| / Re(c)), c = 1 - nu + n,
+    Re(c) >= 1/8 (|c + i| >= Re(c) + i, (n + j)! >= n! j!).  The bound D on
+    the circle of the omitted parts gives D / rho^k for the coefficient k.
+    Only where N is negligible, estimated by
+    log2 |(z/2)^(2 nu) / (Gamma(nu) Gamma(nu + 1))| < -prec.
+*/
+static int
+bessel_yk_large_order_jet(acb_ptr res, int kind, const acb_t nu, const acb_t z, slong len, slong prec)
+{
+    double nr, ni, zr, zi, az, xa, lr, d, rho_d = 0.0, dmin = 0.0;
+    slong n, K, k, j, wp, M;
+    acb_ptr g, S, E, T, h;
+    acb_t x, xp, t, u, nb, half_z;
+    arb_t pi, a, b;
+    mag_t D, Dt, m1, m2, m3, wabs, rhom;
+    int ok = 0, isY;
+    static const double rhos[5] = { 0.375, 0.3125, 0.25, 0.1875, 0.125 };
+
+    if (kind != ACB_HYPGEOM_KIND_BESSEL_Y && kind != ACB_HYPGEOM_KIND_BESSEL_K)
+        return 0;
+    if (!acb_is_exact(nu) || !acb_is_exact(z) || acb_is_zero(z))
+        return 0;
+    isY = (kind == ACB_HYPGEOM_KIND_BESSEL_Y);
+
+    nr = arf_get_d(arb_midref(acb_realref(nu)), ARF_RND_NEAR);
+    ni = arf_get_d(arb_midref(acb_imagref(nu)), ARF_RND_NEAR);
+    zr = arf_get_d(arb_midref(acb_realref(z)), ARF_RND_NEAR);
+    zi = arf_get_d(arb_midref(acb_imagref(z)), ARF_RND_NEAR);
+    az = hypot(zr, zi);
+    if (!(nr >= 16.0 && nr < 1e15) || !(fabs(ni) <= 0.25 * nr) || !(az > 1e-100))
+        return 0;
+    /* (Y on the principal branch: not on the cut) */
+    if (zi == 0.0 && zr < 0.0)
+        return 0;
+    xa = 0.25 * az * az;
+    n = (slong) floor(nr + 0.5);
+    if (!(xa <= (n - 1) / 16.0))
+        return 0;
+    lr = (2.0 * nr * log(0.5 * az) - lgamma(nr) - lgamma(nr + 1.0) + xa / nr + 4.0 * fabs(ni)) / log(2.0);
+    if (!(lr < -(double) prec - 20.0))
+        return 0;
+
+    /* rho: the circle at a distance >= 1/16 from n - 1, n, n + 1 */
+    d = hypot(nr - n, ni);
+    for (j = 0; j < 5; j++)
+    {
+        double e0 = fabs(d - rhos[j]), e1 = fabs(hypot(nr - n + 1, ni) - rhos[j]), e2 = fabs(hypot(nr - n - 1, ni) - rhos[j]);
+        if (FLINT_MIN(e0, FLINT_MIN(e1, e2)) >= 0.0625)
+        {
+            rho_d = rhos[j];
+            dmin = FLINT_MIN(e0, FLINT_MIN(e1, e2));
+            break;
+        }
+    }
+    if (rho_d == 0.0)
+        return 0;
+    /* M balls of radius 6.3 rho / M <= dmin / 8 cover the circle (with
+       dmin / 2, the balls for sin(nu pi) at an integer nu_0 contained 0) */
+    M = (slong) ceil(50.4 * rho_d / dmin) + 1;
+    M = FLINT_MAX(M, 8);
+
+    wp = prec + 2 * len + 30;
+
+    g = _acb_vec_init(len); S = _acb_vec_init(len); E = _acb_vec_init(len);
+    T = _acb_vec_init(len); h = _acb_vec_init(2);
+    acb_init(x); acb_init(xp); acb_init(t); acb_init(u); acb_init(nb); acb_init(half_z);
+    arb_init(pi); arb_init(a); arb_init(b);
+    mag_init(D); mag_init(Dt); mag_init(m1); mag_init(m2); mag_init(m3); mag_init(wabs); mag_init(rhom);
+
+    mag_set_d(rhom, rho_d);
+    arb_const_pi(pi, wp);
+    acb_mul_2exp_si(half_z, z, -1);
+    acb_sqr(x, half_z, wp);
+    acb_get_mag(wabs, x);
+    if (!isY)
+        acb_neg(x, x);
+
+    /* P: g = Gamma(nu - k) as a series, xp = x^k / k! */
+    acb_set(h, nu);
+    acb_one(h + 1);
+    _acb_poly_gamma_series(g, h, 2, len, wp);
+    acb_one(xp);
+    for (k = 0; ; k++)
+    {
+        _acb_vec_scalar_addmul(S, g, len, xp, wp);
+        if (k + 1 >= n)
+        {
+            K = n;          /* complete: no tail */
+            break;
+        }
+        acb_mul(t, xp, g, wp);
+        if (k >= 2 && acb_is_finite(S) && !acb_contains_zero(S))
+        {
+            acb_get_mag(m1, t);
+            acb_get_mag_lower(m2, S);
+            mag_mul_2exp_si(m2, m2, -wp - 4);
+            if (mag_cmp(m1, m2) < 0)
+            {
+                K = k + 1;
+                break;
+            }
+        }
+        if (k > 4 * wp + 100)
+            goto cleanup;
+        /* g / (nu_0 - k - 1 + e) */
+        acb_sub_ui(t, nu, k + 1, wp);
+        acb_inv(u, t, wp);
+        acb_mul(g, g, u, wp);
+        for (j = 1; j < len; j++)
+        {
+            acb_sub(g + j, g + j, g + j - 1, wp);
+            acb_mul(g + j, g + j, u, wp);
+        }
+        acb_mul(xp, xp, x, wp);
+        acb_div_ui(xp, xp, k + 1, wp);
+    }
+
+    /* the tail sum_(K <= k < n) on the disk: |t_K| / (1 - q) */
+    if (K < n)
+    {
+        /* q = |x| / min((K + 1)(Re nu - K - 1 - rho), (n - 1)(Re nu - n + 1 - rho)) */
+        arb_set(a, acb_realref(nu));
+        arb_sub_ui(a, a, K + 1, wp);
+        arf_set_d(arb_midref(b), rho_d);
+        mag_zero(arb_radref(b));
+        arb_sub(a, a, b, wp);
+        arb_mul_ui(a, a, K + 1, wp);
+        arb_set(b, acb_realref(nu));
+        arb_sub_ui(b, b, n - 1, wp);
+        {
+            arb_t r;
+            arb_init(r);
+            arf_set_d(arb_midref(r), rho_d);
+            arb_sub(b, b, r, wp);
+            arb_clear(r);
+        }
+        arb_mul_ui(b, b, n - 1, wp);
+        arb_min(a, a, b, wp);
+        if (!arb_is_positive(a))
+            goto cleanup;
+        arb_get_mag_lower(m1, a);
+        mag_div(m1, wabs, m1);          /* q */
+        if (mag_cmp_2exp_si(m1, -1) > 0)
+            goto cleanup;
+        /* |x|^K / K! sup |Gamma(nu - K)| on the disk */
+        acb_set(nb, nu);
+        mag_set(arb_radref(acb_realref(nb)), rhom);
+        mag_set(arb_radref(acb_imagref(nb)), rhom);
+        acb_sub_ui(t, nb, K, wp);
+        acb_gamma(t, t, 64);
+        acb_get_mag(m2, t);
+        mag_pow_ui(m3, wabs, K);
+        mag_mul(m2, m2, m3);
+        mag_rfac_ui(m3, K);
+        mag_mul(m2, m2, m3);
+        mag_one(m3);
+        mag_sub_lower(m3, m3, m1);
+        mag_div(Dt, m2, m3);            /* the tail on the disk */
+    }
+
+    /* E = (z/2)^(-nu_0 - e), times -1/pi (Y) or 1/2 (K) */
+    acb_neg(t, nu);
+    acb_pow(E, half_z, t, wp);
+    acb_log(u, half_z, wp);
+    acb_neg(u, u);
+    for (k = 1; k < len; k++)
+    {
+        acb_mul(E + k, E + k - 1, u, wp);
+        acb_div_ui(E + k, E + k, k, wp);
+    }
+    if (isY)
+    {
+        _acb_vec_scalar_div_arb(E, E, len, pi, wp);
+        _acb_vec_neg(E, E, len);
+    }
+    else
+        _acb_vec_scalar_mul_2exp_si(E, E, len, -1);
+    _acb_poly_mullow(res, E, len, S, len, len, wp);
+
+    /* The omitted parts on the circle |e| = rho.  The entire factors are
+       bounded on the whole disk (one ball), 1 / sin(nu pi) and cot(nu pi)
+       on M balls which cover the circle and avoid the integers. */
+    {
+        mag_t Eb, Jb, Tb, Nb;
+        mag_init(Eb); mag_init(Jb); mag_init(Tb); mag_init(Nb);
+
+        acb_set(nb, nu);
+        mag_set(arb_radref(acb_realref(nb)), rhom);
+        mag_set(arb_radref(acb_imagref(nb)), rhom);
+
+        /* |(z/2)^(-nu)| */
+        acb_neg(t, nb);
+        acb_pow(t, half_z, t, 64);
+        acb_get_mag(Eb, t);
+
+        /* |J_nu| or |I_nu| <= |(z/2)^nu / Gamma(nu + 1)| e^(|w| / Re(nu + 1)) */
+        acb_pow(t, half_z, nb, 64);
+        acb_add_ui(u, nb, 1, 64);
+        arb_get_lbound_arf(arb_midref(a), acb_realref(u), 64);
+        acb_rgamma(u, u, 64);
+        acb_mul(t, t, u, 64);
+        acb_get_mag(Jb, t);
+        if (arf_sgn(arb_midref(a)) <= 0)
+            mag_inf(Jb);
+        else
+        {
+            arf_get_mag_lower(m1, arb_midref(a));
+            mag_div(m1, wabs, m1);
+            mag_exp(m1, m1);
+            mag_mul(Jb, Jb, m1);
+        }
+
+        /* |T| <= |w|^n / n! |1 / Gamma(c)| (1 + |w| e^|w| / Re(c)) */
+        acb_neg(u, nb);
+        acb_add_ui(u, u, n + 1, 64);        /* c */
+        arb_get_lbound_arf(arb_midref(a), acb_realref(u), 64);
+        acb_rgamma(u, u, 64);
+        acb_get_mag(Tb, u);
+        if (arf_sgn(arb_midref(a)) <= 0)
+            mag_inf(Tb);
+        else
+        {
+            arf_get_mag_lower(m1, arb_midref(a));
+            mag_exp(m2, wabs);
+            mag_mul(m2, m2, wabs);
+            mag_div(m2, m2, m1);
+            mag_one(m1);
+            mag_add(m2, m2, m1);
+            mag_mul(Tb, Tb, m2);
+            mag_pow_ui(m2, wabs, n);
+            mag_mul(Tb, Tb, m2);
+            mag_rfac_ui(m2, n);
+            mag_mul(Tb, Tb, m2);
+        }
+        mag_mul(Tb, Tb, Eb);                /* |(z/2)^(-nu) T| */
+
+        mag_zero(D);
+        for (j = 0; j < M && mag_is_finite(D); j++)
+        {
+            /* nb = nu + rho e^(2 pi i j / M), radius rho 2 pi / M */
+            arb_set_si(a, 2 * j);
+            arb_div_si(a, a, M, 64);
+            arb_sin_cos_pi(acb_imagref(t), acb_realref(t), a, 64);
+            arf_set_d(arb_midref(b), rho_d);
+            mag_zero(arb_radref(b));
+            acb_mul_arb(t, t, b, 64);
+            acb_add(nb, nu, t, 64);
+            mag_set_d(m1, rho_d * 6.3 / M);
+            acb_add_error_mag(nb, m1);
+
+            /* 1 / |sin(nu pi)|, and |cot(nu pi)| for Y */
+            acb_sin_cos_pi(t, u, nb, 64);
+            acb_get_mag_lower(m1, t);
+            if (mag_is_zero(m1))
+                mag_inf(Nb);
+            else if (isY)
+            {
+                /* |J cos| / |sin| + |(z/2)^(-nu) T| / |sin| */
+                acb_get_mag(m2, u);
+                mag_mul(Nb, Jb, m2);
+                mag_add(Nb, Nb, Tb);
+                mag_div(Nb, Nb, m1);
+            }
+            else
+            {
+                /* (pi / 2) (|(z/2)^(-nu) T| + |I|) / |sin| */
+                mag_add(Nb, Tb, Jb);
+                mag_div(Nb, Nb, m1);
+                mag_mul_ui(Nb, Nb, 2);      /* >= pi / 2 */
+            }
+            mag_max(D, D, Nb);
+        }
+
+        /* the tail of P: |E| |Dt| (|-1/pi| <= 1, 1/2 <= 1) */
+        mag_mul(m2, Eb, Dt);
+        mag_add(D, D, m2);
+
+        mag_clear(Eb); mag_clear(Jb); mag_clear(Tb); mag_clear(Nb);
+    }
+
+    if (!mag_is_finite(D))
+        goto cleanup;
+    for (k = 0; k < len; k++)
+    {
+        acb_add_error_mag(res + k, D);
+        mag_div(D, D, rhom);
+    }
+
+    if (acb_is_real(nu) && acb_is_real(z) && arb_is_positive(acb_realref(z)))
+        for (k = 0; k < len; k++)
+            arb_zero(acb_imagref(res + k));
+    for (k = 0; k < len; k++)
+        acb_set_round(res + k, res + k, prec);
+    ok = _acb_vec_is_finite(res, len);
+
+cleanup:
+    _acb_vec_clear(g, len); _acb_vec_clear(S, len); _acb_vec_clear(E, len);
+    _acb_vec_clear(T, len); _acb_vec_clear(h, 2);
+    acb_clear(x); acb_clear(xp); acb_clear(t); acb_clear(u); acb_clear(nb); acb_clear(half_z);
+    arb_clear(pi); arb_clear(a); arb_clear(b);
+    mag_clear(D); mag_clear(Dt); mag_clear(m1); mag_clear(m2); mag_clear(m3); mag_clear(wabs); mag_clear(rhom);
+    return ok;
+}
+
 /* whether the terms of the Hankel expansion of J_nu(z), |t_k| =
    prod_(j<k) |nu^2 - (j + 1/2)^2| / ((j + 1) |2z|), fall below
    2^-(prec + 30) before they grow again (an estimate in double precision; the
@@ -827,7 +1156,8 @@ bessel_jet_nu(acb_ptr res, int kind, const acb_t nu, const acb_t z, slong len, s
         double zi = arf_get_d(arb_midref(acb_imagref(mz)), ARF_RND_NEAR);
         small_z = hypot(zr, zi) <= FLINT_MIN(0.125 * prec, 64.0) + 2.0;
     }
-    if ((small_z && (bessel_ji_0f1_jet(res, kind, m, mz, len, prec)
+    if (bessel_yk_large_order_jet(res, kind, m, mz, len, prec)
+        || (small_z && (bessel_ji_0f1_jet(res, kind, m, mz, len, prec)
                     || bessel_yk_0f1_jet(res, kind, m, mz, len, prec)))
         || (bessel_j_asymp_regime(m, mz, prec)
             && bessel_asymp_jet(res, kind, m, mz, len, prec))
