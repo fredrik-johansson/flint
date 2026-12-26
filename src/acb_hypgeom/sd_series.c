@@ -3814,16 +3814,21 @@ sds_prepare_start(sds_plan * pl, const sd_problem * P, const sd_piece * pc, doub
         if (lm0 - lr0 > 0.0)
             pl->loss = (slong) ((lm0 - lr0) / SD_LN2) + 2;
     }
-    /* (with complex A, the rectangular complex balls of the recurrences
-       grow by up to sqrt(2) per multiplication relative to the values) */
-    if (A.im != 0.0)
-        pl->loss += pl->K / 16 + 10;
+    /* (with complex A, or a complex s_0 (a start off the real line for
+       real A), the rectangular complex balls of the recurrences grow by
+       up to sqrt(2) per multiplication relative to the values: s = 140672,
+       z = 128391 - 6737i at 477 bits lost 70 bits against 43 planned) */
+    {
+        int cplx = (A.im != 0.0) || (fabs(s0.re) > 1e-3 * as0 && fabs(s0.im) > 1e-3 * as0);
+        if (cplx)
+            pl->loss += pl->K / 16 + 10;
 
-    /* (a large loss means a start far ahead of the saddle, where the
-       radius of the starting point is amplified as much and the series
-       is long: left to the quadrature) */
-    if (pl->loss > prec / 8 + 10 + ((A.im != 0.0) ? pl->K / 16 + 10 : 0))
-        return 0;
+        /* (a large loss means a start far ahead of the saddle, where the
+           radius of the starting point is amplified as much and the series
+           is long: left to the quadrature) */
+        if (pl->loss > prec / 8 + 10 + (cplx ? pl->K / 16 + 10 : 0))
+            return 0;
+    }
 
     /* (two recurrences and the sum of K terms in ball arithmetic, the
        error function and the bounds) */

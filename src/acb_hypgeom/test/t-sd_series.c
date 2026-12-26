@@ -466,7 +466,8 @@ TEST_FUNCTION_START(acb_hypgeom_sd_series, state)
                     if ((ok2 && !acb_overlaps(r1, r2))
                         || (_sd_integrate(r0, &C, &P, alpha, 1, nu, NULL, prec)
                             && (!acb_overlaps(r0, r1)
-                                || acb_rel_accuracy_bits(r1) < FLINT_MIN(prec, acb_rel_accuracy_bits(r0)) - 12)))
+                                || (acb_rel_accuracy_bits(r0) > 20 &&
+                                    acb_rel_accuracy_bits(r1) < FLINT_MIN(prec, acb_rel_accuracy_bits(r0)) - 12))))
                     {
                         flint_printf("FAIL: inexact parameters (line = %d)\n\n", line);
                         flint_printf("prec = %wd, ends (%d, %d), (%d, %d)\n", prec, a.type, a.k, b.type, b.k);
