@@ -358,6 +358,18 @@ arb_hypgeom_lgamma_jet(arb_ptr res, const arb_t x, slong j0, slong len, slong pr
         }
     }
 
+    /* psi alone at an integer or a dyadic with a small denominator: the
+       harmonic numbers or Gauss's digamma theorem in arb_digamma, which
+       the jet methods do not use (psi(45/4) at 10^5 bits: 0.36 s ->
+       0.1 ms; the jets of Gamma(x + e) of length 2) */
+    if (j0 == 1 && len == 1 && arb_is_exact(x)
+        && arf_is_int_2exp_si(arb_midref(x), -5)
+        && arf_cmpabs_2exp_si(arb_midref(x), 30) < 0)
+    {
+        arb_digamma(res, x, prec);
+        return;
+    }
+
     /* exact rationals of moderate height: factorial series */
     if (j0 + len - 1 >= 2 && arb_is_exact(x))
     {
