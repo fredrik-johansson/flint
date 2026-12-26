@@ -557,7 +557,8 @@ bessel_ji_0f1_jet(acb_ptr res, int kind, const acb_t nu, const acb_t z, slong le
     the jets of F_(-nu_0 - e) from those at -nu_0 with (-1)^k.  At an
     integer nu_0, sin((nu_0 + e) pi) = (-1)^nu_0 sin(e pi) vanishes at
     e = 0, as does the numerator: one more coefficient of both, and the
-    quotient of the shifted series.
+    quotient of the shifted series.  For K, the precision has the
+    cancellation 2 |Re z| / log 2 on top.
 */
 static int
 bessel_yk_0f1_jet(acb_ptr res, int kind, const acb_t nu, const acb_t z, slong len, slong prec)
@@ -573,6 +574,15 @@ bessel_yk_0f1_jet(acb_ptr res, int kind, const acb_t nu, const acb_t z, slong le
     integer = acb_is_int(nu);
     L = len + integer;
     wp = prec + 2 * len + 20;
+    /* (for K, the cancellation between I_(-+nu) ~ e^|Re z| and
+       K ~ e^(-Re z): about 2 |Re z| / log 2 bits) */
+    if (kind == ACB_HYPGEOM_KIND_BESSEL_K)
+    {
+        double zr = fabs(arf_get_d(arb_midref(acb_realref(z)), ARF_RND_NEAR));
+        if (!(zr * 2.8853900817779268 <= 4.0 * (double) prec))
+            return 0;
+        wp += (slong) (zr * 2.8853900817779268);
+    }
 
     A = _acb_vec_init(L);
     B = _acb_vec_init(L);
