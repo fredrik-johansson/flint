@@ -379,6 +379,12 @@ int _sd_integrate_pieces(acb_t res, const sd_contour * C, const sd_problem * P,
    is itself not free. */
 int _sd_series(acb_t res, const sd_contour * C, const sd_problem * P,
     const acb_t alpha, int sym, const acb_t nu, slong prec, double maxratio);
+
+/* the jet of length m in nu of the integral (sym kernel, exact
+   parameters, Gaussian saddle pieces only; 0 otherwise), with error
+   bounds from the disk |e| <= re in nu by Cauchy */
+int _sd_series_jet(acb_ptr res, slong m, const mag_t re, const sd_contour * C, const sd_problem * P,
+    const acb_t alpha, const acb_t nu, slong prec);
 /* The generic parts, also for the series of the exp-log integrals
    (exp_log_series.c).  For the integral of e^(-Lam v^2/2) rho(v) with rho
    analytic in |v| < 1, |rho| <= M on |v| = r, over the segment |v| <= V,

@@ -22,7 +22,11 @@
     (_acb_hypgeom_jet_dft), with the aliasing bounded by the bounds of
     the integral representations on a disk in the order
     (_acb_hypgeom_bessel_integration_bounds), at the midpoints of the
-    input, plus a bound for the variation over the input balls.  The
+    input, plus a bound for the variation over the input balls.  Where
+    the planned contour consists of Gaussian saddle pieces, the
+    coefficients come instead from the saddle-point series run in
+    series arithmetic in the order (_acb_hypgeom_bessel_integration_jet,
+    sd_series.c), at about (1 + len / 2) times the cost of a value.  The
     radius of the circle follows the scale of F in the order (large
     for large |nu|, |nu|^(1/3) in the Airy layer).  This is the generic
     method, with 2 nu_len evaluations (4 nu_len with z_len > 1) at about
@@ -179,12 +183,32 @@ bessel_jet_nu(acb_ptr res, int kind, const acb_t nu, const acb_t z, slong len, s
     p.kind = kind;
     p.z = mz;
 
-    /* the radius in the order: the scale of F where that is large
+    /* by the saddle-point series in series arithmetic where it applies,
+       else (or for the coefficients it gives less accurately) by the
+       DFT; the radius in the order: the scale of F where that is large
        (large |nu|), else 1, or smaller where the bounds fail on the
        larger disk */
     bessel_jet_scale(R, (kind == ACB_HYPGEOM_KIND_BESSEL_J || kind == ACB_HYPGEOM_KIND_BESSEL_Y) ? 1 : -1, m, mz);
     ok = 0;
-    if (mag_cmp_2exp_si(R, 0) > 0)
+    if (_acb_hypgeom_bessel_integration_jet(res, kind, m, mz, len, prec))
+    {
+        slong k2;
+        ok = 1;
+        for (k2 = 0; k2 < len && ok; k2++)
+            ok = acb_rel_accuracy_bits(res + k2) >= prec - 20;
+        if (!ok)
+        {
+            /* (both, the narrower ball for each coefficient) */
+            acb_ptr r2 = _acb_vec_init(len);
+            if (_acb_hypgeom_jet_dft(r2, bessel_jet_eval, bessel_jet_bound, &p, m, R, len, prec))
+                for (k2 = 0; k2 < len; k2++)
+                    if (acb_rel_accuracy_bits(r2 + k2) > acb_rel_accuracy_bits(res + k2))
+                        acb_swap(res + k2, r2 + k2);
+            _acb_vec_clear(r2, len);
+            ok = 1;
+        }
+    }
+    if (!ok && mag_cmp_2exp_si(R, 0) > 0)
     {
         ok = _acb_hypgeom_jet_dft(res, bessel_jet_eval, bessel_jet_bound, &p, m, R, len, prec);
         if (!ok)

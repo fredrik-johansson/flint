@@ -34,7 +34,9 @@
     crossing the cut is split along it.
 */
 
+#include <math.h>
 #include "acb.h"
+#include "acb_poly.h"
 #include "acb_hypgeom.h"
 #include "acb_hypgeom/impl.h"
 #include "acb_hypgeom/sd.h"
@@ -763,4 +765,228 @@ acb_hypgeom_bessel_jy_integration(acb_t res1, acb_t res2, const acb_t nu, const 
         acb_indeterminate(res1);
         acb_indeterminate(res2);
     }
+}
+
+/* Jets in the order ********************************************************/
+
+/*
+    The Taylor coefficients of F(nu + e, z), e^0 ... e^(len-1), for exact
+    nu and z, by the saddle-point series in series arithmetic
+    (_sd_series_jet) on the planned contours; 0 where a piece needs
+    another method (the cubic kernel, the quadrature, a start).  The
+    radius of the disk in nu for the error bounds follows the scale
+    |d/dnu log F| ~ |w_s|, w_s = acosh(nu / (2 alpha)): r_e = 1 / max(1, |w_s|),
+    at which the coefficients c_k ~ F (d/dnu log F)^k / k! lose about
+    log2 k! bits against the Cauchy bound, and the linear term r_e in the
+    bound of the series costs few terms.
+*/
+
+static int
+bessel_integral_jet(acb_ptr res, bessel_ctx * B, sd_end a, sd_end b, slong len, const mag_t re)
+{
+    sd_contour C;
+    int ok;
+
+    if (!bessel_ctx_prepare(B) || !_sd_plan(&C, &B->W, &B->P, a, b, 1))
+        return 0;
+    ok = _sd_series_jet(res, len, re, &C, &B->P, B->alpha, B->nu, B->prec);
+    _sd_contour_clear(&C);
+    return ok;
+}
+
+static void
+bessel_jet_radius(mag_t re, const acb_t alpha, const acb_t nu, slong len)
+{
+    double xr, xi, ar, ai, L, r;
+    cd x, w;
+
+    ar = arf_get_d(arb_midref(acb_realref(alpha)), ARF_RND_NEAR);
+    ai = arf_get_d(arb_midref(acb_imagref(alpha)), ARF_RND_NEAR);
+    xr = arf_get_d(arb_midref(acb_realref(nu)), ARF_RND_NEAR);
+    xi = arf_get_d(arb_midref(acb_imagref(nu)), ARF_RND_NEAR);
+    x = cd_div(cd_make(xr, xi), cd_make(2.0 * ar, 2.0 * ai));
+    /* w = log(x + sqrt(x^2 - 1)), |Re w| + |Im w| */
+    {
+        /* principal sqrt of x^2 - 1 */
+        cd y = cd_sub(cd_mul(x, x), cd_make(1.0, 0.0));
+        double ry = sqrt(cd_abs(y)), ty = 0.5 * atan2(y.im, y.re);
+        w = cd_add(x, cd_make(ry * cos(ty), ry * sin(ty)));
+    }
+    L = fabs(log(cd_abs(w))) + fabs(cd_arg(w));
+    if (!(L < 1e300) || L != L)
+        L = 1.0;
+    (void) len;
+    r = 1.0 / fmax(L, 1.0);
+    r = fmax(r, 1.0 / 64);
+    mag_set_d(re, r);
+}
+
+int
+_acb_hypgeom_bessel_integration_jet(acb_ptr res, int kind, const acb_t nu, const acb_t z, slong len, slong prec)
+{
+    bessel_ctx B;
+    acb_ptr I1, I2, t, u;
+    acb_t s;
+    arb_t pi;
+    mag_t re;
+    sd_end vm = sd_end_make(SD_MINUS, 0), vp0 = sd_end_make(SD_PLUS, 0), vp1 = sd_end_make(SD_PLUS, -1);
+    slong wp, k, jprec;
+    int ok = 1, rot = 0, real;
+
+    if (len <= 0)
+        return 1;
+    if (!acb_is_exact(nu) || !acb_is_exact(z) || !acb_is_finite(nu) || !acb_is_finite(z)
+        || acb_is_zero(z))
+        return 0;
+    if (kind != KIND_J && kind != KIND_Y && kind != KIND_H1 && kind != KIND_H2
+        && kind != KIND_I && kind != KIND_K)
+        return 0;
+    /* (on the branch cut: not here) */
+    if (arb_is_zero(acb_imagref(z)) && arb_is_negative(acb_realref(z)))
+        return 0;
+
+    /* (the planning tolerance and the precision with the bits for the
+       Cauchy bounds of the coefficients) */
+    jprec = prec + 2 * len + 10;
+    wp = jprec + 20;
+
+    if (kind == KIND_I || kind == KIND_K)
+        rot = bessel_rot(kind, z);
+    if (!bessel_ctx_init(&B, nu, z, rot, jprec))
+        return 0;
+
+    I1 = _acb_vec_init(len);
+    I2 = _acb_vec_init(len);
+    t = _acb_vec_init(len);
+    u = _acb_vec_init(len);
+    acb_init(s);
+    arb_init(pi);
+    mag_init(re);
+
+    bessel_jet_radius(re, B.alpha, nu, len);
+    arb_const_pi(pi, wp);
+
+    if (kind == KIND_I || kind == KIND_K)
+    {
+        sd_end ea, eb;
+        if (kind == KIND_K)
+            ea = vm, eb = sd_end_make(SD_PLUS, (rot == -1) ? -1 : 0);
+        else
+            ea = vp1, eb = vp0;
+
+        ok = bessel_integral_jet(t, &B, ea, eb, len, re);
+        if (ok)
+        {
+            /* 1/2 or 1/(2 pi i), times e^(-+ i pi (nu + e) / 2) */
+            if (kind == KIND_I)
+            {
+                _acb_vec_scalar_div_arb(t, t, len, pi, wp);
+                for (k = 0; k < len; k++)
+                    acb_div_onei(t + k, t + k);
+            }
+            _acb_vec_scalar_mul_2exp_si(t, t, len, -1);
+
+            acb_mul_2exp_si(s, nu, -1);
+            if ((kind == KIND_I) == (rot == 1))
+                acb_neg(s, s);
+            acb_exp_pi_i(u, s, wp + bessel_order_bits(nu));
+            /* u_k = u_0 (+- i pi / 2)^k / k! */
+            acb_set_arb(s, pi);
+            acb_mul_onei(s, s);
+            acb_mul_2exp_si(s, s, -1);
+            if ((kind == KIND_I) == (rot == 1))
+                acb_neg(s, s);
+            for (k = 1; k < len; k++)
+            {
+                acb_mul(u + k, u + k - 1, s, wp);
+                acb_div_ui(u + k, u + k, k, wp);
+            }
+            _acb_poly_mullow(res, t, len, u, len, len, wp);
+        }
+    }
+    else
+    {
+        int need1, need2, direct_j, want_j = (kind == KIND_J), want_y = (kind == KIND_Y);
+
+        real = acb_is_real(nu) && acb_is_real(z) && arb_is_positive(acb_realref(z));
+        {
+            int ge;
+            if (real)
+                ge = arf_cmpabs(arb_midref(acb_realref(z)), arb_midref(acb_realref(nu))) >= 0;
+            else
+                ge = 2.0 * bessel_abs_d(B.alpha) >= bessel_abs_d(nu);
+            direct_j = want_j && !(real && ge);
+        }
+        need2 = !real && (kind == KIND_H2 || want_y);
+        need1 = (kind == KIND_H1 || want_y || (want_j && !direct_j) || (real && kind == KIND_H2));
+
+        if (need1)
+            ok = bessel_integral_jet(I1, &B, vm, vp0, len, re);
+        if (ok && need2)
+            ok = bessel_integral_jet(I2, &B, vm, vp1, len, re);
+        if (ok && real)
+            for (k = 0; k < len; k++)
+                acb_conj(I2 + k, I1 + k);
+        if (ok && direct_j)
+            ok = bessel_integral_jet(t, &B, vp1, vp0, len, re);
+
+        if (ok)
+        {
+            for (k = 0; k < len; k++)
+            {
+                if (kind == KIND_H1)
+                {
+                    acb_div_onei(res + k, I1 + k);
+                    acb_div_arb(res + k, res + k, pi, wp);
+                }
+                else if (kind == KIND_H2)
+                {
+                    acb_mul_onei(res + k, I2 + k);
+                    acb_div_arb(res + k, res + k, pi, wp);
+                }
+                else if (want_j)
+                {
+                    /* (int_1 - int_2) / (2 pi i) */
+                    if (!direct_j)
+                        acb_sub(t + k, I1 + k, I2 + k, wp);
+                    acb_div_onei(res + k, t + k);
+                    acb_div_arb(res + k, res + k, pi, wp);
+                    acb_mul_2exp_si(res + k, res + k, -1);
+                }
+                else
+                {
+                    /* -(int_1 + int_2) / (2 pi) */
+                    acb_add(res + k, I1 + k, I2 + k, wp);
+                    acb_div_arb(res + k, res + k, pi, wp);
+                    acb_mul_2exp_si(res + k, res + k, -1);
+                    acb_neg(res + k, res + k);
+                }
+            }
+        }
+    }
+
+    if (ok)
+    {
+        /* (real for real nu and z > 0, except H1 and H2) */
+        int is_real = acb_is_real(nu) && acb_is_real(z) && arb_is_positive(acb_realref(z))
+            && kind != KIND_H1 && kind != KIND_H2;
+
+        for (k = 0; k < len; k++)
+        {
+            acb_set_round(res + k, res + k, prec);
+            if (is_real)
+                arb_zero(acb_imagref(res + k));
+        }
+        ok = _acb_vec_is_finite(res, len);
+    }
+
+    bessel_ctx_clear(&B);
+    _acb_vec_clear(I1, len);
+    _acb_vec_clear(I2, len);
+    _acb_vec_clear(t, len);
+    _acb_vec_clear(u, len);
+    acb_clear(s);
+    arb_clear(pi);
+    mag_clear(re);
+    return ok;
 }

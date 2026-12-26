@@ -240,6 +240,11 @@ int _acb_hypgeom_gamma_incomplete_integration(acb_t res, const acb_t s, const ac
    the input balls, from the L1 norms of the integrands along the same
    contours; these return 0 on failure (the bounds set to infinity). */
 int _acb_hypgeom_bessel_integration_bounds(mag_t M, mag_t Dz, mag_t Dnu, int kind, const acb_t nu, const acb_t z);
+
+/* the Taylor coefficients in nu of the Bessel function of the given
+   kind (J, Y, H1, H2, I, K) for exact nu, z by the saddle-point series in
+   series arithmetic; 0 where the planned contour needs another method */
+int _acb_hypgeom_bessel_integration_jet(acb_ptr res, int kind, const acb_t nu, const acb_t z, slong len, slong prec);
 int _acb_hypgeom_gamma_incomplete_integration_bounds(mag_t M, mag_t Ds, const acb_t s, const acb_t z, int upper);
 
 /* res (and res2 unless NULL) = the union of f over the parts Im >= 0 and

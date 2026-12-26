@@ -337,6 +337,92 @@ TEST_FUNCTION_START(acb_hypgeom_bessel_jet, state)
         acb_poly_clear(zp); acb_poly_clear(sp);
     }
 
+    /* large orders and arguments (the saddle-point series in series
+       arithmetic): the value, two precisions, the contiguous relation */
+    for (iter = 0; iter < 30 * 0.1 * flint_test_multiplier(); iter++)
+    {
+        acb_ptr r1, r2, rm, rp;
+        acb_t nu, z, t, u, v;
+        slong prec = 64 + n_randint(state, 500), len = 1 + n_randint(state, 5), j;
+        int kind = n_randint(state, 4);
+        static const double ratios[] = { 0.3, 0.7, 1.5, 3.0 };
+
+        r1 = _acb_vec_init(len);
+        r2 = _acb_vec_init(len);
+        rm = _acb_vec_init(len);
+        rp = _acb_vec_init(len);
+        acb_init(nu); acb_init(z); acb_init(t); acb_init(u); acb_init(v);
+
+        acb_set_ui(nu, 8192 + n_randint(state, 1 << 20));
+        if (n_randint(state, 2))
+            acb_mul_2exp_si(nu, nu, -(slong) n_randint(state, 3));
+        acb_set_d(z, ratios[n_randint(state, 4)] * (1.0 + 0.1 * n_randint(state, 5)));
+        acb_mul(z, z, nu, 53);
+        arf_set_round(arb_midref(acb_realref(z)), arb_midref(acb_realref(z)), 30, ARF_RND_DOWN);
+        mag_zero(arb_radref(acb_realref(z)));
+        if (n_randint(state, 3) == 0)
+        {
+            arb_mul_2exp_si(acb_imagref(z), acb_realref(z), -2);
+            if (n_randint(state, 2))
+                arb_neg(acb_imagref(z), acb_imagref(z));
+        }
+
+#define JET(r, n, w, p) \
+    do { if (kind == 0) acb_hypgeom_bessel_j_jet(r, n, w, len, 1, p); \
+         else if (kind == 1) acb_hypgeom_bessel_y_jet(r, n, w, len, 1, p); \
+         else if (kind == 2) acb_hypgeom_bessel_i_jet(r, n, w, len, 1, p); \
+         else acb_hypgeom_bessel_k_jet(r, n, w, len, 1, p); } while (0)
+
+        JET(r1, nu, z, prec);
+        JET(r2, nu, z, prec + 60);
+        acb_sub_ui(t, nu, 1, prec);
+        JET(rm, t, z, prec);
+        acb_add_ui(t, nu, 1, prec);
+        JET(rp, t, z, prec);
+
+        if (kind == 0) acb_hypgeom_bessel_j(v, nu, z, prec + 30);
+        else if (kind == 1) acb_hypgeom_bessel_y(v, nu, z, prec + 30);
+        else if (kind == 2) acb_hypgeom_bessel_i(v, nu, z, prec + 30);
+        else acb_hypgeom_bessel_k(v, nu, z, prec + 30);
+
+        for (j = 0; j < len; j++)
+        {
+            if (kind <= 1)
+                acb_add(t, rm + j, rp + j, prec);
+            else
+                acb_sub(t, rm + j, rp + j, prec);
+            acb_mul(u, nu, r1 + j, prec);
+            if (j > 0)
+                acb_add(u, u, r1 + j - 1, prec);
+            acb_mul_2exp_si(u, u, 1);
+            acb_div(u, u, z, prec);
+            if (kind == 3)
+                acb_neg(u, u);
+
+            if (!acb_overlaps(r1 + j, r2 + j) || !acb_overlaps(t, u)
+                || (j == 0 && !acb_overlaps(r1, v))
+                || (j == 0 && acb_rel_accuracy_bits(v) > prec && acb_rel_accuracy_bits(r1) < prec - 30))
+            {
+                flint_printf("FAIL: large, kind %d, j = %wd, len = %wd, prec = %wd\n\n", kind, j, len, prec);
+                flint_printf("nu = "); acb_printd(nu, 20); flint_printf("\n\n");
+                flint_printf("z = "); acb_printd(z, 20); flint_printf("\n\n");
+                flint_printf("r1 = "); acb_printd(r1 + j, 20); flint_printf("\n\n");
+                flint_printf("r2 = "); acb_printd(r2 + j, 20); flint_printf("\n\n");
+                flint_printf("v = "); acb_printd(v, 20); flint_printf("\n\n");
+                flint_printf("lhs = "); acb_printd(t, 20); flint_printf("\n\n");
+                flint_printf("rhs = "); acb_printd(u, 20); flint_printf("\n\n");
+                flint_abort();
+            }
+        }
+#undef JET
+
+        _acb_vec_clear(r1, len);
+        _acb_vec_clear(r2, len);
+        _acb_vec_clear(rm, len);
+        _acb_vec_clear(rp, len);
+        acb_clear(nu); acb_clear(z); acb_clear(t); acb_clear(u); acb_clear(v);
+    }
+
     /* power series in both: the contiguous relation, composition, and
        J against the constant-order code */
     for (iter = 0; iter < 100 * 0.1 * flint_test_multiplier(); iter++)
