@@ -151,14 +151,120 @@ pjr_terms(acb_srcptr a, acb_srcptr alpha, slong p, acb_srcptr b, slong q, const 
     return 0;
 }
 
+/* the sum of the first n terms (any p, q), at the working precision
+   prec; returns 0 if a block denominator vanishes */
+int
+_acb_hypgeom_pfq_jet_rs_sum(acb_ptr res, acb_srcptr a, acb_srcptr alpha, slong p,
+    acb_srcptr b, acb_srcptr beta, slong q, const acb_t w, slong n, slong m, slong prec)
+{
+    acb_ptr W, U, V, Suf, Pre, ej, acc, B, Nm, tmp, t;
+    slong r, nb, i, j, k, k0, len, wp = prec;
+    int ok = 0;
+
+    if (n <= 0)
+    {
+        _acb_vec_zero(res, m);
+        return 1;
+    }
+
+    /* (r ~ 0.15 sqrt(n m): the products of the short e_j and the long
+       powers of w dominate, and grow with r; measured, 0.125 to 0.25 near
+       the best from 4000 to 10^5 bits) */
+    r = (slong) (0.15 * sqrt((double) n * m)) + 2;
+    r = FLINT_MAX(r, 2);
+    r = FLINT_MIN(r, n);
+    nb = (n + r - 1) / r;
+
+    W = _acb_vec_init(r + 1);
+    U = _acb_vec_init(m);
+    V = _acb_vec_init(m);
+    Suf = _acb_vec_init((r + 1) * m);
+    Pre = _acb_vec_init(m);
+    ej = _acb_vec_init(m);
+    acc = _acb_vec_init(m);
+    B = _acb_vec_init(m);
+    Nm = _acb_vec_init(m);
+    tmp = _acb_vec_init(m);
+    t = _acb_vec_init(r * m);
+
+    _acb_vec_set_powers(W, w, r + 1, wp);
+    _acb_vec_zero(acc, m);
+
+    for (i = nb - 1; i >= 0; i--)
+    {
+        k0 = i * r;
+        len = FLINT_MIN(r, n - k0);
+
+        /* Suf[l] = prod_(l<=j<len) V(k0 + j) (Suf[len] = 1) */
+        _acb_vec_zero(Suf + len * m, m);
+        acb_one(Suf + len * m);
+        for (j = len - 1; j >= 0; j--)
+        {
+            pjr_param_poly(V, b, beta, q, k0 + j, m);
+            pjr_mullow_exact(Suf + j * m, Suf + (j + 1) * m, V, m);
+        }
+
+        /* e_j = Pre_j Suf_j, Pre_j = prod_(l<j) U(k0 + l); t[j m + c] */
+        _acb_vec_zero(Pre, m);
+        acb_one(Pre);
+        for (j = 0; j <= len; j++)
+        {
+            if (j < len)
+                pjr_mullow_exact(t + j * m, Pre, Suf + j * m, m);
+            else
+                _acb_vec_set(ej, Pre, m);    /* E = e_len */
+            if (j < len)
+            {
+                pjr_param_poly(U, a, alpha, p, k0 + j, m);
+                pjr_mullow_exact(tmp, Pre, U, m);
+                _acb_vec_swap(Pre, tmp, m);
+            }
+        }
+
+        /* B_c = sum_j e_j[c] w^j */
+        for (k = 0; k < m; k++)
+            acb_dot(B + k, NULL, 0, t + k, m, W, 1, len, wp);
+
+        /* acc = (B + w^len E acc) / D, D = Suf[0] */
+        if (i != nb - 1)
+        {
+            _acb_poly_mullow(tmp, ej, m, acc, m, m, wp);
+            _acb_vec_scalar_mul(tmp, tmp, m, W + len, wp);
+            _acb_vec_add(Nm, B, tmp, m, wp);
+        }
+        else
+            _acb_vec_swap(Nm, B, m);
+        if (acb_contains_zero(Suf))
+            goto cleanup;
+        pjr_div_short(acc, Nm, Suf, m, wp);
+    }
+
+    for (j = 0; j < m; j++)
+        acb_set(res + j, acc + j);
+    ok = _acb_vec_is_finite(res, m);
+
+cleanup:
+    _acb_vec_clear(W, r + 1);
+    _acb_vec_clear(U, m);
+    _acb_vec_clear(V, m);
+    _acb_vec_clear(Suf, (r + 1) * m);
+    _acb_vec_clear(Pre, m);
+    _acb_vec_clear(ej, m);
+    _acb_vec_clear(acc, m);
+    _acb_vec_clear(B, m);
+    _acb_vec_clear(Nm, m);
+    _acb_vec_clear(tmp, m);
+    _acb_vec_clear(t, r * m);
+    return ok;
+}
+
 int
 _acb_hypgeom_pfq_jet_rs(acb_ptr res, acb_srcptr a, acb_srcptr alpha, slong p,
     acb_srcptr b, acb_srcptr beta, slong q, const acb_t w, slong m, slong prec)
 {
-    acb_ptr W, U, V, Suf, Pre, ej, acc, B, Nm, tmp, t;
     acb_t x;
     mag_t R, tn, u, v;
-    slong n, r, nb, i, j, k, k0, len, wp, e;
+    slong n, i, j, k, wp, e;
     int ok = 0;
 
     if (m < 1 || q <= p || !acb_is_finite(w))
@@ -275,100 +381,17 @@ _acb_hypgeom_pfq_jet_rs(acb_ptr res, acb_srcptr a, acb_srcptr alpha, slong p,
         goto cleanup0;
     ok = 0;
 
-    /* rectangular splitting */
     wp = prec + 2 * m + 10 + (m - 1) * e;
-    /* (r ~ 0.15 sqrt(n m): the products of the short e_j and the long
-       powers of w dominate, and grow with r; measured, 0.125 to 0.25 near
-       the best from 4000 to 10^5 bits) */
-    r = (slong) (0.15 * sqrt((double) n * m)) + 2;
-    r = FLINT_MAX(r, 2);
-    r = FLINT_MIN(r, n);
-    nb = (n + r - 1) / r;
-
-    W = _acb_vec_init(r + 1);
-    U = _acb_vec_init(m);
-    V = _acb_vec_init(m);
-    Suf = _acb_vec_init((r + 1) * m);
-    Pre = _acb_vec_init(m);
-    ej = _acb_vec_init(m);
-    acc = _acb_vec_init(m);
-    B = _acb_vec_init(m);
-    Nm = _acb_vec_init(m);
-    tmp = _acb_vec_init(m);
-    t = _acb_vec_init(r * m);
-
-    _acb_vec_set_powers(W, w, r + 1, wp);
-    _acb_vec_zero(acc, m);
-
-    for (i = nb - 1; i >= 0; i--)
+    if (_acb_hypgeom_pfq_jet_rs_sum(res, a, alpha, p, b, beta, q, w, n, m, wp))
     {
-        k0 = i * r;
-        len = FLINT_MIN(r, n - k0);
-
-        /* Suf[l] = prod_(l<=j<len) V(k0 + j) (Suf[len] = 1) */
-        _acb_vec_zero(Suf + len * m, m);
-        acb_one(Suf + len * m);
-        for (j = len - 1; j >= 0; j--)
+        for (j = 0; j < m; j++)
         {
-            pjr_param_poly(V, b, beta, q, k0 + j, m);
-            pjr_mullow_exact(Suf + j * m, Suf + (j + 1) * m, V, m);
+            acb_set_round(res + j, res + j, prec);
+            acb_add_error_mag(res + j, tn);
+            mag_mul_2exp_si(tn, tn, e);
         }
-
-        /* e_j = Pre_j Suf_j, Pre_j = prod_(l<j) U(k0 + l); t[j m + c] */
-        _acb_vec_zero(Pre, m);
-        acb_one(Pre);
-        for (j = 0; j <= len; j++)
-        {
-            if (j < len)
-                pjr_mullow_exact(t + j * m, Pre, Suf + j * m, m);
-            else
-                _acb_vec_set(ej, Pre, m);    /* E = e_len */
-            if (j < len)
-            {
-                pjr_param_poly(U, a, alpha, p, k0 + j, m);
-                pjr_mullow_exact(tmp, Pre, U, m);
-                _acb_vec_swap(Pre, tmp, m);
-            }
-        }
-
-        /* B_c = sum_j e_j[c] w^j */
-        for (k = 0; k < m; k++)
-            acb_dot(B + k, NULL, 0, t + k, m, W, 1, len, wp);
-
-        /* acc = (B + w^len E acc) / D, D = Suf[0] */
-        if (i != nb - 1)
-        {
-            _acb_poly_mullow(tmp, ej, m, acc, m, m, wp);
-            _acb_vec_scalar_mul(tmp, tmp, m, W + len, wp);
-            _acb_vec_add(Nm, B, tmp, m, wp);
-        }
-        else
-            _acb_vec_swap(Nm, B, m);
-        if (acb_contains_zero(Suf))
-            goto cleanup;
-        pjr_div_short(acc, Nm, Suf, m, wp);
+        ok = _acb_vec_is_finite(res, m);
     }
-
-    for (j = 0; j < m; j++)
-    {
-        acb_set_round(res + j, acc + j, prec);
-        acb_add_error_mag(res + j, tn);
-        mag_mul_2exp_si(tn, tn, e);
-    }
-    ok = _acb_vec_is_finite(res, m);
-
-cleanup:
-    _acb_vec_clear(W, r + 1);
-    _acb_vec_clear(U, m);
-    _acb_vec_clear(V, m);
-    _acb_vec_clear(Suf, (r + 1) * m);
-    _acb_vec_clear(Pre, m);
-    _acb_vec_clear(ej, m);
-    _acb_vec_clear(acc, m);
-    _acb_vec_clear(B, m);
-    _acb_vec_clear(Nm, m);
-    _acb_vec_clear(tmp, m);
-    _acb_vec_clear(t, r * m);
 
 cleanup0:
     mag_clear(R); mag_clear(tn); mag_clear(u); mag_clear(v);

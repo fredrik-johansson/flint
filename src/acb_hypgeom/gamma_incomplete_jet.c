@@ -568,6 +568,225 @@ gjet_scale(mag_t R, const acb_t s, const acb_t z)
     gamma* = z^(-s) P, all without cancellation in the coefficients of
     order >= 1.
 */
+/*
+    Gamma(s + e, z) = z^(s + e - 1) e^(-z) U*(1 - s - e, 1 - s - e, z) by
+    the asymptotic series sum_k (a)_k (-1/z)^k, a = 1 - s - e, for exact s
+    and z (of few bits: binary splitting over polynomials in e, as for the
+    Hankel expansion in bessel_jet.c; else _acb_hypgeom_pfq_jet_rs_sum),
+    with the bound of the expansion for
+    b = a (_acb_hypgeom_u_asymp_error) on the disk |e| <= 1/4 times |t_n|
+    there, and Cauchy for the coefficients.  It covers |z| from about
+    0.8 prec, where the expansion at the end point needs about 2.8 prec
+    (Gamma(10.25, 2 10^5), len 3, 10^5 bits: 3.7 s by the integration).
+*/
+#define GJET_ASYMP_R 0.25
+
+/* P, T (series, length len), Q on [lo, hi): P = prod p_k, Q = prod q_k,
+   T = sum_k prod_(j<k) p_j prod_(j>=k) q_j, p_k = a0 + k - e, q_k = winv */
+static void
+gjet_asymp_bs(acb_ptr P, acb_ptr T, acb_t Q, const acb_t a0, const acb_t winv,
+    slong lo, slong hi, slong len, slong prec)
+{
+    if (hi - lo == 1)
+    {
+        _acb_vec_zero(P, len);
+        _acb_vec_zero(T, len);
+        acb_add_si(P, a0, lo, prec);
+        if (len > 1)
+            acb_set_si(P + 1, -1);
+        acb_set(Q, winv);
+        acb_set(T, Q);
+    }
+    else
+    {
+        acb_ptr P2, T2, U;
+        acb_t Q2;
+        slong mid = lo + (hi - lo) / 2;
+
+        P2 = _acb_vec_init(len);
+        T2 = _acb_vec_init(len);
+        U = _acb_vec_init(len);
+        acb_init(Q2);
+
+        gjet_asymp_bs(P, T, Q, a0, winv, lo, mid, len, prec);
+        gjet_asymp_bs(P2, T2, Q2, a0, winv, mid, hi, len, prec);
+
+        /* T = T1 Q2 + P1 T2, P = P1 P2, Q = Q1 Q2 */
+        _acb_vec_scalar_mul(T, T, len, Q2, prec);
+        _acb_poly_mullow(U, P, len, T2, len, len, prec);
+        _acb_vec_add(T, T, U, len, prec);
+        _acb_poly_mullow(U, P, len, P2, len, len, prec);
+        _acb_vec_swap(P, U, len);
+        acb_mul(Q, Q, Q2, prec);
+
+        _acb_vec_clear(P2, len);
+        _acb_vec_clear(T2, len);
+        _acb_vec_clear(U, len);
+        acb_clear(Q2);
+    }
+}
+
+static int
+gjet_asymp(acb_ptr res, const acb_t s, const acb_t z, slong len, slong prec)
+{
+    acb_t a0, ab, winv, Q, t, v;
+    acb_ptr P, T, E;
+    mag_t err, tn, rk;
+    slong n, k, wp;
+    int ok = 0;
+
+    if (!acb_is_exact(s) || !acb_is_exact(z) || acb_bits(s) > 64 || acb_contains_zero(z))
+        return 0;
+
+    acb_init(a0); acb_init(ab); acb_init(winv); acb_init(Q); acb_init(t); acb_init(v);
+    mag_init(err); mag_init(tn); mag_init(rk);
+    P = _acb_vec_init(len);
+    T = _acb_vec_init(len);
+    E = _acb_vec_init(len);
+
+    /* a = 1 - s */
+    acb_sub_ui(a0, s, 1, ARF_PREC_EXACT);
+    acb_neg(a0, a0);
+
+    /* the number of terms: on the disk, the terms decreasing below
+       2^-(prec + 2 len + 30) of the largest (which goes into the
+       working precision) */
+    {
+        double ar, ai, az, sl, smax, r;
+        slong j;
+        int dec = 0;
+
+        ar = arf_get_d(arb_midref(acb_realref(a0)), ARF_RND_NEAR);
+        ai = arf_get_d(arb_midref(acb_imagref(a0)), ARF_RND_NEAR);
+        az = hypot(arf_get_d(arb_midref(acb_realref(z)), ARF_RND_NEAR),
+                   arf_get_d(arb_midref(acb_imagref(z)), ARF_RND_NEAR));
+        sl = smax = 0.0;
+        n = -1;
+        for (j = 0; j < 10 * prec + 1000; j++)
+        {
+            r = log2((hypot(ar + j, ai) + GJET_ASYMP_R) / az);
+            if (r < 0.0)
+                dec = 1;
+            else if (dec)
+                break;
+            sl += r;
+            smax = FLINT_MAX(smax, sl);
+            if (sl < -(double) (prec + 2 * len + 30) - smax)
+            {
+                n = j + 1;
+                break;
+            }
+        }
+        if (n < 0)
+            goto cleanup;
+        wp = prec + (slong) smax + 2 * len + 20;
+    }
+
+    /* the bound on the disk: a +- r (b = a), |t_n| = |(a)_n / z^n| */
+    acb_set(ab, a0);
+    mag_set_d(rk, GJET_ASYMP_R);
+    mag_add(arb_radref(acb_realref(ab)), arb_radref(acb_realref(ab)), rk);
+    mag_add(arb_radref(acb_imagref(ab)), arb_radref(acb_imagref(ab)), rk);
+    if (!_acb_hypgeom_u_asymp_error(err, ab, ab, z, n))
+        goto cleanup;
+    acb_inv(v, z, 64);
+    acb_one(t);
+    for (k = 0; k < n && acb_is_finite(t); k++)
+    {
+        acb_t x;
+        acb_init(x);
+        acb_add_ui(x, ab, k, 64);
+        acb_mul(t, t, x, 64);
+        acb_mul(t, t, v, 64);
+        acb_clear(x);
+    }
+    acb_get_mag(tn, t);
+    mag_mul(err, err, tn);
+    if (!mag_is_finite(err))
+        goto cleanup;
+
+    /* the n terms: z of few bits by binary splitting, else by rectangular
+       splitting with exact short block numerators */
+    acb_neg(winv, z);
+    if (acb_bits(z) <= 128)
+    {
+        gjet_asymp_bs(P, T, Q, a0, winv, 0, n, len, wp);
+        acb_inv(Q, Q, wp);
+        _acb_vec_scalar_mul(T, T, len, Q, wp);
+    }
+    else
+    {
+        acb_set_si(t, -1);
+        acb_inv(v, winv, wp);
+        if (!_acb_hypgeom_pfq_jet_rs_sum(T, a0, t, 1, NULL, NULL, 0, v, n, len, wp))
+            goto cleanup;
+    }
+
+    /* the errors by Cauchy on |e| <= r */
+    mag_one(rk);
+    for (k = 0; k < len; k++)
+    {
+        mag_div(tn, err, rk);
+        acb_add_error_mag(T + k, tn);
+        mag_set_d(tn, GJET_ASYMP_R);
+        mag_mul_lower(rk, rk, tn);
+    }
+
+    /* times z^(s - 1 + e) e^(-z) */
+    acb_sub_ui(t, s, 1, wp);
+    gjet_pow_series(E, z, t, len, wp);
+    acb_neg(t, z);
+    acb_exp(t, t, wp);
+    _acb_vec_scalar_mul(E, E, len, t, wp);
+    _acb_poly_mullow(res, E, len, T, len, len, wp);
+
+    ok = _acb_vec_is_finite(res, len);
+    for (k = 0; k < len; k++)
+        acb_set_round(res + k, res + k, prec);
+
+cleanup:
+    acb_clear(a0); acb_clear(ab); acb_clear(winv); acb_clear(Q); acb_clear(t); acb_clear(v);
+    mag_clear(err); mag_clear(tn); mag_clear(rk);
+    _acb_vec_clear(P, len);
+    _acb_vec_clear(T, len);
+    _acb_vec_clear(E, len);
+    return ok;
+}
+
+/* Gamma(s0 + e, z) -> regularized 1: / Gamma(s0 + e); 2: z^(-s0 - e) */
+static void
+gjet_regularize_upper(acb_ptr res, int regularized, const acb_t s, const acb_t z, slong len, slong prec)
+{
+    acb_ptr E = _acb_vec_init(len), T = _acb_vec_init(len);
+
+    if (regularized == 1)
+    {
+        acb_ptr h = _acb_vec_init(2);
+        acb_set(h, s);
+        acb_one(h + 1);
+        _acb_poly_rgamma_series(E, h, 2, len, prec + 10);
+        _acb_poly_mullow(T, E, len, res, len, len, prec);
+        _acb_vec_swap(res, T, len);
+        _acb_vec_clear(h, 2);
+    }
+    else if (regularized == 2)
+    {
+        acb_t ms;
+        slong k;
+        acb_init(ms);
+        acb_neg(ms, s);
+        gjet_pow_series(E, z, ms, len, prec + 10);
+        for (k = 1; k < len; k += 2)
+            acb_neg(E + k, E + k);
+        _acb_poly_mullow(T, E, len, res, len, len, prec);
+        _acb_vec_swap(res, T, len);
+        acb_clear(ms);
+    }
+
+    _acb_vec_clear(E, len);
+    _acb_vec_clear(T, len);
+}
+
 static int
 gjet_from_upper(acb_ptr res, int upper, int regularized, const acb_t s, const acb_t z,
     const mag_t R, slong len, slong prec)
@@ -594,6 +813,12 @@ gjet_from_upper(acb_ptr res, int upper, int regularized, const acb_t s, const ac
     ok = _acb_hypgeom_gamma_incomplete_endpoint_jet(U, s, z, len, wp);
     for (k = 0; ok && k < len; k++)
         ok = acb_rel_accuracy_bits(U + k) >= wp - 20;
+    if (!ok)
+    {
+        ok = gjet_asymp(U, s, z, len, wp);
+        for (k = 0; ok && k < len; k++)
+            ok = acb_rel_accuracy_bits(U + k) >= wp - 20;
+    }
     if (!ok)
     {
         ok = _acb_hypgeom_gamma_incomplete_integration_jet(U, s, z, len, wp);
@@ -712,40 +937,24 @@ gjet_s(acb_ptr res, int upper, int regularized, const acb_t s, const acb_t z,
     /* (high precision, z of many bits with |z| >= prec / 16, short s:
        the bit-burst algorithm, whose cost does not grow with |z|) */
     have_series = 0;
-    if (upper && prec >= 30000 && acb_bits(m) <= 64 && acb_bits(mz) >= 256
-        && (arf_cmpabs_2exp_si(arb_midref(acb_realref(mz)), FLINT_BIT_COUNT(prec) - 5) >= 0
-         || arf_cmpabs_2exp_si(arb_midref(acb_imagref(mz)), FLINT_BIT_COUNT(prec) - 5) >= 0)
-        && _acb_hypgeom_gamma_upper_bb_jet(res, m, mz, len, prec))
+    /* (the asymptotic series, where it applies, first: the series for
+       gamma* needs about e |z| terms at prec + 1.44 |z| bits for |z| > |s|,
+       Gamma(10.25, 2000), len 3, 2000 bits: 15 ms; then, for z of many
+       bits with |z| >= prec / 16 at high precision and short s, the
+       bit-burst algorithm, whose cost does not grow with |z|) */
+    if (upper)
     {
-        have_series = 1;
-        if (regularized == 1)
+        double zr = arf_get_d(arb_midref(acb_realref(mz)), ARF_RND_NEAR);
+        double zi = arf_get_d(arb_midref(acb_imagref(mz)), ARF_RND_NEAR);
+        double sa = hypot(arf_get_d(arb_midref(acb_realref(m)), ARF_RND_NEAR),
+                          arf_get_d(arb_midref(acb_imagref(m)), ARF_RND_NEAR));
+        if ((hypot(zr, zi) > fmax(2.0 * sa, 0.5 * prec) && gjet_asymp(res, m, mz, len, prec))
+            || (prec >= 30000 && acb_bits(m) <= 64 && acb_bits(mz) >= 256
+                && hypot(zr, zi) >= prec / 16.0
+                && _acb_hypgeom_gamma_upper_bb_jet(res, m, mz, len, prec)))
         {
-            /* / Gamma(s0 + e) */
-            acb_ptr h = _acb_vec_init(2), E = _acb_vec_init(len), T = _acb_vec_init(len);
-            acb_set(h, m);
-            acb_one(h + 1);
-            _acb_poly_rgamma_series(E, h, 2, len, prec + 10);
-            _acb_poly_mullow(T, E, len, res, len, len, prec);
-            _acb_vec_swap(res, T, len);
-            _acb_vec_clear(h, 2);
-            _acb_vec_clear(E, len);
-            _acb_vec_clear(T, len);
-        }
-        else if (regularized == 2)
-        {
-            /* z^(-s0 - e) */
-            acb_ptr E = _acb_vec_init(len), T = _acb_vec_init(len);
-            acb_t ms;
-            acb_init(ms);
-            acb_neg(ms, m);
-            gjet_pow_series(E, mz, ms, len, prec + 10);
-            for (k = 1; k < len; k += 2)
-                acb_neg(E + k, E + k);
-            _acb_poly_mullow(T, E, len, res, len, len, prec);
-            _acb_vec_swap(res, T, len);
-            _acb_vec_clear(E, len);
-            _acb_vec_clear(T, len);
-            acb_clear(ms);
+            have_series = 1;
+            gjet_regularize_upper(res, regularized, m, mz, len, prec);
         }
     }
     if (!have_series)

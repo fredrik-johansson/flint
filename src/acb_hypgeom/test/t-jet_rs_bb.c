@@ -238,6 +238,151 @@ TEST_FUNCTION_START(acb_hypgeom_jet_rs_bb, state)
         flint_abort();
     }
 
+    /* the first n terms (any p, q) against pfq_series_direct with the
+       same n */
+    for (iter = 0; iter < 200 * 0.1 * flint_test_multiplier(); iter++)
+    {
+        acb_ptr a, al, b, be, R;
+        acb_poly_struct A[2], B[2];
+        acb_poly_t W, F;
+        acb_t w;
+        slong p, q, m, prec, n, i, k;
+
+        p = n_randint(state, 3);
+        q = n_randint(state, 3);
+        m = 1 + n_randint(state, 5);
+        n = n_randint(state, 60);
+        prec = 32 + n_randint(state, 400);
+
+        a = _acb_vec_init(3);
+        al = _acb_vec_init(3);
+        b = _acb_vec_init(3);
+        be = _acb_vec_init(3);
+        R = _acb_vec_init(m);
+        acb_poly_init(W);
+        acb_poly_init(F);
+        acb_init(w);
+        for (i = 0; i < 2; i++)
+        {
+            acb_poly_init(A + i);
+            acb_poly_init(B + i);
+        }
+
+        for (i = 0; i < p; i++)
+        {
+            acb_set_d_d(a + i, (double) ((slong) n_randint(state, 200) - 100) / 8.0,
+                n_randint(state, 3) ? 0.0 : (double) ((slong) n_randint(state, 40) - 20) / 4.0);
+            acb_set_si(al + i, (slong) n_randint(state, 5) - 2);
+            acb_poly_set_coeff_acb(A + i, 0, a + i);
+            acb_poly_set_coeff_acb(A + i, 1, al + i);
+        }
+        for (i = 0; i < q; i++)
+        {
+            acb_set_d_d(b + i, (double) ((slong) n_randint(state, 200) - 60) / 8.0,
+                n_randint(state, 3) ? 0.0 : (double) ((slong) n_randint(state, 40) - 20) / 4.0);
+            acb_set_si(be + i, (slong) n_randint(state, 5) - 2);
+            acb_poly_set_coeff_acb(B + i, 0, b + i);
+            acb_poly_set_coeff_acb(B + i, 1, be + i);
+        }
+        long_near(w, (double) ((slong) n_randint(state, 400) - 200) / 64.0,
+            n_randint(state, 2) ? 0.0 : (double) ((slong) n_randint(state, 400) - 200) / 64.0,
+            state, 2 + n_randint(state, prec + 20));
+        acb_poly_set_acb(W, w);
+
+        if (_acb_hypgeom_pfq_jet_rs_sum(R, a, al, p, b, be, q, w, n, m, prec))
+        {
+            acb_hypgeom_pfq_series_direct(F, A, p, B, q, W, 0, n, m, prec);
+            acb_poly_fit_length(F, m);
+            for (k = F->length; k < m; k++)
+                acb_zero(F->coeffs + k);
+
+            for (k = 0; k < m; k++)
+            {
+                if (!acb_overlaps(R + k, F->coeffs + k))
+                {
+                    flint_printf("FAIL: overlap (rs_sum)\n\n");
+                    flint_printf("p = %wd, q = %wd, n = %wd, m = %wd, prec = %wd, k = %wd\n", p, q, n, m, prec, k);
+                    flint_printf("w = "); acb_printd(w, 20); flint_printf("\n");
+                    flint_printf("R = "); acb_printd(R + k, 30); flint_printf("\n");
+                    flint_printf("F = "); acb_printd(F->coeffs + k, 30); flint_printf("\n");
+                    flint_abort();
+                }
+            }
+        }
+
+        _acb_vec_clear(a, 3);
+        _acb_vec_clear(al, 3);
+        _acb_vec_clear(b, 3);
+        _acb_vec_clear(be, 3);
+        _acb_vec_clear(R, m);
+        acb_poly_clear(W);
+        acb_poly_clear(F);
+        acb_clear(w);
+        for (i = 0; i < 2; i++)
+        {
+            acb_poly_clear(A + i);
+            acb_poly_clear(B + i);
+        }
+    }
+
+    /* the jets of Gamma(s, z) where the asymptotic series applies (z of
+       few or many bits) against the expansion at the end point */
+    nsucc = 0;
+    for (iter = 0; iter < 60 * 0.1 * flint_test_multiplier(); iter++)
+    {
+        acb_t s, z;
+        acb_ptr A, B;
+        slong len, prec, k;
+
+        len = 1 + n_randint(state, 4);
+        prec = 64 + n_randint(state, 500);
+
+        acb_init(s);
+        acb_init(z);
+        A = _acb_vec_init(len);
+        B = _acb_vec_init(len);
+
+        acb_set_d_d(s, (double) ((slong) n_randint(state, 200) - 50) / 4.0,
+            n_randint(state, 2) ? 0.0 : (double) ((slong) n_randint(state, 40) - 20) / 4.0);
+        if (n_randint(state, 2))
+            long_near(z, (double) prec * (2.0 + n_randint(state, 6)), n_randint(state, 2) ? 0.0 :
+                (double) ((slong) n_randint(state, 4 * prec)) - 2.0 * prec, state, 200 + n_randint(state, prec));
+        else
+            acb_set_d_d(z, (double) prec * (2.0 + n_randint(state, 6)), n_randint(state, 2) ? 0.0 :
+                (double) ((slong) n_randint(state, 4 * prec)) - 2.0 * prec);
+
+        if (_acb_hypgeom_gamma_incomplete_endpoint_jet(B, s, z, len, prec))
+        {
+            acb_hypgeom_gamma_upper_jet(A, s, z, len, 1, 0, prec);
+
+            for (k = 0; k < len; k++)
+            {
+                if (!acb_overlaps(A + k, B + k))
+                {
+                    flint_printf("FAIL: overlap (gamma asymp)\n\n");
+                    flint_printf("len = %wd, prec = %wd, k = %wd\n", len, prec, k);
+                    flint_printf("s = "); acb_printd(s, 20); flint_printf("\n");
+                    flint_printf("z = "); acb_printd(z, 20); flint_printf("\n");
+                    flint_printf("A = "); acb_printd(A + k, 30); flint_printf("\n");
+                    flint_printf("B = "); acb_printd(B + k, 30); flint_printf("\n");
+                    flint_abort();
+                }
+            }
+            nsucc++;
+        }
+
+        acb_clear(s);
+        acb_clear(z);
+        _acb_vec_clear(A, len);
+        _acb_vec_clear(B, len);
+    }
+
+    if (nsucc < 5 * 0.1 * flint_test_multiplier())
+    {
+        flint_printf("FAIL: too few successes (gamma asymp): %wd\n", nsucc);
+        flint_abort();
+    }
+
     /* the jets of Gamma(s, z) by the bit-burst algorithm */
     nsucc = 0;
     for (iter = 0; iter < 30 * 0.1 * flint_test_multiplier(); iter++)

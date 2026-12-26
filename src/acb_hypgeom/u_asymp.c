@@ -239,7 +239,16 @@ _acb_hypgeom_u_asymp_error(mag_t err, const acb_t a, const acb_t b, const acb_t 
     mag_init(C1); mag_init(Cn); mag_init(alpha); mag_init(nu);
     mag_init(sigma); mag_init(rho); mag_init(zinv); mag_init(tmp);
 
-    if (b != NULL)
+    if (b == a)
+    {
+        /* b = a exactly: |b - 2a| = |a|, |2a^2 - 2ab + b| = |a| */
+        mag_t r;
+        mag_init(r);
+        acb_get_mag(r, a);
+        acb_hypgeom_u_asymp_bound_factors_mag(&R, alpha, nu, sigma, rho, zinv, r, r, z);
+        mag_clear(r);
+    }
+    else if (b != NULL)
         acb_hypgeom_u_asymp_bound_factors(&R, alpha, nu, sigma, rho, zinv, a, b, z);
     else
     {

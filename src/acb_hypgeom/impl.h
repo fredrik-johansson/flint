@@ -245,7 +245,8 @@ int _acb_hypgeom_bessel_integration_bounds(mag_t M, mag_t Dz, mag_t Dnu, int kin
    kind (J, Y, H1, H2, I, K) for exact nu, z by the saddle-point series in
    series arithmetic; 0 where the planned contour needs another method */
 /* the factor of |t_n| in the error bound of the first n terms of the
-   asymptotic series of U*(a, b, z), for balls (u_asymp.c) */
+   asymptotic series of U*(a, b, z), for balls (u_asymp.c); b = NULL for
+   b = 2a exactly, b = a (the same object) for b = a exactly */
 int _acb_hypgeom_u_asymp_error(mag_t err, const acb_t a, const acb_t b, const acb_t z, slong n);
 
 int _acb_hypgeom_bessel_integration_jet(acb_ptr res, int kind, const acb_t nu, const acb_t z, slong len, slong prec);
@@ -393,6 +394,12 @@ void _acb_hypgeom_bbt_sum_jet(acb_ptr X, acb_ptr S0, acb_ptr S1, const _acb_hypg
    with the bound of the tail (pfq_jet_rs.c); returns 0 if not applicable */
 int _acb_hypgeom_pfq_jet_rs(acb_ptr res, acb_srcptr a, acb_srcptr alpha, slong p,
     acb_srcptr b, acb_srcptr beta, slong q, const acb_t w, slong m, slong prec);
+
+/* the same for the first n terms (any p, q: also asymptotic series), at
+   the working precision prec, without a bound for the rest; returns 0 if
+   a block denominator vanishes */
+int _acb_hypgeom_pfq_jet_rs_sum(acb_ptr res, acb_srcptr a, acb_srcptr alpha, slong p,
+    acb_srcptr b, acb_srcptr beta, slong q, const acb_t w, slong n, slong m, slong prec);
 
 /* z rounded to multiples of 2^-r, toward zero (exact) */
 void _acb_hypgeom_bb_trunc(acb_t y, const acb_t z, slong r);
