@@ -572,5 +572,31 @@ TEST_FUNCTION_START(acb_hypgeom_u, state)
         fmpz_clear(k);
     }
 
+    /* inexact a with Re(a) < 1, b near -2: the integral of the Kummer
+       transform and the Hankel loops (which once integrated the wrong
+       function, sharply) */
+    {
+        acb_t a, b, z, v, w;
+
+        acb_init(a); acb_init(b); acb_init(z); acb_init(v); acb_init(w);
+
+        acb_set_d_d(a, -1.937011734, -4.0078125);
+        acb_set_d_d(b, -1.999023467, -0.015625);
+        acb_set_d_d(z, 1.330418055, 1.999999996);
+        acb_hypgeom_u(v, a, b, z, 128);
+        mag_set_d(arb_radref(acb_imagref(a)), 1e-6);
+        acb_hypgeom_u(w, a, b, z, 128);
+
+        if (!acb_overlaps(v, w) || acb_rel_accuracy_bits(v) < 100)
+        {
+            flint_printf("FAIL: inexact a, Re(a) < 1\n\n");
+            flint_printf("v = "); acb_printd(v, 30); flint_printf("\n\n");
+            flint_printf("w = "); acb_printd(w, 30); flint_printf("\n\n");
+            flint_abort();
+        }
+
+        acb_clear(a); acb_clear(b); acb_clear(z); acb_clear(v); acb_clear(w);
+    }
+
     TEST_FUNCTION_END(state);
 }
