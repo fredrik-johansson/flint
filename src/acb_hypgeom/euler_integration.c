@@ -2963,6 +2963,10 @@ _acb_hypgeom_u_integration_paths(acb_t res, const acb_t a, const acb_t b, const 
             if (_acb_hypgeom_u_loop_integration(L, a, b, z, prec)
                 && acb_rel_accuracy_bits(L) > acb_rel_accuracy_bits(res2))
                 acb_swap(res2, L);
+            /* (c = a - b + 1 again: it was overwritten by z^(1 - b)
+               above, which gave a wrong result, sharp, for inexact a) */
+            acb_sub(c, a, b, prec + 20);
+            acb_add_ui(c, c, 1, prec + 20);
             if (acb_rel_accuracy_bits(res2) < prec / 2
                 && _acb_hypgeom_u_loop_integration(L, c, d, z, prec))
             {
