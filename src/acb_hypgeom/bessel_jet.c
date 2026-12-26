@@ -798,7 +798,8 @@ bessel_yk_large_order_jet(acb_ptr res, int kind, const acb_t nu, const acb_t z, 
     acb_t x, xp, t, u, nb, half_z;
     arb_t pi, a, b;
     mag_t D, Dt, m1, m2, m3, wabs, rhom;
-    int ok = 0, isY, exactN;
+    int ok = 0, isY, exactN, modeB = 0;
+    double lossB = 0.0, * sufmax = NULL, Lmax = 0.0;
     static const double rhos[5] = { 0.375, 0.3125, 0.25, 0.1875, 0.125 };
 
     if (kind != ACB_HYPGEOM_KIND_BESSEL_Y && kind != ACB_HYPGEOM_KIND_BESSEL_K)
@@ -820,10 +821,26 @@ bessel_yk_large_order_jet(acb_ptr res, int kind, const acb_t nu, const acb_t z, 
     xa = 0.25 * az * az;
     n = (slong) floor(nr + 0.5);
     if (!(xa <= (n - 1) / 16.0))
-        return 0;
+    {
+        /* (or, for real data and z < 0.9 nu, all the n terms of P: those
+           of Y are positive, those of K alternate with a cancellation of
+           about 2 x / nu / log 2 bits; and N computed, J_nu or I_nu small
+           against the result, by the Debye form
+           |J / Y| ~ exp(2 nu eta_J(z / nu))) */
+        double tt = az / nr, eJ;
+        if (!(n <= 4 * prec + 100) || ni != 0.0 || zi != 0.0 || !(zr > 0.0) || !(tt < 0.9))
+            return 0;
+        eJ = sqrt(1.0 - tt * tt) + log(tt / (1.0 + sqrt(1.0 - tt * tt)));
+        if (!(2.0 * nr * eJ / log(2.0) < -10.0))
+            return 0;
+        lossB = isY ? 0.0 : 2.885 * xa / nr + 10.0;
+        if (!(lossB <= 0.5 * prec))
+            return 0;
+        modeB = 1;
+    }
     lr = (2.0 * nr * log(0.5 * az) - lgamma(nr) - lgamma(nr + 1.0) + xa / nr + 4.0 * fabs(ni)) / log(2.0);
     /* (where N is not negligible, it is computed: exactN) */
-    exactN = !(lr < -(double) prec - 20.0);
+    exactN = modeB || !(lr < -(double) prec - 20.0);
 
     /* rho: the circle at a distance >= 1/16 from n - 1, n, n + 1 (only
        for the bound of N; with exactN, the radius of the disk for the
@@ -851,7 +868,22 @@ bessel_yk_large_order_jet(acb_ptr res, int kind, const acb_t nu, const acb_t z, 
     M = (slong) ceil(50.4 * rho_d / dmin) + 1;
     M = FLINT_MAX(M, 8);
 
-    wp = prec + 2 * len + 30;
+    wp = prec + 2 * len + 30 + (slong) lossB;
+
+    /* (mode B: the logarithms of the terms of P, in doubles, and their
+       suffix maxima, for the precision of each term: the terms can grow
+       again towards k = n) */
+    if (modeB)
+    {
+        sufmax = flint_malloc(sizeof(double) * (n + 1));
+        sufmax[n] = -1e300;
+        for (k = n - 1; k >= 0; k--)
+        {
+            double lt = k * log(xa) + lgamma(nr - k) - lgamma(k + 1.0);
+            sufmax[k] = FLINT_MAX(sufmax[k + 1], lt);
+        }
+        Lmax = sufmax[0];
+    }
 
     g = _acb_vec_init(len); S = _acb_vec_init(len); E = _acb_vec_init(len);
     T = _acb_vec_init(len); h = _acb_vec_init(2);
@@ -902,7 +934,16 @@ bessel_yk_large_order_jet(acb_ptr res, int kind, const acb_t nu, const acb_t z, 
         acb_get_mag(m3, g);
         mag_mul(m1, m1, m3);
         pk = wp;
-        if (acb_is_finite(S) && !acb_contains_zero(S))
+        if (modeB)
+        {
+            double dec = (Lmax - sufmax[k + 1]) * 1.4426950408889634;
+            if (dec > 0)
+                pk = FLINT_MAX(wp - (slong) dec + 2 * len + 16, 64);
+            pk = FLINT_MIN(pk, wp);
+            acb_set_round(xp, xp, pk);
+            _acb_vec_set_round(g, g, len, pk);
+        }
+        else if (acb_is_finite(S) && !acb_contains_zero(S))
         {
             double dec;
             acb_get_mag_lower(m2, S);
@@ -1233,6 +1274,7 @@ cleanup:
     _acb_vec_clear(g, len); _acb_vec_clear(S, len); _acb_vec_clear(E, len);
     _acb_vec_clear(T, len); _acb_vec_clear(h, 2);
     fmpz_clear(Nk);
+    flint_free(sufmax);
     acb_clear(x); acb_clear(xp); acb_clear(t); acb_clear(u); acb_clear(nb); acb_clear(half_z);
     arb_clear(pi); arb_clear(a); arb_clear(b);
     mag_clear(D); mag_clear(Dt); mag_clear(m1); mag_clear(m2); mag_clear(m3); mag_clear(wabs); mag_clear(rhom);

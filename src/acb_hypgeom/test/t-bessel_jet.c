@@ -779,6 +779,14 @@ TEST_FUNCTION_START(acb_hypgeom_bessel_jet, state)
         acb_set_d_d(nu, floor(nr) + fracs[n_randint(state, 6)], ni);
         za = 0.5 * sqrt(nr) * (n_randint(state, 100) / 100.0) + 0.01;
         th = n_randint(state, 2) ? 0.0 : (n_randint(state, 100) / 100.0 - 0.5) * 3.0;
+        /* (real data up to z = 0.85 nu: all the terms of the finite sum) */
+        if (n_randint(state, 2))
+        {
+            za = 0.85 * nr * (n_randint(state, 100) / 100.0) + 0.01;
+            th = 0.0;
+            ni = 0.0;
+            acb_set_d(nu, floor(nr) + fracs[n_randint(state, 6)]);
+        }
         acb_set_d_d(z, za * cos(th), za * sin(th));
         p.z = z;
 
