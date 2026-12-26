@@ -236,16 +236,30 @@ gjet_series(acb_ptr res, int upper, int regularized, const acb_t s, const acb_t 
     sabs = hypot(arf_get_d(arb_midref(acb_realref(s)), ARF_RND_NEAR),
                  arf_get_d(arb_midref(acb_imagref(s)), ARF_RND_NEAR));
 
-    /* the series costs about |z| + prec terms: only for moderate data */
-    if (!(zabs <= 2.0 * prec + 20.0) || !(sabs <= 4.0 * prec + 20.0))
-        return 0;
-
     /* the cancellation in the sum, about (|z| - Re z) / log 2 bits for
        sum_k z^k / Gamma(s + 1 + k) (the terms grow like |z|^k / k!, the
        sum like e^z), and (|z| + Re z) / log 2 bits for Kummer's form
        sum_k (s)_k (-z)^k / (Gamma(s + 1 + k) k!) (= gamma* without the
        factor e^(-z)); the form with less */
     kummer = (zr < 0.0);
+
+    /* The number of terms: for the first form, with the ratio
+       |z| / |s + 1 + k| of the terms, about prec log(2) / log(|s| / |z|)
+       for |z| < |s| (the terms decrease from the start), otherwise about
+       |z| - |s| + 2 prec; for Kummer's form about |z| + prec.  Only for
+       moderate numbers of terms (as for s = 10^4, z = 5000 at 1024 bits,
+       about 1000 terms). */
+    {
+        double nt;
+        if (kummer)
+            nt = zabs + 2.0 * prec;
+        else if (zabs < 0.98 * sabs)
+            nt = 0.7 * prec / log(sabs / zabs) + 10.0;
+        else
+            nt = zabs - sabs + 2.0 * prec;
+        if (!(nt <= 4.0 * prec + 100.0))
+            return 0;
+    }
     loss = (zabs - fabs(zr)) * 1.4426950408889634;
     if (!(loss <= 4.0 * (double) prec))
         return 0;
