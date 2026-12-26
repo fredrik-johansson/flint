@@ -371,14 +371,15 @@ _acb_hypgeom_bbt_rec;
    y_n, S1 = sum_(n<N) n y_n. */
 void _acb_hypgeom_bbt_sum(acb_ptr X, acb_t S0, acb_t S1, const _acb_hypgeom_bbt_rec * R, slong N, slong prec);
 
-/* The same with c_i(n) series in e of length m: leaf(c, den, n, param)
-   sets c[i m + k], the coefficient of e^k of c_i(n); X[i m + k] the
+/* The same with c_i(n) and den(n) series in e of length m (exact; den(n)
+   with nonzero constant term): leaf(c, den, n, param) sets c[i m + k],
+   the coefficient of e^k of c_i(n), and den[k]; X[i m + k] the
    coefficient of e^k of the i-th entry of the state, S0, S1 of length m. */
 typedef struct
 {
     slong d;
     slong m;
-    void (*leaf)(acb_ptr c, arb_t den, slong n, const void * param);
+    void (*leaf)(acb_ptr c, acb_ptr den, slong n, const void * param);
     const void * param;
 }
 _acb_hypgeom_bbt_rec_jet;
@@ -434,6 +435,10 @@ int _acb_hypgeom_bessel_bb_jet(acb_ptr res, int kind, const acb_t nu, const acb_
 /* Gamma(s, z) by the bit-burst algorithm for exact s of few bits and
    exact z of many bits (gamma_upper_bb.c); returns 0 if not applicable */
 int _acb_hypgeom_gamma_upper_bb(acb_t res, const acb_t s, const acb_t z, slong prec);
+
+/* The same for the jets in s: s + e, e^k for k < len (regularized = 0);
+   returns 0 if not applicable or not accurate */
+int _acb_hypgeom_gamma_upper_bb_jet(acb_ptr res, const acb_t s, const acb_t z, slong len, slong prec);
 
 /* Y_n (kind 1) or K_n (kind 3, also scaled) for an exact integer n with
    |n| >= 64 and |z|^2 << |n| from the truncated finite sum of the limit

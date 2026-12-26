@@ -500,6 +500,38 @@ cleanup:
     return ok;
 }
 
+/* the recurrence of the jets times u^2 = (u_0 - e)^2: u^2 e_(n+2) =
+   -(n+1) (u e_(n+1) + sigma e_n), sigma = sigma_0 + e (exact, short data) */
+typedef struct
+{
+    slong m;
+    acb_t u0;
+    acb_t sig0;
+    acb_t u02;      /* u_0^2 */
+}
+epj_param;
+
+static void
+epj_leaf(acb_ptr c, acb_ptr den, slong n, const void * param)
+{
+    const epj_param * P = param;
+    slong m = P->m;
+
+    _acb_vec_zero(c, 2 * m);
+    _acb_vec_zero(den, m);
+    acb_mul_si(c, P->u0, -(n + 1), ARF_PREC_EXACT);
+    acb_mul_si(c + m, P->sig0, -(n + 1), ARF_PREC_EXACT);
+    acb_set(den, P->u02);
+    if (m > 1)
+    {
+        acb_set_si(c + 1, n + 1);
+        acb_set_si(c + m + 1, -(n + 1));
+        acb_mul_si(den + 1, P->u0, -2, ARF_PREC_EXACT);
+    }
+    if (m > 2)
+        acb_one(den + 2);
+}
+
 /*
     The jet of Gamma(s + e, z) in e (length len) by the same expansion, for
     exact s, z: with sigma = s - 1 + e and u = z - sigma = u_0 - e, the
@@ -513,6 +545,9 @@ cleanup:
     the disk bounds the error of the k-th coefficient by D / re^k.  The
     radius: re = min(1/8, 1 / (2 |log z|), |u_0| / 4).
 */
+/* binary splitting of the jet sums from this precision (short s and z) */
+#define EPJ_BS_PREC 2000
+
 int
 _acb_hypgeom_gamma_incomplete_endpoint_jet(acb_ptr res, const acb_t s, const acb_t z,
     slong len, slong prec)
@@ -646,13 +681,42 @@ _acb_hypgeom_gamma_incomplete_endpoint_jet(acb_ptr res, const acb_t s, const acb
     _acb_poly_mullow(T, Q1, len, Q1, len, len, wp);
     _acb_poly_mullow(Q2, T, len, SG, FLINT_MIN(len, 2), len, wp);
 
-    /* e_0 = 1, e_1 = 0, e_n = -(n - 1) (q1 e_(n-1) + q2 e_(n-2)) */
+    /* e_0 = 1, e_1 = 0, e_n = -(n - 1) (q1 e_(n-1) + q2 e_(n-2)); for
+       short s and z at high precision by binary splitting over
+       polynomials in e (the recurrence times u^2); Gamma(10.25 + e, 10^5),
+       len 3, 30000 bits: 2.06 s step by step */
     _acb_vec_zero(E0, len);
     _acb_vec_zero(E1, len);
     acb_one(E1);
     _acb_vec_zero(S, len);
     acb_one(S);
-    for (n = 1; n < N; n++)
+    if (prec >= EPJ_BS_PREC && N >= 32 && acb_bits(s) <= 64 && acb_bits(z) <= 64)
+    {
+        epj_param EP;
+        _acb_hypgeom_bbt_rec_jet RJ;
+        acb_ptr X = _acb_vec_init(2 * len);
+
+        EP.m = len;
+        acb_init(EP.u0); acb_init(EP.sig0); acb_init(EP.u02);
+        acb_sub_ui(EP.sig0, s, 1, ARF_PREC_EXACT);
+        acb_sub(EP.u0, z, EP.sig0, ARF_PREC_EXACT);
+        acb_sqr(EP.u02, EP.u0, ARF_PREC_EXACT);
+        RJ.d = 2;
+        RJ.m = len;
+        RJ.leaf = epj_leaf;
+        RJ.param = &EP;
+
+        /* X = (e_1, e_0) = (0, 1) */
+        acb_one(X + len);
+        _acb_hypgeom_bbt_sum_jet(X, S, T, &RJ, N, wp);
+
+        acb_clear(EP.u0); acb_clear(EP.sig0); acb_clear(EP.u02);
+        _acb_vec_clear(X, 2 * len);
+        n = N;
+    }
+    else
+        n = 1;
+    for ( ; n < N; n++)
     {
         _acb_poly_mullow(E2, Q1, len, E1, len, len, wp);
         _acb_poly_mullow(T, Q2, len, E0, len, len, wp);

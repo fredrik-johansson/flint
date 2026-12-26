@@ -34,7 +34,9 @@ long_near(acb_t z, double xr, double xi, flint_rand_t state, slong bits)
 
 /* The jets by the rectangular splitting with exact short block
    numerators against acb_hypgeom_pfq_series_direct; the jets of J, Y, I,
-   K by the bit-burst algorithm against acb_hypgeom_bessel_*_jet. */
+   K by the bit-burst algorithm against acb_hypgeom_bessel_*_jet; the
+   endpoint jets of Gamma(s, z) by binary splitting against the recurrence
+   step by step. */
 TEST_FUNCTION_START(acb_hypgeom_jet_rs_bb, state)
 {
     slong iter, nsucc = 0;
@@ -233,6 +235,115 @@ TEST_FUNCTION_START(acb_hypgeom_jet_rs_bb, state)
     if (nsucc < 10 * 0.1 * flint_test_multiplier())
     {
         flint_printf("FAIL: too few successes (bb): %wd\n", nsucc);
+        flint_abort();
+    }
+
+    /* the jets of Gamma(s, z) by the bit-burst algorithm */
+    nsucc = 0;
+    for (iter = 0; iter < 30 * 0.1 * flint_test_multiplier(); iter++)
+    {
+        acb_t s, z;
+        acb_ptr A, B;
+        slong len, prec, k;
+
+        len = 1 + n_randint(state, 4);
+        prec = 64 + n_randint(state, 700);
+
+        acb_init(s);
+        acb_init(z);
+        A = _acb_vec_init(len);
+        B = _acb_vec_init(len);
+
+        acb_set_d_d(s, (double) ((slong) n_randint(state, 200) - 50) / 4.0,
+            n_randint(state, 2) ? 0.0 : (double) ((slong) n_randint(state, 40) - 20) / 4.0);
+        long_near(z, 1.0 + n_randint(state, 200), n_randint(state, 2) ? 0.0 : (double) ((slong) n_randint(state, 60) - 30),
+            state, 64 + n_randint(state, 2 * prec));
+
+        if (_acb_hypgeom_gamma_upper_bb_jet(A, s, z, len, prec))
+        {
+            acb_hypgeom_gamma_upper_jet(B, s, z, len, 1, 0, prec);
+
+            for (k = 0; k < len; k++)
+            {
+                if (!acb_overlaps(A + k, B + k))
+                {
+                    flint_printf("FAIL: overlap (gamma bb)\n\n");
+                    flint_printf("len = %wd, prec = %wd, k = %wd\n", len, prec, k);
+                    flint_printf("s = "); acb_printd(s, 20); flint_printf("\n");
+                    flint_printf("z = "); acb_printd(z, 20); flint_printf("\n");
+                    flint_printf("A = "); acb_printd(A + k, 30); flint_printf("\n");
+                    flint_printf("B = "); acb_printd(B + k, 30); flint_printf("\n");
+                    flint_abort();
+                }
+            }
+            nsucc++;
+        }
+
+        acb_clear(s);
+        acb_clear(z);
+        _acb_vec_clear(A, len);
+        _acb_vec_clear(B, len);
+    }
+
+    if (nsucc < 5 * 0.1 * flint_test_multiplier())
+    {
+        flint_printf("FAIL: too few successes (gamma bb): %wd\n", nsucc);
+        flint_abort();
+    }
+
+    /* the endpoint jets of Gamma(s, z) by binary splitting (from 2000
+       bits) against the recurrence step by step (below) */
+    nsucc = 0;
+    for (iter = 0; iter < 20 * 0.1 * flint_test_multiplier(); iter++)
+    {
+        acb_t s, z;
+        acb_ptr A, B;
+        slong len, prec, k;
+        int ok1, ok2;
+
+        len = 1 + n_randint(state, 4);
+        prec = 2000 + n_randint(state, 600);
+
+        acb_init(s);
+        acb_init(z);
+        A = _acb_vec_init(len);
+        B = _acb_vec_init(len);
+
+        acb_set_d_d(s, (double) ((slong) n_randint(state, 400) - 100) / 8.0,
+            n_randint(state, 2) ? 0.0 : (double) ((slong) n_randint(state, 80) - 40) / 4.0);
+        acb_set_d_d(z, 3000.0 + n_randint(state, 20000),
+            n_randint(state, 2) ? 0.0 : (double) ((slong) n_randint(state, 4000) - 2000));
+
+        ok1 = _acb_hypgeom_gamma_incomplete_endpoint_jet(A, s, z, len, prec);
+        ok2 = _acb_hypgeom_gamma_incomplete_endpoint_jet(B, s, z, len, 1999);
+
+        if (ok1 && ok2)
+        {
+            for (k = 0; k < len; k++)
+            {
+                if (!acb_overlaps(A + k, B + k))
+                {
+                    flint_printf("FAIL: overlap (endpoint)\n\n");
+                    flint_printf("len = %wd, prec = %wd, k = %wd\n", len, prec, k);
+                    flint_printf("s = "); acb_printd(s, 20); flint_printf("\n");
+                    flint_printf("z = "); acb_printd(z, 20); flint_printf("\n");
+                    flint_printf("A = "); acb_printd(A + k, 30); flint_printf("\n");
+                    flint_printf("B = "); acb_printd(B + k, 30); flint_printf("\n");
+                    flint_abort();
+                }
+            }
+            nsucc++;
+        }
+
+        acb_clear(s);
+        acb_clear(z);
+        _acb_vec_clear(A, len);
+        _acb_vec_clear(B, len);
+    }
+
+    if (nsucc < 5 * 0.1 * flint_test_multiplier())
+    {
+        flint_printf("FAIL: too few successes (endpoint): %wd\n", nsucc);
         flint_abort();
     }
 

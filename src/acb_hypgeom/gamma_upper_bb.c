@@ -71,3 +71,80 @@ _acb_hypgeom_gamma_upper_bb(acb_t res, const acb_t s, const acb_t z, slong prec)
     acb_clear(a); acb_clear(b); acb_clear(c);
     return ok;
 }
+
+/*
+    The jets in s: s = s_0 + e as a series, by the same Taylor steps with
+    b = 1 - s_0 - e (_acb_hypgeom_kummer_bb_jet), from the jets of
+    Gamma(s, z_0) (acb_hypgeom_gamma_upper_jet) and
+    G'(z_0) = -z_0^(s_0 - 1) e^(-z_0) exp(e log z_0).
+*/
+int
+_acb_hypgeom_gamma_upper_bb_jet(acb_ptr res, const acb_t s, const acb_t z, slong len, slong prec)
+{
+    acb_t z0, t, L, c;
+    acb_ptr G, G1, a, b;
+    slong wp, r, k;
+    int ok = 0;
+
+    if (len < 1 || !acb_is_exact(s) || !acb_is_exact(z))
+        return 0;
+
+    acb_init(z0);
+    r = _acb_hypgeom_bb_start(z0, z, 1);
+    if (r == 0)
+    {
+        acb_clear(z0);
+        return 0;
+    }
+
+    acb_init(t); acb_init(L); acb_init(c);
+    G = _acb_vec_init(len);
+    G1 = _acb_vec_init(len);
+    a = _acb_vec_init(2);
+    b = _acb_vec_init(2);
+    wp = prec + 2 * len + 30;
+
+    acb_hypgeom_gamma_upper_jet(G, s, z0, len, 1, 0, wp);
+
+    /* G'(z_0) */
+    acb_sub_ui(t, s, 1, wp);
+    acb_pow(G1, z0, t, wp);
+    acb_neg(t, z0);
+    acb_exp(t, t, wp);
+    acb_mul(G1, G1, t, wp);
+    acb_neg(G1, G1);
+    acb_log(L, z0, wp);
+    for (k = 1; k < len; k++)
+    {
+        acb_mul(G1 + k, G1 + k - 1, L, wp);
+        acb_div_ui(G1 + k, G1 + k, k, wp);
+    }
+
+    /* a = 0, b = 1 - s - e, c = -1 */
+    acb_sub_ui(b, s, 1, ARF_PREC_EXACT);
+    acb_neg(b, b);
+    acb_set_si(b + 1, -1);
+    acb_set_si(c, -1);
+
+    if (_acb_vec_is_finite(G, len) && _acb_vec_is_finite(G1, len)
+        && _acb_hypgeom_kummer_bb_jet(G, G1, a, b, c, z0, r, z, len, wp))
+    {
+        if (acb_is_real(s) && acb_is_real(z) && arb_is_positive(acb_realref(z)))
+            for (k = 0; k < len; k++)
+                arb_zero(acb_imagref(G + k));
+
+        ok = 1;
+        for (k = 0; k < len && ok; k++)
+        {
+            ok = (acb_rel_accuracy_bits(G + k) >= prec - 10);
+            acb_set_round(res + k, G + k, prec);
+        }
+    }
+
+    acb_clear(z0); acb_clear(t); acb_clear(L); acb_clear(c);
+    _acb_vec_clear(G, len);
+    _acb_vec_clear(G1, len);
+    _acb_vec_clear(a, 2);
+    _acb_vec_clear(b, 2);
+    return ok;
+}

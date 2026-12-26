@@ -225,7 +225,8 @@ gjet_series(acb_ptr res, int upper, int regularized, const acb_t s, const acb_t 
     acb_t t, u;
     double zr, zi, zabs, sabs, loss;
     slong wp, k, m = 0, len1;
-    int ok = 0, at_pole = 0, kummer;
+    acb_ptr Gam = NULL;
+    int ok = 0, at_pole = 0, kummer, nonreg, need_gamma;
 
     if (!acb_is_exact(s) || !acb_is_exact(z) || acb_is_zero(z))
         return 0;
@@ -322,34 +323,89 @@ gjet_series(acb_ptr res, int upper, int regularized, const acb_t s, const acb_t 
     acb_add_ui(t, s, 1, wp);
     acb_poly_set_coeff_acb(b, 0, t);
     acb_poly_set_coeff_si(b, 1, 1);
-    /* (z of many bits and short s: rectangular splitting with exact short
-       block numerators, as for the 0F1 jets of J and I) */
-    if (prec >= 1000 && acb_bits(z) > 256 && acb_bits(s) <= 64)
+    /* The sum without the regularization, times R = 1 / Gamma(s + 1 + e):
+       where Gamma(s + e) is needed as well, R = 1 / ((s + e) Gamma(s + e))
+       from the one series (at 10^5 bits each such series costs 0.15 to
+       0.35 s, the sum 0.12 to 0.16 s for |z| = 10^3 to 10^4); at the
+       nonpositive integers s (where (s + 1)_k may vanish), the
+       regularized sum */
+    nonreg = !(acb_is_int(s) && arb_is_nonpositive(acb_realref(s)));
+    need_gamma = !(regularized == 2 && !upper) && regularized != 1 && !at_pole;
+    if (nonreg)
     {
-        acb_ptr pa = _acb_vec_init(6), R = _acb_vec_init(len1);
-        /* pa: a, alpha, b_0, b_1, beta_0, beta_1 */
-        acb_set(pa, s);
-        acb_one(pa + 1);
-        acb_add_ui(pa + 2, s, 1, ARF_PREC_EXACT);
-        acb_one(pa + 3);
-        acb_one(pa + 4);
-        acb_zero(pa + 5);
-        acb_neg(u, z);
-        if (kummer ? _acb_hypgeom_pfq_jet_rs(T, pa, pa + 1, 1, pa + 2, pa + 4, 2, u, len1, wp)
-                   : _acb_hypgeom_pfq_jet_rs(T, NULL, NULL, 0, pa + 2, pa + 4, 1, z, len1, wp))
+        acb_ptr R = _acb_vec_init(len1), S = _acb_vec_init(len1), h = _acb_vec_init(2);
+        int have = 0;
+
+        acb_set(h, s);
+        acb_one(h + 1);
+        if (need_gamma)
         {
-            acb_set(pa, pa + 2);
-            _acb_poly_rgamma_series(R, pa, 2, len1, wp);
-            acb_poly_fit_length(F, len1);
-            _acb_poly_mullow(F->coeffs, T, len1, R, len1, len1, wp);
-            _acb_poly_set_length(F, len1);
-            _acb_poly_normalise(F);
+            Gam = _acb_vec_init(len);
+            if (len > 1)
+                _acb_poly_gamma_series(Gam, h, 2, len, wp);
+            else
+                acb_gamma(Gam, s, wp);
+            _acb_poly_mullow(T, Gam, len, h, 2, len, wp);
+            _acb_poly_inv_series(R, T, len, len, wp);
         }
-        _acb_vec_clear(pa, 6);
+        else
+        {
+            acb_add_ui(h, s, 1, wp);
+            _acb_poly_rgamma_series(R, h, 2, len1, wp);
+        }
+
+        /* (z of many bits and short s: rectangular splitting with exact
+           short block numerators, as for the 0F1 jets of J and I) */
+        if (prec >= 1000 && acb_bits(z) > 256 && acb_bits(s) <= 64)
+        {
+            acb_ptr pa = _acb_vec_init(6);
+            /* pa: a, alpha, b_0, b_1, beta_0, beta_1 */
+            acb_set(pa, s);
+            acb_one(pa + 1);
+            acb_add_ui(pa + 2, s, 1, ARF_PREC_EXACT);
+            acb_one(pa + 3);
+            acb_one(pa + 4);
+            acb_zero(pa + 5);
+            acb_neg(u, z);
+            have = kummer ? _acb_hypgeom_pfq_jet_rs(S, pa, pa + 1, 1, pa + 2, pa + 4, 2, u, len1, wp)
+                          : _acb_hypgeom_pfq_jet_rs(S, NULL, NULL, 0, pa + 2, pa + 4, 1, z, len1, wp);
+            _acb_vec_clear(pa, 6);
+        }
+        if (!have)
+        {
+            if (kummer)
+            {
+                acb_poly_struct bb[2];
+                acb_poly_init(bb); acb_poly_init(bb + 1);
+                acb_poly_set(bb, b);
+                acb_poly_one(bb + 1);
+                acb_poly_set_coeff_acb(a, 0, s);
+                acb_poly_set_coeff_si(a, 1, 1);
+                acb_neg(t, z);
+                acb_poly_set_acb(w, t);
+                acb_hypgeom_pfq_series_direct(F, a, 1, bb, 2, w, 0, -1, len1, wp);
+                acb_poly_clear(bb); acb_poly_clear(bb + 1);
+            }
+            else
+            {
+                acb_poly_set_acb(w, z);
+                acb_hypgeom_pfq_series_direct(F, NULL, 0, b, 1, w, 0, -1, len1, wp);
+            }
+            acb_poly_fit_length(F, len1);
+            for (k = F->length; k < len1; k++)
+                acb_zero(F->coeffs + k);
+            _acb_vec_set(S, F->coeffs, len1);
+        }
+
+        acb_poly_fit_length(F, len1);
+        _acb_poly_mullow(F->coeffs, S, len1, R, len1, len1, wp);
+        _acb_poly_set_length(F, len1);
+        _acb_poly_normalise(F);
+
         _acb_vec_clear(R, len1);
+        _acb_vec_clear(S, len1);
+        _acb_vec_clear(h, 2);
     }
-    if (!acb_poly_is_zero(F))
-        ;
     else if (kummer)
     {
         acb_poly_struct bb[2];
@@ -428,17 +484,22 @@ gjet_series(acb_ptr res, int upper, int regularized, const acb_t s, const acb_t 
             else
             {
                 /* times Gamma(s0 + e) */
-                acb_set(t, s);
-                acb_one(u);
-                if (len > 1)
-                {
-                    acb_struct h[2];
-                    h[0] = *t;
-                    h[1] = *u;
-                    _acb_poly_gamma_series(E, h, 2, len, wp);
-                }
+                if (Gam != NULL)
+                    _acb_vec_set(E, Gam, len);
                 else
-                    acb_gamma(E, s, wp);
+                {
+                    acb_set(t, s);
+                    acb_one(u);
+                    if (len > 1)
+                    {
+                        acb_struct h[2];
+                        h[0] = *t;
+                        h[1] = *u;
+                        _acb_poly_gamma_series(E, h, 2, len, wp);
+                    }
+                    else
+                        acb_gamma(E, s, wp);
+                }
                 _acb_poly_mullow(T, E, len, G, len, len, wp);
                 _acb_vec_swap(G, T, len);
             }
@@ -467,6 +528,8 @@ gjet_series(acb_ptr res, int upper, int regularized, const acb_t s, const acb_t 
     ok = _acb_vec_is_finite(res, len);
 
     acb_poly_clear(a); acb_poly_clear(b); acb_poly_clear(w); acb_poly_clear(F);
+    if (Gam != NULL)
+        _acb_vec_clear(Gam, len);
     _acb_vec_clear(G, len1);
     _acb_vec_clear(E, len1);
     _acb_vec_clear(T, len1);
@@ -646,7 +709,47 @@ gjet_s(acb_ptr res, int upper, int regularized, const acb_t s, const acb_t z,
         }
     }
 
-    have_series = gjet_series(res, upper, regularized, m, mz, len, prec);
+    /* (high precision, z of many bits with |z| >= prec / 16, short s:
+       the bit-burst algorithm, whose cost does not grow with |z|) */
+    have_series = 0;
+    if (upper && prec >= 30000 && acb_bits(m) <= 64 && acb_bits(mz) >= 256
+        && (arf_cmpabs_2exp_si(arb_midref(acb_realref(mz)), FLINT_BIT_COUNT(prec) - 5) >= 0
+         || arf_cmpabs_2exp_si(arb_midref(acb_imagref(mz)), FLINT_BIT_COUNT(prec) - 5) >= 0)
+        && _acb_hypgeom_gamma_upper_bb_jet(res, m, mz, len, prec))
+    {
+        have_series = 1;
+        if (regularized == 1)
+        {
+            /* / Gamma(s0 + e) */
+            acb_ptr h = _acb_vec_init(2), E = _acb_vec_init(len), T = _acb_vec_init(len);
+            acb_set(h, m);
+            acb_one(h + 1);
+            _acb_poly_rgamma_series(E, h, 2, len, prec + 10);
+            _acb_poly_mullow(T, E, len, res, len, len, prec);
+            _acb_vec_swap(res, T, len);
+            _acb_vec_clear(h, 2);
+            _acb_vec_clear(E, len);
+            _acb_vec_clear(T, len);
+        }
+        else if (regularized == 2)
+        {
+            /* z^(-s0 - e) */
+            acb_ptr E = _acb_vec_init(len), T = _acb_vec_init(len);
+            acb_t ms;
+            acb_init(ms);
+            acb_neg(ms, m);
+            gjet_pow_series(E, mz, ms, len, prec + 10);
+            for (k = 1; k < len; k += 2)
+                acb_neg(E + k, E + k);
+            _acb_poly_mullow(T, E, len, res, len, len, prec);
+            _acb_vec_swap(res, T, len);
+            _acb_vec_clear(E, len);
+            _acb_vec_clear(T, len);
+            acb_clear(ms);
+        }
+    }
+    if (!have_series)
+        have_series = gjet_series(res, upper, regularized, m, mz, len, prec);
     if (have_series)
     {
         ok = 1;

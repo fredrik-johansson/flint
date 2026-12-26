@@ -358,7 +358,7 @@ typedef struct
 kbbj_param;
 
 static void
-kbbj_leaf(acb_ptr c, arb_t den, slong n, const void * param)
+kbbj_leaf(acb_ptr c, acb_ptr den, slong n, const void * param)
 {
     const kbbj_param * P = param;
     slong m = P->m;
@@ -378,7 +378,8 @@ kbbj_leaf(acb_ptr c, arb_t den, slong n, const void * param)
         acb_neg(c + 1, c + 1);
         acb_set(c + m + 1, P->ach1);
     }
-    arb_mul_ui(den, P->zz, (n + 2) * (n + 1), ARF_PREC_EXACT);
+    _acb_vec_zero(den, m);
+    arb_mul_ui(acb_realref(den), P->zz, (n + 2) * (n + 1), ARF_PREC_EXACT);
 }
 
 /* sum_(k<m) |f_k| (upper) */
