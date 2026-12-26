@@ -255,12 +255,45 @@ bessel_u_asymp_jet(acb_ptr res, const acb_t nu, const acb_t zz, slong len, slong
     if (mag_cmp_2exp_si(err, 10 * prec) > 0)
         goto cleanup;
     moreprec = (mag_cmp_2exp_si(err, 0) < 0) ? 0 : MAG_EXP(err);
-    /* (with the bits lost to the Cauchy bounds, log2(1/r) per order, and
-       a margin for the estimate of choose_n and the prefactor) */
-    n = acb_hypgeom_pfq_choose_n_max(aa, 2, aa + 2, 1, w, prec + moreprec + 2 * len + 40,
-        FLINT_MIN(WORD_MAX / 2, 50 + 10 * prec));
-    if (n < 1)
-        n = 1;
+    /* The terms in double precision: log2 |t_k| = sum_(j<k) log2(|a+j||c+j|
+       / ((j+1)|zz|)).  They can grow first (|nu|^2 > |zz|) and the sum then
+       cancels: the largest term goes into the working precision, and n
+       is the first index where the terms (once decreasing) fall below
+       2^-(prec + moreprec + log2 max + 2 len + 40) (the bits lost to the
+       Cauchy bounds, log2(1/r) per order, and a margin). */
+    {
+        double ar, ai, cr, ci, az, sl, smax, target, r;
+        slong j, jmax = 10 * prec + 1000;
+        int dec = 0;
+
+        ar = arf_get_d(arb_midref(acb_realref(aa)), ARF_RND_NEAR);
+        ai = arf_get_d(arb_midref(acb_imagref(aa)), ARF_RND_NEAR);
+        cr = arf_get_d(arb_midref(acb_realref(aa + 1)), ARF_RND_NEAR);
+        ci = arf_get_d(arb_midref(acb_imagref(aa + 1)), ARF_RND_NEAR);
+        az = hypot(arf_get_d(arb_midref(acb_realref(zz)), ARF_RND_NEAR),
+                   arf_get_d(arb_midref(acb_imagref(zz)), ARF_RND_NEAR));
+        sl = smax = 0.0;
+        n = -1;
+        for (j = 0; j < jmax; j++)
+        {
+            r = log2(hypot(ar + j, ai) * hypot(cr + j, ci) / ((j + 1) * az));
+            if (r < 0.0)
+                dec = 1;
+            else if (dec)
+                break;
+            sl += r;
+            smax = FLINT_MAX(smax, sl);
+            target = -(double) (prec + moreprec + 2 * len + 40) - smax;
+            if (sl < target)
+            {
+                n = j + 1;
+                break;
+            }
+        }
+        if (n < 0)
+            goto cleanup;
+        prec += (slong) smax + 10;
+    }
 
     /* the bound on the disk: a +- r, b +- 2r; |t_n| = |(a)_n (c)_n w^n / n!| */
     acb_set(ab, aa);
