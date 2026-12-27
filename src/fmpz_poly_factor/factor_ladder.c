@@ -2303,7 +2303,7 @@ _lift_recombine(fmpz_poly_factor_t final_fac,
         /* the cofactor is a certified irreducible radical sum */
         fmpz_poly_factor_insert(final_fac, L.g, exp);
     }
-    else if (!zas && !classes && L.nact >= LADDER_KNAP_MIN_R &&
+    else if (!zas && !classes && L.nact >= (getenv("FPF_KMIN") ? atol(getenv("FPF_KMIN")) : LADDER_KNAP_MIN_R) &&
              L.nact <= LADDER_KNAP_MAX_R &&
              _ladder_knapsack_t(final_fac, &L, lifted, link, v, w, &prev, &a, P,
                               f, exp, p, cutoff, use_van_hoeij))

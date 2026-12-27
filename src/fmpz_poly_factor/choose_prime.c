@@ -19,6 +19,7 @@
 #include "fmpz_poly.h"
 #include "fmpz_poly_factor.h"
 #include "fpf_prof.h"
+#include "thread_support.h"
 #include <stdlib.h>
 
 /* extra primes pay off when n (H + 64) exceeds this (H: coefficient bits) */
@@ -107,6 +108,80 @@ _u8_small_ddf_is_fast(ulong p, slong n)
     return n <= 512;
 }
 
+static void
+_cp_ddf_dispatch(nmod_poly_factor_t ddf, slong ** degs, const nmod_poly_t t,
+                 ulong p, slong n, int use_packed, int use_small, flint_rand_t state)
+{
+    if (use_packed && _packed_is_fast(p, n))
+        _nmod_poly_factor_distinct_deg_packed(ddf, degs, t);
+    else if (use_small && _u8_small_ddf_is_fast(p, n))
+        _nmod_poly_factor_distinct_deg_u8_small(ddf, degs, t);
+    else if (_nmod_poly_factor_berlekamp_u8_is_fast(p, n))
+        _nmod_poly_factor_berlekamp_u8_ddf(ddf, degs, t, state);
+    else
+        nmod_poly_factor_distinct_deg(ddf, t, degs);
+}
+
+static double
+_cp_ddf_cost(ulong p, slong n, int use_small)
+{
+    if (p < 13)
+        return 1.2 * n * (double) n;
+    if (use_small && _u8_small_ddf_is_fast(p, n))
+        return 1.0 * n * (double) n;
+    return 0.15 * pow((double) n, 2.5);
+}
+
+/* experimental: examination of several primes in parallel (large degrees) */
+#define CP_PAR_MAX 8
+#define CP_PAR_MIN_N 192
+
+typedef struct
+{
+    ulong p;
+    int sq;
+    nmod_poly_factor_t ddf;
+    slong * degs;
+}
+_cp_entry;
+
+typedef struct
+{
+    const fmpz_poly_struct * f;
+    _cp_entry * e;
+    int use_packed, use_small;
+}
+_cp_arg;
+
+static void _cp_ddf_dispatch(nmod_poly_factor_t ddf, slong ** degs, const nmod_poly_t t,
+                             ulong p, slong n, int use_packed, int use_small, flint_rand_t state);
+
+static void
+_cp_worker(slong i, void * varg)
+{
+    _cp_arg * arg = varg;
+    _cp_entry * e = arg->e + i;
+    const fmpz_poly_struct * f = arg->f;
+    slong n = fmpz_poly_degree(f);
+    ulong p = e->p;
+    nmod_poly_t t;
+    flint_rand_t state;
+
+    nmod_poly_init(t, p);
+    fmpz_poly_get_nmod_poly(t, f);
+    e->sq = (arg->use_small && p <= 127 && n >= 64) ? _nmod_poly_is_squarefree_u8_small(t)
+                                                   : nmod_poly_is_squarefree(t);
+    if (e->sq)
+    {
+        nmod_poly_make_monic(t, t);
+        flint_rand_init(state);
+        flint_rand_set_seed(state, p, p + 1);
+        _cp_ddf_dispatch(e->ddf, &e->degs, t, p, n, arg->use_packed, arg->use_small, state);
+        flint_rand_clear(state);
+    }
+    nmod_poly_clear(t);
+}
+
 #define CHOOSE_PRIME_JUMP_LIMIT (UWORD(1) << (FLINT_BITS / 2 + 8))
 
 /*
@@ -155,6 +230,9 @@ _fmpz_poly_factor_choose_prime(nmod_poly_factor_t fac, ulong * pp,
     int use_cert_est = !getenv("FPF_NO_CERT_EST");
     double last_rec_est = -1.0;
     double rec_nr = getenv("FPF_REC_NR") ? atof(getenv("FPF_REC_NR")) : 40.0;
+    _cp_entry cache[CP_PAR_MAX], * cur = NULL;
+    slong ncache = 0, nbatch = 1;
+    int par;
 
     if (kfixed > 0)
     {
@@ -174,6 +252,9 @@ _fmpz_poly_factor_choose_prime(nmod_poly_factor_t fac, ulong * pp,
             kmax = FLINT_MIN(kmax, atol(getenv("FPF_KMAX")));
     }
 
+    par = (n >= CP_PAR_MIN_N && flint_get_num_threads() > 1 && !getenv("FPF_NO_PARPRIME")
+           && !use_count);
+    nbatch = FLINT_MIN(CP_PAR_MAX, flint_get_num_threads());
     flint_rand_init(state);
     degs = flint_malloc((n + 1) * sizeof(slong));
     best_degs = flint_malloc((n + 1) * sizeof(slong));
@@ -213,9 +294,71 @@ _fmpz_poly_factor_choose_prime(nmod_poly_factor_t fac, ulong * pp,
         coeff_failures = 0;
 
         nmod_poly_init(t, p);
-        fmpz_poly_get_nmod_poly(t, f);
 
-        if (!((use_packed && _packed_is_fast(p, n)) ? _nmod_poly_is_squarefree_packed(t) :
+        cur = NULL;
+        for (j = 0; j < ncache && cur == NULL; j++)
+            if (cache[j].p == p)
+                cur = cache + j;
+        /* batches only while at least two more primes will certainly be
+           examined (the cost cap may stop after any prime beyond kbase) */
+        if (par && cur == NULL && kbase - ngood >= 2 &&
+            !(last_rec_est > 0 && ngood >= 1 &&
+              (ngood + 2) * _cp_ddf_cost(p, n, use_small) > last_rec_est))
+        {
+            /* find p in the cache, else examine a batch of the next primes
+               (skipping those dividing lc(f) f(0)) in parallel */
+            for (j = 0; j < ncache; j++)
+                if (cache[j].p == p)
+                    cur = cache + j;
+            if (cur == NULL)
+            {
+                _cp_arg arg;
+                ulong q = p;
+                for (j = 0; j < ncache; j++)
+                {
+                    nmod_poly_factor_clear(cache[j].ddf);
+                    flint_free(cache[j].degs);
+                }
+                ncache = 0;
+                while (ncache < FLINT_MIN(nbatch, kbase - ngood))
+                {
+                    if (ncache > 0)
+                    {
+                        q = n_nextprime(q, 0);
+                        /* only primes of similar cost (the cap may skip a
+                           much more expensive one) */
+                        if (_cp_ddf_cost(q, n, use_small) > 2.0 * _cp_ddf_cost(p, n, use_small))
+                            break;
+                        if (fmpz_fdiv_ui(fmpz_poly_lead(f), q) == 0 ||
+                            fmpz_fdiv_ui(f->coeffs + 0, q) == 0)
+                            continue;
+                    }
+                    cache[ncache].p = q;
+                    cache[ncache].sq = 0;
+                    nmod_poly_factor_init(cache[ncache].ddf);
+                    cache[ncache].degs = flint_malloc((n + 1) * sizeof(slong));
+                    ncache++;
+                }
+                arg.f = f;
+                arg.e = cache;
+                arg.use_packed = use_packed;
+                arg.use_small = use_small;
+                flint_parallel_do(_cp_worker, &arg, ncache, 0, FLINT_PARALLEL_STRIDED);
+                if (getenv("FPF_TRACE"))
+                {
+                    flint_printf("    [batch]");
+                    for (j = 0; j < ncache; j++)
+                        flint_printf(" p %wu sq %d r %wd;", cache[j].p, cache[j].sq, cache[j].ddf->num);
+                    flint_printf("\n");
+                }
+                cur = cache + 0;
+            }
+        }
+        if (cur == NULL)
+            fmpz_poly_get_nmod_poly(t, f);
+
+        if (!(cur != NULL ? cur->sq :
+              (use_packed && _packed_is_fast(p, n)) ? _nmod_poly_is_squarefree_packed(t) :
               (use_small && p <= 127 && n >= 64) ? _nmod_poly_is_squarefree_u8_small(t)
                                                  : nmod_poly_is_squarefree(t)))
         {
@@ -230,9 +373,7 @@ _fmpz_poly_factor_choose_prime(nmod_poly_factor_t fac, ulong * pp,
            again with the actual prime */
         if (last_rec_est > 0 && ngood >= 1 && !getenv("FPF_NO_RECAP"))
         {
-            double est = (p < 13) ? 1.2 * n * (double) n : 0.15 * pow((double) n, 2.5);
-            if (use_small && _u8_small_ddf_is_fast(p, n) && p > 13)
-                est = 1.0 * n * (double) n;
+            double est = _cp_ddf_cost(p, n, use_small);
             if ((ngood + 1) * est > last_rec_est)
             {
                 if (getenv("FPF_TRACE"))
@@ -242,7 +383,8 @@ _fmpz_poly_factor_choose_prime(nmod_poly_factor_t fac, ulong * pp,
             }
         }
 
-        nmod_poly_make_monic(t, t);
+        if (cur == NULL)
+            nmod_poly_make_monic(t, t);
         ngood++;
 
         /* experimental: for small degrees and p <= 13 only count the
@@ -284,24 +426,14 @@ _fmpz_poly_factor_choose_prime(nmod_poly_factor_t fac, ulong * pp,
 #ifdef FPF_PROF
         double fpf_c0 = fpf_now();
 #endif
-        if (use_packed && _packed_is_fast(p, n))
+        if (cur != NULL)
         {
-            _nmod_poly_factor_distinct_deg_packed(ddf, &degs, t);
-        }
-        else if (use_small && _u8_small_ddf_is_fast(p, n))
-        {
-            _nmod_poly_factor_distinct_deg_u8_small(ddf, &degs, t);
-        }
-        else if (_nmod_poly_factor_berlekamp_u8_is_fast(p, n))
-        {
-            /* small degrees by gcds, the rest by a byte Berlekamp matrix;
-               cheaper than the DDF here */
-            _nmod_poly_factor_berlekamp_u8_ddf(ddf, &degs, t, state);
+            nmod_poly_factor_swap(ddf, cur->ddf);
+            for (j = 0; j < ddf->num; j++)
+                degs[j] = cur->degs[j];
         }
         else
-        {
-            nmod_poly_factor_distinct_deg(ddf, t, &degs);
-        }
+            _cp_ddf_dispatch(ddf, &degs, t, p, n, use_packed, use_small, state);
         nmod_poly_clear(t);
 
 #ifdef FPF_PROF
@@ -509,6 +641,11 @@ next_prime:
     *pp = best_p;
 
 cleanup:
+    for (j = 0; j < ncache; j++)
+    {
+        nmod_poly_factor_clear(cache[j].ddf);
+        flint_free(cache[j].degs);
+    }
     nmod_poly_clear(best_img);
     flint_rand_clear(state);
     nmod_poly_factor_clear(best);
