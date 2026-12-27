@@ -14,6 +14,7 @@
 */
 
 #include "fpf_prof.h"
+#include <stdlib.h>
 #include "fmpz.h"
 #include "fmpz_poly.h"
 #include "fmpz_poly_factor.h"
@@ -96,7 +97,7 @@ _fmpz_poly_factor_inflation(fmpz_poly_factor_t fac, const fmpz_poly_t T,
 #ifdef FPF_PROF
     double fpf_c0 = fpf_now();
 #endif
-    capelli_ok = _fmpz_poly_factor_inflation_is_irreducible_capelli(T, p);
+    capelli_ok = getenv("FPF_NO_CAPELLI") ? 0 : _fmpz_poly_factor_inflation_is_irreducible_capelli(T, p);
 #ifdef FPF_PROF
     if (getenv("FPF_TRACE"))
         flint_printf("  [capelli] deg %wd p %wu: %d, %.2f ms\n", fmpz_poly_degree(T), p, capelli_ok, 1e3 * (fpf_now() - fpf_c0));

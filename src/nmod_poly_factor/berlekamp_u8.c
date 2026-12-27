@@ -1378,9 +1378,27 @@ _u8d_get_nmod_poly(nmod_poly_t r, const uint8_t * a, slong len)
     _nmod_poly_normalise(r);
 }
 
+static void
+_u8d_ddf(nmod_poly_factor_t res, slong * const * degs, const nmod_poly_t f, slong kmax);
+
 void
 _nmod_poly_factor_distinct_deg_u8_small(nmod_poly_factor_t res, slong * const * degs,
                                          const nmod_poly_t f)
+{
+    _u8d_ddf(res, degs, f, WORD_MAX);
+}
+
+/* experimental: the factors of degree <= kmax only (products per degree);
+   the cofactor is not included */
+void
+_nmod_poly_factor_distinct_deg_u8_partial(nmod_poly_factor_t res, slong * const * degs,
+                                         const nmod_poly_t f, slong kmax)
+{
+    _u8d_ddf(res, degs, f, kmax);
+}
+
+static void
+_u8d_ddf(nmod_poly_factor_t res, slong * const * degs, const nmod_poly_t f, slong kmax)
 {
     const slong n = f->length - 1;
     const ulong p = f->mod.n;
@@ -1414,7 +1432,7 @@ _nmod_poly_factor_distinct_deg_u8_small(nmod_poly_factor_t res, slong * const * 
     else
         h[0] = (uint8_t) ((p - f->coeffs[0]) % p);
 
-    for (k = 1; 2 * k <= lg - 1; k++)
+    for (k = 1; 2 * k <= lg - 1 && k <= kmax; k++)
     {
         slong lu, ld;
 
@@ -1443,7 +1461,7 @@ _nmod_poly_factor_distinct_deg_u8_small(nmod_poly_factor_t res, slong * const * 
         }
     }
 
-    if (lg > 1)
+    if (lg > 1 && (kmax == WORD_MAX || lg - 1 <= kmax))
     {
         _u8d_get_nmod_poly(t, g, lg);
         nmod_poly_factor_insert(res, t, 1);
