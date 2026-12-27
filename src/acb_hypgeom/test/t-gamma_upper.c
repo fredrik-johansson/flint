@@ -530,5 +530,25 @@ TEST_FUNCTION_START(acb_hypgeom_gamma_upper, state)
         arf_clear(x);
     }
 
+    /* |s| << |z| < prec: the expansion does not reach the precision (its
+       term count came from a fixed-point iteration which had not
+       converged), and the integration with the quadrature took minutes */
+    {
+        acb_t s, z, r, t;
+        acb_init(s); acb_init(z); acb_init(r); acb_init(t);
+        acb_set_d(s, 88.25);
+        acb_set_ui(z, 18356);
+        acb_hypgeom_gamma_upper(r, s, z, 0, 33220);
+        acb_hypgeom_gamma_upper(t, s, z, 0, 1000);
+        if (!acb_overlaps(r, t) || acb_rel_accuracy_bits(r) < 33200)
+        {
+            flint_printf("FAIL: |s| << |z| < prec\n");
+            acb_printd(r, 30); flint_printf("\n");
+            acb_printd(t, 30); flint_printf("\n");
+            flint_abort();
+        }
+        acb_clear(s); acb_clear(z); acb_clear(r); acb_clear(t);
+    }
+
     TEST_FUNCTION_END(state);
 }

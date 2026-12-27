@@ -962,19 +962,38 @@ series_cost(double sre, double zn, slong wp, int intpar)
 static double
 asymp_terms(double num, double zn, slong wp, double nterm)
 {
-    double n = 0.0, L;
-    int i;
+    /* (the least n with gain(n) >= wp log 2, by doubling and bisection;
+       infinite if the gain, which increases up to where the ratio
+       reaches 1, does not get there: four steps of the fixed-point
+       iteration n = wp log 2 / L(n) had not converged for |s| << |z|
+       and gave 52500 terms where none suffice, Gamma(10.25, 53248) at
+       10^5 bits, whose expansion reaches 77000 bits; the integration
+       then took over 10 minutes for the expansion's failure) */
+    double n, lo, hi, target = 0.693 * (double) wp;
+#define ASYMP_GAIN(m) ((m) * log(zn / hypot(num, 0.368 * (m) + 1.0)))
 
-    for (i = 0; i < 4; i++)
+    if (!(zn > 0.0) || !(zn < 1e300) || !(num < 1e300))
+        return INFINITY;
+    lo = 0.0;
+    hi = 1.0;
+    while (ASYMP_GAIN(hi) < target)
     {
-        L = log(zn / hypot(num, 0.368 * n + 1.0));
-        if (!(L > 0.01))
-        {
-            n = INFINITY;
-            break;
-        }
-        n = 0.693 * (double) wp / L;
+        lo = hi;
+        hi *= 2.0;
+        /* (beyond the point where the ratio reaches 1, the gain falls) */
+        if (!(log(zn / hypot(num, 0.368 * lo + 1.0)) > 0.01) || hi > 1e18)
+            return INFINITY;
     }
+    while (hi - lo > 1.0 + 1e-6 * hi)
+    {
+        double mid = 0.5 * (lo + hi);
+        if (ASYMP_GAIN(mid) >= target)
+            hi = mid;
+        else
+            lo = mid;
+    }
+    n = hi;
+#undef ASYMP_GAIN
 
     if (!(hypot(num, n) < zn))
         n = INFINITY;
