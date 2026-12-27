@@ -403,5 +403,54 @@ TEST_FUNCTION_START(acb_hypgeom_gamma_incomplete_jet, state)
         mag_clear(R);
     }
 
+    /* s of many bits, 2^e (11/8 + 3i j/8) + 1/4, z ~ 13 s: the asymptotic
+       series with s as a series (it needed s of at most 64 bits, and the
+       working precision lacked the bits of the exponent (s - 1) log z) */
+    for (iter = 0; iter < 2 * 0.1 * flint_test_multiplier(); iter++)
+    {
+        acb_t s, z, t;
+        acb_ptr A, B;
+        slong k, len = 1 + n_randint(state, 3), prec = 2000 + n_randint(state, 2000);
+
+        acb_init(s); acb_init(z); acb_init(t);
+        A = _acb_vec_init(len);
+        B = _acb_vec_init(len);
+
+        acb_set_si_si(s, 11, 3 * n_randint(state, 2));
+        acb_mul_2exp_si(s, s, 100 + n_randint(state, 200));
+        acb_set_d(t, 0.25);
+        acb_add(s, s, t, ARF_PREC_EXACT);
+        acb_mul_ui(z, s, 13, ARF_PREC_EXACT);
+        acb_set_round(z, z, 12);
+        if (n_randint(state, 2))
+        {
+            arb_const_pi(acb_realref(t), prec + 20);
+            arb_mul_2exp_si(acb_realref(t), acb_realref(t), -10);
+            arb_add_ui(acb_realref(t), acb_realref(t), 1, prec + 20);
+            arb_zero(acb_imagref(t));
+            acb_mul(z, z, t, prec + 20);
+        }
+        acb_get_mid(z, z);
+
+        acb_hypgeom_gamma_upper_jet(A, s, z, len, 1, 0, prec);
+        acb_hypgeom_gamma_upper_jet(B, s, z, len, 1, 0, prec / 2);
+        for (k = 0; k < len; k++)
+        {
+            if (!acb_overlaps(A + k, B + k) || acb_rel_accuracy_bits(A + k) < prec - 20)
+            {
+                flint_printf("FAIL: s of many bits\n");
+                flint_printf("len = %wd, prec = %wd, k = %wd\n", len, prec, k);
+                flint_printf("s = "); acb_printd(s, 20); flint_printf("\n");
+                acb_printd(A + k, 20); flint_printf("\n");
+                acb_printd(B + k, 20); flint_printf("\n");
+                flint_abort();
+            }
+        }
+
+        _acb_vec_clear(A, len);
+        _acb_vec_clear(B, len);
+        acb_clear(s); acb_clear(z); acb_clear(t);
+    }
+
     TEST_FUNCTION_END(state);
 }

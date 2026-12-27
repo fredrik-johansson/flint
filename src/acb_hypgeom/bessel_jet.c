@@ -757,7 +757,7 @@ bessel_ji_0f1_jet(acb_ptr res, int kind, const acb_t nu, const acb_t z, slong le
        at z ~ 1.6 through J and I at -nu, whose tail bound needs k beyond
        -Re nu: the bound of the rectangular splitting holds for any exact
        nu) */
-    rs = prec >= 1000 && acb_bits(z) > 256 && acb_bits(nu) <= 64;
+    rs = prec >= 1000 && acb_bits(z) > 256 && acb_bits(nu) <= FLINT_MAX(64, prec / 8);
     for (pass = 0; pass < 2; pass++)
     {
         if (pass == 1)

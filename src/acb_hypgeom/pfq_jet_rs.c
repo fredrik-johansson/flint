@@ -336,18 +336,21 @@ _acb_hypgeom_pfq_jet_rs(acb_ptr res, acb_srcptr a, acb_srcptr alpha, slong p,
 {
     acb_t x;
     mag_t R, tn, u, v;
-    slong n, i, j, k, wp, e;
+    slong n, i, j, k, wp, e, hmax;
     int ok = 0;
 
+    /* (exact parameters of up to 64 bits, or prec / 8 for large ones such
+       as 2^300 (11/8) + 1/4: the block size shrinks with their bits) */
+    hmax = FLINT_MAX(64, prec / 8);
     if (m < 1 || q <= p || !acb_is_finite(w))
         return 0;
     for (i = 0; i < p; i++)
         if (!acb_is_exact(a + i) || !acb_is_exact(alpha + i)
-            || acb_bits(a + i) > 64 || acb_bits(alpha + i) > 64)
+            || acb_bits(a + i) > hmax || acb_bits(alpha + i) > hmax)
             return 0;
     for (i = 0; i < q; i++)
         if (!acb_is_exact(b + i) || !acb_is_exact(beta + i)
-            || acb_bits(b + i) > 64 || acb_bits(beta + i) > 64)
+            || acb_bits(b + i) > hmax || acb_bits(beta + i) > hmax)
             return 0;
 
     /* rho = 2^-e: within half the distance to the poles in e of the

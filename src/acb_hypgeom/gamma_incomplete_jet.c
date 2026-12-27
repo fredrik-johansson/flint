@@ -745,8 +745,27 @@ gjet_asymp(acb_ptr res, const acb_t s, const acb_t z, slong len, slong prec)
     slong n, k, wp;
     int ok = 0;
 
-    if (!acb_is_exact(s) || !acb_is_exact(z) || acb_bits(s) > 64 || acb_contains_zero(z))
+    /* (s of many bits, such as 2^300 (11/8) + 1/4: by binary splitting
+       for z of few bits, else by the rectangular splitting up to prec / 8
+       bits, and only for |z| >= 2 |s|, where the terms fall by a bit each:
+       at z ~ 1.6 s, 33220 bits, some 47000 terms took 3.4 s against 0.42 s
+       by the DFT) */
+    if (!acb_is_exact(s) || !acb_is_exact(z) || acb_contains_zero(z)
+        || acb_bits(s) > ((acb_bits(z) <= 128) ? FLINT_MAX(64, 4 * prec) : FLINT_MAX(64, prec / 8)))
         return 0;
+    if (acb_bits(s) > 64)
+    {
+        mag_t ms, mz;
+        int far;
+        mag_init(ms); mag_init(mz);
+        acb_get_mag(ms, s);
+        acb_get_mag_lower(mz, z);
+        mag_mul_2exp_si(ms, ms, 1);
+        far = (mag_cmp(mz, ms) >= 0);
+        mag_clear(ms); mag_clear(mz);
+        if (!far)
+            return 0;
+    }
 
     acb_init(a0); acb_init(ab); acb_init(winv); acb_init(Q); acb_init(t); acb_init(v);
     mag_init(err); mag_init(tn); mag_init(rk);
@@ -789,7 +808,9 @@ gjet_asymp(acb_ptr res, const acb_t s, const acb_t z, slong len, slong prec)
         }
         if (n < 0)
             goto cleanup;
-        wp = prec + (slong) smax + 2 * len + 20;
+        /* (and the bits of the exponent (s - 1) log z - z of the factor:
+           s ~ 2^300 (11/8), z ~ 13 s fell 290 bits short at 33220 bits) */
+        wp = prec + (slong) smax + 2 * len + 20 + _acb_hypgeom_exp_bits(s, z);
     }
 
     /* the bound on the disk: a +- r (b = a), |t_n| = |(a)_n / z^n| */
