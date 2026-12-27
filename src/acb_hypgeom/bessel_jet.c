@@ -983,6 +983,43 @@ cleanup:
     with the lower parameters n + 1 and 1 - nu + n, both in the order),
     and only the tail of P is bounded.
 */
+/* the terms of P / Gamma(nu + e) = sum_(k<n) x^k / (k! (nu - 1 + e) ... (nu - k + e))
+   by binary splitting over polynomials in e (short data, mode B): y_(k+1)
+   (k + 1)(N - (k + 1) 2^sh + 2^sh e) = 2^sh x y_k for nu = N 2^-sh */
+typedef struct
+{
+    slong m;
+    slong sh;
+    const fmpz * N;
+    acb_t x2;       /* 2^sh x */
+}
+ykb_param;
+
+static void
+ykb_leaf(acb_ptr c, acb_ptr den, slong k, const void * param)
+{
+    const ykb_param * P = param;
+    slong m = P->m;
+    fmpz_t t;
+
+    fmpz_init(t);
+    _acb_vec_zero(c, m);
+    _acb_vec_zero(den, m);
+    acb_set(c, P->x2);
+    fmpz_set_ui(t, k + 1);
+    fmpz_mul_2exp(t, t, P->sh);
+    fmpz_sub(t, P->N, t);
+    fmpz_mul_ui(t, t, k + 1);
+    acb_set_fmpz(den, t);
+    if (m > 1)
+    {
+        fmpz_set_ui(t, k + 1);
+        fmpz_mul_2exp(t, t, P->sh);
+        acb_set_fmpz(den + 1, t);
+    }
+    fmpz_clear(t);
+}
+
 static int
 bessel_yk_large_order_jet(acb_ptr res, int kind, const acb_t nu, const acb_t z, slong len, slong prec)
 {
@@ -1150,6 +1187,37 @@ bessel_yk_large_order_jet(acb_ptr res, int kind, const acb_t nu, const acb_t z, 
     _acb_poly_gamma_series(G0, h, 2, len + 1, wp);
     _acb_vec_set(g, G0, len);
     acb_one(xp);
+    /* (mode B with short data: by binary splitting, exact up to the
+       final division, so that the cancellation of K costs nothing in the
+       sum itself; Y_1408.25(1144) at 33220 bits, len 2: 0.34 -> 0.24 s.
+       (Not for more terms than 4 prec: the cost grows with the terms,
+       Y_nu(0.81 nu), nu ~ 1.44 10^6, took 17 s at 33220 bits that way
+       against 0.8 s by the integration.)) */
+    if (modeB && sh >= 0 && n >= 512 && acb_is_exact(x) && acb_bits(x) <= 256)
+    {
+        ykb_param YP;
+        _acb_hypgeom_bbt_rec_jet RJ;
+        acb_ptr X = _acb_vec_init(len), S0 = _acb_vec_init(len), S1 = _acb_vec_init(len);
+
+        YP.m = len;
+        YP.sh = sh;
+        YP.N = Nk;
+        acb_init(YP.x2);
+        acb_mul_2exp_si(YP.x2, x, sh);
+        RJ.d = 1;
+        RJ.m = len;
+        RJ.leaf = ykb_leaf;
+        RJ.param = &YP;
+        acb_one(X);
+        _acb_hypgeom_bbt_sum_jet(X, S0, S1, &RJ, n, wp);
+        _acb_poly_mullow(S, G0, len, S0, len, len, wp);
+        acb_clear(YP.x2);
+        _acb_vec_clear(X, len);
+        _acb_vec_clear(S0, len);
+        _acb_vec_clear(S1, len);
+        K = n;
+    }
+    else
     for (k = 0; ; k++)
     {
         _acb_vec_scalar_addmul(S, g, len, xp, wp);
