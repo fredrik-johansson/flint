@@ -934,14 +934,18 @@ gjet_s(acb_ptr res, int upper, int regularized, const acb_t s, const acb_t z,
         }
     }
 
-    /* (high precision, z of many bits with |z| >= prec / 16, short s:
-       the bit-burst algorithm, whose cost does not grow with |z|) */
     have_series = 0;
     /* (the asymptotic series, where it applies, first: the series for
        gamma* needs about e |z| terms at prec + 1.44 |z| bits for |z| > |s|,
        Gamma(10.25, 2000), len 3, 2000 bits: 15 ms; then, for z of many
-       bits with |z| >= prec / 16 at high precision and short s, the
-       bit-burst algorithm, whose cost does not grow with |z|) */
+       bits at high precision and short s, the bit-burst algorithm, whose
+       Taylor steps cost the same for all s and z; measured (len 3), it
+       pays from 20000 bits for |z| >= |s| / 2 and |z| >= prec / 8 (about
+       prec / 16 at 10^5 bits): Gamma(10.25, ~5000) at 20000 bits 0.20
+       against 0.32 s, Gamma(10.25, ~6250) at 10^5 bits 1.9 against 4.1 s,
+       Gamma(100000.5, ~10^5) at 30000 bits 0.72 against 8.0 s; but
+       Gamma(10.25, ~1250) at 20000 bits 0.23 against 0.21 s,
+       Gamma(100000.5, ~30000) at 30000 bits 0.33 against 0.26 s) */
     if (upper)
     {
         double zr = arf_get_d(arb_midref(acb_realref(mz)), ARF_RND_NEAR);
@@ -949,8 +953,9 @@ gjet_s(acb_ptr res, int upper, int regularized, const acb_t s, const acb_t z,
         double sa = hypot(arf_get_d(arb_midref(acb_realref(m)), ARF_RND_NEAR),
                           arf_get_d(arb_midref(acb_imagref(m)), ARF_RND_NEAR));
         if ((hypot(zr, zi) > fmax(2.0 * sa, 0.5 * prec) && gjet_asymp(res, m, mz, len, prec))
-            || (prec >= 30000 && acb_bits(m) <= 64 && acb_bits(mz) >= 256
-                && hypot(zr, zi) >= prec / 16.0
+            || (prec >= 20000 && acb_bits(m) <= 64 && acb_bits(mz) >= 256
+                && hypot(zr, zi) >= 0.5 * sa
+                && hypot(zr, zi) >= prec / 8.0 * fmin(1.0, pow(30000.0 / prec, 0.6))
                 && _acb_hypgeom_gamma_upper_bb_jet(res, m, mz, len, prec)))
         {
             have_series = 1;

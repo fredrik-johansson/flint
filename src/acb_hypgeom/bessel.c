@@ -145,6 +145,25 @@ bessel_bb_better(slong prec, double c_first, int asymp_first, double c_int, int 
         return old_first > 2.0 * steps;
 }
 
+/* Large orders in the transition region, from 20000 bits: J, Y, K with
+   |nu| >= prec and |nu| / 2 <= |z| <= 2 |nu|, where the estimates above
+   miss (the series with z of many bits cancels by about |nu| bits there):
+   at 33220 bits, nu ~ 10^5, z ~ nu, J 2.2 s against 0.6 s by the bit-burst
+   algorithm, Y 6.2 against 2.0 s, K 1.0 against 0.33 s (I: 0.22 against
+   0.31 s, not taken). */
+static int
+bessel_bb_transition(int kind, const acb_t nu, const acb_t z, slong prec)
+{
+    double an, az;
+    if (kind == KIND_I || prec < 20000)
+        return 0;
+    an = hypot(arf_get_d(arb_midref(acb_realref(nu)), ARF_RND_NEAR),
+               arf_get_d(arb_midref(acb_imagref(nu)), ARF_RND_NEAR));
+    az = hypot(arf_get_d(arb_midref(acb_realref(z)), ARF_RND_NEAR),
+               arf_get_d(arb_midref(acb_imagref(z)), ARF_RND_NEAR));
+    return an >= prec && az >= 0.5 * an && az <= 2.0 * an;
+}
+
 /* (the bits by which a first result on rounded input may fall short,
    see bessel_slack) */
 #define LAZY_SLACK 4
@@ -2821,9 +2840,10 @@ bessel_slack(acb_t res, int kind, int scaled, const acb_t nu, const acb_t z, slo
        bit-burst algorithm (bessel_bb.c) from a point of few bits close
        to z, where it is expected to be cheaper than the other methods,
        see bessel_bb_better. */
-    if (!inexact && prec >= BESSEL_BB_PREC
-        && acb_bits(nu) <= prec / 256 && acb_bits(z) >= 256
-        && bessel_bb_better(prec, c_first, asymp_first, int_ok ? c_int : INFINITY, kind)
+    if (!inexact && acb_bits(nu) <= prec / 256 && acb_bits(z) >= 256
+        && ((prec >= BESSEL_BB_PREC
+                && bessel_bb_better(prec, c_first, asymp_first, int_ok ? c_int : INFINITY, kind))
+            || bessel_bb_transition(kind, nu, z, prec))
         && _acb_hypgeom_bessel_bb(res, kind, scaled, nu, z, prec))
         goto finish;
 

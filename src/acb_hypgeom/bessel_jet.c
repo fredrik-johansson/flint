@@ -543,6 +543,20 @@ cleanup:
     return ok;
 }
 
+/* Whether the bit-burst algorithm pays for the jets (see bessel_jet_nu):
+   |z| >= |nu| / 4 and |z| >= (prec / 2) min(1, (30000 / prec)^0.6) */
+static int
+bessel_bb_jet_pays(const acb_t nu, const acb_t z, slong prec)
+{
+    double az, an;
+    az = hypot(arf_get_d(arb_midref(acb_realref(z)), ARF_RND_NEAR),
+               arf_get_d(arb_midref(acb_imagref(z)), ARF_RND_NEAR));
+    an = hypot(arf_get_d(arb_midref(acb_realref(nu)), ARF_RND_NEAR),
+               arf_get_d(arb_midref(acb_imagref(nu)), ARF_RND_NEAR));
+    return az >= 0.25 * an
+        && az >= 0.5 * prec * fmin(1.0, pow(30000.0 / prec, 0.6));
+}
+
 /* An estimate of the bits lost to cancellation in the series
    0F1~(nu + 1; -+z^2/4) for J (-) and I (+): (|z| - |Im z|) / log 2 for J
    and (|z| - |Re z|) / log 2 for I for small orders; for a real order and
@@ -1469,23 +1483,34 @@ bessel_jet_nu(acb_ptr res, int kind, const acb_t nu, const acb_t z, slong len, s
         small_z = az <= FLINT_MIN(0.125 * prec, 64.0) + 2.0;
         /* (or a series of moderate length without much cancellation, as
            for J_32(32) or J_32768(327) at 128 bits) */
+        /* (at high precision, short nu and |z| <= 2 |nu|, up to 2 prec
+           bits of cancellation and 8 prec terms: the series is summed by
+           binary or rectangular splitting there, and the contour may need
+           cubic pieces step by step: J_100000.5(60000), len 3, 30000
+           bits: 66 -> 0.24 s; for |z| >> |nu| the expansion or the
+           integration is cheaper, J_10.25(10^5) at 10^5 bits 0.17 against
+           1.55 s, and at low precision the integration, I_1024(2048) at
+           128 bits 0.7 against 2.4 ms) */
+        int hp = prec >= 4096 && acb_bits(m) <= 64
+            && az <= 2.0 * hypot(arf_get_d(arb_midref(acb_realref(m)), ARF_RND_NEAR),
+                                 arf_get_d(arb_midref(acb_imagref(m)), ARF_RND_NEAR));
         if (!small_z && (kind == ACB_HYPGEOM_KIND_BESSEL_J || kind == ACB_HYPGEOM_KIND_BESSEL_I)
-            && bessel_0f1_loss(kind, m, mz) <= 0.5 * prec)
+            && bessel_0f1_loss(kind, m, mz) <= (hp ? 2.0 : 0.5) * prec)
         {
             /* the number of terms: until |w|^k / (k! |nu + 1|_k) falls
                2^-prec below the largest term (in doubles) */
             double w = 0.25 * az * az, an = hypot(arf_get_d(arb_midref(acb_realref(m)), ARF_RND_NEAR),
                 arf_get_d(arb_midref(acb_imagref(m)), ARF_RND_NEAR));
             double lt = 0.0, lmax = 0.0;
-            slong kk;
-            for (kk = 1; kk <= prec + 64; kk++)
+            slong kk, kmax = hp ? 8 * prec + 64 : prec + 64;
+            for (kk = 1; kk <= kmax; kk++)
             {
                 lt += log(w / (kk * fmax(fabs(an - 1.0) + kk, 1.0)));
                 lmax = fmax(lmax, lt);
                 if (lt < lmax - (prec + 10) * 0.6931471805599453)
                     break;
             }
-            small_z = (kk <= prec + 64);
+            small_z = (kk <= kmax);
         }
         /* (Y and K from J and I of orders +-nu: for |z| up to prec / 2
            where the series of the order -nu cancels by at most prec / 2;
@@ -1502,12 +1527,21 @@ bessel_jet_nu(acb_ptr res, int kind, const acb_t nu, const acb_t z, slong len, s
             acb_clear(mn);
         }
     }
-    /* (high precision, z of many bits and |z| >= prec / 2, short nu: the
-       bit-burst algorithm, whose cost does not grow with |z|; J_10.25 at
-       10^5 bits, len 3: 2.8 s at z ~ 10^5 against 15 s, but 3.2 against
-       2.4 s at z ~ 10^4) */
-    if ((prec >= 30000 && acb_bits(m) <= 64 && acb_bits(mz) >= 256
-            && arf_cmpabs_2exp_si(arb_midref(acb_realref(mz)), FLINT_BIT_COUNT(prec) - 2) >= 0
+    /* (high precision, z of many bits, short nu: the bit-burst algorithm.
+       Its Taylor steps cost the same for all nu and z (0.65 s at 33220
+       bits, len 3, against 0.155 s for the value), and it adds the jets
+       of f, f' at the short z_0 ~ z by the other methods; it pays where
+       those for z of many bits cost much more than for z of few bits.
+       Measured (len 3, J): from 20000 bits for |z| >= prec / 2, at 10^5
+       bits from about prec / 4 (the other methods for z of many bits grow
+       faster with prec), and for |z| >= |nu| / 4: J_10.25(~p) at 20000,
+       30000, 10^5 bits 0.45, 0.89, 4.0 s against 0.74, 2.2, 26 s;
+       J_10.25(~p/4) at 10^5 bits 4.6 against 7.8 s, but J_10.25(~p/3) at
+       30000 bits 1.0 against 0.66 s; J_10^6(~4 10^5) at 33220 bits 4.4
+       against 6.6 s, but J_10^7(~10^5) 1.7 against 0.5 s (the series);
+       J_10.25(~p/2) at 10000 bits 0.17 against 0.10 s) */
+    if ((prec >= 20000 && acb_bits(m) <= 64 && acb_bits(mz) >= 256
+            && bessel_bb_jet_pays(m, mz, prec)
             && _acb_hypgeom_bessel_bb_jet(res, kind, m, mz, len, prec))
         || bessel_yk_large_order_jet(res, kind, m, mz, len, prec)
         || (small_z && (bessel_ji_0f1_jet(res, kind, m, mz, len, prec)
