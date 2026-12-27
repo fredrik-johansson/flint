@@ -1578,6 +1578,21 @@ series_cancellation(int kind, bessel_model * B)
                 - (d_lgamma(B->nser + num + 1.0) - d_lgamma(num + 1.0));
             cancel = fmin(cancel, 1.45 * growth + 10.0);
         }
+
+        /* (and J below the turning point, where the sum is small
+           compared to its first term: J ~ e^Re(xi) by the Debye
+           approximation, also for complex orders, against the first
+           term (z/2)^nu / Gamma(nu + 1): J_nu(13 nu / 16), nu = 2^20 (11 +
+           3i) / 8 + 1/4, at 10^5 bits took the series at 433000 bits for
+           an estimate of 333000 bits, which fell short, and then at
+           866000 bits, 80 s) */
+        if (kind == KIND_J && B->nr >= 0.0 && num > zn && B->xi != 0.0 && B->xi > -1e15)
+        {
+            double lf = _log_diff(B->xi, series_log_term(B, 0.0, 1));
+            if (lf < 0.0)
+                cancel -= 1.45 * lf;
+        }
+
         return fmax(cancel, 0.0);
     }
 
@@ -1813,8 +1828,13 @@ series_cost(int kind, const bessel_model * B, slong wp)
             terms += 1.5 * B->num;
     }
 
-    /* (the prefactor: a power and a gamma function) */
+    /* (the prefactor: a power and a gamma function; the latter at a
+       complex order by the Stirling series with its Bernoulli numbers,
+       measured for |nu| ~ 1.5 10^6: 0.23, 1.0, 9.1 s at 10^5, 2 10^5,
+       5 10^5 bits) */
     c = 2.0 + 0.01 * (double) wp * fmin(log2(2.0 + B->num), 40.0) + terms * per_term;
+    if (B->ni != 0.0 && wp > 20000)
+        c += 2.5e5 * pow((double) wp / 1e5, 2.3);
     /* (the limit formula: a finite sum of |nu| terms as well) */
     if (B->intorder)
         c += 10.0 + 0.1 * (double) wp + 2.0 * (1.4 * B->zn + 10.0 + B->num) * per_term;
