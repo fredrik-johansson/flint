@@ -18,6 +18,8 @@
 #include "fmpz.h"
 #include "fmpz_poly.h"
 #include "fmpz_poly_factor.h"
+#include "fpf_prof.h"
+#include <stdlib.h>
 
 /* extra primes pay off when n (H + 64) exceeds this (H: coefficient bits) */
 #define LIFT_COST_EXTRA_PRIMES 32768.0
@@ -60,6 +62,10 @@ _fmpz_poly_factor_choose_prime(nmod_poly_factor_t fac, ulong * pp,
     flint_rand_t state;
     int res = 0;
 
+    int newpol = (kfixed <= 0) && !getenv("FPF_OLDPRIME");
+    double ddf_est = 0, lift_est = -1;
+    slong est_r = -1, cld_bits = 0, mig_bits = 0;
+
     if (kfixed > 0)
     {
         kbase = kmax = kfixed;
@@ -72,6 +78,8 @@ _fmpz_poly_factor_choose_prime(nmod_poly_factor_t fac, ulong * pp,
         /* very large coefficients: lifting is expensive and a DDF is
            cheap, so search longer for an irreducibility certificate */
         kmax = (H >= 8 * n) ? 16 : 8;
+        if (getenv("FPF_KMAX"))
+            kmax = FLINT_MIN(kmax, atol(getenv("FPF_KMAX")));
     }
 
     flint_rand_init(state);
@@ -127,6 +135,9 @@ _fmpz_poly_factor_choose_prime(nmod_poly_factor_t fac, ulong * pp,
         ngood++;
 
         nmod_poly_factor_init(ddf);
+#ifdef FPF_PROF
+        double fpf_c0 = fpf_now();
+#endif
         if (_nmod_poly_factor_berlekamp_u8_is_fast(p, n))
         {
             /* small degrees by gcds, the rest by a byte Berlekamp matrix;
@@ -139,6 +150,14 @@ _fmpz_poly_factor_choose_prime(nmod_poly_factor_t fac, ulong * pp,
         }
         nmod_poly_clear(t);
 
+#ifdef FPF_PROF
+        if (getenv("FPF_TRACE"))
+        {
+            slong rr = 0;
+            for (j = 0; j < ddf->num; j++) rr += (ddf->p[j].length - 1) / degs[j];
+            flint_printf("    [prime] n %wd p %wu r %wd ddf %.2f ms\n", n, p, rr, 1e3 * (fpf_now() - fpf_c0));
+        }
+#endif
         rp = 0;
         zassenhaus_prune_start_add_factors(Z);
         for (j = 0; j < ddf->num; j++)
@@ -206,6 +225,48 @@ _fmpz_poly_factor_choose_prime(nmod_poly_factor_t fac, ulong * pp,
             }
 
             if (!shrinking && !anomalous)
+                break;
+        }
+
+        if (newpol && ngood >= 1 && n >= 128)
+        {
+            /*
+                experimental cost cap (units of about 1e-5 ms on x86-64): a
+                DDF costs about 4 n^2 (more for word-size primes); the work
+                after the prime choice is estimated as lifting to the
+                precision B of the final method (Mignotte bound when
+                Zassenhaus will be used, else the starting precision of van
+                Hoeij / the knapsack), 2.5 n B log2 r, plus 10 r^3 for the
+                recombination. The next prime is examined only if all DDFs
+                together stay below this estimate.
+            */
+            double rec_est;
+            if (lift_est < 0)
+            {
+                fmpz_t T;
+                fmpz_init(T);
+                fmpz_poly_CLD_bound(T, f, n - 1);
+                cld_bits = fmpz_bits(T);
+                fmpz_poly_CLD_bound(T, f, 0);
+                cld_bits = FLINT_MIN(cld_bits, (slong) fmpz_bits(T));
+                fmpz_poly_factor_mignotte(T, f);
+                fmpz_mul(T, T, fmpz_poly_lead(f));
+                mig_bits = fmpz_bits(T) + 2;
+                fmpz_clear(T);
+                lift_est = 0;
+            }
+            if (best_r != est_r)
+            {
+                slong B = (best_r <= 5 && n <= 64) ? mig_bits : cld_bits + (slong) (2.5 * best_r);
+                lift_est = 2.5 * n * (double) B * FLINT_MAX(1.0, log2((double) best_r));
+                est_r = best_r;
+            }
+            rec_est = lift_est + 10.0 * best_r * (double) best_r * best_r + 200.0 * n * best_r;
+            /* the next prime is the smallest admissible one after p */
+            ddf_est = (p < 13) ? 1.2 * n * (double) n : 0.15 * pow((double) n, 2.5);
+            if (getenv("FPF_TRACE"))
+                flint_printf("    [cap] ngood %wd r %wd ddf_est %.0f rec_est %.0f\n", ngood, best_r, ddf_est, rec_est);
+            if ((ngood + 1) * ddf_est > rec_est)
                 break;
         }
 

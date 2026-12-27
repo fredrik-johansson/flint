@@ -11,6 +11,7 @@
     (at your option) any later version.  See <https://www.gnu.org/licenses/>.
 */
 
+#include "fpf_prof.h"
 #include <math.h>
 #include "longlong.h"
 #include "fmpz.h"
@@ -233,6 +234,7 @@ void _fmpz_poly_factor_van_hoeij_with_lift(fmpz_poly_factor_t final_fac,
 
             if (do_lll)
             {
+               FPF_BEGIN(FPF_VH_LLL);
 #if VAN_HOEIJ_VERBOSE
                 flint_printf("LLL %wd %wd  %wd\n", M->r, M->c, fmpz_mat_max_bits(M));
 #endif
@@ -243,6 +245,7 @@ void _fmpz_poly_factor_van_hoeij_with_lift(fmpz_poly_factor_t final_fac,
 #else
                     num_rows = fmpz_lll_wrapper_with_removal_knapsack(M, NULL, B, fl);
 #endif
+               FPF_END(FPF_VH_LLL);
 
                fmpz_mat_van_hoeij_resize_matrix(M, num_rows);
 

@@ -11,6 +11,11 @@
     (at your option) any later version.  See <https://www.gnu.org/licenses/>.
 */
 
+#include "fpf_prof.h"
+#ifdef FPF_PROF
+#include <stdio.h>
+#endif
+#include <stdlib.h>
 #include "nmod.h"
 #include "nmod_poly.h"
 #include "nmod_poly_factor.h"
@@ -127,9 +132,19 @@ void _fmpz_poly_factor_zassenhaus(fmpz_poly_factor_t final_fac,
         nmod_poly_factor_init(fac);
         zassenhaus_prune_set_degree(Z, lenF - 1);
 
+#ifdef FPF_PROF
+        double fpf_z0 = fpf_now(), fpf_z1;
+#endif
+        {
+        FPF_BEGIN(FPF_CHOOSE);
         irreducible = _fmpz_poly_factor_choose_prime(fac, &p, Z, f,
                                                      use_van_hoeij ? 0 : 3);
+        FPF_END(FPF_CHOOSE);
+        }
         r = fac->num;
+#ifdef FPF_PROF
+        fpf_z1 = fpf_now();
+#endif
 
         if (irreducible)
         {
@@ -191,6 +206,19 @@ void _fmpz_poly_factor_zassenhaus(fmpz_poly_factor_t final_fac,
         }
 
         nmod_poly_factor_clear(fac);
+#ifdef FPF_PROF
+        if (getenv("FPF_DUMP"))
+        {
+            FILE * fd = fopen(getenv("FPF_DUMP"), "a");
+            static int fpf_cnt = 0;
+            fprintf(fd, "sub%d_d%ld_r%ld\t", fpf_cnt++, (long) (lenF - 1), (long) r);
+            fmpz_poly_fprint(fd, f);
+            fprintf(fd, "\n");
+            fclose(fd);
+        }
+        if (getenv("FPF_TRACE"))
+            flint_printf("  [zas] deg %wd bits %wd: p %wu r %wd choose %.2f ms, rest %.2f ms\n", lenF - 1, FLINT_ABS(fmpz_poly_max_bits(f)), p, r, 1e3 * (fpf_z1 - fpf_z0), 1e3 * (fpf_now() - fpf_z1));
+#endif
         zassenhaus_prune_clear(Z);
     }
 }

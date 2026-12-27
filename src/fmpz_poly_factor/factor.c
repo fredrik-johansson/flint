@@ -13,6 +13,7 @@
     (at your option) any later version.  See <https://www.gnu.org/licenses/>.
 */
 
+#include "fpf_prof.h"
 #include "fmpz.h"
 #include "fmpz_poly.h"
 #include "fmpz_poly_factor.h"
@@ -166,7 +167,11 @@ static void fmpz_poly_factor_deflation(fmpz_poly_factor_t fac, const fmpz_poly_t
 
         fmpz_poly_shift_right(g, G, k);
 
-        if (fmpz_is_one(fmpz_poly_lead(g)) && _fmpz_poly_factor_is_radical_sum(g))
+        int rs;
+        FPF_BEGIN(FPF_RADSUM);
+        rs = (fmpz_is_one(fmpz_poly_lead(g)) && _fmpz_poly_factor_is_radical_sum(g));
+        FPF_END(FPF_RADSUM);
+        if (rs)
         {
             /* certified irreducible (translated Swinnerton-Dyer type) */
             fmpz_one(&fac->c);
@@ -194,7 +199,11 @@ static void fmpz_poly_factor_deflation(fmpz_poly_factor_t fac, const fmpz_poly_t
         {
             /* Could make other tests for x-1 or simple things
                maybe take advantage of the composition algorithm */
-            if (_fmpz_poly_factor_squarefree_by_prime(g))
+            int sqf;
+            FPF_BEGIN(FPF_SQFREE);
+            sqf = _fmpz_poly_factor_squarefree_by_prime(g);
+            FPF_END(FPF_SQFREE);
+            if (sqf)
             {
                 /* certified squarefree: skip the integer squarefree
                    decomposition, only remove the content */
@@ -230,5 +239,7 @@ static void fmpz_poly_factor_deflation(fmpz_poly_factor_t fac, const fmpz_poly_t
 
 void fmpz_poly_factor(fmpz_poly_factor_t fac, const fmpz_poly_t G)
 {
+    FPF_BEGIN(FPF_TOTAL);
     fmpz_poly_factor_deflation(fac, G, 1);
+    FPF_END(FPF_TOTAL);
 }

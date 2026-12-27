@@ -23,6 +23,13 @@
 #include "fmpq.h"
 #include "fmpz_poly.h"
 #include "fmpz_poly_factor.h"
+#include "fpf_prof.h"
+#ifdef FPF_PROF
+#include <stdlib.h>
+#define FPF_TR(...) do { if (getenv("FPF_TRACE")) flint_printf(__VA_ARGS__); } while (0)
+#else
+#define FPF_TR(...) do { } while (0)
+#endif
 
 /*
     Lifting and recombination with a precision ladder.
@@ -259,6 +266,28 @@ _recon_candidate(fmpz_poly_t G, const fmpz_poly_t h, const fmpz_t P,
     return ok;
 }
 
+/*
+    Experimental: G = primitive part of lc * h smod P, accepted as a
+    candidate if its coefficients are well below P (a factor G0 of g with
+    lc(G0) | lc gives lc * h = (lc / lc(G0)) G0 mod P, which this finds once
+    P > 2^16 |lc| |G0|, at about half the precision of the rational
+    reconstruction).
+*/
+#define LADDER_DIRECT_MARGIN 16
+
+static int
+_recon_direct(fmpz_poly_t G, const fmpz_poly_t h, const fmpz_t lc, const fmpz_t P)
+{
+    fmpz_poly_scalar_mul_fmpz(G, h, lc);
+    fmpz_poly_scalar_smod_fmpz(G, G, P);
+    if (fmpz_poly_degree(G) != fmpz_poly_degree(h))
+        return 0;
+    if (FLINT_ABS(fmpz_poly_max_bits(G)) + LADDER_DIRECT_MARGIN >= (slong) fmpz_bits(P))
+        return 0;
+    fmpz_poly_primitive_part(G, G);
+    return 1;
+}
+
 /* cheap filters and division modulo the word prime q; on success the
    cofactor modulo q is replaced by the quotient (see _ladder_remove) */
 static int
@@ -359,6 +388,9 @@ _test_singles(fmpz_poly_factor_t final_fac, ladder_struct * L,
         if (2 * fmpz_poly_degree(lifted->p + i) > L->deg)
             continue;
         if (_recon_candidate(G, lifted->p + i, P, N, D) &&
+            _matches_local(L, G, i, -1) && _try_divide(L, G))
+            _accept(final_fac, L, G, exp, i, -1);
+        else if (!getenv("FPF_NO_DIRECT") && _recon_direct(G, lifted->p + i, L->lead, P) &&
             _matches_local(L, G, i, -1) && _try_divide(L, G))
             _accept(final_fac, L, G, exp, i, -1);
     }
@@ -1254,6 +1286,18 @@ cleanup:
 #define LADDER_SYM_MIN_DEG 192
 
 static int
+_ladder_knap_check_t(fmpz_poly_factor_t final_fac, const ladder_struct * L,
+                   const fmpz_poly_struct * leaves, const slong * cls, slong nact,
+                   slong nc, const fmpz_t Pk, slong exp)
+{
+    int res;
+    FPF_BEGIN(FPF_KN_CHECK);
+    res = _ladder_knap_check(final_fac, L, leaves, cls, nact, nc, Pk, exp);
+    FPF_END(FPF_KN_CHECK);
+    return res;
+}
+
+static int
 _ladder_symmetry_split(fmpz_poly_factor_t final_fac, const ladder_struct * L,
                        ulong p, slong exp)
 {
@@ -1401,8 +1445,13 @@ _ladder_knapsack(fmpz_poly_factor_t final_fac, ladder_struct * L,
         for (j = 0; j < nact; j++)
             leaves[j] = have_own ? own->p[j] : lifted->p[map[j]];
 
+        {
+        FPF_BEGIN(FPF_KN_CLASSES);
         nc = _fmpz_poly_factor_knapsack_classes(cls, L->g, leaves, nact, Pk,
                                                 &need);
+        FPF_END(FPF_KN_CLASSES);
+        }
+        FPF_TR("    [knap] nact %wd bits %wd: nc %wd need %wd\n", nact, (slong) fmpz_bits(Pk), nc, need);
         if (nc != 0 || need == 0 || need > LADDER_KNAP_MAX_BITS || ++relift > 1)
             break;
 
@@ -1432,7 +1481,11 @@ _ladder_knapsack(fmpz_poly_factor_t final_fac, ladder_struct * L,
                         nmod_poly_factor_insert(rest, L->fac->p + map[j], 1);
                 fmpz_poly_factor_clear(own);
                 fmpz_poly_factor_init(own);
+                {
+                FPF_BEGIN(FPF_LIFT_ONCE);
                 fmpz_poly_hensel_lift_once(own, L->g, rest, anew);
+                FPF_END(FPF_LIFT_ONCE);
+                }
                 have_own = 1;
                 fmpz_pow_ui(Pk, fp, anew);
             }
@@ -1447,7 +1500,7 @@ _ladder_knapsack(fmpz_poly_factor_t final_fac, ladder_struct * L,
         res = 1;
     }
     else if (nc > 1 && nc < nact &&
-             _ladder_knap_check(final_fac, L, leaves, cls, nact, nc, Pk, exp))
+             _ladder_knap_check_t(final_fac, L, leaves, cls, nact, nc, Pk, exp))
     {
         res = 1;
     }
@@ -1469,8 +1522,12 @@ _ladder_knapsack(fmpz_poly_factor_t final_fac, ladder_struct * L,
         }
         nmod_poly_clear(t);
 
+        {
+        FPF_BEGIN(FPF_KN_RECURSE);
         _lift_recombine(final_fac, gfac, L->g, exp, p, NULL, cutoff,
                         use_van_hoeij, 1);
+        FPF_END(FPF_KN_RECURSE);
+        }
         nmod_poly_factor_clear(gfac);
         res = 1;
     }
@@ -1484,12 +1541,28 @@ _ladder_knapsack(fmpz_poly_factor_t final_fac, ladder_struct * L,
     return res;
 }
 
+static int
+_ladder_knapsack_t(fmpz_poly_factor_t final_fac, ladder_struct * L,
+                 fmpz_poly_factor_t lifted, slong * link, fmpz_poly_t * v,
+                 fmpz_poly_t * w, slong * prev, slong * a, fmpz_t P,
+                 const fmpz_poly_t f, slong exp, ulong p, slong cutoff,
+                 int use_van_hoeij)
+{
+    int res;
+    FPF_BEGIN(FPF_KNAPSACK);
+    res = _ladder_knapsack(final_fac, L, lifted, link, v, w, prev, a, P, f, exp, p, cutoff, use_van_hoeij);
+    FPF_END(FPF_KNAPSACK);
+    return res;
+}
+
 void
 _fmpz_poly_factor_lift_recombine(fmpz_poly_factor_t final_fac,
             const nmod_poly_factor_t fac, const fmpz_poly_t f, slong exp,
             ulong p, const zassenhaus_prune_t Z, slong cutoff, int use_van_hoeij)
 {
+    FPF_BEGIN(FPF_LADDER);
     _lift_recombine(final_fac, fac, f, exp, p, Z, cutoff, use_van_hoeij, 0);
+    FPF_END(FPF_LADDER);
 }
 
 /*
@@ -1503,6 +1576,138 @@ _fmpz_poly_factor_lift_recombine(fmpz_poly_factor_t final_fac,
 */
 #define LADDER_KNAP_ZAS_MAX 6
 
+/*
+    Experimental trace certificate for few local factors (or classes).
+
+    Every complex root of g has |z| < 2^R with R from Fujiwara's bound.
+    A proper factor G of g over Z with lc(G) | lc(g) = l is congruent to
+    lc(G) prod_{i in S} h_i mod P for a set S of active leaves; its trace
+    (sum of roots) equals sum_{i in S} t_i in Z_p, where t_i is minus the
+    subleading coefficient of the monic leaf h_i, and l * trace(G) is an
+    integer of absolute value < |l| deg(G) 2^R. When P exceeds twice this
+    bound for deg(G) = n, the symmetric residue of l * sum t_i is that
+    integer, so a set whose residue is larger cannot give a factor. If no
+    set S with 0 < deg(S) <= n/2 passes (complements of factors are
+    factors), g is irreducible.
+*/
+#define LADDER_TRACE_CERT_MAX 16
+#define LADDER_TRACE_CERT_MARGIN 24
+
+/* bits B such that every root of g has absolute value < 2^B */
+static slong
+_root_bound_bits(const fmpz_poly_t g)
+{
+    slong n = fmpz_poly_degree(g), k, b, best = 0;
+    slong lb = fmpz_bits(g->coeffs + n);
+
+    for (k = 1; k <= n; k++)
+    {
+        slong c = fmpz_bits(g->coeffs + n - k);
+        if (c == 0)
+            continue;
+        b = (c - lb + 1 + k - 1) / k;    /* ceil((c - lb + 1) / k) */
+        best = FLINT_MAX(best, b);
+    }
+    return best + 1;
+}
+
+#define LADDER_TRACE_CERT_K 2
+
+static slong
+_trace_cert_bits(const ladder_struct * L, slong K)
+{
+    slong n = fmpz_poly_degree(L->g);
+    return K * (fmpz_bits(fmpz_poly_lead(L->g)) + _root_bound_bits(L->g))
+           + FLINT_BIT_COUNT(n) + 2 + LADDER_TRACE_CERT_MARGIN + L->nact;
+}
+
+/* 1 if g is certified irreducible, 0 otherwise (requires the precision of
+   _trace_cert_bits); g must be flushed (no pending factors). Uses the power
+   sums s_1, ..., s_K: l^k s_k(G) is an integer of absolute value below
+   |l|^k n 2^(k R) for a factor G of g. */
+static int
+_trace_certify(const ladder_struct * L, const fmpz_poly_factor_t lifted,
+               const fmpz_t P, slong K)
+{
+    slong r = lifted->num, k = 0, i, j, n = fmpz_poly_degree(L->g), R;
+    fmpz t[LADDER_TRACE_CERT_MAX * LADDER_TRACE_CERT_K];
+    fmpz_t x, e1, e2, s1, s2, lk;
+    fmpz bound[LADDER_TRACE_CERT_K];
+    ulong mask, top;
+    int res = 1, pass;
+
+    if (L->nact < 2 || L->nact > LADDER_TRACE_CERT_MAX)
+        return 0;
+
+    fmpz_init(x); fmpz_init(e1); fmpz_init(e2); fmpz_init(s1); fmpz_init(s2); fmpz_init(lk);
+    R = _root_bound_bits(L->g);
+
+    for (i = 0; i < r; i++)
+    {
+        const fmpz_poly_struct * h = lifted->p + i;
+        slong d;
+        if (!L->active[i])
+            continue;
+        d = fmpz_poly_degree(h);
+        /* monic h = x^d + c_{d-1} x^{d-1} + ...: e1 = -c_{d-1}, e2 = c_{d-2} */
+        fmpz_neg(e1, h->coeffs + d - 1);
+        if (d >= 2) fmpz_set(e2, h->coeffs + d - 2); else fmpz_zero(e2);
+        fmpz_set(s1, e1);
+        fmpz_mul(s2, e1, s1);
+        fmpz_submul_ui(s2, e2, 2);
+        fmpz_init(t + k * K + 0);
+        fmpz_mul(t + k * K + 0, s1, fmpz_poly_lead(L->g));
+        fmpz_mod(t + k * K + 0, t + k * K + 0, P);
+        if (K >= 2)
+        {
+            fmpz_init(t + k * K + 1);
+            fmpz_mul(lk, fmpz_poly_lead(L->g), fmpz_poly_lead(L->g));
+            fmpz_mul(t + k * K + 1, s2, lk);
+            fmpz_mod(t + k * K + 1, t + k * K + 1, P);
+        }
+        k++;
+    }
+
+    for (j = 0; j < K; j++)
+    {
+        fmpz_init(bound + j);
+        fmpz_pow_ui(bound + j, fmpz_poly_lead(L->g), j + 1);
+        fmpz_abs(bound + j, bound + j);
+        fmpz_mul_ui(bound + j, bound + j, n);
+        fmpz_mul_2exp(bound + j, bound + j, (j + 1) * R);
+    }
+
+    /* subsets not containing the last leaf (if S gives a factor, so does
+       its complement); the bounds hold for factors of any degree */
+    top = UWORD(1) << (k - 1);
+    for (mask = 1; mask < top && res; mask++)
+    {
+        pass = 1;
+        for (j = 0; j < K && pass; j++)
+        {
+            fmpz_zero(x);
+            for (i = 0; i < k - 1; i++)
+                if (mask & (UWORD(1) << i))
+                    fmpz_add(x, x, t + i * K + j);
+            fmpz_smod(x, x, P);
+            if (fmpz_cmpabs(x, bound + j) >= 0)
+                pass = 0;
+        }
+        if (pass)
+        {
+            res = 0;
+            FPF_TR("    [tcert] subset %wx passes (P %wd bits)\n", mask, (slong) fmpz_bits(P));
+        }
+    }
+
+    for (i = 0; i < k * K; i++)
+        fmpz_clear(t + i);
+    for (j = 0; j < K; j++)
+        fmpz_clear(bound + j);
+    fmpz_clear(x); fmpz_clear(e1); fmpz_clear(e2); fmpz_clear(s1); fmpz_clear(s2); fmpz_clear(lk);
+    return res;
+}
+
 static void
 _lift_recombine(fmpz_poly_factor_t final_fac,
             const nmod_poly_factor_t fac, const fmpz_poly_t f, slong exp,
@@ -1511,7 +1716,7 @@ _lift_recombine(fmpz_poly_factor_t final_fac,
 {
     const slong r = fac->num;
     slong i, a, prev, n, target = 0, target_nact, num0;
-    int zas = 0;
+    int zas = 0, trace_tried = 0;
     double lp = log2((double) p);
     fmpz_t fp, P, N, D;
     fmpz_poly_factor_t lifted;
@@ -1557,14 +1762,22 @@ _lift_recombine(fmpz_poly_factor_t final_fac,
 
     /* before any lifting: split by an integer gcd with the reflected or
        reversed polynomial */
-    if (!classes && _ladder_symmetry_split(final_fac, &L, p, exp))
+    {
+    int done;
+    FPF_BEGIN(FPF_SYMM);
+    done = (!classes && _ladder_symmetry_split(final_fac, &L, p, exp));
+    FPF_END(FPF_SYMM);
+    if (done)
         goto cleanup;
+    }
 
     /* one-word precision */
     a = FLINT_MAX(1, (slong) floor(LADDER_WORD / lp));
+    FPF_BEGIN(FPF_START_LIFT);
     prev = (a >= 2 && r >= 2 && _pow_below_word(p, a)) ?
         _fmpz_poly_hensel_start_lift_nmod(lifted, link, v, w, f, fac, a) :
         _fmpz_poly_hensel_start_lift(lifted, link, v, w, f, fac, a);
+    FPF_END(FPF_START_LIFT);
     fmpz_pow_ui(P, fp, a);
 
     {
@@ -1572,11 +1785,15 @@ _lift_recombine(fmpz_poly_factor_t final_fac,
         if (b >= 4)
         {
             fmpz_one(N); fmpz_mul_2exp(N, N, b); fmpz_set(D, N);
+            FPF_BEGIN(FPF_SINGLES);
             _test_singles(final_fac, &L, lifted, P, N, D, exp);
             if (L.nact > 2)
                 _test_pairs(final_fac, &L, lifted, P, exp);
+            FPF_END(FPF_SINGLES);
+            FPF_BEGIN(FPF_TRACE);
             if (L.nact > LADDER_TRACE_MIN_R)
                 _trace_search(final_fac, &L, lifted, P, exp);
+            FPF_END(FPF_TRACE);
         }
     }
 
@@ -1613,7 +1830,70 @@ _lift_recombine(fmpz_poly_factor_t final_fac,
             if (classes && L.nact <= LADDER_KNAP_ZAS_MAX)
                 zas = 1;
             target = zas ? _mignotte_bits(L.g) : vh;
+            FPF_TR("    [target] n %wd H %wd nact %wd zas %d vh %wd target %wd\n", n, FLINT_ABS(fmpz_poly_max_bits(L.g)), L.nact, zas, vh, target);
+            /* experimental: when the knapsack will be the final method,
+               lift only to the precision its cheapest columns need */
+            if (!zas && !classes && L.nact >= LADDER_KNAP_MIN_R &&
+                L.nact <= LADDER_KNAP_MAX_R && !getenv("FPF_NO_EARLY_KNAP"))
+            {
+                slong need, * cls2, j2, k2;
+                fmpz_poly_struct * lv;
+                fmpz_t two;
+                cls2 = flint_malloc(L.nact * sizeof(slong));
+                lv = flint_malloc(L.nact * sizeof(fmpz_poly_struct));
+                for (j2 = 0, k2 = 0; j2 < r; j2++)
+                    if (L.active[j2])
+                        lv[k2++] = lifted->p[j2];
+                fmpz_init_set_ui(two, 2);
+                _fmpz_poly_factor_knapsack_classes(cls2, L.g, lv, L.nact, two, &need);
+                fmpz_clear(two);
+                flint_free(cls2);
+                flint_free(lv);
+                FPF_TR("    [early] nact %wd vh %wd knapsack need %wd\n", L.nact, vh, need);
+                if (need > 0 && 2 * need < target)
+                    target = need;
+            }
             target_nact = L.nact;
+        }
+
+        /* experimental: few leaves and an expensive final precision: lift
+           only far enough for the trace certificate first (first power
+           sum, then the first two if that fails) */
+        if (trace_tried < LADDER_TRACE_CERT_K && L.nact >= 2 &&
+            L.nact <= LADDER_TRACE_CERT_MAX && !getenv("FPF_NO_TRACE_CERT"))
+        {
+            slong K = trace_tried + 1;
+            slong tb = _trace_cert_bits(&L, K);
+            FPF_TR("    [tcert?] nact %wd K %wd tb %wd R %wd target %wd\n", L.nact, K, tb, _root_bound_bits(L.g), target);
+            /* below the final precision, or a moderate excess over a
+               van Hoeij / knapsack start (whose fixed costs dominate for
+               few leaves) */
+            if (10 * tb < 9 * target || (!zas && tb <= 8 * target + 512))
+            {
+                if ((slong) fmpz_bits(P) >= tb)
+                {
+                    trace_tried = K;
+                    if (_trace_certify(&L, lifted, P, K))
+                    {
+                        FPF_TR("    [tcert] irreducible (K = %wd, %wd bits)\n", K, (slong) fmpz_bits(P));
+                        fmpz_poly_factor_insert(final_fac, L.g, exp);
+                        goto cleanup;
+                    }
+                    continue;
+                }
+                else
+                {
+                    slong anew = FLINT_MIN(2 * a, (slong) ceil(tb / lp));
+                    if (anew <= a)
+                        anew = a + 1;
+                    prev = _fmpz_poly_hensel_continue_lift(lifted, link, v, w, f, prev, a, anew, fp);
+                    a = anew;
+                    fmpz_pow_ui(P, fp, a);
+                    continue;
+                }
+            }
+            else
+                trace_tried = LADDER_TRACE_CERT_K;
         }
 
         if ((slong) fmpz_bits(P) >= target)
@@ -1623,7 +1903,15 @@ _lift_recombine(fmpz_poly_factor_t final_fac,
         if (anew <= a)
             anew = a + 1;
 
+        {
+#ifdef FPF_PROF
+        double fpf_l0 = fpf_now();
+#endif
         prev = _fmpz_poly_hensel_continue_lift(lifted, link, v, w, f, prev, a, anew, fp);
+#ifdef FPF_PROF
+        FPF_TR("    [lift] r %wd nact %wd: %wd -> %wd (%wd bits, target %wd, zas %d) %.2f ms\n", r, L.nact, a, anew, (slong) (anew * lp), target, zas, 1e3 * (fpf_now() - fpf_l0));
+#endif
+        }
         a = anew;
         fmpz_pow_ui(P, fp, a);
 
@@ -1633,9 +1921,13 @@ _lift_recombine(fmpz_poly_factor_t final_fac,
             fmpz_sqrt(N, N);
             nb = fmpz_bits(N) - 10;
             fmpz_one(N); fmpz_mul_2exp(N, N, nb); fmpz_set(D, N);
+            FPF_BEGIN(FPF_SINGLES);
             _test_singles(final_fac, &L, lifted, P, N, D, exp);
+            FPF_END(FPF_SINGLES);
+            FPF_BEGIN(FPF_TRACE);
             if (L.nact > LADDER_TRACE_MIN_R)
                 _trace_search_z(final_fac, &L, lifted, P, exp);
+            FPF_END(FPF_TRACE);
         }
     }
 
@@ -1677,7 +1969,7 @@ _lift_recombine(fmpz_poly_factor_t final_fac,
     }
     else if (!zas && !classes && L.nact >= LADDER_KNAP_MIN_R &&
              L.nact <= LADDER_KNAP_MAX_R &&
-             _ladder_knapsack(final_fac, &L, lifted, link, v, w, &prev, &a, P,
+             _ladder_knapsack_t(final_fac, &L, lifted, link, v, w, &prev, &a, P,
                               f, exp, p, cutoff, use_van_hoeij))
     {
         /* solved by one word-size knapsack lattice reduction */
@@ -1690,9 +1982,14 @@ _lift_recombine(fmpz_poly_factor_t final_fac,
         ulong p2;
 
         nmod_poly_factor_init(fac2);
-        if (L.nact >= LADDER_REPRIME_MIN_R &&
+        int better;
+        FPF_BEGIN(FPF_REPRIME);
+        better = (L.nact >= LADDER_REPRIME_MIN_R &&
             fmpz_poly_degree(L.g) >= LADDER_REPRIME_MIN_DEG &&
-            _ladder_better_prime(fac2, &p2, L.g, p, L.nact))
+            _ladder_better_prime(fac2, &p2, L.g, p, L.nact));
+        FPF_END(FPF_REPRIME);
+        FPF_BEGIN(FPF_VH);
+        if (better)
         {
             /* also when the searches removed a few factors: the cost of
                van Hoeij depends on the number of remaining local factors */
@@ -1714,6 +2011,7 @@ _lift_recombine(fmpz_poly_factor_t final_fac,
             fmpz_poly_factor_van_hoeij(final_fac, rest, L.g, exp, p);
             nmod_poly_factor_clear(rest);
         }
+        FPF_END(FPF_VH);
         nmod_poly_factor_clear(fac2);
     }
     else
@@ -1726,12 +2024,14 @@ _lift_recombine(fmpz_poly_factor_t final_fac,
         for (i = 0; i < r; i++)
             if (L.active[i])
                 fmpz_poly_factor_insert(lf, lifted->p + i, 1);
+        FPF_BEGIN(FPF_ZAS_RECOMB);
         if (L.nact == r && L.Z != NULL)
             fmpz_poly_factor_zassenhaus_recombination_with_prune(final_fac,
                                                          lf, L.g, P, exp, L.Z);
         else
             fmpz_poly_factor_zassenhaus_recombination(final_fac,
                                                          lf, L.g, P, exp);
+        FPF_END(FPF_ZAS_RECOMB);
         fmpz_poly_factor_clear(lf);
     }
 

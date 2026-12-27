@@ -64,6 +64,7 @@
 #include "fmpz_vec.h"
 #include "fmpz_poly.h"
 #include "fmpz_poly_factor.h"
+#include "fpf_prof.h"
 
 #if FLINT_BITS == 64
 
@@ -1160,7 +1161,11 @@ kn_slice_reduce(slong * cls, const fmpz * vals, slong stride, slong ncol,
         }
     }
 
+    {
+    FPF_BEGIN(FPF_KN_WORD);
     nc = _fmpz_poly_factor_knapsack_word(cls, A, W, r, K, kw, kdelta);
+    FPF_END(FPF_KN_WORD);
+    }
 
     flint_free(A);
     flint_free(W);
