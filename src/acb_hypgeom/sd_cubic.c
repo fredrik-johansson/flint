@@ -1387,56 +1387,6 @@ cleanup:
     return ok;
 }
 
-/* rho_k for k < K (acb, ball arithmetic): each step one dot product
-   with the coefficients -4 nu, -4A, 8 nu, 1 - k + 8A, 2 dl, 2k, 2 dl of
-   rho_(k-6), ..., rho_k (dl = NULL for 0); for the Airy kernel (airy,
-   A = 0), -4 nu, 0, 8 nu - 2 dl, 1 - k, 6 dl, 2k, 0 */
-static void
-sdc_rho(acb_ptr rho, const acb_t A, const acb_t nu, const acb_t dl, int airy, slong K, slong prec)
-{
-    acb_ptr cf, r;
-    acb_t a8;
-    slong k, len = (dl == NULL) ? 6 : 7;
-
-    cf = _acb_vec_init(7);
-    r = _acb_vec_init(K + 6);       /* r[j + 6] = rho_j, zero for j < 0 */
-    acb_init(a8);
-
-    acb_mul_2exp_si(cf + 0, nu, 2);
-    acb_neg(cf + 0, cf + 0);
-    acb_mul_2exp_si(cf + 1, A, 2);
-    acb_neg(cf + 1, cf + 1);
-    acb_mul_2exp_si(cf + 2, nu, 3);
-    acb_mul_2exp_si(a8, A, 3);
-    if (dl != NULL && airy)
-    {
-        acb_submul_ui(cf + 2, dl, 2, prec);
-        acb_mul_ui(cf + 4, dl, 6, prec);
-        len = 6;
-    }
-    else if (dl != NULL)
-    {
-        acb_mul_2exp_si(cf + 4, dl, 1);
-        acb_mul_2exp_si(cf + 6, dl, 1);
-    }
-
-    acb_one(r + 6);
-    for (k = 0; k + 1 < K; k++)
-    {
-        /* (k + 1) rho_(k+1) = sum */
-        acb_set_si(cf + 3, 1 - k);
-        acb_add(cf + 3, cf + 3, a8, prec);
-        acb_set_si(cf + 5, 2 * k);
-        acb_dot(r + k + 7, NULL, 0, cf, 1, r + k, 1, len, prec);
-        acb_div_ui(r + k + 7, r + k + 7, k + 1, prec);
-    }
-    _acb_vec_set(rho, r + 6, K);
-
-    _acb_vec_clear(cf, 7);
-    _acb_vec_clear(r, K + 6);
-    acb_clear(a8);
-}
-
 /* 0F1(; m/3; z) = sum_k z^k / ((m/3)_k k!) for rational z = p/q and
    m = 1, 2, 4, 5, by binary splitting of the term ratio
    3p / (q (k+1) (3k+m)), with the tail after N terms bounded by
@@ -1767,42 +1717,134 @@ sdc_moments01(acb_ptr M, acb_t u, acb_t b, acb_t bl, const acb_t lin, const acb_
     acb_clear(I0); acb_clear(I1);
 }
 
-/* M_k for k < K over the contour from valley m1 to valley m2 */
+/* sum_(k<K) rho_k M_k (the moments M_k over the contour from valley m1
+   to valley m2), with rho_k a series in e of length m: for m = 1 (the
+   values) each step of rho is one dot product with the coefficients
+   -4 nu, -4A, 8 nu, 1 - k + 8A, 2 dl, 2k, 2 dl of rho_(k-6), ..., rho_k
+   (dl = NULL for 0; for the Airy kernel (airy, A = 0), -4 nu, 0,
+   8 nu - 2 dl, 1 - k, 6 dl, 2k, 0); for m > 1 with the terms
+   - 2e (rho_k - rho_(k-2)) of the jets.  In blocks: rho by its recurrence
+   seven terms back and the moments by theirs three back in windows, so
+   that the memory is that of a block rather than of K terms at full
+   precision (J of order 2^20 (11 + 3i) / 8 at the turning point, len 2,
+   10^5 bits, ran out of 8 GB) */
+#define SDC_STREAM_BLOCK 256
+
 static void
-sdc_moments(acb_ptr M, const acb_t lin, const acb_t A, const acb_t nu, int m1, int m2, slong K, slong prec)
+sdc_sum_stream(acb_ptr S, slong m, const acb_t A, const acb_t nu, const acb_t dl, int airy,
+    const acb_t lin, int m1, int m2, slong K, slong prec)
 {
-    acb_t u, b, bl, t, uk;
-    slong k;
+    acb_ptr cf, Rw, Mw, M01, T;
+    acb_t a8, x, u, b, bl, uk;
+    slong len, k0, k1, kk, k, n, i, j, B = SDC_STREAM_BLOCK;
 
-    acb_init(u); acb_init(b); acb_init(bl); acb_init(t); acb_init(uk);
+    cf = _acb_vec_init(7);
+    Rw = _acb_vec_init((B + 7) * m);     /* row kk - k0 + 7: rho_kk */
+    Mw = _acb_vec_init(B + 3);           /* row kk - k0 + 3: M_kk */
+    M01 = _acb_vec_init(2);
+    T = _acb_vec_init(m);
+    acb_init(a8); acb_init(x); acb_init(u); acb_init(b); acb_init(bl); acb_init(uk);
 
-    if (K < 2)
+    len = (dl == NULL) ? 6 : 7;
+    acb_mul_2exp_si(cf + 0, nu, 2);
+    acb_neg(cf + 0, cf + 0);
+    acb_mul_2exp_si(cf + 1, A, 2);
+    acb_neg(cf + 1, cf + 1);
+    acb_mul_2exp_si(cf + 2, nu, 3);
+    acb_mul_2exp_si(a8, A, 3);
+    if (dl != NULL && airy)
     {
-        acb_ptr T = _acb_vec_init(2);
-        sdc_moments01(T, u, b, bl, lin, A, nu, m1, m2, prec);
-        if (K == 1)
-            acb_set(M, T);
-        _acb_vec_clear(T, 2);
+        acb_submul_ui(cf + 2, dl, 2, prec);
+        acb_mul_ui(cf + 4, dl, 6, prec);
+        len = 6;
     }
-    else
+    else if (dl != NULL)
     {
-        sdc_moments01(M, u, b, bl, lin, A, nu, m1, m2, prec);
-        for (k = 0; k + 2 < K; k++)
+        acb_mul_2exp_si(cf + 4, dl, 1);
+        acb_mul_2exp_si(cf + 6, dl, 1);
+    }
+
+    sdc_moments01(M01, u, b, bl, lin, A, nu, m1, m2, prec);
+    _acb_vec_zero(S, m);
+
+#define RW(kk) (Rw + ((kk) - k0 + 7) * m)
+#define MW(kk) (Mw + ((kk) - k0 + 3))
+    for (k0 = 0; k0 < K; k0 = k1)
+    {
+        k1 = FLINT_MIN(K, k0 + B);
+
+        for (kk = k0; kk < k1; kk++)
         {
-            /* M_(k+2) = u k M_(k-1) + b M_(k+1) + bl M_k */
-            acb_mul(t, b, M + k + 1, prec);
-            if (lin != NULL)
-                acb_addmul(t, bl, M + k, prec);
-            if (k >= 1)
+            acb_ptr t = RW(kk);
+
+            _acb_vec_zero(t, m);
+            if (kk == 0)
             {
-                acb_mul_ui(uk, u, k, prec);
-                acb_addmul(t, uk, M + k - 1, prec);
+                acb_one(t);
             }
-            acb_swap(M + k + 2, t);
+            else
+            {
+                /* (k + 1) rho_(k+1) from rho_(k-6), ..., rho_k */
+                k = kk - 1;
+                acb_set_si(cf + 3, 1 - k);
+                acb_add(cf + 3, cf + 3, a8, prec);
+                acb_set_si(cf + 5, 2 * k);
+                for (i = 0; i < len; i++)
+                    if (!acb_is_zero(cf + i))
+                        _acb_vec_scalar_addmul(t, RW(k - 6 + i), m, cf + i, prec);
+                /* - 2e (rho_k - rho_(k-2)) */
+                for (j = 1; j < m; j++)
+                {
+                    acb_sub(x, RW(k) + j - 1, RW(k - 2) + j - 1, prec);
+                    acb_mul_2exp_si(x, x, 1);
+                    acb_sub(t + j, t + j, x, prec);
+                }
+                _acb_vec_scalar_div_ui(t, t, m, k + 1, prec);
+            }
+
+            /* M_(k+2) = u k M_(k-1) + b M_(k+1) + bl M_k */
+            if (kk < 2)
+                acb_set(MW(kk), M01 + kk);
+            else
+            {
+                k = kk - 2;
+                acb_mul(x, b, MW(k + 1), prec);
+                if (lin != NULL)
+                    acb_addmul(x, bl, MW(k), prec);
+                if (k >= 1)
+                {
+                    acb_mul_ui(uk, u, k, prec);
+                    acb_addmul(x, uk, MW(k - 1), prec);
+                }
+                acb_swap(MW(kk), x);
+            }
+        }
+
+        n = k1 - k0;
+        for (j = 0; j < m; j++)
+        {
+            acb_dot(T + j, S + j, 0, RW(k0) + j, m, MW(k0), 1, n, prec);
+            acb_swap(S + j, T + j);
+        }
+
+        /* the windows: the last seven rho and three moments */
+        if (k1 < K)
+        {
+            for (i = 0; i < 7; i++)
+                _acb_vec_swap(Rw + i * m, Rw + (n + i) * m, m);
+            for (i = 0; i < 3; i++)
+                acb_swap(Mw + i, Mw + n + i);
         }
     }
+#undef RW
+#undef MW
 
-    acb_clear(u); acb_clear(b); acb_clear(bl); acb_clear(t); acb_clear(uk);
+    _acb_vec_clear(cf, 7);
+    _acb_vec_clear(Rw, (B + 7) * m);
+    _acb_vec_clear(Mw, B + 3);
+    _acb_vec_clear(M01, 2);
+    _acb_vec_clear(T, m);
+    acb_clear(a8); acb_clear(x); acb_clear(u); acb_clear(b); acb_clear(bl); acb_clear(uk);
 }
 
 /* Binary splitting at a turning point (A = 0 exactly, nu = P/Q real
@@ -3617,7 +3659,6 @@ int
 _sd_cubic_sum(acb_t S, mag_t err, const sdc_plan * pl, const acb_t A, const acb_t nu,
     const acb_t dl, slong prec)
 {
-    acb_ptr rho, M;
     acb_t c, t, lin;
     arb_t lm, x;
     mag_t e1, in, out0, outK, rk, f;
@@ -3628,8 +3669,6 @@ _sd_cubic_sum(acb_t S, mag_t err, const sdc_plan * pl, const acb_t A, const acb_
     if (pl->airy && dl == NULL)
         return 0;
 
-    rho = _acb_vec_init(K);
-    M = _acb_vec_init(K);
     acb_init(c); acb_init(t); acb_init(lin);
     if (airy)
         acb_mul_2exp_si(lin, dl, 1);
@@ -3646,9 +3685,8 @@ _sd_cubic_sum(acb_t S, mag_t err, const sdc_plan * pl, const acb_t A, const acb_
     if (!(acb_is_zero(A) && K >= 1000 && prec >= 20000
             && sdc_sum_turning_bs(S, pl, nu, dl, K, wp)))
     {
-        sdc_rho(rho, A, nu, dl, airy, K, wp);
-        sdc_moments(M, airy ? lin : NULL, A, nu, pl->valley[0], pl->valley[1], K, wp);
-        acb_dot(S, NULL, 0, rho, 1, M, 1, K, wp);
+        sdc_sum_stream(S, 1, A, nu, dl, airy, airy ? lin : NULL,
+            pl->valley[0], pl->valley[1], K, wp);
     }
 
     /* M >= sup |rho| on |s| = r */
@@ -3736,8 +3774,6 @@ _sd_cubic_sum(acb_t S, mag_t err, const sdc_plan * pl, const acb_t A, const acb_
     ok = acb_is_finite(S) && mag_is_finite(err);
 
 cleanup:
-    _acb_vec_clear(rho, K);
-    _acb_vec_clear(M, K);
     acb_clear(c); acb_clear(t); acb_clear(lin);
     arb_clear(lm); arb_clear(x);
     mag_clear(e1); mag_clear(in); mag_clear(out0); mag_clear(outK); mag_clear(rk); mag_clear(f);
@@ -3751,7 +3787,7 @@ cleanup:
     e^(-e u) = e^(-2 e atanh s), which adds -2e (1 - s^2) to
     (1 - s^2)^2 rho'/rho:
 
-        (k + 1) rho_(k+1) = [the recurrence of sdc_rho] - 2e (rho_k - rho_(k-2)),
+        (k + 1) rho_(k+1) = [the recurrence of sdc_sum_stream] - 2e (rho_k - rho_(k-2)),
 
     over C[e] / e^m; the moments do not depend on e.  The bound M for
     |rho| on |s| = r gains the factor e^(2 re atanh r) for |e| <= re
@@ -3762,11 +3798,10 @@ int
 _sd_cubic_sum_jet(acb_ptr S, mag_t err, const sdc_plan * pl, const acb_t A, const acb_t nu,
     const acb_t dl, slong m, const mag_t re, slong prec)
 {
-    acb_ptr cf, R, M, col;
-    acb_t a8, c, lin, x;
+    acb_t c, lin;
     arb_t lm, y;
     mag_t e1, in, out0, outK, rk, f;
-    slong K = pl->K, k, i, j, len;
+    slong K = pl->K, i;
     double r = pl->r, V;
     int side, ok = 0, airy = pl->airy && dl != NULL;
 
@@ -3775,11 +3810,7 @@ _sd_cubic_sum_jet(acb_ptr S, mag_t err, const sdc_plan * pl, const acb_t A, cons
     if (m <= 0)
         return 1;
 
-    cf = _acb_vec_init(7);
-    R = _acb_vec_init((K + 6) * m);         /* R[(j + 6) m + i]: rho_j, e^i */
-    M = _acb_vec_init(K);
-    col = _acb_vec_init(K);
-    acb_init(a8); acb_init(c); acb_init(lin); acb_init(x);
+    acb_init(c); acb_init(lin);
     arb_init(lm); arb_init(y);
     mag_init(e1); mag_init(in); mag_init(out0); mag_init(outK); mag_init(rk); mag_init(f);
 
@@ -3788,65 +3819,16 @@ _sd_cubic_sum_jet(acb_ptr S, mag_t err, const sdc_plan * pl, const acb_t A, cons
     acb_mul_2exp_si(c, nu, 2);
     acb_div_ui(c, c, 3, 64);
 
-#define RHO(kk) (R + ((kk) + 6) * m)
-
-    /* the coefficients of sdc_rho */
-    len = (dl == NULL) ? 6 : 7;
-    acb_mul_2exp_si(cf + 0, nu, 2);
-    acb_neg(cf + 0, cf + 0);
-    acb_mul_2exp_si(cf + 1, A, 2);
-    acb_neg(cf + 1, cf + 1);
-    acb_mul_2exp_si(cf + 2, nu, 3);
-    acb_mul_2exp_si(a8, A, 3);
-    if (dl != NULL && airy)
-    {
-        acb_submul_ui(cf + 2, dl, 2, prec);
-        acb_mul_ui(cf + 4, dl, 6, prec);
-        len = 6;
-    }
-    else if (dl != NULL)
-    {
-        acb_mul_2exp_si(cf + 4, dl, 1);
-        acb_mul_2exp_si(cf + 6, dl, 1);
-    }
-
     /* (at a turning point with a rational order, at high precision: by
        binary splitting over Z[e] / e^m) */
     if (acb_is_zero(A) && K >= 1000 && prec >= 20000
             && sdc_sum_turning_bs_jet(S, pl, nu, dl, K, m, prec))
         goto bounds;
 
-    acb_one(RHO(0));
-    for (k = 0; k + 1 < K; k++)
-    {
-        acb_ptr t = RHO(k + 1);
-
-        acb_set_si(cf + 3, 1 - k);
-        acb_add(cf + 3, cf + 3, a8, prec);
-        acb_set_si(cf + 5, 2 * k);
-        for (i = 0; i < len; i++)
-            if (!acb_is_zero(cf + i))
-                _acb_vec_scalar_addmul(t, RHO(k - 6 + i), m, cf + i, prec);
-        /* - 2e (rho_k - rho_(k-2)) */
-        for (j = 1; j < m; j++)
-        {
-            acb_sub(x, RHO(k) + j - 1, RHO(k - 2) + j - 1, prec);
-            acb_mul_2exp_si(x, x, 1);
-            acb_sub(t + j, t + j, x, prec);
-        }
-        _acb_vec_scalar_div_ui(t, t, m, k + 1, prec);
-    }
-
-    sdc_moments(M, airy ? lin : NULL, A, nu, pl->valley[0], pl->valley[1], K, prec);
-    for (j = 0; j < m; j++)
-    {
-        for (k = 0; k < K; k++)
-            acb_set(col + k, RHO(k) + j);
-        acb_dot(S + j, NULL, 0, col, 1, M, 1, K, prec);
-    }
+    sdc_sum_stream(S, m, A, nu, dl, airy, airy ? lin : NULL,
+        pl->valley[0], pl->valley[1], K, prec);
 
 bounds:
-#undef RHO
 
     /* M >= sup |rho| on |s| = r and |e| <= re: as in _sd_cubic_sum, times
        e^(2 re atanh r) */
@@ -3940,11 +3922,7 @@ bounds:
     ok = _acb_vec_is_finite(S, m) && mag_is_finite(err);
 
 cleanup:
-    _acb_vec_clear(cf, 7);
-    _acb_vec_clear(R, (K + 6) * m);
-    _acb_vec_clear(M, K);
-    _acb_vec_clear(col, K);
-    acb_clear(a8); acb_clear(c); acb_clear(lin); acb_clear(x);
+    acb_clear(c); acb_clear(lin);
     arb_clear(lm); arb_clear(y);
     mag_clear(e1); mag_clear(in); mag_clear(out0); mag_clear(outK); mag_clear(rk); mag_clear(f);
     return ok;
