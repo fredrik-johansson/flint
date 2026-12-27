@@ -351,7 +351,8 @@ gjet_series(acb_ptr res, int upper, int regularized, const acb_t s, const acb_t 
     double zr, zi, zabs, sabs, loss;
     slong wp, k, m = 0, len1;
     acb_ptr Gam = NULL;
-    int ok = 0, at_pole = 0, kummer, nonreg, need_gamma, ptiny;
+    int ok = 0, at_pole = 0, kummer, nonreg, need_gamma, ptiny, cplx, bs;
+    double tt;
 
     if (!acb_is_exact(s) || !acb_is_exact(z) || acb_is_zero(z))
         return 0;
@@ -414,10 +415,27 @@ gjet_series(acb_ptr res, int upper, int regularized, const acb_t s, const acb_t 
                cancellation for huge |s|) */
             nt = c / (sqrt(L * L + c / (sabs + 1.0)) + L) + 10.0;
         }
+        /* (the time of a term: for exact short data above 600 bits, where
+           the sum goes by binary splitting (pfq_series_sum), about (0.45 +
+           p / 30000) us, twice that for complex data: s ~ 2^20 (11 + 3i)
+           / 8, z ~ s, 274000 terms at 33220 bits 0.74 s; else about (0.8
+           + h / 200) (1 + p / 30000) us for s of h bits, three times that
+           for complex data) */
+        cplx = !(acb_is_real(s) && acb_is_real(z));
+        bs = prec > 600 && acb_bits(s) < 0.1 * prec && acb_bits(z) < 0.1 * prec;
+        if (bs)
+            tt = (0.45 + prec / 30000.0) * (cplx ? 2.1 : 1.0);
+        else
+            tt = (0.8 + acb_bits(s) / 200.0) * (1.0 + prec / 30000.0) * (cplx ? 3.0 : 1.0);
+
         /* (more for the lower function where P is small, which the
-           other methods compute as 1 - Q) */
+           other methods compute as 1 - Q, and by binary splitting where
+           that costs less than 1.5 times the estimate of the other
+           methods, some microseconds a unit: Gamma(s + e, z) at the s
+           above, z = s - 2 s^(1/3), 33220 bits, 9.9 s by the integration) */
         if (!(nt <= 4.0 * prec + 100.0)
-            && !(!upper && nt <= 64.0 * prec + 1000.0 && gjet_lower_small(s, z)))
+            && !(!upper && nt <= 64.0 * prec + 1000.0 && gjet_lower_small(s, z))
+            && !(bs && nt < 1e8 && nt * tt <= 1.5 * _acb_hypgeom_gamma_upper_cost(s, z, prec)))
             return 0;
         /* (for z of many bits, where each term costs a product with a
            long number, about 2.8 + 0.0015 wp units: only if that is below
@@ -444,8 +462,6 @@ gjet_series(acb_ptr res, int upper, int regularized, const acb_t s, const acb_t 
            lower function as 1 - Q where P is small.) */
         else if (acb_bits(z) <= 128 && nt > 200.0 && !(!upper && gjet_lower_small(s, z)))
         {
-            double tt = (0.8 + acb_bits(s) / 200.0) * (1.0 + prec / 30000.0)
-                * ((acb_is_real(s) && acb_is_real(z)) ? 1.0 : 3.0);
             double tw;
             if (nt * tt > 1.5 * _acb_hypgeom_gamma_upper_cost(s, z, prec)
                 && _acb_hypgeom_gamma_endpoint_terms(&tw,
@@ -1040,9 +1056,31 @@ gjet_from_upper(acb_ptr res, int upper, int regularized, const acb_t s, const ac
     ss = _acb_vec_init(2);
     acb_init(t);
 
+    /* for the lower function, by the bit-burst algorithm where it would
+       be taken for the upper one (gjet_s): gamma(s + e, z) at s ~ 1.44 10^6,
+       z ~ s of full precision, 33220 bits, 5.1 s by the integration */
+    ok = 0;
+    if (!upper && prec >= 20000 && acb_bits(s) <= FLINT_MAX(64, prec / 256) && acb_bits(z) >= 256)
+    {
+        double zr = arf_get_d(arb_midref(acb_realref(z)), ARF_RND_NEAR);
+        double zi = arf_get_d(arb_midref(acb_imagref(z)), ARF_RND_NEAR);
+        double sa = hypot(arf_get_d(arb_midref(acb_realref(s)), ARF_RND_NEAR),
+                          arf_get_d(arb_midref(acb_imagref(s)), ARF_RND_NEAR));
+
+        if (_acb_hypgeom_gamma_upper_bb_better(s, z, prec, 1.5)
+            || (hypot(zr, zi) >= 0.5 * sa
+                && hypot(zr, zi) >= prec / 8.0 * fmin(1.0, pow(30000.0 / prec, 0.6))))
+        {
+            ok = _acb_hypgeom_gamma_upper_bb_jet(U, s, z, len, wp);
+            for (k = 0; ok && k < len; k++)
+                ok = acb_rel_accuracy_bits(U + k) >= wp - 20;
+        }
+    }
+
     /* by the expansion at the end point where it applies (far from the
        saddle point), else by the DFT */
-    ok = _acb_hypgeom_gamma_incomplete_endpoint_jet(U, s, z, len, wp);
+    if (!ok)
+        ok = _acb_hypgeom_gamma_incomplete_endpoint_jet(U, s, z, len, wp);
     for (k = 0; ok && k < len; k++)
         ok = acb_rel_accuracy_bits(U + k) >= wp - 20;
     if (!ok)

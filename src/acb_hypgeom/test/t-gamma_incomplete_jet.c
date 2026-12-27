@@ -545,5 +545,59 @@ TEST_FUNCTION_START(acb_hypgeom_gamma_incomplete_jet, state)
         mag_clear(R);
     }
 
+    /* the lower function for z of many bits at high precision (by the
+       bit-burst algorithm as for the upper one): gamma + Gamma = Gamma(s) */
+    for (iter = 0; iter < 1 * 0.1 * flint_test_multiplier(); iter++)
+    {
+        acb_t s, z, t;
+        acb_ptr A, B, G, h;
+        slong k, len = 1 + n_randint(state, 3), prec = 20000 + n_randint(state, 2000);
+
+        acb_init(s); acb_init(z); acb_init(t);
+        A = _acb_vec_init(len);
+        B = _acb_vec_init(len);
+        G = _acb_vec_init(len);
+        h = _acb_vec_init(2);
+
+        acb_set_ui(s, 1 + n_randint(state, 100));
+        acb_set_d(t, 0.25);
+        acb_add(s, s, t, ARF_PREC_EXACT);
+        acb_mul_ui(z, s, 1 + n_randint(state, 30), ARF_PREC_EXACT);
+        acb_mul_2exp_si(z, z, 4 + n_randint(state, 8));
+        arb_const_pi(acb_realref(t), prec + 20);
+        arb_mul_2exp_si(acb_realref(t), acb_realref(t), -10);
+        arb_add_ui(acb_realref(t), acb_realref(t), 1, prec + 20);
+        arb_zero(acb_imagref(t));
+        acb_mul(z, z, t, prec + 20);
+        acb_get_mid(z, z);
+
+        acb_hypgeom_gamma_lower_jet(A, s, z, len, 1, 0, prec);
+        acb_hypgeom_gamma_upper_jet(B, s, z, len, 1, 0, prec);
+        acb_set(h, s);
+        acb_one(h + 1);
+        _acb_poly_gamma_series(G, h, 2, len, prec + 20);
+        _acb_vec_add(B, B, A, len, prec + 20);
+        for (k = 0; k < len; k++)
+        {
+            if (!acb_overlaps(B + k, G + k) || acb_rel_accuracy_bits(A + k) < prec - 30)
+            {
+                flint_printf("FAIL: lower, z of many bits\n");
+                flint_printf("len = %wd, prec = %wd, k = %wd\n", len, prec, k);
+                flint_printf("s = "); acb_printd(s, 20); flint_printf("\n");
+                flint_printf("z = "); acb_printd(z, 20); flint_printf("\n");
+                acb_printd(A + k, 20); flint_printf("\n");
+                acb_printd(B + k, 20); flint_printf("\n");
+                acb_printd(G + k, 20); flint_printf("\n");
+                flint_abort();
+            }
+        }
+
+        _acb_vec_clear(A, len);
+        _acb_vec_clear(B, len);
+        _acb_vec_clear(G, len);
+        _acb_vec_clear(h, 2);
+        acb_clear(s); acb_clear(z); acb_clear(t);
+    }
+
     TEST_FUNCTION_END(state);
 }
