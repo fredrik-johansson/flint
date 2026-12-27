@@ -451,6 +451,8 @@ int _acb_hypgeom_bessel_bb_jet(acb_ptr res, int kind, const acb_t nu, const acb_
 int _acb_hypgeom_gamma_upper_bb(acb_t res, const acb_t s, const acb_t z, slong prec);
 int _acb_hypgeom_gamma_lower_bb(acb_t res, const acb_t s, const acb_t z, slong prec);
 int _acb_hypgeom_gamma_fmpqi_jet(acb_ptr res, const fmpqi_t s, slong len, slong prec);
+/* the same by the saddle-point series (P3) for large Re(s); returns 0 if not applicable */
+int _acb_hypgeom_gamma_fmpqi_saddle_jet(acb_ptr res, const fmpqi_t s, slong len, slong prec);
 int _acb_hypgeom_gamma_exact_jet(acb_ptr res, const acb_t s, slong len, slong prec);
 
 /* Whether that is expected to be the cheapest for exact s (not a

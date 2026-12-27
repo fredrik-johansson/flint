@@ -343,9 +343,17 @@ truncation bounds hold for $|\varepsilon| \le 1/2$ and give those of the
 coefficients by Cauchy's estimate. The cost is quasi-linear in the
 precision for fixed height, against about $p^2$ for the Stirling series
 and $p^{1.5}$ for `acb_hypgeom_gamma_bsgs`; this is used from 6000 bits
-(8000 for jets) for $|\operatorname{Re} s| \le 2p$,
-$|\operatorname{Im} s| \le p/5$ and heights up to $p/32$ bits, and the
-generic methods otherwise (`arb_hypgeom_gamma_fmpq` for real $s$).
+(8000 for jets, of length up to $p/32$; longer jets are cheaper by the
+Stirling series) for $|\operatorname{Re} s| \le 2p$, $|\operatorname{Im}
+s| \le p/5$ and heights up to $p/32$ bits. For $|\operatorname{Re} s| \ge
+20p$ and $|\operatorname{Im} s| \le |\operatorname{Re} s|/10$, with heights
+up to $p/2400$ bits, the saddle-point series of
+`arb_hypgeom_gamma_fmpq_saddle` is summed by binary splitting over
+$\mathbb{Z}[i]$ (with the reflection formula for $\operatorname{Re} s <
+0$), from 250000 bits for values, 400000 for jets of length 2 and 600000
+for length up to 4 (see [](algorithms/special-functions/gamma#saddle)).
+The generic methods are used otherwise (`arb_hypgeom_gamma_fmpq` for real
+$s$).
 `acb_hypgeom_gamma`, `acb_hypgeom_rgamma`, `acb_hypgeom_lgamma` (taking
 the branch from a low-precision evaluation) and the power series functions
 `_acb_poly_gamma_series` and `_acb_poly_rgamma_series` (for $h = s +

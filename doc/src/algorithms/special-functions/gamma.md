@@ -565,8 +565,13 @@ $3 \cdot 10^4$ bits. `acb_hypgeom_gamma`, `acb_hypgeom_rgamma`,
 use it for exact non-real input from 6000 bits (8000 bits for jets) if
 $|\operatorname{Re} s| \le 2p$, $|\operatorname{Im} s| \le p/5$ and $a/q$
 has at most $p/32$ bits; beyond these bounds the generic methods are
-faster. For $\log\Gamma$ the branch is taken from a low-precision
-evaluation as above.
+faster (for large real parts, see the [saddle-point series](#saddle)).
+Its jets have polynomial entries of the jet length $n$; the Stirling
+series, whose cost grows more slowly with $n$, wins for long jets (break-even
+at $n \approx 250$ at $10^4$ bits and $n \approx 1000$ at $3 \cdot 10^4$
+bits; the binary splitting is still 3.7 times faster at $n = 512$ at
+$10^5$ bits), so the jets are used up to $n = p/32$. For $\log\Gamma$ the
+branch is taken from a low-precision evaluation as above.
 
 ## The saddle-point series {#saddle}
 
@@ -629,6 +634,39 @@ on a disk in $\varepsilon$. `arb_hypgeom_digamma_fmpq` uses this for $x
 \cdot 10^5$ bits for $x \ge 25p$ (larger for large denominators); at
 $10^6$ bits it is 1.4 to 2.2 times faster than the Stirling series with
 cached Bernoulli numbers.
+
+**Gaussian rational arguments.** For $s = a/q$ with $a \in \mathbb{Z}[i]$
+the step matrices of the same recurrence have entries in
+$\mathbb{Z}[i]$ (the denominator $(2j+2)a$ is a Gaussian integer), and
+`acb_hypgeom_gamma_fmpqi` sums the series by binary splitting over
+$\mathbb{Z}[i]$, with large products packing each entry $u + vi$ into
+the integer $u + v 2^w$ (the product then has the parts $uu' - vv'$ at
+$2^0$ and $2^{2w}$ and $uv' + vu'$ at $2^w$) for the transformed integer
+matrix product. The truncation error $E(\tilde s) = \Gamma^*(\tilde s) -
+A_J(\tilde s)$ is analytic, and the bound of the real case holds for all
+complex $\tilde s$ with $|\tilde s - \sigma| \le \rho$ around a real
+$\sigma$ after replacing the maximum of $|g|$ on the Cauchy circle by its
+value at $\sigma + \rho$ plus $\rho \sum_{j \ge 3} r^j/j$, taking the
+Gaussian and tail factors at $\sigma - \rho$, and multiplying by
+$\sqrt{(\sigma + \rho)/(\sigma - \rho)}$ (the bound used for the jets
+below). With $\sigma = \operatorname{Re} s$ and $\rho = |\operatorname{Im}
+s| + \rho_2$ it bounds $E(s + \varepsilon)$ for $|\varepsilon| \le \rho_2$,
+and hence the coefficient of $\varepsilon^j$ by $B/\rho_2^j$ ($\rho_2 = 0$
+for the value). Jets use $1/(s + \varepsilon) = (1 + \tau)/s$, under which
+only one column of the step matrix changes (by the factor $1 + \tau$), and
+are composed with $\tau = -\varepsilon/(s + \varepsilon)$ at the end.
+Negative real parts use the reflection formula. Against the Stirling
+series with the Bernoulli numbers and constants cached, for $s \approx
+np$ with a small imaginary part, this was measured to be 0.8 to 1.0
+times as fast at $2 \cdot 10^5$ bits ($n$ from 20 to 50), 1.2 to 1.45 times
+faster at $3 \cdot 10^5$ bits and 1.7 to 2.7 times at $6 \cdot 10^5$ bits;
+an imaginary part of $\operatorname{Re} s/5$ makes it 0.76 times as fast at
+$3 \cdot 10^5$ bits. The jets with polynomial entries cost about 3 and 7
+times the value for lengths 2 and 4 (2 and 4 times for the Stirling
+series), so they are used only for these lengths and at higher precision
+(1.95 and 1.6 times faster at $6 \cdot 10^5$ bits); longer jets are computed
+more cheaply by the Stirling series, which is quasi-optimal for lengths
+comparable to $p$.
 
 **Real arguments.** For a full-precision real $x$ the series cannot be
 summed by binary splitting of integer matrices: the step matrix has the
@@ -865,6 +903,7 @@ a single disk ($|tu - t'u'| \le |t'|\varepsilon_u + |u'|\varepsilon_t
 | exact $p/q$, other $q$, very high precision | hypergeometric series by binary splitting |
 | real or complex, $\lvert z\rvert < 160$, precision $\le 3456$ bits, near the real axis | Taylor series of $1/\Gamma$ |
 | exact non-real, height $\le p/32$, $\lvert\operatorname{Re} z\rvert \le 2p$, $\lvert\operatorname{Im} z\rvert \le p/5$, precision $\ge 6000$ bits | incomplete gamma split by binary splitting over $\mathbb{Z}[i]$ (`acb_hypgeom_gamma_fmpqi`) |
+| exact non-real, height $\le p/2400$, $\lvert\operatorname{Re} z\rvert \ge 20p$, $\lvert\operatorname{Im} z\rvert \le \lvert\operatorname{Re} z\rvert/10$, precision $\ge 250000$ bits | saddle-point series by binary splitting over $\mathbb{Z}[i]$ (`acb_hypgeom_gamma_fmpqi`) |
 | real, $\lvert x\rvert < p/64$, precision $\ge 250000$ bits | incomplete gamma split by baby-step giant-step ([](#bsgs)) |
 | complex, $\lvert\operatorname{Re} z\rvert, \lvert\operatorname{Im} z\rvert < p/64$, precision $\ge 300000$ bits | incomplete gamma split by baby-step giant-step with complex giant-step values (`acb_hypgeom_gamma_bsgs`) |
 | exact $p/q$, $x \ge 20p$ to $50p$, precision $\ge 2 \cdot 10^5$ bits, small height | saddle-point series by binary splitting ([](#saddle)) |

@@ -606,6 +606,20 @@ _arb_hypgeom_gamma_star_p3_bound(mag_t res, const arb_t x, slong K, double rd, d
     _gs_p3_bound_rho(res, x, K, rd, Vd, 0.0);
 }
 
+/* the bound for all s + eps, |eps| <= rho (complex), s in the real ball x,
+   and its logarithm in doubles (for choosing parameters) */
+void
+_arb_hypgeom_gamma_star_p3_bound_rho(mag_t res, const arb_t x, slong K, double rd, double Vd, double rhod)
+{
+    _gs_p3_bound_rho(res, x, K, rd, Vd, rhod);
+}
+
+double
+_arb_hypgeom_gamma_star_p3_log_bound_rho_d(double s, double K, double r, double V, double rho)
+{
+    return _gs_p3_log_bound_rho_d(s, K, r, V, rho);
+}
+
 static double
 _gs_dyadic(double x)
 {

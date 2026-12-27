@@ -193,6 +193,86 @@ TEST_FUNCTION_START(acb_hypgeom_gamma_fmpqi, state)
         acb_clear(h + 1);
     }
 
+    /* the saddle-point series for large Re(s) */
+    for (iter = 0; iter < 100 * 0.1 * flint_test_multiplier(); iter++)
+    {
+        fmpqi_t s;
+        acb_ptr r1, r2;
+        acb_struct h[2];
+        slong len, prec, k;
+        double sr, si;
+        int ok;
+
+        fmpqi_init(s);
+        acb_init(h);
+        acb_init(h + 1);
+
+        len = 1 + n_randint(state, 4);
+        prec = 10 + n_randint(state, 500);
+        r1 = _acb_vec_init(len);
+        r2 = _acb_vec_init(len);
+
+        /* Re(s) from 2 prec to 200 prec, |Im(s)| up to Re(s)/4 */
+        fmpz_set_ui(fmpqi_denref(s), 1 + n_randint(state, 20));
+        fmpz_set_ui(fmpzi_realref(fmpqi_numref(s)), (2 + n_randint(state, 200)) * prec);
+        fmpz_mul(fmpzi_realref(fmpqi_numref(s)), fmpzi_realref(fmpqi_numref(s)), fmpqi_denref(s));
+        fmpz_add_ui(fmpzi_realref(fmpqi_numref(s)), fmpzi_realref(fmpqi_numref(s)), n_randint(state, 1000));
+        fmpz_randm(fmpzi_imagref(fmpqi_numref(s)), state, fmpzi_realref(fmpqi_numref(s)));
+        fmpz_tdiv_q_2exp(fmpzi_imagref(fmpqi_numref(s)), fmpzi_imagref(fmpqi_numref(s)), 2 + n_randint(state, 12));
+        if (n_randint(state, 2))
+            fmpz_neg(fmpzi_imagref(fmpqi_numref(s)), fmpzi_imagref(fmpqi_numref(s)));
+        if (n_randint(state, 4) == 0)
+        {
+            /* (the reflection formula) */
+            fmpz_neg(fmpzi_realref(fmpqi_numref(s)), fmpzi_realref(fmpqi_numref(s)));
+            fmpz_add(fmpzi_realref(fmpqi_numref(s)), fmpzi_realref(fmpqi_numref(s)), fmpqi_denref(s));
+        }
+        fmpqi_canonicalise(s);
+
+        ok = _acb_hypgeom_gamma_fmpqi_saddle_jet(r1, s, len, prec);
+
+        arb_set_fmpz(acb_realref(h), fmpzi_realref(fmpqi_numref(s)));
+        arb_set_fmpz(acb_imagref(h), fmpzi_imagref(fmpqi_numref(s)));
+        acb_div_fmpz(h, h, fmpqi_denref(s), prec + 100);
+        acb_one(h + 1);
+        _acb_poly_gamma_series(r2, h, 2, len, prec + 30);
+
+        sr = fmpz_get_d(fmpzi_realref(fmpqi_numref(s))) / fmpz_get_d(fmpqi_denref(s));
+        si = fmpz_get_d(fmpzi_imagref(fmpqi_numref(s))) / fmpz_get_d(fmpqi_denref(s));
+
+        if (ok)
+        {
+            for (k = 0; k < len; k++)
+            {
+                if (!acb_overlaps(r1 + k, r2 + k) ||
+                    acb_rel_accuracy_bits(r1 + k) < prec - 10)
+                {
+                    flint_printf("FAIL: saddle\n\n");
+                    flint_printf("prec = %wd, len = %wd, k = %wd\n\n", prec, len, k);
+                    flint_printf("s = "); fmpqi_print(s); flint_printf("\n\n");
+                    flint_printf("r1 = "); acb_printd(r1 + k, 30); flint_printf("\n\n");
+                    flint_printf("r2 = "); acb_printd(r2 + k, 30); flint_printf("\n\n");
+                    flint_abort();
+                }
+            }
+        }
+        else if (fabs(sr) >= 100.0 * (prec + 20) && fabs(si) <= fabs(sr) / 16
+            && !(fmpz_is_zero(fmpzi_imagref(fmpqi_numref(s))) && fmpz_is_one(fmpqi_denref(s))
+                && fmpz_sgn(fmpzi_realref(fmpqi_numref(s))) <= 0))
+        {
+            flint_printf("FAIL: saddle not computed\n\n");
+            flint_printf("prec = %wd, len = %wd\n\n", prec, len);
+            flint_printf("s = "); fmpqi_print(s); flint_printf("\n\n");
+            flint_abort();
+        }
+
+        _acb_vec_clear(r1, len);
+        _acb_vec_clear(r2, len);
+        fmpqi_clear(s);
+        acb_clear(h);
+        acb_clear(h + 1);
+    }
+
     /* log Gamma of exact input at high precision: the branch against the
        generic code at low precision */
     for (iter = 0; iter < 3 * 0.1 * flint_test_multiplier(); iter++)

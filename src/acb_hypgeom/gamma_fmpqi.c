@@ -86,12 +86,19 @@ gq_ex_linear(fmpzi_struct * v, const fmpzi_t c0, const fmpz_t c1, const fmpz_t c
         fmpz_set(fmpzi_realref(v + 1), ce);
 }
 
+static slong
+gq_ex_length(const fmpzi_struct * A, slong len)
+{
+    while (len > 0 && fmpzi_is_zero(A + len - 1))
+        len--;
+    return len;
+}
+
 /* res = A B mod e^len (res not aliased with A, B) */
 static void
 gq_ex_mullow(fmpzi_struct * res, const fmpzi_struct * A, const fmpzi_struct * B, slong len)
 {
-    slong i, j;
-    fmpzi_t t;
+    slong i, la, lb, n;
 
     if (len == 1)
     {
@@ -99,22 +106,20 @@ gq_ex_mullow(fmpzi_struct * res, const fmpzi_struct * A, const fmpzi_struct * B,
         return;
     }
 
-    fmpzi_init(t);
-    for (i = 0; i < len; i++)
-        fmpzi_zero(res + i);
-    for (i = 0; i < len; i++)
+    la = gq_ex_length(A, len);
+    lb = gq_ex_length(B, len);
+
+    if (la == 0 || lb == 0)
     {
-        if (fmpzi_is_zero(A + i))
-            continue;
-        for (j = 0; i + j < len; j++)
-        {
-            if (fmpzi_is_zero(B + j))
-                continue;
-            fmpzi_mul(t, A + i, B + j);
-            fmpzi_add(res + i + j, res + i + j, t);
-        }
+        for (i = 0; i < len; i++)
+            fmpzi_zero(res + i);
+        return;
     }
-    fmpzi_clear(t);
+
+    n = FLINT_MIN(len, la + lb - 1);
+    _fmpzi_poly_mulmid(res, A, la, B, lb, 0, n);
+    for (i = n; i < len; i++)
+        fmpzi_zero(res + i);
 }
 
 static int
@@ -578,9 +583,45 @@ _acb_hypgeom_gamma_fmpqi_jet(acb_ptr res, const fmpqi_t s, slong len, slong prec
    0.15x at 1000 bits, 1.3x at 6000, 1.9x at 10^4, 4x at 30000, 8x at 10^5;
    jets of length 3: 1.0x at 6000, 1.5x at 10^4, 3x at 30000;
    Gamma(1/7 + 8000i) at 30000 bits 1.0x; Gamma(10^5 + i/7) 0.66x at 30000
-   bits, 3.7x at 10^5. */
+   bits, 3.7x at 10^5.  For long jets the Stirling series wins (its cost
+   grows more slowly with the length): measured break-even lengths about
+   250 at 10^4 bits and 1000 at 30000 bits; 3.7x at length 512 at 10^5
+   bits.  The jets are used up to length prec / 32. */
 #define ACB_GAMMA_FMPQI_PREC 6000
 #define ACB_GAMMA_FMPQI_JET_PREC 8000
+
+/* The saddle-point series (gamma_fmpqi_saddle.c) for |Re(s)| >= 20 prec,
+   |Im(s)| <= |Re(s)| / 10, heights up to prec / 2400 bits (as in the real
+   case), from 250000 bits for values; measured against the Stirling series
+   with the Bernoulli numbers and constants cached (s ~ n prec + 3i):
+   at 2 10^5 bits 0.81x (n = 20), 0.92x (30), 1.0x (50); at 3 10^5 bits
+   1.17x (20), 1.30x (30), 1.45x (50), and 1.33x, 0.76x for |Im(s)| =
+   Re(s)/20, Re(s)/5 (n = 50); at 6 10^5 bits 1.7x - 2.7x (n = 20 - 50).
+   Its jets cost about 3, 7 and 40 times the value for lengths 2, 4 and 16
+   (polynomial entries), against 2, 4 and 21 times for the Stirling series
+   at 3 10^5 bits: 1.03x, 0.82x, 0.77x there (n = 50); at 6 10^5 bits
+   1.95x and 1.6x for lengths 2 and 4. So jets of length 2 from 4 10^5
+   bits, up to 4 from 6 10^5 bits. */
+#define ACB_GAMMA_FMPQI_SADDLE_PREC 250000
+#define ACB_GAMMA_FMPQI_SADDLE_JET2_PREC 400000
+#define ACB_GAMMA_FMPQI_SADDLE_JET4_PREC 600000
+
+static int
+gq_saddle_use(const fmpqi_t s, slong len, slong prec)
+{
+    double sr, si;
+
+    if (prec < ACB_GAMMA_FMPQI_SADDLE_PREC)
+        return 0;
+    if (len > 4 || (len > 2 && prec < ACB_GAMMA_FMPQI_SADDLE_JET4_PREC)
+            || (len == 2 && prec < ACB_GAMMA_FMPQI_SADDLE_JET2_PREC))
+        return 0;
+    if ((slong) fmpzi_bits(fmpqi_numref(s)) > prec / 2400)
+        return 0;
+    sr = fmpz_get_d(fmpzi_realref(fmpqi_numref(s))) / fmpz_get_d(fmpqi_denref(s));
+    si = fmpz_get_d(fmpzi_imagref(fmpqi_numref(s))) / fmpz_get_d(fmpqi_denref(s));
+    return fabs(sr) >= 20.0 * prec && fabs(si) <= 0.1 * fabs(sr);
+}
 
 static int
 gq_use(const fmpqi_t s, slong len, slong prec)
@@ -592,12 +633,26 @@ gq_use(const fmpqi_t s, slong len, slong prec)
 
     if (prec < ((len == 1) ? ACB_GAMMA_FMPQI_PREC : ACB_GAMMA_FMPQI_JET_PREC))
         return 0;
+    if (len > 1 && len > prec / 32)
+        return 0;
     h = FLINT_MAX(fmpz_bits(q), fmpzi_bits(a));
     if (h > prec / 32)
         return 0;
     sr = fmpz_get_d(fmpzi_realref(a)) / fmpz_get_d(q);
     si = fmpz_get_d(fmpzi_imagref(a)) / fmpz_get_d(q);
     return fabs(sr) <= 2.0 * prec && fabs(si) <= 0.2 * prec;
+}
+
+/* the saddle-point series or the incomplete gamma split, where they apply
+   (s with positive denominator) */
+static int
+gq_dispatch(acb_ptr res, const fmpqi_t s, slong len, slong prec)
+{
+    if (gq_saddle_use(s, len, prec) && _acb_hypgeom_gamma_fmpqi_saddle_jet(res, s, len, prec))
+        return 1;
+    if (gq_use(s, len, prec) && _acb_hypgeom_gamma_fmpqi_jet(res, s, len, prec))
+        return 1;
+    return 0;
 }
 
 int
@@ -613,8 +668,16 @@ _acb_hypgeom_gamma_exact_jet(acb_ptr res, const acb_t s, slong len, slong prec)
         || arb_is_zero(acb_imagref(s)))
         return 0;
 
-    /* (quick exclusion by the bits of the parts) */
+    /* (quick exclusion by the bits of the parts, and by their size, which
+       also bounds the shifts below: numerator and denominator have at most
+       about prec / 16 bits) */
     if (arb_bits(acb_realref(s)) > prec / 32 || arb_bits(acb_imagref(s)) > prec / 32)
+        return 0;
+    if (arf_cmpabs_2exp_si(arb_midref(acb_realref(s)), prec / 32) >= 0 ||
+        arf_cmpabs_2exp_si(arb_midref(acb_imagref(s)), prec / 32) >= 0)
+        return 0;
+    if ((!arb_is_zero(acb_realref(s)) && arf_cmpabs_2exp_si(arb_midref(acb_realref(s)), -prec / 32) < 0) ||
+        arf_cmpabs_2exp_si(arb_midref(acb_imagref(s)), -prec / 32) < 0)
         return 0;
 
     fmpqi_init(t);
@@ -646,8 +709,7 @@ _acb_hypgeom_gamma_exact_jet(acb_ptr res, const acb_t s, slong len, slong prec)
     }
 
     /* (a + bi) / 2^-e with a or b odd: canonical */
-    if (gq_use(t, len, prec))
-        ok = _acb_hypgeom_gamma_fmpqi_jet(res, t, len, prec);
+    ok = gq_dispatch(res, t, len, prec);
 
     fmpqi_clear(t);
     fmpz_clear(m);
@@ -666,7 +728,7 @@ acb_hypgeom_gamma_fmpqi_jet(acb_ptr res, const fmpqi_t s, slong len, slong prec)
     fmpqi_set(t, s);
     fmpqi_canonicalise(t);
 
-    if (!(gq_use(t, len, prec) && _acb_hypgeom_gamma_fmpqi_jet(res, t, len, prec)))
+    if (!gq_dispatch(res, t, len, prec))
     {
         acb_struct h[2];
         slong wp = prec + 30 + FLINT_MAX(fmpz_bits(fmpqi_denref(t)), fmpzi_bits(fmpqi_numref(t)));
