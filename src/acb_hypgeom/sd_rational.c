@@ -1269,7 +1269,8 @@ sdrj_seq_eval(acb_ptr S, slong m, const sdr_ctx * ctx, slong K, slong wp)
     fmpzi_t c0, c2, c3, c5, g;
     fmpz_t Dk, q, nq;
     slong k, j, i, b, nb = 0, j0 = 0, J = K / 2;
-    int real = ctx->real;
+    int real = ctx->real, lower = 0;
+    double * lm, * smax, * lr, la0 = 0.0, la2 = 0.0, la4 = 0.0, la8 = 0.0;
 
     for (i = 0; i < 6; i++)
         st[i] = _acb_vec_init(m);
@@ -1296,6 +1297,41 @@ sdrj_seq_eval(acb_ptr S, slong m, const sdr_ctx * ctx, slong K, slong wp)
     fmpzi_norm(nq, &ctx->a);
     fmpz_mul_2exp(nq, nq, 2);
 
+    /* (the precision of the steps lowered with the size of the terms,
+       as in sdr_seq_eval for the values, from the majorant of the jet,
+       the linear term widened by 1: K_nu(z), nu ~ 1.44 10^6, z ~ nu / 20,
+       len 2, at 10^5 bits 6.8 -> 2.8 s, at 33220 bits 0.58 -> 0.30 s) */
+    lm = flint_malloc(sizeof(double) * (K + 1));
+    smax = flint_malloc(sizeof(double) * (K + 2));
+    lr = flint_malloc(sizeof(double) * (K + 6));
+    lr += 5;
+    {
+        double aA = sdr_ratio_d(&ctx->a, &ctx->D), anu = sdr_ratio_d(&ctx->n, &ctx->D),
+            adl = sdr_ratio_d(&ctx->c, &ctx->D) + 1.0, lx, v;
+
+        if (aA > 0.0 && aA < 1e300 && anu < 1e300 && adl < 1e300)
+        {
+            lx = -log2(4.0 * aA);
+            la0 = log2(2.0 * adl + 1e-300);
+            la2 = log2(4.0 * anu + 2.0 * adl + 1e-300);
+            la4 = log2(4.0 * aA + 1e-300);
+            la8 = aA;
+            _sd_series_majorant(lm, aA, anu, adl, K);
+            smax[K] = smax[K + 1] = -1e300;
+            for (k = K - 1; k >= 0; k--)
+            {
+                v = -1e300;
+                if (k % 2 == 0)
+                    v = lm[k] + sdr_lfac_dfac(k / 2) + (k / 2) * lx;
+                smax[k] = FLINT_MAX(v, smax[k + 1]);
+            }
+            lower = 1;
+        }
+    }
+    for (k = -5; k <= K; k++)
+        lr[k] = -1e300;
+    lr[0] = 0.0;
+
     _acb_vec_zero(S, m);
     acb_one(lam);
     acb_one(st[0]);
@@ -1310,17 +1346,39 @@ sdrj_seq_eval(acb_ptr S, slong m, const sdr_ctx * ctx, slong K, slong wp)
         /* the block: S += lam sum_b (lam_(j0+b) / lam_(j0)) rho_(2(j0+b)) */
         if (nb == SDRJ_BLOCK || j0 + nb == J)
         {
+            slong bp = wp;
+            if (lower && smax[2 * j0] > -1e100 && smax[0] > -1e100)
+            {
+                bp = wp + (slong) ceil(FLINT_MIN(smax[2 * j0] - smax[0], 0.0)) + 8 + FLINT_BIT_COUNT(J);
+                bp = FLINT_MAX(bp, 64);
+                bp = FLINT_MIN(bp, wp);
+            }
             _acb_vec_set(T, buf + (nb - 1) * m, m);
             for (b = nb - 2; b >= 0; b--)
                 for (j = 0; j < m; j++)
                 {
-                    sdrj_mulx(t, T + j, 2 * (j0 + b) + 1, g, nq, real, wp);
-                    acb_add(T + j, t, buf + b * m + j, wp);
+                    sdrj_mulx(t, T + j, 2 * (j0 + b) + 1, g, nq, real, bp);
+                    acb_add(T + j, t, buf + b * m + j, bp);
                 }
             for (j = 0; j < m; j++)
                 acb_addmul(S + j, T + j, lam, wp);
-            for (b = 0; b < nb; b++)
-                sdrj_mulx(lam, lam, 2 * (j0 + b) + 1, g, nq, real, wp);
+            /* lam *= prod_b (2 (j0 + b) + 1) g / nq, as one exact product
+               (not nb products and divisions at full precision) */
+            {
+                fmpzi_t G;
+                fmpz_t F, Q;
+                fmpzi_init(G); fmpz_init(F); fmpz_init(Q);
+                fmpzi_pow_ui(G, g, nb);
+                fmpz_one(F);
+                for (b = 0; b < nb; b++)
+                    fmpz_mul_ui(F, F, 2 * (j0 + b) + 1);
+                fmpz_mul(fmpzi_realref(G), fmpzi_realref(G), F);
+                fmpz_mul(fmpzi_imagref(G), fmpzi_imagref(G), F);
+                fmpz_pow_ui(Q, nq, nb);
+                sdr_mul_fmpzi(lam, lam, G, 0, real, wp);
+                acb_div_fmpz(lam, lam, Q, wp);
+                fmpzi_clear(G); fmpz_clear(F); fmpz_clear(Q);
+            }
             j0 += nb;
             nb = 0;
             if (j0 == J)
@@ -1333,6 +1391,21 @@ sdrj_seq_eval(acb_ptr S, slong m, const sdr_ctx * ctx, slong K, slong wp)
              - 2D e (rho_k - rho_(k-2)) */
         for (i = 0; i < 2; i++, k++)
         {
+            slong cur = wp;
+
+            if (lower && k + 1 <= K)
+            {
+                double lsum = FLINT_MAX(FLINT_MAX(lr[k] + la0, lr[k - 1] + log2(2.0 * k + 1.0)),
+                                 FLINT_MAX(lr[k - 2] + la2, FLINT_MAX(lr[k - 3] + log2(fabs(1.0 - k) + 8.0 * la8 + 2.0),
+                                                                      lr[k - 5] + la4))) + 2.4 - log2(k + 1.0);
+                if (!(lsum < -1e100 || smax[k + 1] < -1e100 || lm[k + 1] < -1e100))
+                {
+                    cur = wp + (slong) ceil(FLINT_MIN(lsum + smax[k + 1] - lm[k + 1], 0.0)) + 4 + 2 * m;
+                    cur = FLINT_MAX(cur, 64);
+                    cur = FLINT_MIN(cur, wp);
+                }
+            }
+
             nw = st[5];
             fmpz_mul_si(fmpzi_realref(c3), &ctx->D, 1 - k);
             fmpz_addmul_ui(fmpzi_realref(c3), fmpzi_realref(&ctx->a), 8);
@@ -1343,20 +1416,32 @@ sdrj_seq_eval(acb_ptr S, slong m, const sdr_ctx * ctx, slong K, slong wp)
             /* (nw = st[5]: rho_(k-5) at the same index only) */
             for (j = m - 1; j >= 0; j--)
             {
-                sdr_mul_fmpzi(u, st[5] + j, c5, 0, real, wp);
-                sdr_mul_fmpzi(u, st[0] + j, c0, 1, real, wp);
-                arb_addmul_fmpz(acb_realref(u), acb_realref(st[1] + j), Dk, wp);
-                arb_addmul_fmpz(acb_imagref(u), acb_imagref(st[1] + j), Dk, wp);
-                sdr_mul_fmpzi(u, st[2] + j, c2, 1, real, wp);
-                sdr_mul_fmpzi(u, st[3] + j, c3, 1, real, wp);
+                sdr_mul_fmpzi(u, st[5] + j, c5, 0, real, cur);
+                sdr_mul_fmpzi(u, st[0] + j, c0, 1, real, cur);
+                arb_addmul_fmpz(acb_realref(u), acb_realref(st[1] + j), Dk, cur);
+                arb_addmul_fmpz(acb_imagref(u), acb_imagref(st[1] + j), Dk, cur);
+                sdr_mul_fmpzi(u, st[2] + j, c2, 1, real, cur);
+                sdr_mul_fmpzi(u, st[3] + j, c3, 1, real, cur);
                 if (j > 0)
                 {
-                    acb_sub(t, st[0] + j - 1, st[2] + j - 1, wp);
-                    acb_mul_fmpz(t, t, &ctx->D, wp);
+                    acb_sub(t, st[0] + j - 1, st[2] + j - 1, cur);
+                    acb_mul_fmpz(t, t, &ctx->D, cur);
                     acb_mul_2exp_si(t, t, 1);
-                    acb_sub(u, u, t, wp);
+                    acb_sub(u, u, t, cur);
                 }
-                acb_div_fmpz(nw + j, u, q, wp);
+                acb_div_fmpz(nw + j, u, q, cur);
+            }
+            if (lower && k + 1 <= K)
+            {
+                mag_t mm, mx;
+                mag_init(mm); mag_init(mx);
+                for (j = 0; j < m; j++)
+                {
+                    acb_get_mag(mx, nw + j);
+                    mag_max(mm, mm, mx);
+                }
+                lr[k + 1] = mag_is_zero(mm) ? -1e300 : mag_get_d_log2_approx(mm);
+                mag_clear(mm); mag_clear(mx);
             }
             {
                 int ii;
@@ -1367,6 +1452,9 @@ sdrj_seq_eval(acb_ptr S, slong m, const sdr_ctx * ctx, slong K, slong wp)
         }
     }
 
+    flint_free(lm);
+    flint_free(smax);
+    flint_free(lr - 5);
     for (i = 0; i < 6; i++)
         _acb_vec_clear(st[i], m);
     _acb_vec_clear(buf, SDRJ_BLOCK * m);
