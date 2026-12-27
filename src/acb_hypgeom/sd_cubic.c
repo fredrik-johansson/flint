@@ -2211,6 +2211,626 @@ sdc_bsa_sum(arb_t S0, arb_t S1, const sdc_bs_ctx * ctx, slong K, slong prec)
     sdc_bsa_node_clear(&C);
 }
 
+/*
+    The same for Gaussian rational nu = P/Q and dl = D/Q (complex data
+    near a turning point): the matrices have Gaussian integer entries,
+    stored as pairs of integer matrices (real and imaginary parts) and
+    multiplied by three real products, (A + iB)(C + iD) = (AC - BD)
+    + i((A + B)(C + D) - AC - BD); the divisions by 4P become
+    multiplications by conj(P) over the real 4 |P|^2.
+*/
+
+static void
+sdcc_mat_mul_real(fmpz_mat_t C, const fmpz_mat_t A, const fmpz_mat_t B)
+{
+    if (FLINT_MIN(FLINT_ABS(fmpz_mat_max_bits(A)), FLINT_ABS(fmpz_mat_max_bits(B))) < 12000
+        || !fmpz_mat_mul_fft_small(C, A, B))
+        fmpz_mat_mul(C, A, B);
+}
+
+/* (Cr + i Ci) = (Ar + i Ai)(Br + i Bi); C not aliased with A, B */
+static void
+sdcc_mat_mul(fmpz_mat_t Cr, fmpz_mat_t Ci, const fmpz_mat_t Ar, const fmpz_mat_t Ai,
+    const fmpz_mat_t Br, const fmpz_mat_t Bi)
+{
+    fmpz_mat_t T1, T2, S1, S2;
+
+    fmpz_mat_init(T1, fmpz_mat_nrows(Ar), fmpz_mat_ncols(Br));
+    fmpz_mat_init(T2, fmpz_mat_nrows(Ar), fmpz_mat_ncols(Br));
+    fmpz_mat_init(S1, fmpz_mat_nrows(Ar), fmpz_mat_ncols(Ar));
+    fmpz_mat_init(S2, fmpz_mat_nrows(Br), fmpz_mat_ncols(Br));
+    sdcc_mat_mul_real(T1, Ar, Br);
+    sdcc_mat_mul_real(T2, Ai, Bi);
+    fmpz_mat_add(S1, Ar, Ai);
+    fmpz_mat_add(S2, Br, Bi);
+    sdcc_mat_mul_real(Ci, S1, S2);
+    fmpz_mat_sub(Ci, Ci, T1);
+    fmpz_mat_sub(Ci, Ci, T2);
+    fmpz_mat_sub(Cr, T1, T2);
+    fmpz_mat_clear(T1); fmpz_mat_clear(T2);
+    fmpz_mat_clear(S1); fmpz_mat_clear(S2);
+}
+
+/* (Ar + i Ai) *= (xr + i xi) */
+static void
+sdcc_mat_scalar_mul(fmpz_mat_t Ar, fmpz_mat_t Ai, const fmpz_t xr, const fmpz_t xi)
+{
+    slong i, j;
+    fmpz_t t, u;
+    fmpz_init(t); fmpz_init(u);
+    for (i = 0; i < fmpz_mat_nrows(Ar); i++)
+        for (j = 0; j < fmpz_mat_ncols(Ar); j++)
+        {
+            fmpz * a = fmpz_mat_entry(Ar, i, j), * b = fmpz_mat_entry(Ai, i, j);
+            fmpz_mul(t, a, xr);
+            fmpz_submul(t, b, xi);
+            fmpz_mul(u, a, xi);
+            fmpz_addmul(u, b, xr);
+            fmpz_swap(a, t);
+            fmpz_swap(b, u);
+        }
+    fmpz_clear(t); fmpz_clear(u);
+}
+
+typedef struct
+{
+    fmpz_t Pr, Pi, Q, Dr, Di;   /* nu = (Pr + i Pi)/Q, dl = (Dr + i Di)/Q */
+    fmpz_t P2;                  /* |P|^2 */
+    int pass;
+}
+sdcc_ctx;
+
+typedef struct
+{
+    fmpz_mat_t Tr, Ti;          /* (d+1) x d */
+    fmpz_t qr, qi;              /* the Gaussian integer denominator */
+}
+sdcc_node;
+
+static void
+sdcc_node_init(sdcc_node * N)
+{
+    fmpz_mat_init(N->Tr, SDC_BS_D + 1, SDC_BS_D);
+    fmpz_mat_init(N->Ti, SDC_BS_D + 1, SDC_BS_D);
+    fmpz_init(N->qr);
+    fmpz_init(N->qi);
+}
+
+static void
+sdcc_node_clear(sdcc_node * N)
+{
+    fmpz_mat_clear(N->Tr);
+    fmpz_mat_clear(N->Ti);
+    fmpz_clear(N->qr);
+    fmpz_clear(N->qi);
+}
+
+/* (ar + i ai) *= (br + i bi) */
+static void
+sdcc_gauss_mul(fmpz_t ar, fmpz_t ai, const fmpz_t br, const fmpz_t bi)
+{
+    fmpz_t t, u;
+    fmpz_init(t); fmpz_init(u);
+    fmpz_mul(t, ar, br);
+    fmpz_submul(t, ai, bi);
+    fmpz_mul(u, ar, bi);
+    fmpz_addmul(u, ai, br);
+    fmpz_swap(ar, t);
+    fmpz_swap(ai, u);
+    fmpz_clear(t); fmpz_clear(u);
+}
+
+/* as sdc_bs_leaf, with the factor -(k0 + 1) Q / (4P) over the Gaussian
+   integer denominator 4P prod (Q (k + i + 1)) / (k0 + 1) */
+static void
+sdcc_leaf(sdcc_node * N, slong m, const sdcc_ctx * ctx)
+{
+    fmpz_mat_t Lr, Li, Kr, Ki, Ur, Ui;
+    fmpz_t den, xr, xi;
+    slong i, j, k, d = SDC_BS_D, k0 = 3 * m + ctx->pass;
+
+    fmpz_mat_init(Lr, d, d); fmpz_mat_init(Li, d, d);
+    fmpz_mat_init(Kr, d, d); fmpz_mat_init(Ki, d, d);
+    fmpz_mat_init(Ur, d, d); fmpz_mat_init(Ui, d, d);
+    fmpz_init(den); fmpz_init(xr); fmpz_init(xi);
+
+    fmpz_mat_one(Lr);
+    fmpz_one(den);
+    for (k = k0; k < k0 + 3; k++)
+    {
+        /* row 0: (2D, 2kQ, 2D, (1 - k) Q, 8P, 0, -4P); rows i >= 1: Q (k+1) e_(i-1) */
+        fmpz_mat_zero(Kr);
+        fmpz_mat_zero(Ki);
+        fmpz_mul_2exp(fmpz_mat_entry(Kr, 0, 0), ctx->Dr, 1);
+        fmpz_mul_2exp(fmpz_mat_entry(Ki, 0, 0), ctx->Di, 1);
+        fmpz_mul_2exp(fmpz_mat_entry(Kr, 0, 2), ctx->Dr, 1);
+        fmpz_mul_2exp(fmpz_mat_entry(Ki, 0, 2), ctx->Di, 1);
+        fmpz_mul_si(fmpz_mat_entry(Kr, 0, 1), ctx->Q, 2 * k);
+        fmpz_mul_si(fmpz_mat_entry(Kr, 0, 3), ctx->Q, 1 - k);
+        fmpz_mul_si(fmpz_mat_entry(Kr, 0, 4), ctx->Pr, 8);
+        fmpz_mul_si(fmpz_mat_entry(Ki, 0, 4), ctx->Pi, 8);
+        fmpz_mul_si(fmpz_mat_entry(Kr, 0, 6), ctx->Pr, -4);
+        fmpz_mul_si(fmpz_mat_entry(Ki, 0, 6), ctx->Pi, -4);
+        for (i = 1; i < d; i++)
+            fmpz_mul_ui(fmpz_mat_entry(Kr, i, i - 1), ctx->Q, k + 1);
+        sdcc_mat_mul(Ur, Ui, Kr, Ki, Lr, Li);
+        fmpz_mat_swap(Ur, Lr);
+        fmpz_mat_swap(Ui, Li);
+        fmpz_mul(den, den, ctx->Q);
+        fmpz_mul_ui(den, den, k + 1);
+    }
+
+    /* times -(k0 + 1) Q over the Gaussian 4P den; k0 + 1 divides den */
+    fmpz_divexact_ui(den, den, k0 + 1);
+    fmpz_mul(xr, den, ctx->Pr);
+    fmpz_mul(xi, den, ctx->Pi);
+    fmpz_mul_2exp(xr, xr, 2);
+    fmpz_mul_2exp(xi, xi, 2);
+    fmpz_mat_scalar_mul_fmpz(Lr, Lr, ctx->Q);
+    fmpz_mat_scalar_mul_fmpz(Li, Li, ctx->Q);
+    fmpz_mat_neg(Lr, Lr);
+    fmpz_mat_neg(Li, Li);
+
+    for (i = 0; i < d; i++)
+        for (j = 0; j < d; j++)
+        {
+            fmpz_swap(fmpz_mat_entry(N->Tr, i, j), fmpz_mat_entry(Lr, i, j));
+            fmpz_swap(fmpz_mat_entry(N->Ti, i, j), fmpz_mat_entry(Li, i, j));
+        }
+    for (j = 0; j < d; j++)
+    {
+        fmpz_zero(fmpz_mat_entry(N->Tr, d, j));
+        fmpz_zero(fmpz_mat_entry(N->Ti, d, j));
+    }
+    fmpz_set(fmpz_mat_entry(N->Tr, d, 0), xr);
+    fmpz_set(fmpz_mat_entry(N->Ti, d, 0), xi);
+    fmpz_swap(N->qr, xr);
+    fmpz_swap(N->qi, xi);
+
+    fmpz_mat_clear(Lr); fmpz_mat_clear(Li);
+    fmpz_mat_clear(Kr); fmpz_mat_clear(Ki);
+    fmpz_mat_clear(Ur); fmpz_mat_clear(Ui);
+    fmpz_clear(den); fmpz_clear(xr); fmpz_clear(xi);
+}
+
+/* N1 = N2 N1, as sdc_bs_combine */
+static void
+sdcc_combine(sdcc_node * N1, const sdcc_node * N2)
+{
+    fmpz_mat_t Pr, Pi, Rr, Ri;
+    slong j, d = SDC_BS_D;
+
+    fmpz_mat_init(Pr, d + 1, d);
+    fmpz_mat_init(Pi, d + 1, d);
+    fmpz_mat_window_init(Rr, N1->Tr, 0, 0, d, d);
+    fmpz_mat_window_init(Ri, N1->Ti, 0, 0, d, d);
+    sdcc_mat_mul(Pr, Pi, N2->Tr, N2->Ti, Rr, Ri);
+    for (j = 0; j < d; j++)
+    {
+        /* += q2 (row d of N1) */
+        fmpz_addmul(fmpz_mat_entry(Pr, d, j), N2->qr, fmpz_mat_entry(N1->Tr, d, j));
+        fmpz_submul(fmpz_mat_entry(Pr, d, j), N2->qi, fmpz_mat_entry(N1->Ti, d, j));
+        fmpz_addmul(fmpz_mat_entry(Pi, d, j), N2->qr, fmpz_mat_entry(N1->Ti, d, j));
+        fmpz_addmul(fmpz_mat_entry(Pi, d, j), N2->qi, fmpz_mat_entry(N1->Tr, d, j));
+    }
+    fmpz_mat_window_clear(Rr);
+    fmpz_mat_window_clear(Ri);
+    fmpz_mat_swap(N1->Tr, Pr);
+    fmpz_mat_swap(N1->Ti, Pi);
+    fmpz_mat_clear(Pr);
+    fmpz_mat_clear(Pi);
+    sdcc_gauss_mul(N1->qr, N1->qi, N2->qr, N2->qi);
+}
+
+static void
+sdcc_bsplit(sdcc_node * R, const sdcc_ctx * ctx, slong a, slong b)
+{
+    if (b - a == 1)
+        sdcc_leaf(R, a, ctx);
+    else
+    {
+        sdcc_node N2;
+        slong m = a + (b - a) / 2;
+        sdcc_node_init(&N2);
+        sdcc_bsplit(R, ctx, a, m);
+        sdcc_bsplit(&N2, ctx, m, b);
+        sdcc_combine(R, &N2);
+        sdcc_node_clear(&N2);
+    }
+}
+
+/* y = sum_j (Tr + i Ti)[row, j] X_j for complex X = Xr + i Xi */
+static void
+sdcc_row_dot(acb_t y, const fmpz_mat_t Tr, const fmpz_mat_t Ti, slong row,
+    arb_srcptr Xr, arb_srcptr Xi, slong d, slong prec)
+{
+    arb_t u;
+    arb_init(u);
+    arb_dot_fmpz(acb_realref(y), NULL, 0, Xr, 1, fmpz_mat_entry(Tr, row, 0), 1, d, prec);
+    arb_dot_fmpz(u, NULL, 0, Xi, 1, fmpz_mat_entry(Ti, row, 0), 1, d, prec);
+    arb_sub(acb_realref(y), acb_realref(y), u, prec);
+    arb_dot_fmpz(acb_imagref(y), NULL, 0, Xr, 1, fmpz_mat_entry(Ti, row, 0), 1, d, prec);
+    arb_dot_fmpz(u, NULL, 0, Xi, 1, fmpz_mat_entry(Tr, row, 0), 1, d, prec);
+    arb_add(acb_imagref(y), acb_imagref(y), u, prec);
+    arb_clear(u);
+}
+
+/* as sdc_bs_sum: the sum over the leaves [0, n) from X = e_0, or (2 dl,
+   1, 0, ...) in the second pass */
+static void
+sdcc_sum(acb_t S, const sdcc_ctx * ctx, slong n, slong prec)
+{
+    arb_ptr Xr, Xi;
+    acb_ptr Y;
+    acb_t s, Qa;
+    sdcc_node C;
+    slong l, len, i, d = SDC_BS_D, lb;
+
+    Xr = _arb_vec_init(d);
+    Xi = _arb_vec_init(d);
+    Y = _acb_vec_init(d);
+    acb_init(s); acb_init(Qa);
+    sdcc_node_init(&C);
+
+    arb_one(Xr + ctx->pass);
+    if (ctx->pass == 1)
+    {
+        arb_set_fmpz(Xr + 0, ctx->Dr);
+        arb_div_fmpz(Xr + 0, Xr + 0, ctx->Q, prec);
+        arb_mul_2exp_si(Xr + 0, Xr + 0, 1);
+        arb_set_fmpz(Xi + 0, ctx->Di);
+        arb_div_fmpz(Xi + 0, Xi + 0, ctx->Q, prec);
+        arb_mul_2exp_si(Xi + 0, Xi + 0, 1);
+    }
+    acb_zero(S);
+    acb_one(Qa);
+
+    sdcc_leaf(&C, n / 2, ctx);
+    lb = FLINT_MAX(FLINT_MAX(FLINT_ABS(fmpz_mat_max_bits(C.Tr)), FLINT_ABS(fmpz_mat_max_bits(C.Ti))),
+        (slong) FLINT_MAX(fmpz_bits(C.qr), fmpz_bits(C.qi)));
+    lb = FLINT_MAX(lb, 1);
+
+    for (l = 0; l < n; l += len)
+    {
+        len = FLINT_MAX((prec / 2 + 64) / lb, 16);
+        len = FLINT_MIN(len, n - l);
+        sdcc_bsplit(&C, ctx, l, l + len);
+
+        /* (X, S) = (T X, q S + T[d] X) */
+        for (i = 0; i < d; i++)
+            sdcc_row_dot(Y + i, C.Tr, C.Ti, i, Xr, Xi, d, prec);
+        sdcc_row_dot(s, C.Tr, C.Ti, d, Xr, Xi, d, prec);
+        {
+            acb_t qq;
+            acb_init(qq);
+            acb_set_fmpz_fmpz(qq, C.qr, C.qi);
+            acb_addmul(s, S, qq, prec);
+            acb_mul(Qa, Qa, qq, prec);
+            acb_clear(qq);
+        }
+        acb_swap(S, s);
+        for (i = 0; i < d; i++)
+        {
+            arb_swap(Xr + i, acb_realref(Y + i));
+            arb_swap(Xi + i, acb_imagref(Y + i));
+        }
+    }
+
+    acb_div(S, S, Qa, prec);
+
+    _arb_vec_clear(Xr, d);
+    _arb_vec_clear(Xi, d);
+    _acb_vec_clear(Y, d);
+    acb_clear(s); acb_clear(Qa);
+    sdcc_node_clear(&C);
+}
+
+/* the Airy kernel with Gaussian rational data, as sdc_bsa_*: A (7 x 7, over
+   the real dA), B (3 x 3, scaled by conj(P), over the real 4 |P|^2), W
+   (7 x 3) */
+typedef struct
+{
+    fmpz_mat_t Ar, Ai, Br, Bi, Wr, Wi;
+    fmpz_t dA, dBr, dBi;
+}
+sdcca_node;
+
+static void
+sdcca_node_init(sdcca_node * N)
+{
+    fmpz_mat_init(N->Ar, 7, 7); fmpz_mat_init(N->Ai, 7, 7);
+    fmpz_mat_init(N->Br, 3, 3); fmpz_mat_init(N->Bi, 3, 3);
+    fmpz_mat_init(N->Wr, 7, 3); fmpz_mat_init(N->Wi, 7, 3);
+    fmpz_init(N->dA); fmpz_init(N->dBr); fmpz_init(N->dBi);
+}
+
+static void
+sdcca_node_clear(sdcca_node * N)
+{
+    fmpz_mat_clear(N->Ar); fmpz_mat_clear(N->Ai);
+    fmpz_mat_clear(N->Br); fmpz_mat_clear(N->Bi);
+    fmpz_mat_clear(N->Wr); fmpz_mat_clear(N->Wi);
+    fmpz_clear(N->dA); fmpz_clear(N->dBr); fmpz_clear(N->dBi);
+}
+
+static void
+sdcca_leaf(sdcca_node * N, slong k, const sdcc_ctx * ctx)
+{
+    slong i;
+    fmpz_t xr, xi;
+
+    fmpz_mat_zero(N->Ar); fmpz_mat_zero(N->Ai);
+    fmpz_mat_zero(N->Br); fmpz_mat_zero(N->Bi);
+    fmpz_mat_zero(N->Wr); fmpz_mat_zero(N->Wi);
+    /* rho row (0, 2kQ, 6D, (1-k) Q, 8P - 2D, 0, -4P), shifts (k+1) Q */
+    fmpz_mul_si(fmpz_mat_entry(N->Ar, 0, 1), ctx->Q, 2 * k);
+    fmpz_mul_si(fmpz_mat_entry(N->Ar, 0, 2), ctx->Dr, 6);
+    fmpz_mul_si(fmpz_mat_entry(N->Ai, 0, 2), ctx->Di, 6);
+    fmpz_mul_si(fmpz_mat_entry(N->Ar, 0, 3), ctx->Q, 1 - k);
+    fmpz_mul_si(fmpz_mat_entry(N->Ar, 0, 4), ctx->Pr, 8);
+    fmpz_submul_si(fmpz_mat_entry(N->Ar, 0, 4), ctx->Dr, 2);
+    fmpz_mul_si(fmpz_mat_entry(N->Ai, 0, 4), ctx->Pi, 8);
+    fmpz_submul_si(fmpz_mat_entry(N->Ai, 0, 4), ctx->Di, 2);
+    fmpz_mul_si(fmpz_mat_entry(N->Ar, 0, 6), ctx->Pr, -4);
+    fmpz_mul_si(fmpz_mat_entry(N->Ai, 0, 6), ctx->Pi, -4);
+    for (i = 1; i < 7; i++)
+        fmpz_mul_si(fmpz_mat_entry(N->Ar, i, i - 1), ctx->Q, k + 1);
+    fmpz_mul_si(N->dA, ctx->Q, k + 1);
+
+    /* moments: B = (0 4P 0; 0 0 4P; -(k+1)Q -2D 0) over the Gaussian 4P */
+    fmpz_mul_si(fmpz_mat_entry(N->Br, 0, 1), ctx->Pr, 4);
+    fmpz_mul_si(fmpz_mat_entry(N->Bi, 0, 1), ctx->Pi, 4);
+    fmpz_mul_si(fmpz_mat_entry(N->Br, 1, 2), ctx->Pr, 4);
+    fmpz_mul_si(fmpz_mat_entry(N->Bi, 1, 2), ctx->Pi, 4);
+    fmpz_mul_si(fmpz_mat_entry(N->Br, 2, 0), ctx->Q, -(k + 1));
+    fmpz_mul_si(fmpz_mat_entry(N->Br, 2, 1), ctx->Dr, -2);
+    fmpz_mul_si(fmpz_mat_entry(N->Bi, 2, 1), ctx->Di, -2);
+    (void) xr; (void) xi;
+    fmpz_mul_2exp(N->dBr, ctx->Pr, 2);
+    fmpz_mul_2exp(N->dBi, ctx->Pi, 2);
+
+    fmpz_mul(fmpz_mat_entry(N->Wr, 0, 0), N->dA, N->dBr);
+    fmpz_mul(fmpz_mat_entry(N->Wi, 0, 0), N->dA, N->dBi);
+}
+
+/* N1 = the block N1 followed by N2: W = W1 dA2 dB2 + A1^T W2 B1, A = A2 A1, B = B2 B1 */
+static void
+sdcca_combine(sdcca_node * N1, const sdcca_node * N2)
+{
+    fmpz_mat_t Tr, Ti, Ur, Ui, Vr, Vi, Xr, Xi;
+    fmpz_t f;
+
+    fmpz_mat_init(Tr, 7, 3); fmpz_mat_init(Ti, 7, 3);
+    fmpz_mat_init(Ur, 7, 3); fmpz_mat_init(Ui, 7, 3);
+    fmpz_mat_init(Vr, 7, 7); fmpz_mat_init(Vi, 7, 7);
+    fmpz_mat_init(Xr, 3, 3); fmpz_mat_init(Xi, 3, 3);
+    fmpz_init(f);
+
+    fmpz_mat_transpose(Vr, N1->Ar);
+    fmpz_mat_transpose(Vi, N1->Ai);
+    sdcc_mat_mul(Tr, Ti, Vr, Vi, N2->Wr, N2->Wi);
+    sdcc_mat_mul(Ur, Ui, Tr, Ti, N1->Br, N1->Bi);
+    /* W1 dA2 dB2 (dB2 a Gaussian integer) */
+    fmpz_mat_scalar_mul_fmpz(N1->Wr, N1->Wr, N2->dA);
+    fmpz_mat_scalar_mul_fmpz(N1->Wi, N1->Wi, N2->dA);
+    sdcc_mat_scalar_mul(N1->Wr, N1->Wi, N2->dBr, N2->dBi);
+    (void) f;
+    fmpz_mat_add(N1->Wr, N1->Wr, Ur);
+    fmpz_mat_add(N1->Wi, N1->Wi, Ui);
+
+    sdcc_mat_mul(Vr, Vi, N2->Ar, N2->Ai, N1->Ar, N1->Ai);
+    fmpz_mat_swap(Vr, N1->Ar);
+    fmpz_mat_swap(Vi, N1->Ai);
+    sdcc_mat_mul(Xr, Xi, N2->Br, N2->Bi, N1->Br, N1->Bi);
+    fmpz_mat_swap(Xr, N1->Br);
+    fmpz_mat_swap(Xi, N1->Bi);
+    fmpz_mul(N1->dA, N1->dA, N2->dA);
+    sdcc_gauss_mul(N1->dBr, N1->dBi, N2->dBr, N2->dBi);
+
+    fmpz_mat_clear(Tr); fmpz_mat_clear(Ti);
+    fmpz_mat_clear(Ur); fmpz_mat_clear(Ui);
+    fmpz_mat_clear(Vr); fmpz_mat_clear(Vi);
+    fmpz_mat_clear(Xr); fmpz_mat_clear(Xi);
+    fmpz_clear(f);
+}
+
+static void
+sdcca_bsplit(sdcca_node * R, const sdcc_ctx * ctx, slong a, slong b)
+{
+    if (b - a == 1)
+        sdcca_leaf(R, a, ctx);
+    else
+    {
+        sdcca_node N2;
+        slong m = a + (b - a) / 2;
+        sdcca_node_init(&N2);
+        sdcca_bsplit(R, ctx, a, m);
+        sdcca_bsplit(&N2, ctx, m, b);
+        sdcca_combine(R, &N2);
+        sdcca_node_clear(&N2);
+    }
+}
+
+/* (Gr + i Gi)[i, :] . v for a complex vector v (stride vs) of length n */
+static void
+sdcca_dot(acb_t y, const fmpz_mat_t Gr, const fmpz_mat_t Gi, slong i, acb_srcptr v, slong vs, slong n, slong prec)
+{
+    slong j;
+    acb_t t;
+    acb_init(t);
+    acb_zero(y);
+    for (j = 0; j < n; j++)
+    {
+        acb_set_fmpz_fmpz(t, fmpz_mat_entry(Gr, i, j), fmpz_mat_entry(Gi, i, j));
+        acb_addmul(y, t, v + j * vs, prec);
+    }
+    acb_clear(t);
+}
+
+/* as sdc_bsa_sum: S0, S1 with sum_(k<K) rho_k M_k = S0 M_0 + S1 M_1 */
+static void
+sdcca_sum(acb_t S0, acb_t S1, const sdcc_ctx * ctx, slong K, slong prec)
+{
+    acb_ptr x = _acb_vec_init(7), y = _acb_vec_init(6), t = _acb_vec_init(7), u = _acb_vec_init(6), wy = _acb_vec_init(7);
+    acb_t s, v;
+    fmpz_t d;
+    sdcca_node C;
+    slong l, i, j, m, lb, len;
+
+    acb_init(s); acb_init(v);
+    fmpz_init(d);
+    sdcca_node_init(&C);
+
+    /* x = e_0; y = (M_0, M_1, M_2) as the coefficients of M_0 and M_1,
+       M_2 = -2D M_0 / (4P) = -D conj(P) M_0 / (2 |P|^2) */
+    acb_one(x + 0);
+    acb_one(y + 0);
+    acb_one(y + 3);
+    {
+        fmpz_t re, im;
+        fmpz_init(re); fmpz_init(im);
+        /* D conj(P) = (Dr Pr + Di Pi) + i (Di Pr - Dr Pi) */
+        fmpz_mul(re, ctx->Dr, ctx->Pr);
+        fmpz_addmul(re, ctx->Di, ctx->Pi);
+        fmpz_mul(im, ctx->Di, ctx->Pr);
+        fmpz_submul(im, ctx->Dr, ctx->Pi);
+        acb_set_fmpz_fmpz(y + 4, re, im);
+        acb_div_fmpz(y + 4, y + 4, ctx->P2, prec);
+        acb_mul_2exp_si(y + 4, y + 4, -1);
+        acb_neg(y + 4, y + 4);
+        fmpz_clear(re); fmpz_clear(im);
+    }
+    acb_zero(S0);
+    acb_zero(S1);
+
+    sdcca_leaf(&C, K / 2, ctx);
+    lb = FLINT_MAX(FLINT_ABS(fmpz_mat_max_bits(C.Ar)), FLINT_ABS(fmpz_mat_max_bits(C.Ai)));
+    lb = FLINT_MAX(lb, (slong) FLINT_MAX(fmpz_bits(C.dBr), fmpz_bits(C.dBi)));
+    lb = FLINT_MAX(lb, 1);
+    len = FLINT_MAX((prec / 2 + 64) / lb, 16);
+
+    for (l = 0; l < K; l += m)
+    {
+        acb_t dB, dd;
+        acb_init(dB); acb_init(dd);
+        m = FLINT_MIN(len, K - l);
+        sdcca_bsplit(&C, ctx, l, l + m);
+        acb_set_fmpz_fmpz(dB, C.dBr, C.dBi);
+        acb_mul_fmpz(dd, dB, C.dA, prec);
+        (void) d;
+
+        /* S += x^T W y / (dA dB) */
+        for (j = 0; j < 2; j++)
+        {
+            acb_zero(s);
+            for (i = 0; i < 7; i++)
+            {
+                sdcca_dot(v, C.Wr, C.Wi, i, y + j, 2, 3, prec);
+                acb_addmul(s, v, x + i, prec);
+            }
+            acb_div(s, s, dd, prec);
+            acb_add(j ? S1 : S0, j ? S1 : S0, s, prec);
+        }
+        /* x = A x / dA, y = B y / dB */
+        for (i = 0; i < 7; i++)
+        {
+            sdcca_dot(t + i, C.Ar, C.Ai, i, x, 1, 7, prec);
+            acb_div_fmpz(t + i, t + i, C.dA, prec);
+        }
+        _acb_vec_swap(x, t, 7);
+        for (j = 0; j < 2; j++)
+            for (i = 0; i < 3; i++)
+            {
+                sdcca_dot(u + 2 * i + j, C.Br, C.Bi, i, y + j, 2, 3, prec);
+                acb_div(u + 2 * i + j, u + 2 * i + j, dB, prec);
+            }
+        _acb_vec_swap(y, u, 6);
+        acb_clear(dB); acb_clear(dd);
+    }
+
+    _acb_vec_clear(x, 7); _acb_vec_clear(y, 6); _acb_vec_clear(t, 7); _acb_vec_clear(u, 6); _acb_vec_clear(wy, 7);
+    acb_clear(s); acb_clear(v);
+    fmpz_clear(d);
+    sdcca_node_clear(&C);
+}
+
+/* the turning-point sum for Gaussian rational nu and dl (dl may be NULL
+   only for the kernel c s^3) */
+static int
+sdc_sum_turning_bs_complex(acb_t S, const sdc_plan * pl, const acb_t nu, const acb_t dl, slong K, slong prec)
+{
+    sdcc_ctx ctx;
+    fmpq_t qr, qi, dr, di;
+    fmpz_t L;
+    acb_ptr M;
+    acb_t u, b, A0, S0, S1;
+    int ok = 0;
+
+    if (!acb_is_exact(nu) || acb_is_zero(nu)
+        || FLINT_MAX(arf_bits(arb_midref(acb_realref(nu))), arf_bits(arb_midref(acb_imagref(nu)))) > prec / 64)
+        return 0;
+    if (pl->airy && dl == NULL)
+        return 0;
+    if (dl != NULL && (!acb_is_exact(dl)
+        || FLINT_MAX(arf_bits(arb_midref(acb_realref(dl))), arf_bits(arb_midref(acb_imagref(dl)))) > prec / 64))
+        return 0;
+
+    fmpz_init(ctx.Pr); fmpz_init(ctx.Pi); fmpz_init(ctx.Q); fmpz_init(ctx.Dr); fmpz_init(ctx.Di); fmpz_init(ctx.P2);
+    fmpq_init(qr); fmpq_init(qi); fmpq_init(dr); fmpq_init(di);
+    fmpz_init(L);
+    M = _acb_vec_init(2);
+    acb_init(u); acb_init(b); acb_init(A0); acb_init(S0); acb_init(S1);
+
+    arf_get_fmpq(qr, arb_midref(acb_realref(nu)));
+    arf_get_fmpq(qi, arb_midref(acb_imagref(nu)));
+    if (dl != NULL)
+    {
+        arf_get_fmpq(dr, arb_midref(acb_realref(dl)));
+        arf_get_fmpq(di, arb_midref(acb_imagref(dl)));
+    }
+    /* the common denominator */
+    fmpz_lcm(L, fmpq_denref(qr), fmpq_denref(qi));
+    fmpz_lcm(L, L, fmpq_denref(dr));
+    fmpz_lcm(L, L, fmpq_denref(di));
+    fmpz_set(ctx.Q, L);
+#define SDCC_NUM(res, q) do { fmpz_divexact(res, ctx.Q, fmpq_denref(q)); fmpz_mul(res, res, fmpq_numref(q)); } while (0)
+    SDCC_NUM(ctx.Pr, qr);
+    SDCC_NUM(ctx.Pi, qi);
+    SDCC_NUM(ctx.Dr, dr);
+    SDCC_NUM(ctx.Di, di);
+#undef SDCC_NUM
+    fmpz_mul(ctx.P2, ctx.Pr, ctx.Pr);
+    fmpz_addmul(ctx.P2, ctx.Pi, ctx.Pi);
+
+    if (pl->airy)
+    {
+        acb_t lin;
+        acb_init(lin);
+        sdcca_sum(S0, S1, &ctx, K, prec);
+        acb_mul_2exp_si(lin, dl, 1);
+        sdc_moments01(M, u, b, NULL, lin, A0, nu, pl->valley[0], pl->valley[1], prec);
+        acb_clear(lin);
+    }
+    else
+    {
+        ctx.pass = 0;
+        sdcc_sum(S0, &ctx, (K + 2) / 3, prec);
+        ctx.pass = 1;
+        sdcc_sum(S1, &ctx, (K + 1) / 3, prec);
+        sdc_moments01(M, u, b, NULL, NULL, A0, nu, pl->valley[0], pl->valley[1], prec);
+    }
+    acb_mul(S, M + 0, S0, prec);
+    acb_addmul(S, M + 1, S1, prec);
+    ok = acb_is_finite(S);
+
+    fmpz_clear(ctx.Pr); fmpz_clear(ctx.Pi); fmpz_clear(ctx.Q); fmpz_clear(ctx.Dr); fmpz_clear(ctx.Di); fmpz_clear(ctx.P2);
+    fmpq_clear(qr); fmpq_clear(qi); fmpq_clear(dr); fmpq_clear(di);
+    fmpz_clear(L);
+    _acb_vec_clear(M, 2);
+    acb_clear(u); acb_clear(b); acb_clear(A0); acb_clear(S0); acb_clear(S1);
+    return ok;
+}
+
 /* S = sum_(k < K) rho_k M_k at A = 0 for exact real rational nu and
    dl (or dl = NULL), by binary splitting; returns 0 if this does not
    apply */
@@ -2224,6 +2844,10 @@ sdc_sum_turning_bs(acb_t S, const sdc_plan * pl, const acb_t nu, const acb_t dl,
     arb_t S0, S1;
     int ok = 0;
 
+    /* (complex data: sdc_sum_turning_bs_complex) */
+    if (acb_is_exact(nu) && (!arb_is_zero(acb_imagref(nu))
+            || (dl != NULL && acb_is_exact(dl) && !arb_is_zero(acb_imagref(dl)))))
+        return sdc_sum_turning_bs_complex(S, pl, nu, dl, K, prec);
     if (!acb_is_exact(nu) || !arb_is_zero(acb_imagref(nu)) || arb_is_zero(acb_realref(nu))
         || arf_bits(arb_midref(acb_realref(nu))) > prec / 64)
         return 0;

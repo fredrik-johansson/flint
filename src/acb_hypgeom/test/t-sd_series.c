@@ -528,5 +528,41 @@ TEST_FUNCTION_START(acb_hypgeom_sd_series, state)
         acb_clear(nu); acb_clear(z); acb_clear(r);
     }
 
+    /* Complex data near the turning point at high precision: the series
+       at the turning point by binary splitting over the Gaussian
+       integers.  nu = 2^18 (11 + 3i)/8 + 1/4, z = nu - 141 - 1/4
+       (2 nu^(1/3) ~ 141), against the value at low precision (1.4 s; on
+       the other side, z = nu + 141 - 1/4, 2.8 s). */
+    {
+        acb_t nu, z, r, s;
+        slong prec = 20500, j;
+
+        acb_init(nu); acb_init(z); acb_init(r); acb_init(s);
+
+        for (j = -1; j <= -1; j += 2)
+        {
+            acb_set_si_si(nu, 11, 3);
+            acb_mul_2exp_si(nu, nu, 15);
+            arb_set_d(acb_imagref(r), 0.25);
+            arb_add(acb_realref(nu), acb_realref(nu), acb_imagref(r), ARF_PREC_EXACT);
+            acb_add_si(z, nu, 141 * j, ARF_PREC_EXACT);
+            arb_sub(acb_realref(z), acb_realref(z), acb_imagref(r), ARF_PREC_EXACT);
+
+            acb_hypgeom_bessel_j_integration(r, nu, z, prec);
+            acb_hypgeom_bessel_j(s, nu, z, 256);
+
+            if (acb_rel_accuracy_bits(r) < prec - 30 || !acb_overlaps(r, s))
+            {
+                flint_printf("FAIL: complex data near the turning point\n\n");
+                flint_printf("j = %wd, acc = %wd\n\n", j, acb_rel_accuracy_bits(r));
+                flint_printf("r = "); acb_printn(r, 50, 0); flint_printf("\n\n");
+                flint_printf("s = "); acb_printn(s, 50, 0); flint_printf("\n\n");
+                flint_abort();
+            }
+        }
+
+        acb_clear(nu); acb_clear(z); acb_clear(r); acb_clear(s);
+    }
+
     TEST_FUNCTION_END(state);
 }

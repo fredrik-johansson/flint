@@ -2906,6 +2906,24 @@ bessel_slack(acb_t res, int kind, int scaled, const acb_t nu, const acb_t z, slo
 
     int_first = int_ok && (c_int < c_first);
 
+    /* (J, Y close to the turning point, for exact data of few bits from
+       SD_TURN_PREC bits: the integration first, with the series at the
+       turning point by binary splitting, real or Gaussian rational,
+       sd_cubic.c, which the estimates do not see; at 33220 bits, nu ~
+       2^20 (11/8 + 3i/8), z = nu +- 2 nu^(1/3): 3.6 and 1.9 s against 23
+       and 3.5 s by the series; real nu: 0.5 against 1.0 s.  Only where
+       the curvature |A| ~ 2 nu^(2/3) is at least about prec / 2: below,
+       the integration costs more, and from about prec / 3 down it falls
+       back to quadrature, nu = 1400 at 20500 bits 86 s against 0.02 s
+       by the series) */
+    if (int_ok && !int_first && !inexact && (kind == KIND_J || kind == KIND_Y)
+        && prec >= SD_TURN_PREC && acb_bits(nu) <= prec / 64 && acb_bits(z) <= prec / 64)
+    {
+        double absA = saddle_curvature(kind, nu, z);
+        if (absA * absA < 0.05 * num * (double) prec && absA >= 0.45 * (double) prec)
+            int_first = 1;
+    }
+
     /* High precision, exact z of many bits, nu of few bits: the
        bit-burst algorithm (bessel_bb.c) from a point of few bits close
        to z, where it is expected to be cheaper than the other methods,
@@ -2984,7 +3002,7 @@ bessel_slack(acb_t res, int kind, int scaled, const acb_t nu, const acb_t z, slo
        three quarters of the integration.  For J_nu(nu) at
        nu = 10^5 and 3333 bits the series loses 78000 bits and takes 65
        milliseconds, the integration 300 with the nodes at hand. */
-    if (!inexact && B.shortin && B.hp && series_plausible && kind != KIND_Y && !asymp_first
+    if (!inexact && B.shortin && B.hp && series_plausible && kind != KIND_Y && !asymp_first && !int_first
         && (nser > 4.0 * (double) prec + 1000.0 || cancel > 4.0 * (double) goal)
         && cancel < 1e6 && goal >= prec)
     {

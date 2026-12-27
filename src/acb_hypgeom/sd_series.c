@@ -998,12 +998,15 @@ _sd_turning_ok(const sd_problem * P, slong prec)
     acb_t d;
     int ok, k;
 
+    /* (Gaussian rational data too: the binary splitting over Gaussian
+       integers, sdc_sum_turning_bs_complex) */
     if (prec < SD_TURN_PREC || !P->sym || P->xal == NULL || P->xnu == NULL
         || !acb_is_exact(P->xal) || !acb_is_exact(P->xnu)
-        || !arb_is_zero(acb_imagref(P->xal)) || !arb_is_zero(acb_imagref(P->xnu))
-        || arb_is_zero(acb_realref(P->xnu))
+        || acb_is_zero(P->xnu)
         || arf_bits(arb_midref(acb_realref(P->xal))) > lim
-        || arf_bits(arb_midref(acb_realref(P->xnu))) > lim)
+        || arf_bits(arb_midref(acb_imagref(P->xal))) > lim
+        || arf_bits(arb_midref(acb_realref(P->xnu))) > lim
+        || arf_bits(arb_midref(acb_imagref(P->xnu))) > lim)
         return 0;
 
     acb_init(d);
@@ -1014,7 +1017,8 @@ _sd_turning_ok(const sd_problem * P, slong prec)
         if (k)
             acb_neg(d, d);
         acb_sub(d, d, P->xnu, 2 * lim + 64);
-        ok = acb_is_exact(d) && arf_bits(arb_midref(acb_realref(d))) <= lim;
+        ok = acb_is_exact(d) && arf_bits(arb_midref(acb_realref(d))) <= lim
+            && arf_bits(arb_midref(acb_imagref(d))) <= lim;
     }
     acb_clear(d);
     return ok;
@@ -1121,7 +1125,8 @@ sds_prepare_turning(sdc_plan * cub, cd * w0r, const sd_problem * P, const sd_pie
     if (k & 1)
         acb_neg(d, d);
     acb_sub(d, d, P->xnu, ARF_PREC_EXACT);
-    dl = cd_make(arf_get_d(arb_midref(acb_realref(d)), ARF_RND_NEAR), 0.0);
+    dl = cd_make(arf_get_d(arb_midref(acb_realref(d)), ARF_RND_NEAR),
+                 arf_get_d(arb_midref(acb_imagref(d)), ARF_RND_NEAR));
     acb_clear(d);
 
     /* (the valleys from the directions of w_0 to the first vertices on
