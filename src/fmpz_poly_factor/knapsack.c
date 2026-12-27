@@ -745,6 +745,7 @@ typedef struct
     kn_struct L;
     ulong * rmax;       /* upper bounds for the absolute row entries */
     slong d, n;         /* active rows, active row length */
+    slong max_swaps;    /* budget for all stages */
 }
 kg_struct;
 
@@ -851,7 +852,7 @@ kg_reduce(kg_struct * G, double delta)
             double * tm;
 
             L->swaps++;
-            if (++swaps > 24 * m * m + 64)
+            if (++swaps > 24 * m * m + 64 || L->swaps > G->max_swaps)
                 return 0;
 
             c = L->nrm[j] / b;
@@ -1177,6 +1178,8 @@ kg_word(slong * cls, const ulong * A, const int * W, slong r, slong K,
     }
     G.d = r;
     G.n = r;
+    /* typical totals are below 6 (r + K)^2 */
+    G.max_swaps = 32 * (r + K) * (r + K);
 
     for (c = 0; c < K; c++)
     {
