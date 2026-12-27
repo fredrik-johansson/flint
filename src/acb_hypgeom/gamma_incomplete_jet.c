@@ -352,7 +352,10 @@ gjet_series(acb_ptr res, int upper, int regularized, const acb_t s, const acb_t 
         else
         {
             double L = log((sabs + 1.0) / zabs);
-            nt = (sabs + 1.0) * (sqrt(L * L + 2.0 * (prec + 10) * 0.6931471805599453 / (sabs + 1.0)) - L) + 10.0;
+            double c = 2.0 * (prec + 10) * 0.6931471805599453;
+            /* (as c / (sqrt(L^2 + c / (|s| + 1)) + L), without the
+               cancellation for huge |s|) */
+            nt = c / (sqrt(L * L + c / (sabs + 1.0)) + L) + 10.0;
         }
         if (!(nt <= 4.0 * prec + 100.0))
             return 0;

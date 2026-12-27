@@ -1649,7 +1649,7 @@ series_cancellation(int kind, bessel_model * B)
             if (zn >= 0.5 * num)
                 lmax = fmax(lmax, series_log_term(B, 0.5 * (num + s), -1));
             if (zn < num)
-                lmax = fmax(lmax, series_log_term(B, 0.5 * (num - sqrt(num * num - zn * zn)), -1));
+                lmax = fmax(lmax, series_log_term(B, 0.5 * zn * zn / (num + sqrt(num * num - zn * zn)), -1));
 
             /* (I_{-nu} - I_nu = (2 / pi) sin(pi nu) K_nu) */
             lfun = -B->eta + fmax(3.14159265358979323846 * fabs(B->ni) - 0.6931471805599453, 0.0);
@@ -1674,7 +1674,7 @@ series_cancellation(int kind, bessel_model * B)
         if (zn >= 0.5 * num)
             lmax = fmax(lmax, series_log_term(B, 0.5 * (num + s), -1));
         if (zn < num)
-            lmax = fmax(lmax, series_log_term(B, 0.5 * (num - sqrt(num * num - zn * zn)), -1));
+            lmax = fmax(lmax, series_log_term(B, 0.5 * zn * zn / (num + sqrt(num * num - zn * zn)), -1));
 
         if (kind == KIND_K)
             lfun = (B->zr >= 0.0) ? -x : fabs(x);
@@ -2210,7 +2210,10 @@ bessel_model_init(bessel_model * B, int kind, const acb_t nu, const acb_t z,
     B->real = real_case;
     B->intorder = intorder;
     B->shortin = acb_is_exact(nu) && acb_is_exact(z) && acb_bits(nu) <= 64 && acb_bits(z) <= 64;
-    B->nser = 0.5 * (-(B->num + 1.0) + sqrt((B->num + 1.0) * (B->num + 1.0) + B->zn * B->zn));
+    /* (in the form without cancellation: for nu ~ 2^100, z ~ 2^60 the
+       difference gave 0 terms, and the series was taken, 2-60 s at 10^5
+       bits against 0.2-0.6 s by the integration) */
+    B->nser = 0.5 * B->zn * B->zn / ((B->num + 1.0) + sqrt((B->num + 1.0) * (B->num + 1.0) + B->zn * B->zn));
     B->lz = log(0.5 * B->zn);
     B->az = (B->zi == 0.0 && B->zr > 0.0) ? 0.0 : atan2(B->zi, B->zr);
     B->xi = 0.0;
@@ -3490,7 +3493,7 @@ acb_hypgeom_bessel_jy(acb_t res1, acb_t res2, const acb_t nu, const acb_t z,
        cheaper than the series for Y alone */
     if (!done && integration_applicable(nu, z))
     {
-        double nser = 0.5 * (-(num + 1.0) + sqrt((num + 1.0) * (num + 1.0) + zn * zn));
+        double nser = 0.5 * zn * zn / ((num + 1.0) + sqrt((num + 1.0) * (num + 1.0) + zn * zn));
         int intorder = acb_contains_int(nu);
         int series_plausible = (nser <= 10.0 * (16.0 * (double) goal + 480.0))
                                 && (!intorder || num <= 20.0 * (double) goal + 20000.0);

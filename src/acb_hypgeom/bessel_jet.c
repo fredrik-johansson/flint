@@ -596,9 +596,20 @@ bessel_0f1_loss(int kind, const acb_t nu, const acb_t z)
         && (J ? fabs(zi) : fabs(zr)) <= 1e-3 * az)
     {
         t = az / nr;
-        eI = sqrt(1.0 + t * t) + log(t / (1.0 + sqrt(1.0 + t * t)));
-        eJ = (t < 1.0) ? sqrt(1.0 - t * t) + log(t / (1.0 + sqrt(1.0 - t * t))) : 0.0;
-        other = nr * (eI - eJ) * 1.4426950408889634 + 0.5 * log(nr + 2.0) + 4.0;
+        if (t < 0.5)
+        {
+            /* (eI - eJ without the cancellation of the two logarithms,
+               about t^2 for small t: nu ~ 2^100, z ~ 2^60) */
+            double a = sqrt(1.0 - t * t), b = sqrt(1.0 + t * t);
+            other = 2.0 * t * t / (a + b) + log1p(-2.0 * t * t / ((a + b) * (1.0 + b)));
+        }
+        else
+        {
+            eI = sqrt(1.0 + t * t) + log(t / (1.0 + sqrt(1.0 + t * t)));
+            eJ = (t < 1.0) ? sqrt(1.0 - t * t) + log(t / (1.0 + sqrt(1.0 - t * t))) : 0.0;
+            other = eI - eJ;
+        }
+        other = nr * other * 1.4426950408889634 + 0.5 * log(nr + 2.0) + 4.0;
         if (other < loss)
             loss = FLINT_MAX(other, 0.0);
     }
