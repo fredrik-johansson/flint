@@ -1963,7 +1963,7 @@ _lift_recombine(fmpz_poly_factor_t final_fac,
                     (L.nact > LADDER_ZAS_MAX_R || n > LADDER_ZAS_MAX_DEG) &&
                     (L.nact > cutoff ||
                     vh * 4 < FLINT_ABS(fmpz_poly_max_bits(L.g)) + n));
-            if (classes && L.nact <= LADDER_KNAP_ZAS_MAX)
+            if (classes && L.nact <= (getenv("FPF_KZM") ? atol(getenv("FPF_KZM")) : LADDER_KNAP_ZAS_MAX))
                 zas = 1;
             target = zas ? _mignotte_bits(L.g) : vh;
             FPF_TR("    [target] n %wd H %wd nact %wd zas %d vh %wd target %wd\n", n, FLINT_ABS(fmpz_poly_max_bits(L.g)), L.nact, zas, vh, target);

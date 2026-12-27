@@ -92,7 +92,16 @@ _fmpz_poly_factor_inflation(fmpz_poly_factor_t fac, const fmpz_poly_t T,
     fmpz_poly_init(U);
     fmpz_poly_inflate(U, T, p);
 
-    if (_fmpz_poly_factor_inflation_is_irreducible_capelli(T, p))
+    int capelli_ok;
+#ifdef FPF_PROF
+    double fpf_c0 = fpf_now();
+#endif
+    capelli_ok = _fmpz_poly_factor_inflation_is_irreducible_capelli(T, p);
+#ifdef FPF_PROF
+    if (getenv("FPF_TRACE"))
+        flint_printf("  [capelli] deg %wd p %wu: %d, %.2f ms\n", fmpz_poly_degree(T), p, capelli_ok, 1e3 * (fpf_now() - fpf_c0));
+#endif
+    if (capelli_ok)
     {
         /* U = T(x^p) is certified irreducible */
         _fmpz_poly_factor_inflation(fac, U, d / p, exp);

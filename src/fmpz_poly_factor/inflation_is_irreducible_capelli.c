@@ -10,6 +10,7 @@
     (at your option) any later version.  See <https://www.gnu.org/licenses/>.
 */
 
+#include <stdlib.h>
 #include "nmod_poly.h"
 #include "ulong_extras.h"
 #include "fmpz.h"
@@ -219,6 +220,50 @@ _fmpz_poly_factor_inflation_is_irreducible_capelli(const fmpz_poly_t T, ulong p)
         fmpz_clear(w);
 
         return found;
+    }
+
+    /* experimental: if theta = gamma^p in K then the norm
+       N(theta) = (-1)^m T(0) / lc(T) is the p-th power N(gamma)^p in Q;
+       so a norm that is not a p-th power certifies irreducibility */
+    if (!getenv("FPF_NO_CAPELLI_NORM"))
+    {
+        fmpz_t a, b, g, r;
+        int pow_a, pow_b;
+        fmpz_init(a); fmpz_init(b); fmpz_init(g); fmpz_init(r);
+        fmpz_set(a, T->coeffs + 0);
+        if (m & 1)
+            fmpz_neg(a, a);
+        fmpz_set(b, T->coeffs + m);
+        fmpz_gcd(g, a, b);
+        fmpz_divexact(a, a, g);
+        fmpz_divexact(b, b, g);
+        if (fmpz_sgn(b) < 0)
+        {
+            fmpz_neg(a, a);
+            fmpz_neg(b, b);
+        }
+        if (p == 2)
+        {
+            pow_a = fmpz_sgn(a) >= 0 && fmpz_is_square(a);
+            pow_b = fmpz_is_square(b);
+        }
+        else
+        {
+            fmpz_abs(r, a);
+            fmpz_root(r, r, p);
+            fmpz_pow_ui(r, r, p);
+            pow_a = fmpz_cmpabs(r, a) == 0;
+            fmpz_root(r, b, p);
+            fmpz_pow_ui(r, r, p);
+            pow_b = fmpz_equal(r, b);
+        }
+        fmpz_clear(a); fmpz_clear(b); fmpz_clear(g); fmpz_clear(r);
+        if (!pow_a || !pow_b)
+        {
+            if (getenv("FPF_TRACE"))
+                flint_printf("    [capelli] m %wd p %wu: norm certificate\n", m, p);
+            return 1;
+        }
     }
 
     /* Phase A is cheap at every scale and, on inputs arising in practice
@@ -437,6 +482,9 @@ _fmpz_poly_factor_inflation_is_irreducible_capelli(const fmpz_poly_t T, ulong p)
     }
 
     n_primes_clear(piter);
+
+    if (getenv("FPF_TRACE"))
+        flint_printf("    [capelli] m %wd p %wu: phase A %wd, phase B %wd, found %d\n", m, p, candA, rawB, found);
 
     return found;
 }
