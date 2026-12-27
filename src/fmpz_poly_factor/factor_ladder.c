@@ -2356,7 +2356,12 @@ _lift_recombine(fmpz_poly_factor_t final_fac,
                 }
                 else
                 {
-                    slong anew = FLINT_MIN(2 * a, (slong) ceil(tb / lp));
+                    /* experimental: in one call (its internal Newton
+                       chain ends exactly at the target, whereas doubling
+                       steps can end with a nearly full step for a few
+                       bits) */
+                    slong anew = getenv("FPF_CERT_DOUBLE") ? FLINT_MIN(2 * a, (slong) ceil(tb / lp))
+                                                           : (slong) ceil(tb / lp);
                     if (anew <= a)
                         anew = a + 1;
                     prev = _fmpz_poly_hensel_continue_lift(lifted, link, v, w, f, prev, a, anew, fp);
