@@ -2007,6 +2007,34 @@ bessel_jet_nu(acb_ptr res, int kind, const acb_t nu, const acb_t z, slong len, s
         ok = 1;
         for (k2 = 0; k2 < len && ok; k2++)
             ok = acb_rel_accuracy_bits(res + k2) >= prec - 20;
+        /* (where the route taken fell short, the 0F1 series of the
+           orders +-nu next if they were not tried, before the DFT: Y of
+           order ~ 1.44 10^6 at 0.81 nu, 10^5 bits, len 2, where the
+           integration has a piece left to the quadrature, timed out by
+           the DFT of values at complex orders, now 26 s; not for |z| >
+           2 |nu|, where the series cancel more than the DFT costs:
+           I_nu(13 2^8 nu / 16), nu ~ 2^20 (11 + 3i) / 8, at 4096 bits
+           0.08 by the DFT against 0.53 s) */
+        if (!ok && !small_z
+            && hypot(arf_get_d(arb_midref(acb_realref(mz)), ARF_RND_NEAR),
+                     arf_get_d(arb_midref(acb_imagref(mz)), ARF_RND_NEAR))
+                <= 2.0 * hypot(arf_get_d(arb_midref(acb_realref(m)), ARF_RND_NEAR),
+                               arf_get_d(arb_midref(acb_imagref(m)), ARF_RND_NEAR)))
+        {
+            acb_ptr r2 = _acb_vec_init(len);
+            if (bessel_ji_0f1_jet(r2, kind, m, mz, len, prec)
+                || bessel_yk_0f1_jet(r2, kind, m, mz, len, prec))
+            {
+                ok = 1;
+                for (k2 = 0; k2 < len; k2++)
+                {
+                    if (acb_rel_accuracy_bits(r2 + k2) > acb_rel_accuracy_bits(res + k2))
+                        acb_swap(res + k2, r2 + k2);
+                    ok = ok && acb_rel_accuracy_bits(res + k2) >= prec - 20;
+                }
+            }
+            _acb_vec_clear(r2, len);
+        }
         if (!ok)
         {
             /* (both, the narrower ball for each coefficient) */
