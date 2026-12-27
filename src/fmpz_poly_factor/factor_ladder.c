@@ -2378,9 +2378,11 @@ _lift_recombine(fmpz_poly_factor_t final_fac,
             break;
 
         anew = FLINT_MIN(2 * a, (slong) ceil(target / lp));
-        /* experimental (off: mixed results): step along the halving chain of the target, so
+        /* experimental (only when lifting to the knapsack / van Hoeij
+           precision; with Zassenhaus the single tests at the doubling
+           steps matter more): step along the halving chain of the target, so
            that the last step is not a nearly full step for a few digits */
-        if (getenv("FPF_TCHAIN"))
+        if (!zas && !getenv("FPF_NO_TCHAIN"))
         {
             slong t = (slong) ceil(target / lp);
             while ((t + 1) / 2 >= (5 * a + 3) / 4)
