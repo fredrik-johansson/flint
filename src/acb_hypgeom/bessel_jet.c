@@ -1235,11 +1235,14 @@ bessel_yk_large_order_jet(acb_ptr res, int kind, const acb_t nu, const acb_t z, 
     /* (mode B with short data: by binary splitting, exact up to the
        final division, so that the cancellation of K costs nothing in the
        sum itself; Y_1408.25(1144) at 33220 bits, len 2: 0.34 -> 0.24 s;
-       from 4096 bits: at 1024 bits, len 3, 1.8 -> 2.9 ms.
+       from 4096 bits: at 1024 bits, len 3, 1.8 -> 2.9 ms; and where the
+       terms of the second half matter (else the steps at precisions
+       lowered with the terms cost less: Y_5632.25(286) at 4096 bits).
        (Not for more terms than 4 prec: the cost grows with the terms,
        Y_nu(0.81 nu), nu ~ 1.44 10^6, took 17 s at 33220 bits that way
        against 0.8 s by the integration.)) */
-    if (modeB && sh >= 0 && n >= 512 && prec >= 4096 && acb_is_exact(x) && acb_bits(x) <= 256)
+    if (modeB && sh >= 0 && n >= 512 && prec >= 4096 && acb_is_exact(x) && acb_bits(x) <= 256
+        && Lmax - sufmax[n / 2] < 0.6931471805599453 * wp)
     {
         ykb_param YP;
         _acb_hypgeom_bbt_rec_jet RJ;
