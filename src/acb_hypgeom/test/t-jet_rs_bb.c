@@ -658,5 +658,38 @@ TEST_FUNCTION_START(acb_hypgeom_jet_rs_bb, state)
         _acb_vec_clear(E, m);
     }
 
+    /* Y of a large order below the turning point by the finite sums:
+       the P part and N cancel (by some 50 bits at 4096 bits), which the
+       precision did not include for Y, and the jet went to the DFT */
+    {
+        acb_t nu, z;
+        acb_ptr A, B;
+        slong k;
+
+        acb_init(nu);
+        acb_init(z);
+        A = _acb_vec_init(2);
+        B = _acb_vec_init(2);
+        acb_set_d(nu, 11264.25);
+        acb_set_si(z, 9152);
+        acb_hypgeom_bessel_y_jet(A, nu, z, 2, 1, 4096);
+        acb_hypgeom_bessel_y_jet(B, nu, z, 2, 1, 2048);
+        for (k = 0; k < 2; k++)
+        {
+            if (!acb_overlaps(A + k, B + k) || acb_rel_accuracy_bits(A + k) < 4076)
+            {
+                flint_printf("FAIL: Y of large order, finite sums\n\n");
+                flint_printf("k = %wd\n", k);
+                flint_printf("A = "); acb_printd(A + k, 30); flint_printf("\n");
+                flint_printf("B = "); acb_printd(B + k, 30); flint_printf("\n");
+                flint_abort();
+            }
+        }
+        acb_clear(nu);
+        acb_clear(z);
+        _acb_vec_clear(A, 2);
+        _acb_vec_clear(B, 2);
+    }
+
     TEST_FUNCTION_END(state);
 }

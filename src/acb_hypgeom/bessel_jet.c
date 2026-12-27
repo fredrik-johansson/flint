@@ -1121,12 +1121,17 @@ bessel_yk_large_order_jet(acb_ptr res, int kind, const acb_t nu, const acb_t z, 
            |P| = 2 |K| |z/2|^nu (N negligible), with K at 64 bits; the
            estimate 2 x / nu / log 2 was some 330 bits low for K_1408.25(1144)
            at 33220 bits, and the jet went to the DFT, 4.8 s) */
-        if (!isY)
+        /* (and for Y, whose terms are positive but where the P part
+           and N cancel: Y_11264.25(9152) at 33220 bits by some 190 bits,
+           the jet fell short and went to the DFT, 14 s) */
         {
             acb_t f, l;
             slong xp = 64 + _acb_hypgeom_exp_bits(nu, z);
             acb_init(f); acb_init(l);
-            acb_hypgeom_bessel_k(f, nu, z, 64);
+            if (isY)
+                acb_hypgeom_bessel_y(f, nu, z, 64);
+            else
+                acb_hypgeom_bessel_k(f, nu, z, 64);
             if (acb_is_finite(f) && !acb_contains_zero(f))
             {
                 acb_log(f, f, xp);
@@ -1136,7 +1141,8 @@ bessel_yk_large_order_jet(acb_ptr res, int kind, const acb_t nu, const acb_t z, 
                 acb_add(f, f, l, xp);
                 if (arb_is_finite(acb_realref(f)) && mag_cmp_2exp_si(arb_radref(acb_realref(f)), 4) < 0)
                 {
-                    double lP = arf_get_d(arb_midref(acb_realref(f)), ARF_RND_NEAR) + 0.6931471805599453;
+                    double lP = arf_get_d(arb_midref(acb_realref(f)), ARF_RND_NEAR)
+                        + (isY ? 1.1447298858494002 : 0.6931471805599453);
                     lossB = fmax(0.0, (Lmax - lP) / 0.6931471805599453) + 10.0;
                 }
             }
