@@ -319,20 +319,28 @@ bessel_u_asymp_jet(acb_ptr res, const acb_t nu, const acb_t zz, slong len, slong
         goto cleanup;
     acb_sub(u, ab, bb, 64);
     acb_add_ui(u, u, 1, 64);       /* c on the disk */
-    acb_one(t);
-    for (k = 0; k < n && acb_is_finite(t); k++)
+    /* (as a product of magnitudes: in complex ball arithmetic the boxes
+       grow by up to sqrt(2) a step, 2^(n/2) after n terms, the wrapping
+       effect, which lost some 120 bits for K_nu(z) at nu ~ 1408 + 528 i,
+       z ~ 10^15 (1 + 3i/8), len 2, 8192 bits) */
     {
-        acb_t v;
-        acb_init(v);
-        acb_add_ui(v, ab, k, 64);
-        acb_mul(t, t, v, 64);
-        acb_add_ui(v, u, k, 64);
-        acb_mul(t, t, v, 64);
-        acb_mul(t, t, w, 64);
-        acb_div_ui(t, t, k + 1, 64);
-        acb_clear(v);
+        mag_t mw, mv;
+        mag_init(mw); mag_init(mv);
+        acb_get_mag(mw, w);
+        mag_one(tn);
+        for (k = 0; k < n && mag_is_finite(tn); k++)
+        {
+            acb_add_ui(t, ab, k, 64);
+            acb_get_mag(mv, t);
+            mag_mul(tn, tn, mv);
+            acb_add_ui(t, u, k, 64);
+            acb_get_mag(mv, t);
+            mag_mul(tn, tn, mv);
+            mag_mul(tn, tn, mw);
+            mag_div_ui(tn, tn, k + 1);
+        }
+        mag_clear(mw); mag_clear(mv);
     }
-    acb_get_mag(tn, t);
     mag_mul(err, err, tn);
     if (!mag_is_finite(err))
         goto cleanup;
@@ -428,7 +436,9 @@ bessel_asymp_jet(acb_ptr res, int kind, const acb_t nu, const acb_t z, slong len
            ratio +- pi i per order */
         acb_get_mag(m, nu);
         en = (mag_cmp_2exp_si(m, 0) > 0) ? MAG_EXP(m) : 0;
-        if (en > 16 * prec + 4096)
+        acb_get_mag(m, z);
+        ez = (mag_cmp_2exp_si(m, 0) > 0) ? MAG_EXP(m) : 0;
+        if (en > 16 * prec + 4096 || ez > 16 * prec + 4096)
             goto cleanup;
         acb_const_pi(u, prec + en + 16);
         acb_mul(t, nu, u, prec + en + 16);
@@ -436,7 +446,8 @@ bessel_asymp_jet(acb_ptr res, int kind, const acb_t nu, const acb_t z, slong len
         if (!up)
             acb_neg(t, t);                  /* +- nu pi i */
         acb_mul_2exp_si(A1, z, 1);
-        acb_sub(t, t, A1, prec);            /* +- nu pi i - 2z */
+        /* (to prec bits after the point, for the exponential) */
+        acb_sub(t, t, A1, prec + FLINT_MAX(en, ez) + 16);    /* +- nu pi i - 2z */
         acb_exp(E, t, prec);
         acb_mul_onei(E, E);
         if (!up)
@@ -594,6 +605,82 @@ bessel_0f1_loss(int kind, const acb_t nu, const acb_t z)
     return loss;
 }
 
+/* The same, evaluated: the largest term of 0F1(nu + 1; -+z^2/4) (in
+   doubles, from the ratios of its terms) against the sum, whose size is
+   that of F (J or I at 64 bits) times |Gamma(nu + 1) / (z/2)^nu|; for
+   complex orders, where the estimates above are not validated: J at nu ~
+   1408.25 + 528i, z ~ 0.81 nu cancels by some 2350 bits, against 1144
+   by (|z| - |Im z|) / log 2 (at 8192 bits the jet then fell 1200 bits
+   short, and the DFT took 1.3 s).  Returns fallback where F is not
+   bounded away from 0 at 64 bits. */
+static double
+bessel_0f1_loss_eval(int kind, const acb_t nu, const acb_t z, double fallback)
+{
+    acb_t f, g, l;
+    double lF, w, lt, lmax, nr, ni, an;
+    slong k, kmax;
+    mag_t m;
+
+    acb_init(f); acb_init(g); acb_init(l);
+    mag_init(m);
+
+    if (kind == ACB_HYPGEOM_KIND_BESSEL_J)
+        acb_hypgeom_bessel_j(f, nu, z, 64);
+    else
+        acb_hypgeom_bessel_i(f, nu, z, 64);
+
+    lF = -HUGE_VAL;
+    if (acb_is_finite(f) && !acb_contains_zero(f))
+    {
+        /* log |0F1| = log |F| + Re lgamma(nu + 1) - Re(nu log(z/2)), in
+           ball arithmetic with the bits of the sizes of these, which are
+           large for large |nu| (log |F| to absolute accuracy from its
+           relative accuracy) */
+        slong xp = 64 + _acb_hypgeom_exp_bits(nu, z);
+        acb_log(f, f, xp);
+        acb_add_ui(g, nu, 1, xp);
+        acb_lgamma(g, g, xp);
+        acb_add(f, f, g, xp);
+        acb_mul_2exp_si(l, z, -1);
+        acb_log(l, l, xp);
+        acb_mul(l, l, nu, xp);
+        acb_sub(f, f, l, xp);
+        if (arb_is_finite(acb_realref(f)) && mag_cmp_2exp_si(arb_radref(acb_realref(f)), 4) < 0)
+            lF = arf_get_d(arb_midref(acb_realref(f)), ARF_RND_NEAR);
+    }
+
+    acb_clear(f); acb_clear(g); acb_clear(l);
+    mag_clear(m);
+
+    if (!(lF > -1e300 && lF < 1e300))
+        return fallback;
+
+    /* the largest term |w|^k / (k! |nu + 1|_k), from the ratios up to
+       beyond -Re nu (not for large negative orders: Y and K of order
+       2^40 (11/8 + 3i/8) at z ~ 1 through J and I at -nu) */
+    nr = arf_get_d(arb_midref(acb_realref(nu)), ARF_RND_NEAR);
+    ni = arf_get_d(arb_midref(acb_imagref(nu)), ARF_RND_NEAR);
+    if (nr < -1e5)
+        return fallback;
+    an = hypot(arf_get_d(arb_midref(acb_realref(z)), ARF_RND_NEAR),
+               arf_get_d(arb_midref(acb_imagref(z)), ARF_RND_NEAR));
+    w = 0.25 * an * an;
+    lt = lmax = 0.0;
+    kmax = (slong) fmin(1e8, 4.0 * an + 2.0 * hypot(nr, ni) + 100.0);
+    for (k = 1; k <= kmax; k++)
+    {
+        double d = hypot(nr + k, ni), r = log(w / (k * fmax(d, 1e-300)));
+        lt += r;
+        if (lt > lmax)
+            lmax = lt;
+        /* (beyond -Re nu the ratios decrease: past the largest term) */
+        if (r < 0.0 && k >= -nr)
+            break;
+    }
+
+    return fmax((lmax - lF) * 1.4426950408889634, 0.0) + 4.0;
+}
+
 /*
     J and I by the series: F = (z/2)^nu 0F1~(nu + 1; -+z^2/4), with the
     order as a series (acb_hypgeom_pfq_series_direct, with its bound for
@@ -623,9 +710,29 @@ bessel_ji_0f1_jet(acb_ptr res, int kind, const acb_t nu, const acb_t z, slong le
        J_786432(786478) at 10^5 bits cancels by about 6 prec, and the jet
        took over 10 minutes by the DFT, 41 s this way) */
     loss = bessel_0f1_loss(kind, nu, z);
+    /* (complex or negative orders, at precision where the evaluation at 64
+       bits costs little) */
+    if (prec >= 512 && (arf_sgn(arb_midref(acb_realref(nu))) < 0
+            || arf_cmpabs(arb_midref(acb_imagref(nu)), arb_midref(acb_realref(nu))) > 0
+            || 1000.0 * fabs(arf_get_d(arb_midref(acb_imagref(nu)), ARF_RND_NEAR))
+                > fabs(arf_get_d(arb_midref(acb_realref(nu)), ARF_RND_NEAR))))
+        loss = bessel_0f1_loss_eval(kind, nu, z, loss);
     if (!(loss <= ((acb_bits(nu) <= 64 && acb_bits(z) <= 64) ? 16.0 : 4.0) * (double) prec))
         return 0;
     wp = prec + (slong) loss + 2 * len + 20;
+    /* (and the bits of the size of the exponents nu log(z/2) of the power
+       and nu log nu of 1/Gamma(nu + 1 + e), which are needed to wp bits
+       after the point: J_nu(1.1), nu ~ 1.5 10^12, len 3, fell 15 bits
+       short at 128 to 8192 bits) */
+    {
+        double an = hypot(arf_get_d(arb_midref(acb_realref(nu)), ARF_RND_NEAR),
+                          arf_get_d(arb_midref(acb_imagref(nu)), ARF_RND_NEAR));
+        double az = hypot(arf_get_d(arb_midref(acb_realref(z)), ARF_RND_NEAR),
+                          arf_get_d(arb_midref(acb_imagref(z)), ARF_RND_NEAR));
+        double x = an * (fabs(log(fmax(az, 1e-300) * 0.5)) + log(an + 1.0) + 4.0);
+        if (x > 1.0 && x < 1e300)
+            wp += (slong) log2(x);
+    }
 
     acb_poly_init(b); acb_poly_init(b + 1); acb_poly_init(w); acb_poly_init(F);
     E = _acb_vec_init(len);

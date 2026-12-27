@@ -170,15 +170,16 @@ gjet_bound_dz(mag_t D, const acb_t s, const acb_t z, int upper, int regularized)
     }
     else
     {
-        /* |z^(s-1) e^(-z)| (/ |Gamma(s)|) */
-        acb_sub_ui(u, s, 1, 32);
-        acb_pow(u, z, u, 32);
+        /* |z^(s-1) e^(-z)| (/ |Gamma(s)|), with the bits of the exponents */
+        slong xp = 32 + _acb_hypgeom_exp_bits(s, z);
+        acb_sub_ui(u, s, 1, xp);
+        acb_pow(u, z, u, xp);
         acb_neg(v, z);
-        acb_exp(v, v, 32);
+        acb_exp(v, v, xp);
         acb_mul(u, u, v, 32);
         if (regularized == 1)
         {
-            acb_rgamma(v, s, 32);
+            acb_rgamma(v, s, xp);
             acb_mul(u, u, v, 32);
         }
         acb_get_mag(D, u);
@@ -210,6 +211,85 @@ gjet_pow_series(acb_ptr res, const acb_t x, const acb_t c, slong len, slong prec
         }
     }
     acb_clear(u);
+}
+
+/* The cancellation in the series of gjet_series, evaluated: the largest
+   term against the sum, whose size follows from gamma(s, z) at 64 bits
+   (first form: sum_k z^k / Gamma(s + 1 + k) = e^z z^(-s) gamma(s, z) /
+   Gamma(s); Kummer's form: gamma(s, z) z^(-s) / Gamma(s)).  For |s|
+   comparable to |z| the classical (|z| -+ Re z) / log 2 is far too high:
+   the terms decrease from the first one when |z| < |s + 1| (s ~ 1.44 10^6
+   + 3.9 10^5 i, z ~ 0.81 s: 61600 bits by that, which sent the jet at
+   8192 bits to the DFT, 1.8 s against 0.03 s for the value).  Returns
+   fallback where gamma(s, z) is not bounded away from 0 at 64 bits. */
+static double
+gjet_series_loss_eval(const acb_t s, const acb_t z, int kummer, double fallback)
+{
+    acb_t g, l, t;
+    mag_t mg;
+    double lS, lt, lmax, sr, si, az;
+    slong k, kmax;
+
+    slong xp = 64 + _acb_hypgeom_exp_bits(s, z);
+
+    acb_init(g); acb_init(l); acb_init(t);
+    mag_init(mg);
+    lS = -HUGE_VAL;
+    acb_hypgeom_gamma_lower(g, s, z, 0, 64);
+    if (acb_is_finite(g) && !acb_contains_zero(g))
+    {
+        /* log |sum| relative to the first term 1 / Gamma(s + 1): log |gamma|
+           - Re(s log z) - Re lgamma(s) (+ Re z for the first form) + Re
+           lgamma(s + 1), in ball arithmetic with the bits of these sizes,
+           which are large for large |s| (and log |gamma| to absolute
+           accuracy from its relative accuracy) */
+        acb_log(g, g, xp);
+        acb_log(l, z, xp);
+        acb_mul(l, l, s, xp);
+        acb_sub(g, g, l, xp);
+        acb_lgamma(t, s, xp);
+        acb_sub(g, g, t, xp);
+        if (!kummer)
+            acb_add(g, g, z, xp);
+        acb_add_ui(t, s, 1, xp);
+        acb_lgamma(t, t, xp);
+        acb_add(g, g, t, xp);
+        if (arb_is_finite(acb_realref(g)) && mag_cmp_2exp_si(arb_radref(acb_realref(g)), 4) < 0)
+            lS = arf_get_d(arb_midref(acb_realref(g)), ARF_RND_NEAR);
+    }
+    acb_clear(g); acb_clear(l); acb_clear(t);
+    mag_clear(mg);
+    if (!(lS > -1e300 && lS < 1e300))
+        return fallback;
+
+    /* the largest term relative to the first (first form:
+       |z|^k / |s + 1|_k; Kummer's: |s|_k |z|^k / (|s + 1|_k k!), whose
+       ratio is |s + k| |z| / (|s + 1 + k| (k + 1))) */
+    sr = arf_get_d(arb_midref(acb_realref(s)), ARF_RND_NEAR);
+    si = arf_get_d(arb_midref(acb_imagref(s)), ARF_RND_NEAR);
+    if (sr < -1e5)
+        return fallback;
+    az = hypot(arf_get_d(arb_midref(acb_realref(z)), ARF_RND_NEAR),
+               arf_get_d(arb_midref(acb_imagref(z)), ARF_RND_NEAR));
+    lt = lmax = 0.0;
+    kmax = (slong) fmin(1e8, 4.0 * az + 2.0 * hypot(sr, si) + 100.0);
+    for (k = 0; k < kmax; k++)
+    {
+        double d1 = fmax(hypot(sr + 1.0 + k, si), 1e-300), r;
+        if (kummer)
+            r = log(hypot(sr + k, si) * az / (d1 * (k + 1.0)));
+        else
+            r = log(az / d1);
+        lt += r;
+        if (lt > lmax)
+            lmax = lt;
+        /* (beyond -Re s the ratios decrease: past the largest term) */
+        if (r < 0.0 && k + 1.0 >= -sr)
+            break;
+    }
+    if (!(lmax > -1e300 && lmax < 1e300))
+        return fallback;
+    return fmax((lmax - lS) * 1.4426950408889634, 0.0) + 4.0;
 }
 
 /*
@@ -263,8 +343,21 @@ gjet_series(acb_ptr res, int upper, int regularized, const acb_t s, const acb_t 
         }
         if (!(nt <= 4.0 * prec + 100.0))
             return 0;
+        /* (for z of many bits, where each term costs a product with a
+           long number, about 2.8 + 0.0015 wp units: only if that is below
+           the DFT of the values, some five of them; Gamma(s, z) at s ~ 2^40
+           (11/8 + 3i/8), z ~ 0.81 s: 3400 terms at 1024 bits 8.6 ms against
+           1 ms by the DFT, 27000 terms at 8192 bits 0.22 against 0.05 s;
+           but s ~ 2^20 (..), 26000 terms at 8192 bits 0.20 against 0.34 s) */
+        if (acb_bits(z) > 128
+            && nt * (2.8 + 0.0015 * prec) > 5.0 * _acb_hypgeom_gamma_upper_cost(s, z, prec))
+            return 0;
     }
     loss = (zabs - fabs(zr)) * 1.4426950408889634;
+    /* (for larger |s|, at precision where the evaluation at 64 bits
+       costs little) */
+    if (prec >= 256 && sabs >= 8.0)
+        loss = gjet_series_loss_eval(s, z, kummer, loss);
 
     /* (upper: and the cancellation in Q = 1 - P, where |z| exceeds |s|
        and Q ~ z^(s-1) e^(-z) / Gamma(s) is small: Gamma(3.5, 40), len 3,
@@ -689,18 +782,22 @@ gjet_asymp(acb_ptr res, const acb_t s, const acb_t z, slong len, slong prec)
     mag_add(arb_radref(acb_imagref(ab)), arb_radref(acb_imagref(ab)), rk);
     if (!_acb_hypgeom_u_asymp_error(err, ab, ab, z, n))
         goto cleanup;
-    acb_inv(v, z, 64);
-    acb_one(t);
-    for (k = 0; k < n && acb_is_finite(t); k++)
+    /* (|t_n| as a product of magnitudes: in complex ball arithmetic the
+       boxes grow by up to sqrt(2) a step, the wrapping effect) */
     {
-        acb_t x;
-        acb_init(x);
-        acb_add_ui(x, ab, k, 64);
-        acb_mul(t, t, x, 64);
-        acb_mul(t, t, v, 64);
-        acb_clear(x);
+        mag_t mv, mx;
+        mag_init(mv); mag_init(mx);
+        acb_get_mag_lower(mv, z);
+        mag_one(tn);
+        for (k = 0; k < n && mag_is_finite(tn); k++)
+        {
+            acb_add_ui(t, ab, k, 64);
+            acb_get_mag(mx, t);
+            mag_mul(tn, tn, mx);
+            mag_div(tn, tn, mv);
+        }
+        mag_clear(mv); mag_clear(mx);
     }
-    acb_get_mag(tn, t);
     mag_mul(err, err, tn);
     if (!mag_is_finite(err))
         goto cleanup;

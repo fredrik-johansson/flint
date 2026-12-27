@@ -455,6 +455,14 @@ int _acb_hypgeom_gamma_upper_bb(acb_t res, const acb_t s, const acb_t z, slong p
    methods multiplied by fother (gamma_incomplete.c) */
 int _acb_hypgeom_gamma_upper_bb_better(const acb_t s, const acb_t z, slong prec, double fother);
 
+/* The estimated cost of Gamma(s, z) for exact s, z by the cheapest method
+   (in the units of the estimates of gamma_incomplete.c) */
+double _acb_hypgeom_gamma_upper_cost(const acb_t s, const acb_t z, slong prec);
+
+/* The bits of the size of the exponents (s - 1) log z and z
+   (gamma_incomplete.c) */
+slong _acb_hypgeom_exp_bits(const acb_t s, const acb_t z);
+
 /* The same for the jets in s: s + e, e^k for k < len (regularized = 0);
    returns 0 if not applicable or not accurate */
 int _acb_hypgeom_gamma_upper_bb_jet(acb_ptr res, const acb_t s, const acb_t z, slong len, slong prec);

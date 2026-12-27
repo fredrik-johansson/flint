@@ -5299,15 +5299,18 @@ sd_series_impl(acb_t res, const sd_contour * C, const sd_problem * P,
    higher saddle to the lower one and from there to another valley, as
    for Y of real order nu > z, are merged into one piece standing for the
    pair (pair = 2 or 3: only for that), for the series at the turning point
-   between the saddles, see sds_prepare_turning; C2 is a shallow copy of
-   C with that piece, whose vertices are in *buf; returns the index of
-   that piece, or -1) */
+   between the saddles, see sds_prepare_turning, or (pair = 1) for the
+   cubic kernel at the higher saddle; C2 is a shallow copy of C with that
+   piece, whose vertices are in *buf; returns the index of that piece, or
+   -1.  With turning = 0, also where the series at the turning point does
+   not apply (for the cubic kernel only). */
 static int
-sds_merge_turning(sd_contour * C2, cd ** buf, const sd_contour * C, const sd_problem * P, slong prec)
+sds_merge_turning(sd_contour * C2, cd ** buf, const sd_contour * C, const sd_problem * P, slong prec,
+    int turning)
 {
     int i, j, nj;
 
-    if (C->npieces < 2 || !_sd_turning_ok(P, prec))
+    if (C->npieces < 2 || (turning && !_sd_turning_ok(P, prec)))
         return -1;
 
     for (i = 0; i + 1 < C->npieces; i++)
@@ -5420,7 +5423,7 @@ _sd_series(acb_t res, const sd_contour * C, const sd_problem * P,
        pairs than the planner joins, at a higher cost) */
     if (sym)
     {
-        mi = sds_merge_turning(&C2, &buf, C, P, prec);
+        mi = sds_merge_turning(&C2, &buf, C, P, prec, 1);
         if (mi >= 0)
         {
             if (sd_series_impl(res, &C2, P, alpha, sym, nu, prec, maxratio, 1)
@@ -5448,8 +5451,16 @@ _sd_series(acb_t res, const sd_contour * C, const sd_problem * P,
     }
 
     /* (then merged again: at the turning point without comparing with
-       the Gaussian series, then with the cubic kernel at the saddle) */
-    for (pass = 3; pass >= 1 && mi >= 0 && (!ok || acb_rel_accuracy_bits(res) < prec - 30); pass -= 2)
+       the Gaussian series, then with the cubic kernel at the saddle; the
+       latter also where the series at the turning point does not apply,
+       complex data or orders of many bits) */
+    pass = 3;
+    if (mi < 0 && sym && (!ok || acb_rel_accuracy_bits(res) < prec - 30))
+    {
+        mi = sds_merge_turning(&C2, &buf, C, P, prec, 0);
+        pass = 1;
+    }
+    for ( ; pass >= 1 && mi >= 0 && (!ok || acb_rel_accuracy_bits(res) < prec - 30); pass -= 2)
     {
         acb_t t;
         acb_init(t);
@@ -6211,8 +6222,41 @@ cleanup:
 
 #define SDS_JET_QUAD_MAXPREC 1200
 
+static int
+sd_series_jet_impl(acb_ptr res, slong m, const mag_t re, const sd_contour * C, const sd_problem * P,
+    const acb_t alpha, const acb_t nu, slong prec, int quad);
+
+/* The jets, as the values (_sd_series): two pieces joined at a saddle
+   near a turning point (Y of real order nu > z) merged where they fail
+   as they are, beyond the depth of the lower saddle, where the Gaussian
+   series at the higher one cannot reach the tolerance and the piece from
+   the lower one has no saddle inside (Y_786432(780544), len 2, at 8000
+   bits: 45 s by the DFT of the values) */
 int
 _sd_series_jet(acb_ptr res, slong m, const mag_t re, const sd_contour * C, const sd_problem * P,
+    const acb_t alpha, const acb_t nu, slong prec, int quad)
+{
+    sd_contour C2;
+    cd * buf = NULL;
+    int ok, mi, pass, turning;
+
+    ok = sd_series_jet_impl(res, m, re, C, P, alpha, nu, prec, quad);
+    if (ok || !P->sym || m <= 0)
+        return ok;
+
+    turning = _sd_turning_ok(P, prec);
+    mi = sds_merge_turning(&C2, &buf, C, P, prec, turning);
+    for (pass = turning ? 2 : 1; pass >= 1 && mi >= 0 && !ok; pass = (pass == 2) ? 3 : (pass == 3) ? 1 : 0)
+    {
+        C2.piece[mi].pair = pass;
+        ok = sd_series_jet_impl(res, m, re, &C2, P, alpha, nu, prec, quad);
+    }
+    flint_free(buf);
+    return ok;
+}
+
+static int
+sd_series_jet_impl(acb_ptr res, slong m, const mag_t re, const sd_contour * C, const sd_problem * P,
     const acb_t alpha, const acb_t nu, slong prec, int quad)
 {
     sds_plan pl[SD_MAXPIECES];

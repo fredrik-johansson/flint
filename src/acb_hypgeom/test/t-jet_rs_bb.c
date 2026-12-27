@@ -526,5 +526,91 @@ TEST_FUNCTION_START(acb_hypgeom_jet_rs_bb, state)
         flint_abort();
     }
 
+    /* the rectangular splitting of 0F1~(nu + 1 + e; w) for complex w of
+       full precision: as accurate as the direct sum (the bound of the tail
+       and the error of the blocks by magnitudes, not by boxes, which grew
+       by sqrt(2) a step: some 1000 bits lost for |w| ~ 2.5 10^5) */
+    for (iter = 0; iter < 10 * 0.1 * flint_test_multiplier(); iter++)
+    {
+        acb_t nu, w, S;
+        acb_ptr bb, E;
+        arb_t t;
+        slong prec = 1000 + n_randint(state, 2000), m = 1 + n_randint(state, 3);
+
+        acb_init(nu); acb_init(w); acb_init(S); arb_init(t);
+        bb = _acb_vec_init(4);
+        E = _acb_vec_init(m);
+
+        acb_set_si(nu, n_randint(state, 2000));
+        arb_set_si(acb_imagref(nu), (slong) n_randint(state, 1001) - 500);
+        acb_mul_2exp_si(nu, nu, -2);
+        /* w = -z^2 / 4, z ~ 10 to 1000 (1 + i/3), times 1 + pi 2^-10 */
+        acb_set_si(w, 10 + n_randint(state, 990));
+        arb_set_si(acb_imagref(w), (slong) n_randint(state, 400) - 200);
+        arb_const_pi(t, prec + 20);
+        arb_mul_2exp_si(t, t, -10);
+        arb_add_ui(t, t, 1, prec + 20);
+        acb_mul_arb(w, w, t, prec);
+        acb_sqr(w, w, prec);
+        acb_mul_2exp_si(w, w, -2);
+        acb_neg(w, w);
+        acb_get_mid(w, w);
+
+        acb_add_ui(bb, nu, 1, ARF_PREC_EXACT);
+        acb_one(bb + 1);
+        acb_one(bb + 2);
+        if (_acb_hypgeom_pfq_jet_rs(E, NULL, NULL, 0, bb, bb + 2, 2, w, m, prec))
+        {
+            acb_hypgeom_pfq_direct(S, NULL, 0, bb, 2, w, -1, prec);
+            if (!acb_overlaps(E, S) || acb_rel_accuracy_bits(E) < acb_rel_accuracy_bits(S) - 20)
+            {
+                flint_printf("FAIL: rs for complex w\n\n");
+                flint_printf("prec = %wd, m = %wd\n", prec, m);
+                flint_printf("nu = "); acb_printd(nu, 20); flint_printf("\n");
+                flint_printf("E = "); acb_printd(E, 30); flint_printf("\n");
+                flint_printf("S = "); acb_printd(S, 30); flint_printf("\n");
+                flint_abort();
+            }
+        }
+
+        acb_clear(nu); acb_clear(w); acb_clear(S); arb_clear(t);
+        _acb_vec_clear(bb, 4);
+        _acb_vec_clear(E, m);
+    }
+
+    /* (at multipliers from 10) Y of a large integer order below the turning
+       point, beyond the depth of the lower saddle: the jet with the two
+       pieces merged (it went to the DFT, 56 s at 8000 bits) */
+    if (flint_test_multiplier() >= 10)
+    {
+        acb_t nu, z;
+        acb_ptr A, B;
+        slong k;
+
+        acb_init(nu);
+        acb_init(z);
+        A = _acb_vec_init(3);
+        B = _acb_vec_init(3);
+        acb_set_si(nu, 786432);
+        acb_set_si(z, 780544);
+        acb_hypgeom_bessel_y_jet(A, nu, z, 3, 1, 4000);
+        acb_hypgeom_bessel_y_jet(B, nu, z, 3, 1, 3000);
+        for (k = 0; k < 3; k++)
+        {
+            if (!acb_overlaps(A + k, B + k) || acb_rel_accuracy_bits(A + k) < 3980)
+            {
+                flint_printf("FAIL: Y below the turning point (merged pieces)\n\n");
+                flint_printf("k = %wd\n", k);
+                flint_printf("A = "); acb_printd(A + k, 30); flint_printf("\n");
+                flint_printf("B = "); acb_printd(B + k, 30); flint_printf("\n");
+                flint_abort();
+            }
+        }
+        acb_clear(nu);
+        acb_clear(z);
+        _acb_vec_clear(A, 3);
+        _acb_vec_clear(B, 3);
+    }
+
     TEST_FUNCTION_END(state);
 }

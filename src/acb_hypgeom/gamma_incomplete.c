@@ -176,6 +176,23 @@ attainable_accuracy(const acb_t s, const acb_t z, int upper, double sn, double z
     return acc;
 }
 
+/* The bits of the size of the exponents (s - 1) log z and z, for
+   bounds of |z^(s-1) e^(-z)| at low precision (a precision of 32 bits
+   leaves nothing of them for |s| ~ 2^40) */
+slong
+_acb_hypgeom_exp_bits(const acb_t s, const acb_t z)
+{
+    double sn, zn, x;
+    sn = hypot(arf_get_d(arb_midref(acb_realref(s)), ARF_RND_NEAR),
+               arf_get_d(arb_midref(acb_imagref(s)), ARF_RND_NEAR));
+    zn = hypot(arf_get_d(arb_midref(acb_realref(z)), ARF_RND_NEAR),
+               arf_get_d(arb_midref(acb_imagref(z)), ARF_RND_NEAR));
+    if (!(sn < 1e300 && zn < 1e300))
+        return 1000;
+    x = (sn + 1.0) * (fabs(log(fmax(zn, 1e-300))) + 4.0) + zn;
+    return (x > 1.0) ? FLINT_MIN((slong) log2(x) + 2, 1000) : 0;
+}
+
 /* rigorous |d/dz| bound over the input balls: |z^(s-1) e^(-z)|; also
    returns whether the bound is within a factor two of the smallest
    value over the balls */
@@ -186,13 +203,16 @@ dz_bound(mag_t Dz, const acb_t s, const acb_t z)
     mag_t lo;
     int tight;
 
+    slong xp = 32 + _acb_hypgeom_exp_bits(s, z);
+
     acb_init(t);
     acb_init(u);
     mag_init(lo);
-    acb_sub_ui(t, s, 1, 32);
-    acb_pow(u, z, t, 32);
+    /* (with the bits of the exponent (s - 1) log z - z, which can be large) */
+    acb_sub_ui(t, s, 1, xp);
+    acb_pow(u, z, t, xp);
     acb_neg(t, z);
-    acb_exp(t, t, 32);
+    acb_exp(t, t, xp);
     acb_mul(u, u, t, 32);
     acb_get_mag(Dz, u);
     acb_get_mag_lower(lo, u);
@@ -1065,28 +1085,24 @@ series_cancellation(int upper, int by_lower, double sre, double sn, double zn, d
 static void gamma_incomplete_core_u(acb_t res, const acb_t s, const acb_t z,
     int upper, slong prec, slong uprec);
 
-/* Whether the bit-burst algorithm (gamma_upper_bb.c) is expected to be
-   the cheapest for Gamma(s, z) at exact s (not a positive integer) and
-   exact z, by the estimates of the dispatch below (a simplified form of
-   them, for exact input), with the costs of the other methods
-   multiplied by fother (for the jets, gamma_incomplete_jet.c) */
-int
-_acb_hypgeom_gamma_upper_bb_better(const acb_t s, const acb_t z, slong prec, double fother)
+/* (the cheapest of the other methods, for exact s and z) */
+static double
+gamma_upper_other_cost(const acb_t s, const acb_t z, slong prec)
 {
     double num, zn, sre, zre, c_first, c_int, cancel;
     int intpar, int_ok;
 
-    if (prec < GAMMA_BB_PREC || !acb_is_exact(s) || !acb_is_exact(z)
+    if (!acb_is_exact(s) || !acb_is_exact(z)
         || !acb_is_finite(s) || !acb_is_finite(z) || acb_contains_zero(z)
         || (acb_is_int(s) && arf_sgn(arb_midref(acb_realref(s))) > 0))
-        return 0;
+        return INFINITY;
 
     zn = hypot(arf_get_d(arb_midref(acb_realref(z)), ARF_RND_NEAR),
                arf_get_d(arb_midref(acb_imagref(z)), ARF_RND_NEAR));
     num = hypot(arf_get_d(arb_midref(acb_realref(s)), ARF_RND_NEAR),
                 arf_get_d(arb_midref(acb_imagref(s)), ARF_RND_NEAR));
     if (!isfinite(zn) || !isfinite(num) || zn > 1e300 || num > 1e300 || zn < 1e-270)
-        return 0;
+        return INFINITY;
     sre = arf_get_d(arb_midref(acb_realref(s)), ARF_RND_NEAR);
     zre = arf_get_d(arb_midref(acb_realref(z)), ARF_RND_NEAR);
 
@@ -1126,7 +1142,50 @@ _acb_hypgeom_gamma_upper_bb_better(const acb_t s, const acb_t z, slong prec, dou
             c_int = fmin(c_int, 1.5 * c + 50.0);
     }
 
-    return GAMMA_BB_COST(prec) < fother * fmin(c_first, c_int);
+    /* (the expansion at the end point, as below, for |s| >= 64) */
+    if (num >= 64.0)
+    {
+        double tw, lb;
+        slong nw;
+        nw = _acb_hypgeom_gamma_endpoint_terms(&tw, sre, arf_get_d(arb_midref(acb_imagref(s)), ARF_RND_NEAR),
+            zre, arf_get_d(arb_midref(acb_imagref(z)), ARF_RND_NEAR), prec + 10);
+        lb = log2(num) / 300.0;
+        {
+            slong h = FLINT_MAX(acb_bits(s), acb_bits(z));
+            tw = nw * (1.0 + prec / 500.0);
+            if (nw >= 64 && h <= prec / 32)
+                tw = fmin(tw, nw * (1.0 + (4.0 * h + 40.0) * log2(nw) / 500.0));
+        }
+        if (nw > 0)
+            c_first = fmin(c_first, 300.0 + tw + 600.0 * lb * lb);
+    }
+
+    return fmin(c_first, c_int);
+}
+
+/* Whether the bit-burst algorithm (gamma_upper_bb.c) is expected to be
+   the cheapest for Gamma(s, z) at exact s (not a positive integer) and
+   exact z, by the estimates of the dispatch below (a simplified form of
+   them, for exact input), with the costs of the other methods
+   multiplied by fother (for the jets, gamma_incomplete_jet.c) */
+int
+_acb_hypgeom_gamma_upper_bb_better(const acb_t s, const acb_t z, slong prec, double fother)
+{
+    if (prec < GAMMA_BB_PREC)
+        return 0;
+    return GAMMA_BB_COST(prec) < fother * gamma_upper_other_cost(s, z, prec);
+}
+
+/* The estimated cost of Gamma(s, z) for exact s and z (in the units of
+   the estimates, some 0.53 us at high precision), the cheapest of the
+   methods including the bit-burst algorithm; infinite if not estimated */
+double
+_acb_hypgeom_gamma_upper_cost(const acb_t s, const acb_t z, slong prec)
+{
+    double c = gamma_upper_other_cost(s, z, prec);
+    if (prec >= GAMMA_BB_PREC && acb_bits(s) <= prec / 256 && acb_bits(z) >= 256)
+        c = fmin(c, GAMMA_BB_COST(prec));
+    return c;
 }
 
 static void

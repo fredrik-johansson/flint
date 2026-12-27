@@ -113,7 +113,10 @@ pjr_div_short(acb_ptr q, acb_srcptr N, acb_srcptr D, slong m, slong prec)
 }
 
 /* the number of terms (in doubles, for the norms of the terms): until
-   they fall 2^-(prec + 10) below the largest and the ratio below 1/2;
+   they fall 2^-(prec + 13) below the largest and the ratio below 7/8
+   (the tail is then at most 8 times the first term left out; with 1/2,
+   ratios |w| / |b + k| between 1/2 and 1 for all k up to 100 prec, as for
+   Gamma(s, z) with |s| ~ 1.6 10^12 and z ~ 0.41 s, never ended the loop);
    0 if not found */
 static slong
 pjr_terms(acb_srcptr a, acb_srcptr alpha, slong p, acb_srcptr b, slong q, const acb_t w,
@@ -125,7 +128,12 @@ pjr_terms(acb_srcptr a, acb_srcptr alpha, slong p, acb_srcptr b, slong q, const 
 
     mag_init(t);
     acb_get_mag(t, w);
-    lw = mag_is_zero(t) ? -1e300 : mag_get_d_log2_approx(t) * 0.6931471805599453;
+    if (mag_is_zero(t))
+        lw = -1e300;
+    else if (mag_cmp_2exp_si(t, 1000) < 0 && mag_cmp_2exp_si(t, -1000) > 0)
+        lw = log(mag_get_d(t));
+    else
+        lw = mag_get_d_log2_approx(t) * 0.6931471805599453;
     mag_clear(t);
 
     lt = lmax = 0.0;
@@ -143,7 +151,7 @@ pjr_terms(acb_srcptr a, acb_srcptr alpha, slong p, acb_srcptr b, slong q, const 
             den += log(fmax(hypot(arf_get_d(arb_midref(acb_realref(b + i)), ARF_RND_NEAR) + k,
                 arf_get_d(arb_midref(acb_imagref(b + i)), ARF_RND_NEAR)), 1e-300));
         ratio = lw + num - den;
-        if (k >= 2 && ratio < -0.6931471805599453 && lt < lmax - (prec + 10) * 0.6931471805599453)
+        if (k >= 2 && ratio < -0.1335313926 && lt < lmax - (prec + 13) * 0.6931471805599453)
             return k;
         lt += ratio;
         lmax = fmax(lmax, lt);
@@ -158,6 +166,8 @@ _acb_hypgeom_pfq_jet_rs_sum(acb_ptr res, acb_srcptr a, acb_srcptr alpha, slong p
     acb_srcptr b, acb_srcptr beta, slong q, const acb_t w, slong n, slong m, slong prec)
 {
     acb_ptr W, U, V, Suf, Pre, ej, acc, B, Nm, tmp, t;
+    mag_ptr aerr, en;
+    mag_t wl, dl, u;
     slong r, nb, i, j, k, k0, len, wp = prec;
     int ok = 0;
 
@@ -169,8 +179,18 @@ _acb_hypgeom_pfq_jet_rs_sum(acb_ptr res, acb_srcptr a, acb_srcptr alpha, slong p
 
     /* (r ~ 0.15 sqrt(n m): the products of the short e_j and the long
        powers of w dominate, and grow with r; measured, 0.125 to 0.25 near
-       the best from 4000 to 10^5 bits) */
-    r = (slong) (0.15 * sqrt((double) n * m)) + 2;
+       the best from 4000 to 10^5 bits; smaller for parameters of more
+       bits, whose exact products grow by their bits per term: 0.05 for
+       s ~ 2^40 (11/8 + 3i/8), 44 bits, 0.31 -> 0.22 s for Gamma(s, z) at
+       8192 bits, 27000 terms) */
+    {
+        slong hb = 16;
+        for (i = 0; i < p; i++)
+            hb = FLINT_MAX(hb, acb_bits(a + i));
+        for (i = 0; i < q; i++)
+            hb = FLINT_MAX(hb, acb_bits(b + i));
+        r = (slong) (0.15 * sqrt((double) n * m * 16.0 / hb)) + 2;
+    }
     r = FLINT_MAX(r, 2);
     r = FLINT_MIN(r, n);
     nb = (n + r - 1) / r;
@@ -186,6 +206,9 @@ _acb_hypgeom_pfq_jet_rs_sum(acb_ptr res, acb_srcptr a, acb_srcptr alpha, slong p
     Nm = _acb_vec_init(m);
     tmp = _acb_vec_init(m);
     t = _acb_vec_init(r * m);
+    aerr = _mag_vec_init(m);
+    en = _mag_vec_init(m);
+    mag_init(wl); mag_init(dl); mag_init(u);
 
     _acb_vec_set_powers(W, w, r + 1, wp);
     _acb_vec_zero(acc, m);
@@ -225,20 +248,66 @@ _acb_hypgeom_pfq_jet_rs_sum(acb_ptr res, acb_srcptr a, acb_srcptr alpha, slong p
         for (k = 0; k < m; k++)
             acb_dot(B + k, NULL, 0, t + k, m, W, 1, len, wp);
 
-        /* acc = (B + w^len E acc) / D, D = Suf[0] */
+        /* acc = (B + w^len E acc) / D, D = Suf[0], with acc an exact
+           midpoint and its error bounded separately in aerr (coefficient
+           by coefficient, by absolute values): in ball arithmetic, the
+           products by complex w^len and the divisions by complex D of
+           the nb blocks inflate the boxes by up to a factor sqrt(2) each
+           (the wrapping effect), which lost up to some 1000 bits for
+           |z| ~ 1000 against the direct sum */
         if (i != nb - 1)
         {
             _acb_poly_mullow(tmp, ej, m, acc, m, m, wp);
             _acb_vec_scalar_mul(tmp, tmp, m, W + len, wp);
             _acb_vec_add(Nm, B, tmp, m, wp);
+            /* the error of E acc, times |w^len| */
+            acb_get_mag(wl, W + len);
+            for (k = 0; k < m; k++)
+            {
+                mag_zero(en + k);
+                for (j = 0; j <= k; j++)
+                {
+                    acb_get_mag(u, ej + j);
+                    mag_addmul(en + k, u, aerr + k - j);
+                }
+                mag_mul(en + k, en + k, wl);
+            }
         }
         else
+        {
             _acb_vec_swap(Nm, B, m);
+            for (k = 0; k < m; k++)
+                mag_zero(en + k);
+        }
         if (acb_contains_zero(Suf))
             goto cleanup;
+        for (k = 0; k < m; k++)
+        {
+            mag_hypot(u, arb_radref(acb_realref(Nm + k)), arb_radref(acb_imagref(Nm + k)));
+            mag_add(en + k, en + k, u);
+            acb_get_mid(Nm + k, Nm + k);
+        }
         pjr_div_short(acc, Nm, Suf, m, wp);
+        /* the error of the quotient: e_k = (en_k + sum_j |D_j| e_(k-j)) / |D_0|,
+           plus the rounding of the division of the midpoints */
+        acb_get_mag_lower(dl, Suf);
+        for (k = 0; k < m; k++)
+        {
+            mag_set(aerr + k, en + k);
+            for (j = 1; j <= k; j++)
+            {
+                acb_get_mag(u, Suf + j);
+                mag_addmul(aerr + k, u, aerr + k - j);
+            }
+            mag_div(aerr + k, aerr + k, dl);
+            mag_hypot(u, arb_radref(acb_realref(acc + k)), arb_radref(acb_imagref(acc + k)));
+            mag_add(aerr + k, aerr + k, u);
+            acb_get_mid(acc + k, acc + k);
+        }
     }
 
+    for (j = 0; j < m; j++)
+        acb_add_error_mag(acc + j, aerr + j);
     for (j = 0; j < m; j++)
         acb_set(res + j, acc + j);
     ok = _acb_vec_is_finite(res, m);
@@ -255,6 +324,9 @@ cleanup:
     _acb_vec_clear(Nm, m);
     _acb_vec_clear(tmp, m);
     _acb_vec_clear(t, r * m);
+    _mag_vec_clear(aerr, m);
+    _mag_vec_clear(en, m);
+    mag_clear(wl); mag_clear(dl); mag_clear(u);
     return ok;
 }
 
@@ -343,39 +415,72 @@ _acb_hypgeom_pfq_jet_rs(acb_ptr res, acb_srcptr a, acb_srcptr alpha, slong p,
             mag_div(R, R, v);
         arb_clear(Bj);
     }
-    if (mag_cmp_2exp_si(R, -1) > 0)
+    /* (R <= 15/16, with room for the rounding of the doubles above) */
+    mag_set_ui(u, 15);
+    mag_mul_2exp_si(u, u, -4);
+    if (mag_cmp(R, u) > 0)
         goto cleanup0;
 
-    /* |t_n| from the recurrence at low precision */
+    /* |t_n| by majorants of the coefficients through the recurrence:
+       |T P1|_k <= sum_j |T_j| |P1_(k-j)|, and for the quotient by P2,
+       |q_k| <= (|N_k| + sum_(j>=1) |P2_j| |q_(k-j)|) / |P2_0| (in ball
+       arithmetic at low precision the boxes grow by up to sqrt(2) a step
+       for complex w, the wrapping effect: 2^(n/2) after n terms, which
+       lost some 1000 bits for 0F1 at |z| ~ 1000 against the direct sum) */
     {
-        acb_ptr T = _acb_vec_init(m), P1 = _acb_vec_init(m), T2 = _acb_vec_init(m);
-        acb_one(T);
+        mag_ptr T = _mag_vec_init(m), T2 = _mag_vec_init(m);
+        acb_ptr P1 = _acb_vec_init(m);
+        mag_t wm;
+
+        mag_init(wm);
+        acb_get_mag(wm, w);
+        mag_one(T);
         for (k = 0; k < n; k++)
         {
             pjr_param_poly(P1, a, alpha, p, k, m);
-            _acb_poly_mullow(T2, T, m, P1, m, m, 64);
+            for (j = 0; j < m; j++)
+            {
+                mag_zero(T2 + j);
+                for (i = 0; i <= j; i++)
+                {
+                    acb_get_mag(u, P1 + i);
+                    mag_addmul(T2 + j, u, T + j - i);
+                }
+            }
             pjr_param_poly(P1, b, beta, q, k, m);
             if (acb_contains_zero(P1))
                 break;
-            _acb_poly_div_series(T, T2, m, P1, m, m, 64);
-            _acb_vec_scalar_mul(T, T, m, w, 64);
+            acb_get_mag_lower(v, P1);
+            /* (the quotient by back substitution, then times |w|) */
+            for (j = 0; j < m; j++)
+            {
+                mag_set(T + j, T2 + j);
+                for (i = 1; i <= j; i++)
+                {
+                    acb_get_mag(u, P1 + i);
+                    mag_addmul(T + j, u, T + j - i);
+                }
+                mag_div(T + j, T + j, v);
+            }
+            for (j = 0; j < m; j++)
+                mag_mul(T + j, T + j, wm);
         }
         if (k == n)
         {
             mag_zero(tn);
             for (j = 0; j < m; j++)
             {
-                acb_get_mag(u, T + j);
-                mag_mul_2exp_si(u, u, -e * j);
+                mag_mul_2exp_si(u, T + j, -e * j);
                 mag_add(tn, tn, u);
             }
             mag_geom_series(u, R, 0);
             mag_mul(tn, tn, u);
             ok = mag_is_finite(tn);
         }
-        _acb_vec_clear(T, m);
+        _mag_vec_clear(T, m);
+        _mag_vec_clear(T2, m);
         _acb_vec_clear(P1, m);
-        _acb_vec_clear(T2, m);
+        mag_clear(wm);
     }
     if (!ok)
         goto cleanup0;
