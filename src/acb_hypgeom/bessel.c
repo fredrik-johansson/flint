@@ -1829,12 +1829,19 @@ series_cost(int kind, const bessel_model * B, slong wp)
     }
 
     /* (the prefactor: a power and a gamma function; the latter at a
-       complex order by the Stirling series with its Bernoulli numbers,
+       complex order otherwise by the Stirling series with its Bernoulli numbers,
        measured for |nu| ~ 1.5 10^6: 0.23, 1.0, 9.1 s at 10^5, 2 10^5,
        5 10^5 bits) */
     c = 2.0 + 0.01 * (double) wp * fmin(log2(2.0 + B->num), 40.0) + terms * per_term;
     if (B->ni != 0.0 && wp > 20000)
-        c += 2.5e5 * pow((double) wp / 1e5, 2.3);
+    {
+        /* (exact orders of few bits and moderate size: binary splitting
+           over Z[i], 0.12 s at 10^5 bits; see gamma_fmpqi.c) */
+        if (B->shortin && fabs(B->ni) <= 0.2 * wp && fabs(B->nr) + 1.0 <= 2.0 * wp)
+            c += 1.2e5 * pow((double) wp / 1e5, 1.1);
+        else
+            c += 2.5e5 * pow((double) wp / 1e5, 2.3);
+    }
     /* (the limit formula: a finite sum of |nu| terms as well) */
     if (B->intorder)
         c += 10.0 + 0.1 * (double) wp + 2.0 * (1.4 * B->zn + 10.0 + B->num) * per_term;
