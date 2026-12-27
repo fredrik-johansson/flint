@@ -78,6 +78,7 @@
 #if FLINT_BITS == 64
 
 #define KN_MAX_DIM 256
+#define KG_MAX_DIM 1024    /* gradual reduction */
 
 typedef struct
 {
@@ -964,6 +965,42 @@ kg_certify(kg_struct * G, ulong bound)
             goto cleanup;
         }
 
+        /* size reduce the row (parked rows are not reduced against the
+           active rows); this keeps the triangular transformation small.
+           The orthogonal vector does not change; with b_i' = b_i - t b_j,
+           the transformation gains t at position j */
+        for (j = i - 1; j >= 0; j--)
+        {
+            double z = L->mu[i][j], tt;
+            slong tz;
+
+            if (fabs(z) <= 0.51)
+                continue;
+            if (!(fabs(z) < 0x1p52) ||
+                (double) G->rmax[i] + fabs(nearbyint(z)) * (double) G->rmax[j] >= 0.5 * (double) KG_LIM)
+            {
+                res = -10;
+                goto cleanup;
+            }
+
+            tt = nearbyint(z);
+            tz = (slong) tt;
+            for (a = 0; a < j; a++)
+                L->mu[i][a] -= tt * L->mu[j][a];
+            L->mu[i][j] -= tt;
+            Ti[j] += tt;
+            for (a = 0; a < n; a++)
+                L->B[i][a] -= (ulong) tz * L->B[j][a];
+            G->rmax[i] = kg_rowmax(L->B[i], n);
+        }
+        for (a = 0; a < n; a++)
+            Y[i * n + a] = (slong) L->B[i][a];
+        if (G->rmax[i] >= (UWORD(1) << KG_PREC))
+        {
+            res = -2;
+            goto cleanup;
+        }
+
         for (a = 0; a < n; a++)
             peak = FLINT_MAX(peak, fabs(qi[a]));
         for (a = 0; a <= i; a++)
@@ -1107,14 +1144,20 @@ cleanup:
     return res;
 }
 
-/* gradual version of _fmpz_poly_factor_knapsack_word; 0 on failure */
+/*
+    Gradual version of _fmpz_poly_factor_knapsack_word; 0 on failure. The
+    first K0 slices carry the requested information; the others are only
+    used (in order) when these do not separate the leaves, which is cheap
+    once rows have been removed.
+*/
 static slong
 kg_word(slong * cls, const ulong * A, const int * W, slong r, slong K,
-        int w, double delta, ulong bound)
+        slong K0, int w, double delta)
 {
     kg_struct G;
     kn_struct * L = &G.L;
-    slong nc = 0, c, i, j, t, take = -1;
+    slong nc = 0, c, i, j, t, take = -1, len = r / 2;
+    ulong bound = 0;
 
     kn_init(L, A, W, r, K, w);
     G.rmax = flint_calloc(r + K, sizeof(ulong));
@@ -1139,6 +1182,7 @@ kg_word(slong * cls, const ulong * A, const int * W, slong r, slong K,
     {
         slong col = r + c, d = G.d, cand;
         ulong mask = (UWORD(1) << W[c]) - 1;
+        int last;
         ulong * tb;
         double * tm;
 
@@ -1187,20 +1231,28 @@ kg_word(slong * cls, const ulong * A, const int * W, slong r, slong K,
         G.d = d + 1;
         G.n = col + 1;
 
+        /* the targets at this stage: len leaves and c + 1 column values
+           of absolute value at most len / 2 */
+        bound = ((ulong) len << (2 * w)) + (ulong) (c + 1) * (ulong) (len / 2) * (ulong) (len / 2);
+        last = (c == K - 1 || c == K0 - 1);
+
         /* the intermediate stages only prepare the next ones: a weaker
            reduction saves swaps (about 15%) without delaying the removals
-           noticeably; the last stage is reduced more strongly, so that the
-           non-factor directions end up beyond the bound */
-        if (!kg_reduce(&G, (c == K - 1) ? FLINT_MAX(delta, 0.9) : FLINT_MIN(delta, 0.75)))
+           noticeably; the stages where we may stop are reduced more
+           strongly, so that the non-factor directions end up beyond the
+           bound */
+        if (!kg_reduce(&G, last ? FLINT_MAX(delta, 0.9) : FLINT_MIN(delta, 0.75)))
             goto cleanup;
 
         /* certify the removal of the trailing rows which look long enough
-           (when there are enough of them), and always after the last
-           column */
+           when there are enough of them or when they are much longer than
+           the bound (they would hurt the accuracy of the floating-point
+           data), and always where we may stop */
         d = G.d;
         for (cand = d; cand > 0 && L->nrm[cand - 1] > (double) bound * 1.01; cand--) ;
 
-        if (c == K - 1 || d - cand >= FLINT_MAX(4, d / 16))
+        if (last || d - cand >= FLINT_MAX(4, d / 16) ||
+            (d > cand && L->nrm[d - 1] > ldexp((double) bound, 40)))
         {
             take = kg_certify(&G, bound);
             if (take >= 0)
@@ -1208,6 +1260,9 @@ kg_word(slong * cls, const ulong * A, const int * W, slong r, slong K,
             else if (c == K - 1)
                 goto cleanup;
         }
+
+        if (c == K0 - 1 && take >= 0 && take < r / 2)
+            break;
     }
 
     if (take >= r / 2)
@@ -1225,20 +1280,16 @@ kg_word(slong * cls, const ulong * A, const int * W, slong r, slong K,
         nc = kn_classes(cls, L, take);
 
 cleanup:
-    FPF_TR("    [kgrad] r %wd K %wd w %d swaps %wd take %wd nc %wd\n", r, K, w, L->swaps, take, nc);
+    FPF_TR("    [kgrad] r %wd K %wd/%wd (used %wd) w %d swaps %wd take %wd nc %wd\n", r, K0, K, FLINT_MIN(c + 1, K), w, L->swaps, take, nc);
     kn_clear(L);
     flint_free(G.rmax);
     return nc;
 }
 
-/*
-    Word-size knapsack on prepared slices: r leaves, K slice columns with
-    moduli 2^W[c]. Returns the number of classes (written to cls), or 0 on
-    failure.
-*/
-slong
-_fmpz_poly_factor_knapsack_word(slong * cls, const ulong * A, const int * W,
-                                slong r, slong K, int w, double delta)
+/* one-shot reduction (as in Prism) */
+static slong
+kn_word_oneshot(slong * cls, const ulong * A, const int * W, slong r,
+                slong K, int w, double delta)
 {
     kn_struct L;
     slong len = r / 2, take = -8, nc = 0;
@@ -1249,29 +1300,6 @@ _fmpz_poly_factor_knapsack_word(slong * cls, const ulong * A, const int * W,
         return 0;
 
     bound = ((ulong) len << (2 * w)) + (ulong) K * (ulong) (len / 2) * (ulong) (len / 2);
-
-#ifdef FPF_PROF
-    if (getenv("FPF_KN_DUMP"))
-    {
-        FILE * fp = fopen(getenv("FPF_KN_DUMP"), "a");
-        slong ii;
-        fprintf(fp, "%ld %ld %d %.17g\n", (long) r, (long) K, w, delta);
-        for (ii = 0; ii < K; ii++)
-            fprintf(fp, "%d ", W[ii]);
-        fprintf(fp, "\n");
-        for (ii = 0; ii < r * K; ii++)
-            fprintf(fp, "%lu ", (unsigned long) A[ii]);
-        fprintf(fp, "\n");
-        fclose(fp);
-    }
-#endif
-
-    if (!getenv("FPF_KN_ORIG"))
-    {
-        nc = kg_word(cls, A, W, r, K, w, delta, bound);
-        if (nc > 0)
-            return nc;
-    }
 
     kn_init(&L, A, W, r, K, w);
 
@@ -1294,6 +1322,74 @@ _fmpz_poly_factor_knapsack_word(slong * cls, const ulong * A, const int * W,
     FPF_TR("    [kword] r %wd K %wd w %d swaps %wd take %wd nc %wd\n", r, K, w, L.swaps, take, nc);
     kn_clear(&L);
     return nc;
+}
+
+/*
+    Word-size knapsack on prepared slices: r leaves, K slice columns with
+    moduli 2^W[c] (A is r x K), of which the first K0 carry the requested
+    information. Returns the number of classes (written to cls), or 0 on
+    failure.
+*/
+static slong
+kn_word(slong * cls, const ulong * A, const int * W, slong r, slong K,
+        slong K0, int w, double delta)
+{
+    slong nc = 0;
+
+    if (r < 2 || r + K > KG_MAX_DIM || K < 1 || K0 < 1 || K0 > K)
+        return 0;
+
+#ifdef FPF_PROF
+    if (getenv("FPF_KN_DUMP"))
+    {
+        FILE * fp = fopen(getenv("FPF_KN_DUMP"), "a");
+        slong ii;
+        fprintf(fp, "%ld %ld %d %.17g %ld\n", (long) r, (long) K, w, delta, (long) K0);
+        for (ii = 0; ii < K; ii++)
+            fprintf(fp, "%d ", W[ii]);
+        fprintf(fp, "\n");
+        for (ii = 0; ii < r * K; ii++)
+            fprintf(fp, "%lu ", (unsigned long) A[ii]);
+        fprintf(fp, "\n");
+        fclose(fp);
+    }
+#endif
+
+    if (!getenv("FPF_KN_ORIG"))
+    {
+        nc = kg_word(cls, A, W, r, K, K0, w, delta);
+        if (nc > 0)
+            return nc;
+    }
+
+    /* fallback: one-shot reduction with the requested slices */
+    if (r + K0 > KN_MAX_DIM)
+        return 0;
+
+    if (K0 < K)
+    {
+        /* the first K0 columns of A, with row stride K0 */
+        ulong * A0 = flint_malloc(r * K0 * sizeof(ulong));
+        slong i, c;
+        for (i = 0; i < r; i++)
+            for (c = 0; c < K0; c++)
+                A0[i * K0 + c] = A[i * K + c];
+        nc = kn_word_oneshot(cls, A0, W, r, K0, w, delta);
+        flint_free(A0);
+    }
+    else
+        nc = kn_word_oneshot(cls, A, W, r, K, w, delta);
+
+    return nc;
+}
+
+slong
+_fmpz_poly_factor_knapsack_word(slong * cls, const ulong * A, const int * W,
+                                slong r, slong K, int w, double delta)
+{
+    if (r + K > KN_MAX_DIM)
+        return 0;
+    return kn_word(cls, A, W, r, K, K, w, delta);
 }
 
 /*
@@ -1639,10 +1735,10 @@ kn_values(fmpz * vals, kn_cands_struct * S, const int * sel, slong k,
 static slong
 kn_slice_reduce(slong * cls, const fmpz * vals, slong stride, slong ncol,
                 const slong * colb, slong r, const fmpz_t P, slong want,
-                int kw, double kdelta)
+                slong extra, int kw, double kdelta)
 {
     const slong Pbits = fmpz_bits(P) - 1;
-    slong c, i, j, K = 0, got = 0, nc;
+    slong c, i, j, K = 0, K0, got = 0, got2 = 0, nc;
     slong * sb = flint_calloc(ncol, sizeof(slong));
     slong * kc = flint_calloc(ncol, sizeof(slong));
     int * Wc = flint_calloc(ncol, sizeof(int));
@@ -1663,8 +1759,24 @@ kn_slice_reduce(slong * cls, const fmpz * vals, slong stride, slong ncol,
         K += kc[c];
     }
 
+    K0 = K;
+
+    /* optional further columns (complete), used by the gradual reduction
+       only when the first K0 slices do not separate the leaves */
+    for ( ; c < ncol && got2 < extra; c++)
+    {
+        slong sc = Pbits - 3 - colb[c];
+        if (sc < KN_MIN_SBITS || r + K + (sc + KN_WIDTH - 1) / KN_WIDTH > KG_MAX_DIM)
+            continue;
+        kc[c] = (sc + KN_WIDTH - 1) / KN_WIDTH;
+        Wc[c] = sc / kc[c];
+        sb[c] = kc[c] * Wc[c];
+        got2 += sb[c];
+        K += kc[c];
+    }
+
     /* (got may fall a few bits short of want through the slice widths) */
-    if (got < want - want / 8 || K == 0 || r + K > KN_MAX_DIM)
+    if (got < want - want / 8 || K0 == 0 || r + K0 > KG_MAX_DIM)
     {
         flint_free(sb); flint_free(kc); flint_free(Wc);
         return 0;
@@ -1714,7 +1826,7 @@ kn_slice_reduce(slong * cls, const fmpz * vals, slong stride, slong ncol,
 
     {
     FPF_BEGIN(FPF_KN_WORD);
-    nc = _fmpz_poly_factor_knapsack_word(cls, A, W, r, K, kw, kdelta);
+    nc = kn_word(cls, A, W, r, K, K0, kw, kdelta);
     FPF_END(FPF_KN_WORD);
     }
 
@@ -1734,7 +1846,7 @@ _knapsack_classes(slong * cls, kn_cands_struct * S,
                   slong want_bits, int kw, double kdelta, slong * need_bits)
 {
     const slong Pbits = fmpz_bits(P) - 1;    /* 2^Pbits <= P */
-    slong i, c, k, nc = 0, rounds = 0, num, ncol;
+    slong i, c, k, k2, nc = 0, rounds = 0, num, ncol;
     int checked = 0;
     int * sel = NULL;
     fmpz * vals = NULL;
@@ -1801,11 +1913,42 @@ _knapsack_classes(slong * cls, kn_cands_struct * S,
             goto cleanup;
     }
 
+    /* optional further columns at the current precision (as much
+       information again), used by the gradual reduction only if needed */
+    k2 = k;
+    if (!getenv("FPF_KN_NO_EXTRA"))
+    {
+        int * sel2 = flint_calloc(num + 1, sizeof(int));
+        slong got = 0;
+
+        for (c = k; c < num && got < want_bits; c++)
+        {
+            slong sc;
+            if (S->c[c].zero)
+                continue;
+            sc = kn_col_bits(S->c + c, Pbits);
+            if (sc < KN_MIN_SBITS)
+                continue;
+            sel2[c] = 1;
+            got += sc;
+            k2 = c + 1;
+        }
+
+        if (k2 > k)
+        {
+            kn_values(vals, S, sel2, k2, g, r, P);
+            for (c = k; c < k2; c++)
+                sel[c] = sel2[c] && !S->c[c].zero;
+        }
+
+        flint_free(sel2);
+    }
+
     /* compact the selected columns */
     {
-        slong * colb = flint_malloc(k * sizeof(slong));
+        slong * colb = flint_malloc(k2 * sizeof(slong));
         ncol = 0;
-        for (c = 0; c < k; c++)
+        for (c = 0; c < k2; c++)
         {
             if (!sel[c])
                 continue;
@@ -1813,7 +1956,8 @@ _knapsack_classes(slong * cls, kn_cands_struct * S,
                 fmpz_swap(vals + i * num + ncol, vals + i * num + c);
             colb[ncol++] = S->c[c].b;
         }
-        nc = kn_slice_reduce(cls, vals, num, ncol, colb, r, P, want_bits, kw, kdelta);
+        nc = kn_slice_reduce(cls, vals, num, ncol, colb, r, P, want_bits,
+                             want_bits, kw, kdelta);
         flint_free(colb);
     }
 
@@ -1920,7 +2064,7 @@ _knapsack_classes_mixed(slong * cls, kn_cands_struct * S,
         colb[c] = colbits;
     }
 
-    nc = kn_slice_reduce(cls, mix, ncol, ncol, colb, r, P, want_bits, kw, kdelta);
+    nc = kn_slice_reduce(cls, mix, ncol, ncol, colb, r, P, want_bits, 0, kw, kdelta);
 
     _fmpz_vec_clear(mix, r * ncol);
     flint_free(colb);

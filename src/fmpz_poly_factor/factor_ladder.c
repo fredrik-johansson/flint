@@ -1440,7 +1440,7 @@ _ladder_symmetry_split(fmpz_poly_factor_t final_fac, const ladder_struct * L,
 #define LADDER_KNAP_MIN_R 14
 /* beyond this, the lattice dimension approaches the limit of the word-size
    certificate (256) and the reduction rarely certifies */
-#define LADDER_KNAP_MAX_R 128
+#define LADDER_KNAP_MAX_R (getenv("FPF_KNAP_MAXR") ? atol(getenv("FPF_KNAP_MAXR")) : 512)
 #define LADDER_KNAP_MAX_BITS 32768
 
 static int
