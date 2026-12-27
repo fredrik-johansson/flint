@@ -328,14 +328,27 @@ gjet_series(acb_ptr res, int upper, int regularized, const acb_t s, const acb_t 
        |z| / |s + 1 + k| ~ (|z| / |s|) e^(-k / |s|) of the terms, N with
        N L + N^2 / (2 |s|) = prec log 2, L = log(|s| / |z|), that is
        N = |s| (sqrt(L^2 + 2 prec log 2 / |s|) - L) (also for |z| > |s|,
-       where the terms grow first); for Kummer's form about |z| + 2 prec.
+       where the terms grow first); for Kummer's form N with
+       N log(N / (e |z|)) = prec log 2 + |z|, plus |s|.
        Only for at most about 4 prec terms, where the series costs less
        than the integration (s = 10^4, z = 9900: 1024 bits, 3700 terms,
        10 against 13 ms; 256 bits, 1800 terms, 3.5 against 1.5 ms). */
     {
         double nt;
         if (kummer)
-            nt = zabs + 2.0 * prec;
+        {
+            /* (the terms decrease like |z|^k / k! beyond |s|: N with
+               N log(N / (e |z|)) = prec log 2 + |z| (the depth below the
+               largest term, e^|z|, with the cancellation), plus |s|; it was
+               |z| + 2 prec, Gamma(1.625, -0.63 (1 + pi 2^-10)) at 33220
+               bits: 66000 terms estimated, 2.8 s by the DFT against 0.11
+               s by the series) */
+            double c = (prec + 10) * 0.6931471805599453 + zabs, N = fmax(c, 2.0);
+            int it;
+            for (it = 0; it < 30; it++)
+                N = c / fmax(log(N / (2.718281828459045 * fmax(zabs, 1e-300))), 1.0);
+            nt = N + sabs + 10.0;
+        }
         else
         {
             double L = log((sabs + 1.0) / zabs);
