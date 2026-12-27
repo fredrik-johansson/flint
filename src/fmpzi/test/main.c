@@ -17,6 +17,7 @@
 #include "t-divexact.c"
 #include "t-divrem_approx.c"
 #include "t-divrem.c"
+#include "t-fmpqi.c"
 #include "t-gcd_binary.c"
 #include "t-gcd.c"
 #include "t-gcd_euclidean.c"
@@ -38,6 +39,7 @@ test_struct tests[] =
     TEST_FUNCTION(fmpzi_divexact),
     TEST_FUNCTION(fmpzi_divrem_approx),
     TEST_FUNCTION(fmpzi_divrem),
+    TEST_FUNCTION(fmpqi),
     TEST_FUNCTION(fmpzi_gcd_binary),
     TEST_FUNCTION(fmpzi_gcd),
     TEST_FUNCTION(fmpzi_gcd_euclidean),

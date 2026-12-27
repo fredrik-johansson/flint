@@ -263,6 +263,85 @@ rational integer with `fmpz_is_prime`, `fmpzi_is_probabprime` uses the
 probable prime test `fmpz_is_probabprime`.
 :::
 
+## Gaussian rationals {#fmpqi}
+
+A minimal type for elements of $\mathbb{Q}(i)$, used for exact input to
+functions of a complex variable (`acb_hypgeom_gamma_fmpqi`). Arithmetic
+is not implemented.
+
+::: type
+fmpqi_struct
+fmpqi_t
+
+A Gaussian rational $(a + bi)/q$, with a numerator field `num` of type
+`fmpzi_struct` and a denominator field `den` of type `fmpz`. It is in
+canonical form if $q > 0$ and $\gcd(a, b, q) = 1$ (so zero is $0/1$).
+Functions taking an `fmpqi_t` assume canonical form unless stated
+otherwise, and those returning one return it in canonical form.
+:::
+
+::: macro
+fmpqi_numref(x)
+fmpqi_denref(x)
+
+Pointers to the numerator (`fmpzi_struct *`) and the denominator (`fmpz
+*`) of `x`; the parts of the numerator are
+`fmpzi_realref(fmpqi_numref(x))` and `fmpzi_imagref(fmpqi_numref(x))`.
+:::
+
+::: function
+void fmpqi_init(fmpqi_t x)
+void fmpqi_clear(fmpqi_t x)
+
+Initialise `x` to zero, respectively clear it.
+:::
+
+::: function
+void fmpqi_swap(fmpqi_t x, fmpqi_t y)
+void fmpqi_set(fmpqi_t res, const fmpqi_t x)
+void fmpqi_zero(fmpqi_t x)
+void fmpqi_one(fmpqi_t x)
+
+Swaps, copies, and sets to zero or one.
+:::
+
+::: function
+void fmpqi_canonicalise(fmpqi_t x)
+int fmpqi_is_canonical(const fmpqi_t x)
+
+Puts `x`, which may be in any form with nonzero denominator, in
+canonical form, respectively returns whether it is.
+:::
+
+::: function
+int fmpqi_equal(const fmpqi_t x, const fmpqi_t y)
+int fmpqi_is_zero(const fmpqi_t x)
+int fmpqi_is_one(const fmpqi_t x)
+int fmpqi_is_real(const fmpqi_t x)
+
+Return whether `x` equals `y`, zero or one, or has zero imaginary part.
+:::
+
+::: function
+void fmpqi_set_fmpzi_fmpz(fmpqi_t res, const fmpzi_t a, const fmpz_t q)
+void fmpqi_set_fmpq_fmpq(fmpqi_t res, const fmpq_t x, const fmpq_t y)
+void fmpqi_get_fmpq_fmpq(fmpq_t x, fmpq_t y, const fmpqi_t s)
+
+Set `res` to $a/q$ (with $q \ne 0$; any common factor is removed) or to
+$x + yi$ with the denominator $\operatorname{lcm}$ of those of $x$ and
+$y$, respectively set `x` and `y` to the real and imaginary parts of
+`s`.
+:::
+
+::: function
+void fmpqi_randtest(fmpqi_t res, flint_rand_t state, flint_bitcnt_t bits)
+void fmpqi_print(const fmpqi_t x)
+
+Sets `res` to a random Gaussian rational with numerator parts and
+denominator of up to `bits` bits, respectively prints `x` as
+`(a+b*I)/q`.
+:::
+
 ## Polynomial multiplication {#poly}
 
 These functions do not support aliasing: the output `res` must not

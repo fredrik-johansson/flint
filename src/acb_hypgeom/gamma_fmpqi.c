@@ -365,9 +365,10 @@ gq_prod(acb_ptr res, const fmpzi_t c0, const fmpz_t c1, const fmpz_t ce,
 #define GQ_MAX_SIZE(prec) ((double) (prec) * 4.0 + 10.0)
 
 int
-_acb_hypgeom_gamma_fmpqi_jet(acb_ptr res, const fmpzi_t a, const fmpz_t q,
-    slong len, slong prec)
+_acb_hypgeom_gamma_fmpqi_jet(acb_ptr res, const fmpqi_t s, slong len, slong prec)
 {
+    const fmpzi_struct * a = fmpqi_numref(s);
+    const fmpz * q = fmpqi_denref(s);
     slong wp, wp2, Nl, n, n2, g1, w1, g2, w2, k, j;
     double alpha, sr, si;
     fmpz_t N, x, t, c1, ce, m1;
@@ -569,17 +570,6 @@ _acb_hypgeom_gamma_fmpqi_jet(acb_ptr res, const fmpzi_t a, const fmpz_t q,
     return ok;
 }
 
-/* s = x + yi as a / q */
-static void
-gq_set(fmpzi_t a, fmpz_t q, const fmpq_t x, const fmpq_t y)
-{
-    fmpz_lcm(q, fmpq_denref(x), fmpq_denref(y));
-    fmpz_divexact(fmpzi_realref(a), q, fmpq_denref(x));
-    fmpz_mul(fmpzi_realref(a), fmpzi_realref(a), fmpq_numref(x));
-    fmpz_divexact(fmpzi_imagref(a), q, fmpq_denref(y));
-    fmpz_mul(fmpzi_imagref(a), fmpzi_imagref(a), fmpq_numref(y));
-}
-
 /* Where the binary splitting is used by the public functions and by the
    dispatch for exact input: from 6000 bits for values and 8000 for jets,
    for |Re(s)| <= 2 prec and |Im(s)| <= prec / 5 (it costs 4.54 |Im(s)|
@@ -593,8 +583,10 @@ gq_set(fmpzi_t a, fmpz_t q, const fmpq_t x, const fmpq_t y)
 #define ACB_GAMMA_FMPQI_JET_PREC 8000
 
 static int
-gq_use(const fmpzi_t a, const fmpz_t q, slong len, slong prec)
+gq_use(const fmpqi_t s, slong len, slong prec)
 {
+    const fmpzi_struct * a = fmpqi_numref(s);
+    const fmpz * q = fmpqi_denref(s);
     slong h;
     double sr, si;
 
@@ -611,8 +603,9 @@ gq_use(const fmpzi_t a, const fmpz_t q, slong len, slong prec)
 int
 _acb_hypgeom_gamma_exact_jet(acb_ptr res, const acb_t s, slong len, slong prec)
 {
-    fmpzi_t a;
-    fmpz_t q, m;
+    fmpqi_t t;
+    fmpz_t m;
+    fmpz * a1, * a2, * q;
     slong e1, e2, e;
     int ok = 0;
 
@@ -624,24 +617,26 @@ _acb_hypgeom_gamma_exact_jet(acb_ptr res, const acb_t s, slong len, slong prec)
     if (arb_bits(acb_realref(s)) > prec / 32 || arb_bits(acb_imagref(s)) > prec / 32)
         return 0;
 
-    fmpzi_init(a);
-    fmpz_init(q);
+    fmpqi_init(t);
     fmpz_init(m);
+    a1 = fmpzi_realref(fmpqi_numref(t));
+    a2 = fmpzi_imagref(fmpqi_numref(t));
+    q = fmpqi_denref(t);
 
     /* s = (a + bi) / 2^e */
-    arf_get_fmpz_2exp(fmpzi_realref(a), m, arb_midref(acb_realref(s)));
+    arf_get_fmpz_2exp(a1, m, arb_midref(acb_realref(s)));
     e1 = fmpz_get_si(m);
-    arf_get_fmpz_2exp(fmpzi_imagref(a), m, arb_midref(acb_imagref(s)));
+    arf_get_fmpz_2exp(a2, m, arb_midref(acb_imagref(s)));
     e2 = fmpz_get_si(m);
     if (arf_is_zero(arb_midref(acb_realref(s))))
         e1 = e2;
     e = FLINT_MIN(e1, e2);
-    fmpz_mul_2exp(fmpzi_realref(a), fmpzi_realref(a), e1 - e);
-    fmpz_mul_2exp(fmpzi_imagref(a), fmpzi_imagref(a), e2 - e);
+    fmpz_mul_2exp(a1, a1, e1 - e);
+    fmpz_mul_2exp(a2, a2, e2 - e);
     if (e >= 0)
     {
-        fmpz_mul_2exp(fmpzi_realref(a), fmpzi_realref(a), e);
-        fmpz_mul_2exp(fmpzi_imagref(a), fmpzi_imagref(a), e);
+        fmpz_mul_2exp(a1, a1, e);
+        fmpz_mul_2exp(a2, a2, e);
         fmpz_one(q);
     }
     else
@@ -650,37 +645,37 @@ _acb_hypgeom_gamma_exact_jet(acb_ptr res, const acb_t s, slong len, slong prec)
         fmpz_mul_2exp(q, q, -e);
     }
 
-    if (gq_use(a, q, len, prec))
-        ok = _acb_hypgeom_gamma_fmpqi_jet(res, a, q, len, prec);
+    /* (a + bi) / 2^-e with a or b odd: canonical */
+    if (gq_use(t, len, prec))
+        ok = _acb_hypgeom_gamma_fmpqi_jet(res, t, len, prec);
 
-    fmpzi_clear(a);
-    fmpz_clear(q);
+    fmpqi_clear(t);
     fmpz_clear(m);
     return ok;
 }
 
 void
-acb_hypgeom_gamma_fmpqi_jet(acb_ptr res, const fmpq_t x, const fmpq_t y, slong len, slong prec)
+acb_hypgeom_gamma_fmpqi_jet(acb_ptr res, const fmpqi_t s, slong len, slong prec)
 {
-    fmpzi_t a;
-    fmpz_t q;
+    fmpqi_t t;
 
     if (len < 1)
         return;
 
-    fmpzi_init(a);
-    fmpz_init(q);
-    gq_set(a, q, x, y);
+    fmpqi_init(t);
+    fmpqi_set(t, s);
+    fmpqi_canonicalise(t);
 
-    if (!(gq_use(a, q, len, prec) && _acb_hypgeom_gamma_fmpqi_jet(res, a, q, len, prec)))
+    if (!(gq_use(t, len, prec) && _acb_hypgeom_gamma_fmpqi_jet(res, t, len, prec)))
     {
         acb_struct h[2];
-        slong wp = prec + 30 + FLINT_MAX(fmpz_bits(q), fmpzi_bits(a));
+        slong wp = prec + 30 + FLINT_MAX(fmpz_bits(fmpqi_denref(t)), fmpzi_bits(fmpqi_numref(t)));
 
         acb_init(h);
         acb_init(h + 1);
-        arb_set_fmpq(acb_realref(h), x, wp);
-        arb_set_fmpq(acb_imagref(h), y, wp);
+        arb_set_fmpz(acb_realref(h), fmpzi_realref(fmpqi_numref(t)));
+        arb_set_fmpz(acb_imagref(h), fmpzi_imagref(fmpqi_numref(t)));
+        acb_div_fmpz(h, h, fmpqi_denref(t), wp);
         acb_one(h + 1);
         if (len == 1)
             acb_hypgeom_gamma(res, h, prec);
@@ -690,19 +685,22 @@ acb_hypgeom_gamma_fmpqi_jet(acb_ptr res, const fmpq_t x, const fmpq_t y, slong l
         acb_clear(h + 1);
     }
 
-    fmpzi_clear(a);
-    fmpz_clear(q);
+    fmpqi_clear(t);
 }
 
 void
-acb_hypgeom_gamma_fmpqi(acb_t res, const fmpq_t x, const fmpq_t y, slong prec)
+acb_hypgeom_gamma_fmpqi(acb_t res, const fmpqi_t s, slong prec)
 {
-    if (fmpq_is_zero(y))
+    if (fmpqi_is_real(s))
     {
+        fmpq_t x;
+        fmpq_init(x);
+        fmpq_set_fmpz_frac(x, fmpzi_realref(fmpqi_numref(s)), fmpqi_denref(s));
         arb_hypgeom_gamma_fmpq(acb_realref(res), x, prec);
         arb_zero(acb_imagref(res));
+        fmpq_clear(x);
         return;
     }
 
-    acb_hypgeom_gamma_fmpqi_jet(res, x, y, 1, prec);
+    acb_hypgeom_gamma_fmpqi_jet(res, s, 1, prec);
 }

@@ -28,16 +28,18 @@ TEST_FUNCTION_START(acb_hypgeom_gamma_fmpqi, state)
 
     for (iter = 0; iter < 300 * 0.1 * flint_test_multiplier(); iter++)
     {
-        fmpzi_t a;
-        fmpz_t q;
+        fmpqi_t s;
+        fmpzi_struct * a;
+        fmpz * q;
         fmpq_t x, y;
         acb_ptr r1, r2;
         acb_struct h[2];
         slong len, prec, k;
         int ok;
 
-        fmpzi_init(a);
-        fmpz_init(q);
+        fmpqi_init(s);
+        a = fmpqi_numref(s);
+        q = fmpqi_denref(s);
         fmpq_init(x);
         fmpq_init(y);
         acb_init(h);
@@ -61,7 +63,8 @@ TEST_FUNCTION_START(acb_hypgeom_gamma_fmpqi, state)
         fmpq_set_fmpz_frac(x, fmpzi_realref(a), q);
         fmpq_set_fmpz_frac(y, fmpzi_imagref(a), q);
 
-        ok = _acb_hypgeom_gamma_fmpqi_jet(r1, a, q, len, prec);
+        /* (s need not be in canonical form here) */
+        ok = _acb_hypgeom_gamma_fmpqi_jet(r1, s, len, prec);
 
         /* the reference on a ball containing s */
         arb_set_fmpq(acb_realref(h), x, prec + 60);
@@ -102,7 +105,14 @@ TEST_FUNCTION_START(acb_hypgeom_gamma_fmpqi, state)
         /* the public functions (and the fallback) */
         if (n_randint(state, 4) == 0)
         {
-            acb_hypgeom_gamma_fmpqi_jet(r1, x, y, len, prec);
+            /* (also with a negative denominator) */
+            if (n_randint(state, 2))
+            {
+                fmpzi_neg(a, a);
+                fmpz_neg(q, q);
+            }
+
+            acb_hypgeom_gamma_fmpqi_jet(r1, s, len, prec);
             for (k = 0; k < len; k++)
             {
                 if (!acb_overlaps(r1 + k, r2 + k))
@@ -114,7 +124,7 @@ TEST_FUNCTION_START(acb_hypgeom_gamma_fmpqi, state)
                 }
             }
 
-            acb_hypgeom_gamma_fmpqi(r1, x, y, prec);
+            acb_hypgeom_gamma_fmpqi(r1, s, prec);
             if (!acb_overlaps(r1, r2))
             {
                 flint_printf("FAIL: public value\n\n");
@@ -124,8 +134,7 @@ TEST_FUNCTION_START(acb_hypgeom_gamma_fmpqi, state)
 
         _acb_vec_clear(r1, len);
         _acb_vec_clear(r2, len);
-        fmpzi_clear(a);
-        fmpz_clear(q);
+        fmpqi_clear(s);
         fmpq_clear(x);
         fmpq_clear(y);
         acb_clear(h);

@@ -188,6 +188,88 @@ void fmpzi_gcd(fmpzi_t g, const fmpzi_t x, const fmpzi_t y);
 int fmpzi_is_prime(const fmpzi_t n);
 int fmpzi_is_probabprime(const fmpzi_t n);
 
+/* Gaussian rationals: (a + bi) / q in canonical form, with q > 0 and
+   gcd(a, b, q) = 1 */
+
+#define fmpqi_numref(x) (&((x)->num))
+#define fmpqi_denref(x) (&((x)->den))
+
+FMPZI_INLINE void
+fmpqi_init(fmpqi_t x)
+{
+    fmpzi_init(fmpqi_numref(x));
+    fmpz_init_set_ui(fmpqi_denref(x), 1);
+}
+
+FMPZI_INLINE void
+fmpqi_clear(fmpqi_t x)
+{
+    fmpzi_clear(fmpqi_numref(x));
+    fmpz_clear(fmpqi_denref(x));
+}
+
+FMPZI_INLINE void
+fmpqi_swap(fmpqi_t x, fmpqi_t y)
+{
+    FLINT_SWAP(fmpqi_struct, *x, *y);
+}
+
+FMPZI_INLINE void
+fmpqi_zero(fmpqi_t x)
+{
+    fmpzi_zero(fmpqi_numref(x));
+    fmpz_one(fmpqi_denref(x));
+}
+
+FMPZI_INLINE void
+fmpqi_one(fmpqi_t x)
+{
+    fmpzi_one(fmpqi_numref(x));
+    fmpz_one(fmpqi_denref(x));
+}
+
+FMPZI_INLINE void
+fmpqi_set(fmpqi_t res, const fmpqi_t x)
+{
+    fmpzi_set(fmpqi_numref(res), fmpqi_numref(x));
+    fmpz_set(fmpqi_denref(res), fmpqi_denref(x));
+}
+
+FMPZI_INLINE int
+fmpqi_equal(const fmpqi_t x, const fmpqi_t y)
+{
+    return fmpz_equal(fmpqi_denref(x), fmpqi_denref(y)) &&
+           fmpzi_equal(fmpqi_numref(x), fmpqi_numref(y));
+}
+
+FMPZI_INLINE int
+fmpqi_is_zero(const fmpqi_t x)
+{
+    return fmpzi_is_zero(fmpqi_numref(x));
+}
+
+FMPZI_INLINE int
+fmpqi_is_one(const fmpqi_t x)
+{
+    return fmpzi_is_one(fmpqi_numref(x)) && fmpz_is_one(fmpqi_denref(x));
+}
+
+FMPZI_INLINE int
+fmpqi_is_real(const fmpqi_t x)
+{
+    return fmpz_is_zero(fmpzi_imagref(fmpqi_numref(x)));
+}
+
+void fmpqi_canonicalise(fmpqi_t x);
+int fmpqi_is_canonical(const fmpqi_t x);
+
+void fmpqi_set_fmpzi_fmpz(fmpqi_t res, const fmpzi_t a, const fmpz_t q);
+void fmpqi_set_fmpq_fmpq(fmpqi_t res, const fmpq_t x, const fmpq_t y);
+void fmpqi_get_fmpq_fmpq(fmpq_t x, fmpq_t y, const fmpqi_t s);
+
+void fmpqi_randtest(fmpqi_t res, flint_rand_t state, flint_bitcnt_t bits);
+void fmpqi_print(const fmpqi_t x);
+
 int _fmpzi_poly_mulmid_classical_fft_small(fmpzi_struct * res, const fmpzi_struct * poly1, slong len1, const fmpzi_struct * poly2, slong len2, slong nlo, slong nhi);
 void _fmpzi_poly_mulmid(fmpzi_struct * res, const fmpzi_struct * poly1, slong len1, const fmpzi_struct * poly2, slong len2, slong nlo, slong nhi);
 void _fmpzi_poly_mulmid_KS(fmpzi_struct * res, const fmpzi_struct * poly1, slong len1, const fmpzi_struct * poly2, slong len2, slong nlo, slong nhi);

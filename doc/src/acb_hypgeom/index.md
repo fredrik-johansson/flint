@@ -323,13 +323,14 @@ $|\operatorname{Im} x|$ small compared to the precision.
 :::
 
 ::: function
-void acb_hypgeom_gamma_fmpqi(acb_t res, const fmpq_t x, const fmpq_t y, slong prec)
-void acb_hypgeom_gamma_fmpqi_jet(acb_ptr res, const fmpq_t x, const fmpq_t y, slong len, slong prec)
+void acb_hypgeom_gamma_fmpqi(acb_t res, const fmpqi_t s, slong prec)
+void acb_hypgeom_gamma_fmpqi_jet(acb_ptr res, const fmpqi_t s, slong len, slong prec)
 
 Sets `res` to $\Gamma(s)$, or the vector `res` of length `len` to the
 Taylor coefficients $[\varepsilon^j] \Gamma(s + \varepsilon)$, $0 \le j
-< \mathit{len}$, at the Gaussian rational $s = x + yi$. The result is
-indeterminate if $s$ is a pole.
+< \mathit{len}$, at the Gaussian rational $s$ (an `fmpqi_t` of
+[`fmpzi`](fmpzi#fmpqi), which need not be in canonical form). The result
+is indeterminate if $s$ is a pole.
 
 ::: details
 With $s = a/q$ ($a \in \mathbb{Z}[i]$) and $s = z + k$,

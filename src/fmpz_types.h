@@ -165,6 +165,15 @@ fmpzi_struct;
 
 typedef fmpzi_struct fmpzi_t[1];
 
+typedef struct
+{
+    fmpzi_struct num;
+    fmpz den;
+}
+fmpqi_struct;
+
+typedef fmpqi_struct fmpqi_t[1];
+
 #ifdef __cplusplus
 }
 #endif
