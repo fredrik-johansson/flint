@@ -2378,6 +2378,15 @@ _lift_recombine(fmpz_poly_factor_t final_fac,
             break;
 
         anew = FLINT_MIN(2 * a, (slong) ceil(target / lp));
+        /* experimental (off: mixed results): step along the halving chain of the target, so
+           that the last step is not a nearly full step for a few digits */
+        if (getenv("FPF_TCHAIN"))
+        {
+            slong t = (slong) ceil(target / lp);
+            while ((t + 1) / 2 >= (5 * a + 3) / 4)
+                t = (t + 1) / 2;
+            anew = t;
+        }
         if (anew <= a)
             anew = a + 1;
 
