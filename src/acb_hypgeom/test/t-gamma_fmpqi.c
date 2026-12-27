@@ -212,13 +212,16 @@ TEST_FUNCTION_START(acb_hypgeom_gamma_fmpqi, state)
         r1 = _acb_vec_init(len);
         r2 = _acb_vec_init(len);
 
-        /* Re(s) from 2 prec to 200 prec, |Im(s)| up to Re(s)/4 */
+        /* Re(s) from 2 prec to 200 prec, |Im(s)| up to 2 Re(s) */
         fmpz_set_ui(fmpqi_denref(s), 1 + n_randint(state, 20));
         fmpz_set_ui(fmpzi_realref(fmpqi_numref(s)), (2 + n_randint(state, 200)) * prec);
         fmpz_mul(fmpzi_realref(fmpqi_numref(s)), fmpzi_realref(fmpqi_numref(s)), fmpqi_denref(s));
         fmpz_add_ui(fmpzi_realref(fmpqi_numref(s)), fmpzi_realref(fmpqi_numref(s)), n_randint(state, 1000));
         fmpz_randm(fmpzi_imagref(fmpqi_numref(s)), state, fmpzi_realref(fmpqi_numref(s)));
-        fmpz_tdiv_q_2exp(fmpzi_imagref(fmpqi_numref(s)), fmpzi_imagref(fmpqi_numref(s)), 2 + n_randint(state, 12));
+        if (n_randint(state, 8) == 0)
+            fmpz_mul_2exp(fmpzi_imagref(fmpqi_numref(s)), fmpzi_imagref(fmpqi_numref(s)), 1);
+        else
+            fmpz_tdiv_q_2exp(fmpzi_imagref(fmpqi_numref(s)), fmpzi_imagref(fmpqi_numref(s)), n_randint(state, 12));
         if (n_randint(state, 2))
             fmpz_neg(fmpzi_imagref(fmpqi_numref(s)), fmpzi_imagref(fmpqi_numref(s)));
         if (n_randint(state, 4) == 0)

@@ -61,10 +61,6 @@ int _arb_hypgeom_2f1_integral(arb_t res, const arb_t b1, const arb_t cb1, const 
 int _arb_hypgeom_gamma_star_fmpq_p3(arb_t res, const fmpq_t x, slong prec);
 int _arb_hypgeom_gamma_star_fmpq_p1(arb_t res, const fmpq_t x, slong prec);
 int _arb_hypgeom_gamma_fmpq_saddle(arb_t res, const fmpq_t x, slong prec, int method, double xmin);
-/* the (P3) truncation bound (Theorem 5.7) for all s + eps, |eps| <= rho,
-   with s in the real ball x (rigorous), and its logarithm in doubles */
-void _arb_hypgeom_gamma_star_p3_bound_rho(mag_t res, const arb_t x, slong K, double r, double V, double rho);
-double _arb_hypgeom_gamma_star_p3_log_bound_rho_d(double s, double K, double r, double V, double rho);
 /* digamma(x) for large rational x by (P3) jets; returns 0 if x is too small */
 int _arb_hypgeom_digamma_fmpq_saddle(arb_t res, const fmpq_t x, slong prec);
 int _arb_hypgeom_digamma_fmpq_saddle_use(const fmpq_t x, slong prec);

@@ -39,13 +39,12 @@
     use the transformed integer matrix product.
 
     Error bound: the truncation error E(s~) = Gamma*(s~) - A_J(s~) is
-    analytic, and Corollary 2.2 of the jets notes bounds it by B(rho) for
-    all complex s~ with |s~ - sigma| <= rho, sigma real (the bound of
-    Theorem 5.7 with M_r at sigma + rho, the Gaussian factor at sigma - rho,
-    and the factor sqrt((sigma + rho)/(sigma - rho))).  We take sigma = Re s
-    and rho = |Im s| + rho2, so that E(s + eps) <= B for |eps| <= rho2, and
-    the coefficient of eps^j is at most B / rho2^j by Cauchy's estimate
-    (rho2 = 0 for the value).
+    analytic; for all s~ with |s~ - s| <= rho2 it is bounded by the bound
+    of Theorem 5.7 adapted to complex s~ (see gqs_bound: the Gaussian and
+    tail factors at Re(s) - rho2, the maximum of |g| on the Cauchy circle
+    from Re(s~ psi_3), and the factor sqrt(|s~| / Re(s~))), so that the
+    coefficient of eps^j of E(s + eps) is at most B / rho2^j by Cauchy's
+    estimate (rho2 = 0 for the value).
 */
 
 #include <math.h>
@@ -446,12 +445,240 @@ gqs_dyadic(double x, int up)
     return ldexp(m, e - 24);
 }
 
+/* The bound at complex points.  For s~ = sigma + i tau with |s~ - s| <= rho2
+   (s the evaluation point, sigma = Re s, |Im s| <= tau), the proof of the
+   real bound (Theorem 5.7) goes through with: |exp(s~ psi(v))| =
+   exp(Re(s~) psi(v)) on the real line (psi is real and <= 0 there), so the
+   tails and the Gaussian factors are those at sl = sigma - rho2 <= Re(s~);
+   the prefactor sqrt(s~/(2 pi)) has modulus at most sqrt(A/(2 pi)),
+   A = |s| + rho2, which gives the factor sqrt(A/sl) on E1 and E3 against
+   the Gaussian moments at sl; and on |v| = r,
+   Re(s~ psi_3(v)) <= min(sigma phi_r + (tau + rho2) c_3(r), A c_3(r)),
+   with phi_r the maximum of Re psi_3 on the circle and c_3(r) =
+   sum_{j>=3} r^j/j >= |psi_3(v)|.  (Corollary 2.2 of the jets notes takes
+   the disk |s~ - sigma| <= tau + rho2 instead, which puts sigma - tau -
+   rho2 in the Gaussian factors.) */
+
+/* f(w) = log(1 + w) - w + w^2/2 = sum_{j>=3} (-1)^(j+1) w^j / j */
+static double
+gqs_log1p_m2_d(double w)
+{
+    double t, s;
+    slong j;
+
+    if (fabs(w) > 0.25)
+        return log1p(w) - w + 0.5 * w * w;
+
+    s = 0.0;
+    t = w * w * w;
+    for (j = 3; j < 40; j++)
+    {
+        s += t / j;
+        t *= -w;
+    }
+    return s;
+}
+
+/* phi_r = max_{|v| = r} Re psi_3(v) (attained at cos(arg v) = c or 1) */
+static double
+gqs_phi_d(double r)
+{
+    double c, phi_c, r2 = r * r;
+    c = -(r + sqrt(r2 + 4.0)) / 4.0;
+    phi_c = 0.5 * gqs_log1p_m2_d(2 * r * c + r2) - r2 * r * c - 0.25 * r2 * r2;
+    return FLINT_MAX(phi_c, gqs_log1p_m2_d(r));
+}
+
+static double
+gqs_log_bound_d(double sigma, double tau, double rho2, double K, double r, double V)
+{
+    double sl, A, lq, W, R, R2, logM, E1, E2, E3, t1, t2, m, c3;
+
+    sl = sigma - rho2;
+    A = sqrt(sigma * sigma + tau * tau) + rho2;
+    lq = 0.5 * log(A / sl);
+    W = sqrt(sl) * V;
+    R2 = sl * r * r;
+    R = sqrt(R2);
+
+    if (!(V < r && r < 1.0 && sl * V > 1.0 && R2 > K - 1 + 1.0 && sl >= 1.0))
+        return HUGE_VAL;
+
+    c3 = -gqs_log1p_m2_d(-r);
+    logM = FLINT_MIN(sigma * gqs_phi_d(r) + (tau + rho2) * c3, A * c3) - log1p(-r);
+
+    E1 = logM + lgamma(K + 1) - 0.5 * K * log(2.0) - lgamma(0.5 * K + 1)
+        - log1p(-V / r) - 0.5 * K * log(R2) + lq;
+
+    t1 = -0.5 * W * W - log(W);
+    t2 = log(R) - 0.5 * R2 - log(R2 - K + 1);
+    m = FLINT_MAX(t1, t2);
+    E3 = logM + log(2.0 * K / sqrt(2 * 3.14159265358979323846)) + m
+        + log(exp(t1 - m) + exp(t2 - m)) + lq;
+
+    t1 = -sl * V * V / (2.0 * (1.0 + V)) - log1p(sl * V);
+    t2 = -sl * V * V / 2.0 - log(sl * V - 1.0);
+    m = FLINT_MAX(t1, t2);
+    E2 = 0.5 * log(A / (2 * 3.14159265358979323846)) + m + log(exp(t1 - m) + exp(t2 - m));
+
+    m = FLINT_MAX(E1, FLINT_MAX(E2, E3));
+    return m + log(exp(E1 - m) + exp(E2 - m) + exp(E3 - m));
+}
+
+/* res = f(w), with the working precision raised for the cancellation */
+static void
+gqs_log1p_m2(arb_t res, const arb_t w, slong prec)
+{
+    slong e, wp;
+    arb_t t;
+
+    e = arf_abs_bound_lt_2exp_si(arb_midref(w));
+    wp = prec + 2 * FLINT_MAX(0, -e) + 10;
+    wp = FLINT_MIN(wp, 20 * prec + 1000);
+
+    arb_init(t);
+    arb_log1p(res, w, wp);
+    arb_sub(res, res, w, wp);
+    arb_mul(t, w, w, wp);
+    arb_mul_2exp_si(t, t, -1);
+    arb_add(res, res, t, prec);
+    arb_clear(t);
+}
+
+/* the same bound, rigorously, for sigma in the ball x and exact doubles
+   tau, rho2, r, V */
+static void
+gqs_bound(mag_t res, const arb_t x, double taud, double rho2d, slong K, double rd, double Vd)
+{
+    arb_t sl, A, lq, r, V, W, R2, R, logM, E1, E2, E3, t, u, c, r2, c3;
+    slong prec = 64;
+    int ok;
+
+    arb_init(sl); arb_init(A); arb_init(lq); arb_init(r); arb_init(V);
+    arb_init(W); arb_init(R2); arb_init(R); arb_init(logM);
+    arb_init(E1); arb_init(E2); arb_init(E3); arb_init(t); arb_init(u);
+    arb_init(c); arb_init(r2); arb_init(c3);
+
+    arb_set_d(t, rho2d);
+    arb_sub(sl, x, t, prec);
+    arb_mul(A, x, x, prec);
+    arb_set_d(u, taud);
+    arb_addmul(A, u, u, prec);
+    arb_sqrt(A, A, prec);
+    arb_add(A, A, t, prec);
+    arb_div(lq, A, sl, prec);
+    arb_log(lq, lq, prec);
+    arb_mul_2exp_si(lq, lq, -1);
+
+    arb_set_d(r, rd);
+    arb_set_d(V, Vd);
+    arb_sqrt(W, sl, prec); arb_mul(W, W, V, prec);
+    arb_mul(R2, r, r, prec); arb_mul(R2, R2, sl, prec);
+    arb_sqrt(R, R2, prec);
+
+    /* phi_r: c = -(r + sqrt(r^2 + 4))/4, phi_c = f(2rc + r^2)/2 - r^3 c - r^4/4,
+       phi_1 = f(r) */
+    arb_mul(r2, r, r, 2 * prec);
+    arb_add_ui(c, r2, 4, 2 * prec);
+    arb_sqrt(c, c, 2 * prec);
+    arb_add(c, c, r, 2 * prec);
+    arb_mul_2exp_si(c, c, -2);
+    arb_neg(c, c);
+    arb_mul(u, r, c, 2 * prec);
+    arb_mul_2exp_si(u, u, 1);
+    arb_add(u, u, r2, 2 * prec);
+    gqs_log1p_m2(E1, u, 2 * prec);
+    arb_mul_2exp_si(E1, E1, -1);
+    arb_mul(u, r2, r, 2 * prec);
+    arb_submul(E1, u, c, 2 * prec);
+    arb_mul(u, r2, r2, 2 * prec);
+    arb_mul_2exp_si(u, u, -2);
+    arb_sub(E1, E1, u, 2 * prec);
+    gqs_log1p_m2(E2, r, 2 * prec);
+    arb_max(E1, E1, E2, 2 * prec);              /* phi_r */
+    arb_neg(u, r);
+    gqs_log1p_m2(c3, u, 2 * prec);
+    arb_neg(c3, c3);                           /* c_3(r) */
+
+    /* logM = min(sigma phi_r + (tau + rho2) c3, A c3) - log(1 - r) */
+    arb_mul(logM, E1, x, prec);
+    arb_set_d(t, taud);
+    arb_set_d(u, rho2d);
+    arb_add(t, t, u, prec);
+    arb_addmul(logM, t, c3, prec);
+    arb_mul(t, A, c3, prec);
+    arb_min(logM, logM, t, prec);
+    arb_neg(u, r);
+    arb_log1p(u, u, prec);
+    arb_sub(logM, logM, u, prec);
+
+    /* E1 = logM + log((K-1)!!) - log(1 - V/r) - (K/2) log(sl r^2) + lq */
+    arb_set_ui(t, K + 1); arb_hypgeom_lgamma(E1, t, prec);
+    arb_set_ui(t, K / 2 + 1); arb_hypgeom_lgamma(t, t, prec);
+    arb_sub(E1, E1, t, prec);
+    arb_const_log2(t, prec); arb_mul_ui(t, t, K / 2, prec);
+    arb_sub(E1, E1, t, prec);
+    arb_div(t, V, r, prec); arb_sub_ui(t, t, 1, prec); arb_neg(t, t);
+    arb_log(t, t, prec); arb_sub(E1, E1, t, prec);
+    arb_log(t, R2, prec); arb_mul_ui(t, t, K / 2, prec);
+    arb_sub(E1, E1, t, prec);
+    arb_add(E1, E1, logM, prec);
+    arb_add(E1, E1, lq, prec);
+    arb_exp(E1, E1, prec);
+
+    /* E3 = 2 K M / sqrt(2 pi) (e^(-W^2/2)/W + R e^(-R^2/2) / (R^2 - K + 1)) sqrt(A/sl) */
+    arb_mul(t, W, W, prec); arb_mul_2exp_si(t, t, -1); arb_neg(t, t);
+    arb_exp(t, t, prec); arb_div(t, t, W, prec);
+    arb_mul_2exp_si(u, R2, -1); arb_neg(u, u); arb_exp(u, u, prec);
+    arb_mul(u, u, R, prec);
+    arb_sub_ui(E3, R2, K - 1, prec); arb_div(u, u, E3, prec);
+    arb_add(E3, t, u, prec);
+    arb_add(t, logM, lq, prec);
+    arb_exp(t, t, prec); arb_mul(E3, E3, t, prec);
+    arb_mul_ui(E3, E3, 2 * K, prec);
+    arb_const_pi(t, prec); arb_mul_2exp_si(t, t, 1); arb_rsqrt(t, t, prec);
+    arb_mul(E3, E3, t, prec);
+
+    /* E2 = sqrt(A/(2 pi)) (e^(-sl V^2 / (2(1+V))) / (1 + sl V) + e^(-sl V^2/2) / (sl V - 1)) */
+    arb_mul(u, V, V, prec); arb_mul(u, u, sl, prec); arb_mul_2exp_si(u, u, -1);
+    arb_add_ui(t, V, 1, prec); arb_div(t, u, t, prec); arb_neg(t, t); arb_exp(t, t, prec);
+    arb_mul(E2, sl, V, prec); arb_add_ui(E2, E2, 1, prec); arb_div(t, t, E2, prec);
+    arb_neg(u, u); arb_exp(u, u, prec);
+    arb_mul(E2, sl, V, prec); arb_sub_ui(E2, E2, 1, prec); arb_div(u, u, E2, prec);
+    arb_add(E2, t, u, prec);
+    arb_const_pi(t, prec); arb_mul_2exp_si(t, t, 1); arb_div(t, A, t, prec); arb_sqrt(t, t, prec);
+    arb_mul(E2, E2, t, prec);
+
+    arb_add(t, E1, E2, prec);
+    arb_add(t, t, E3, prec);
+
+    /* the constraints: V < r < 1, sl V > 1, sl r^2 > K - 1, sl >= 1 */
+    ok = arb_is_finite(t) && arb_lt(V, r) && arf_cmp_si(arb_midref(r), 1) < 0;
+    arb_sub_ui(u, sl, 1, prec);
+    ok = ok && arb_is_nonnegative(u);
+    arb_mul(u, sl, V, prec);
+    arb_sub_ui(u, u, 1, prec);
+    ok = ok && arb_is_positive(u);
+    arb_sub_ui(u, R2, K - 1, prec);
+    ok = ok && arb_is_positive(u);
+
+    if (ok)
+        arb_get_mag(res, t);
+    else
+        mag_inf(res);
+
+    arb_clear(sl); arb_clear(A); arb_clear(lq); arb_clear(r); arb_clear(V);
+    arb_clear(W); arb_clear(R2); arb_clear(R); arb_clear(logM);
+    arb_clear(E1); arb_clear(E2); arb_clear(E3); arb_clear(t); arb_clear(u);
+    arb_clear(c); arb_clear(r2); arb_clear(c3);
+}
+
 /* log of the error bound for the coefficients 0 <= j < n:
-   B(tau + rho2) max(1, rho2^-(n-1)) */
+   B max(1, rho2^-(n-1)) */
 static double
 gqs_log_err_d(double s, double tau, slong n, double K, double r, double V, double rho2)
 {
-    double lb = _arb_hypgeom_gamma_star_p3_log_bound_rho_d(s, K, r, V, tau + rho2);
+    double lb = gqs_log_bound_d(s, tau, rho2, K, r, V);
 
     if (n > 1 && rho2 < 1.0)
         lb -= (n - 1) * log(rho2);
@@ -477,10 +704,10 @@ gqs_choose(double * rbest, double * Vbest, double * rho2best,
         for (k = 0; k < kmax && !found; k++) \
         { \
             double rho2 = (n == 1) ? 0.0 : s * ldexp(0.25, k) / (K); \
-            if (tau + rho2 > 0.5 * s) break; \
+            if (rho2 > 0.5 * s) break; \
             for (i = 0; i < 12 && !found; i++) \
             { \
-                double V = (1.0 + 0.08 * i) * W0 / sqrt(s - tau - rho2); \
+                double V = (1.0 + 0.08 * i) * W0 / sqrt(s - rho2); \
                 for (j = 0; j < 24 && !found; j++) \
                 { \
                     double r = (0.4 + 0.15 * j) * pow((K) / s, 1.0 / 3.0); \
@@ -530,7 +757,7 @@ gqs_choose(double * rbest, double * Vbest, double * rho2best,
 static int
 gqs_gamma_star_jet(acb_ptr res, const fmpqi_t s, slong n, slong prec)
 {
-    double sr, tau, taud, r, V, rho2, rho;
+    double sr, tau, taud, r, V, rho2;
     slong K, J, wp, j;
     mag_t B, err, m;
     arb_t x;
@@ -560,19 +787,16 @@ gqs_gamma_star_jet(acb_ptr res, const fmpqi_t s, slong n, slong prec)
         mag_clear(u);
     }
     tau = (taud == 0.0) ? 0.0 : gqs_dyadic(taud * (1.0 + 1e-15), 1);
-    if (!(tau < 0.25 * sr))
+    if (!(tau < 1e15))
         goto cleanup;
 
     K = gqs_choose(&r, &V, &rho2, sr, tau, n, prec + 4);
     if (K == 0)
         goto cleanup;
 
-    /* rho >= tau + rho2 */
-    rho = gqs_dyadic((tau + rho2) * (1.0 + 1e-12), 1);
-
     arb_set_fmpz(x, fmpzi_realref(fmpqi_numref(s)));
     arb_div_fmpz(x, x, fmpqi_denref(s), 64);
-    _arb_hypgeom_gamma_star_p3_bound_rho(B, x, K, r, V, rho);
+    gqs_bound(B, x, tau, rho2, K, r, V);
 
     if (mag_is_inf(B))
         goto cleanup;

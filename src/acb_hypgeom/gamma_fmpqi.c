@@ -591,12 +591,14 @@ _acb_hypgeom_gamma_fmpqi_jet(acb_ptr res, const fmpqi_t s, slong len, slong prec
 #define ACB_GAMMA_FMPQI_JET_PREC 8000
 
 /* The saddle-point series (gamma_fmpqi_saddle.c) for |Re(s)| >= 20 prec,
-   |Im(s)| <= |Re(s)| / 10, heights up to prec / 2400 bits (as in the real
-   case), from 250000 bits for values; measured against the Stirling series
-   with the Bernoulli numbers and constants cached (s ~ n prec + 3i):
-   at 2 10^5 bits 0.81x (n = 20), 0.92x (30), 1.0x (50); at 3 10^5 bits
-   1.17x (20), 1.30x (30), 1.45x (50), and 1.33x, 0.76x for |Im(s)| =
-   Re(s)/20, Re(s)/5 (n = 50); at 6 10^5 bits 1.7x - 2.7x (n = 20 - 50).
+   |Im(s)| <= |Re(s)| / 2 (|Re(s)| from 600000 bits), heights up to
+   prec / 2400 bits (as in the real case), from 250000 bits for values;
+   measured against the Stirling series with the Bernoulli numbers and
+   constants cached (s ~ n prec + 3i): at 2 10^5 bits 0.81x (n = 20),
+   0.92x (30), 1.0x (50); at 3 10^5 bits 1.17x (20), 1.30x (30), 1.45x
+   (50), and 1.26x, 1.18x, 0.65x for |Im(s)| = Re(s)/5, Re(s)/2, Re(s)
+   (n = 50); at 6 10^5 bits 1.7x - 2.7x (n = 20 - 50), 1.48x for n = 20
+   and |Im(s)| = Re(s)/2, 1.15x for n = 50 and |Im(s)| = Re(s).
    Its jets cost about 3, 7 and 40 times the value for lengths 2, 4 and 16
    (polynomial entries), against 2, 4 and 21 times for the Stirling series
    at 3 10^5 bits: 1.03x, 0.82x, 0.77x there (n = 50); at 6 10^5 bits
@@ -620,7 +622,8 @@ gq_saddle_use(const fmpqi_t s, slong len, slong prec)
         return 0;
     sr = fmpz_get_d(fmpzi_realref(fmpqi_numref(s))) / fmpz_get_d(fmpqi_denref(s));
     si = fmpz_get_d(fmpzi_imagref(fmpqi_numref(s))) / fmpz_get_d(fmpqi_denref(s));
-    return fabs(sr) >= 20.0 * prec && fabs(si) <= 0.1 * fabs(sr);
+    return fabs(sr) >= 20.0 * prec
+        && fabs(si) <= ((prec >= ACB_GAMMA_FMPQI_SADDLE_JET4_PREC) ? 1.0 : 0.5) * fabs(sr);
 }
 
 static int

@@ -346,7 +346,8 @@ and $p^{1.5}$ for `acb_hypgeom_gamma_bsgs`; this is used from 6000 bits
 (8000 for jets, of length up to $p/32$; longer jets are cheaper by the
 Stirling series) for $|\operatorname{Re} s| \le 2p$, $|\operatorname{Im}
 s| \le p/5$ and heights up to $p/32$ bits. For $|\operatorname{Re} s| \ge
-20p$ and $|\operatorname{Im} s| \le |\operatorname{Re} s|/10$, with heights
+20p$ and $|\operatorname{Im} s| \le |\operatorname{Re} s|/2$
+($|\operatorname{Re} s|$ from 600000 bits), with heights
 up to $p/2400$ bits, the saddle-point series of
 `arb_hypgeom_gamma_fmpq_saddle` is summed by binary splitting over
 $\mathbb{Z}[i]$ (with the reflection formula for $\operatorname{Re} s <
