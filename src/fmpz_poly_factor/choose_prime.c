@@ -548,6 +548,17 @@ next_prime:
             int costly = ((double) n * (H + 64) >= LIFT_COST_EXTRA_PRIMES);
             int shrinking = costly && (((size < prev_size) && (H >= n)) ||
                                        (H >= 8 * n && size > 0));
+            /* experimental: with few local factors the trace certificate
+               proves irreducibility after lifting only to about
+               bits(lc) + root bound, so a degree certificate is not worth
+               many more primes when that is much less than H */
+            if (shrinking && best_r <= 20 && !getenv("FPF_NO_CERTSTOP"))
+            {
+                if (cert_bits <= 0)
+                    cert_bits = _approx_cert_bits(f);
+                if (4 * cert_bits < H)
+                    shrinking = 0;
+            }
             int anomalous = 0;
 
             /* many local factors all of the same degree >= 2 suggests an
