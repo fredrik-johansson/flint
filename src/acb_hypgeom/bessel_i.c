@@ -16,6 +16,52 @@
 #include "acb_hypgeom.h"
 #include "acb_hypgeom/impl.h"
 
+/* A = sign i e^(sign pi i nu - 2z) (sign = +-1), with the modulus
+   e^(-sign pi Im(nu) - 2 Re(z)) as one exponential: its factors can be
+   huge and tiny (acb_exp gives up on arguments beyond 2^(2 prec), as for
+   |Im nu| ~ 2^150 and |z| ~ 2^300 at 64 bits, while the product is tiny) */
+static void
+bessel_i_scaled_A(acb_t A, const acb_t nu, const acb_t z, int sign, slong prec)
+{
+    arb_t m, c, s;
+    acb_t t;
+
+    arb_init(m);
+    arb_init(c);
+    arb_init(s);
+    acb_init(t);
+
+    arb_const_pi(m, prec);
+    arb_mul(m, m, acb_imagref(nu), prec);
+    if (sign > 0)
+        arb_neg(m, m);
+    arb_submul_ui(m, acb_realref(z), 2, prec);
+    arb_exp(m, m, prec);
+
+    /* e^(sign pi i Re(nu)) e^(-2 i Im(z)) */
+    arb_set(acb_realref(t), acb_realref(nu));
+    if (sign < 0)
+        arb_neg(acb_realref(t), acb_realref(t));
+    arb_zero(acb_imagref(t));
+    acb_exp_pi_i(t, t, prec);
+    arb_mul_2exp_si(s, acb_imagref(z), 1);
+    arb_neg(s, s);
+    arb_sin_cos(s, c, s, prec);
+    arb_swap(acb_realref(A), c);
+    arb_swap(acb_imagref(A), s);
+    acb_mul(A, A, t, prec);
+    acb_mul_arb(A, A, m, prec);
+    if (sign > 0)
+        acb_mul_onei(A, A);
+    else
+        acb_div_onei(A, A);
+
+    arb_clear(m);
+    arb_clear(c);
+    arb_clear(s);
+    acb_clear(t);
+}
+
 static void
 acb_hypgeom_bessel_i_asymp_prefactors(acb_t A, acb_t B, acb_t C,
     const acb_t nu, const acb_t z, int scaled, slong prec)
@@ -24,6 +70,38 @@ acb_hypgeom_bessel_i_asymp_prefactors(acb_t A, acb_t B, acb_t C,
 
     acb_init(t);
     acb_init(u);
+
+    if (scaled)
+    {
+        /* C = (2 pi z)^(-1/2) */
+        acb_const_pi(C, prec);
+        acb_mul_2exp_si(C, C, 1);
+        acb_mul(C, C, z, prec);
+        acb_rsqrt(C, C, prec);
+
+        if (arb_is_positive(acb_imagref(z)) ||
+            (arb_is_zero(acb_imagref(z)) && arb_is_negative(acb_realref(z))))
+        {
+            bessel_i_scaled_A(A, nu, z, 1, prec);
+        }
+        else if (arb_is_negative(acb_imagref(z)) ||
+            (arb_is_zero(acb_imagref(z)) && arb_is_positive(acb_realref(z))))
+        {
+            bessel_i_scaled_A(A, nu, z, -1, prec);
+        }
+        else
+        {
+            bessel_i_scaled_A(A, nu, z, 1, prec);
+            bessel_i_scaled_A(u, nu, z, -1, prec);
+            arb_union(acb_realref(A), acb_realref(A), acb_realref(u), prec);
+            arb_union(acb_imagref(A), acb_imagref(A), acb_imagref(u), prec);
+        }
+
+        acb_one(B);
+        acb_clear(t);
+        acb_clear(u);
+        return;
+    }
 
     /* C = (2 pi z)^(-1/2) */
     acb_const_pi(C, prec);

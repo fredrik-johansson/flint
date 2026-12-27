@@ -261,5 +261,43 @@ TEST_FUNCTION_START(acb_hypgeom_bessel_i, state)
         acb_clear(u);
     }
 
+    /* the scaled function of huge complex order and argument |z| ~ |nu|^2
+       by the asymptotic expansion, on balls: the factor e^(-2z) and
+       e^(+-pi i nu) are huge and tiny at low precision (acb_exp gives up
+       beyond 2^(2 prec)), their product is not */
+    for (iter = 0; iter < 100 * 0.1 * flint_test_multiplier(); iter++)
+    {
+        acb_t nu, z, r1, r2;
+        slong prec = 32 + n_randint(state, 64), e = 2 * prec + n_randint(state, 100);
+
+        acb_init(nu); acb_init(z); acb_init(r1); acb_init(r2);
+
+        acb_set_si_si(nu, 2 + n_randint(state, 10), (slong) n_randint(state, 21) - 10);
+        acb_mul_2exp_si(nu, nu, e);
+        acb_mul(z, nu, nu, ARF_PREC_EXACT);
+        acb_set_si_si(r1, 1 + n_randint(state, 10), (slong) n_randint(state, 21) - 10);
+        acb_mul(z, z, r1, ARF_PREC_EXACT);
+        if (arb_is_negative(acb_realref(z)))
+            acb_neg(z, z);
+        mag_set_ui_2exp_si(arb_radref(acb_realref(nu)), 1, e - prec);
+        mag_set_ui_2exp_si(arb_radref(acb_imagref(nu)), 1, e - prec);
+
+        acb_hypgeom_bessel_i_scaled(r1, nu, z, prec);
+        acb_hypgeom_bessel_i_scaled(r2, nu, z, 2 * prec + 100);
+
+        if (!acb_overlaps(r1, r2) || (acb_rel_accuracy_bits(r2) > prec / 2 && acb_rel_accuracy_bits(r1) < prec / 4))
+        {
+            flint_printf("FAIL: scaled, huge order and argument\n\n");
+            flint_printf("prec = %wd\n\n", prec);
+            flint_printf("nu = "); acb_printd(nu, 30); flint_printf("\n\n");
+            flint_printf("z = "); acb_printd(z, 30); flint_printf("\n\n");
+            flint_printf("r1 = "); acb_printd(r1, 30); flint_printf("\n\n");
+            flint_printf("r2 = "); acb_printd(r2, 30); flint_printf("\n\n");
+            flint_abort();
+        }
+
+        acb_clear(nu); acb_clear(z); acb_clear(r1); acb_clear(r2);
+    }
+
     TEST_FUNCTION_END(state);
 }
