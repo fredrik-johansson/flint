@@ -1768,6 +1768,7 @@ _trace_certify(const ladder_struct * L, const fmpz_poly_factor_t lifted,
         ulong y[LADDER_TRACE_CERT_MAX * LADDER_TRACE_CERT_K], Y[LADDER_TRACE_CERT_K], beta[LADDER_TRACE_CERT_K];
         fmpz * acc = _fmpz_vec_init(K);
         int allzero = 1, filt = 1;
+        slong npass = 0;
 
         for (j = 0; j < K; j++)
         {
@@ -1827,6 +1828,9 @@ _trace_certify(const ladder_struct * L, const fmpz_poly_factor_t lifted,
             {
                 res = allzero ? -1 : 0;
                 FPF_TR("    [tcert] subset %wx passes (P %wd bits)\n", g, (slong) fmpz_bits(P));
+                /* many vanishing sums: structural, give up */
+                if (++npass > 64)
+                    res = 0;
             }
         }
         _fmpz_vec_clear(acc, K);
@@ -2165,7 +2169,38 @@ _lift_recombine(fmpz_poly_factor_t final_fac,
             /* below the final precision, or a moderate excess over a
                van Hoeij / knapsack start (whose fixed costs dominate for
                few leaves) */
-            if (10 * tb < 9 * target || (!zas && tb <= 8 * target + 512))
+            int try_cert = (10 * tb < 9 * target || (!zas && tb <= 8 * target + 512));
+
+            /* experimental: beyond 12 leaves the subset enumeration is
+               still cheap, but a reducible input (where the certificate
+               fails) should not pay for extra lifting: only lift to tb if
+               the final method (knapsack: its estimated need) goes that
+               far anyway */
+            if (try_cert && L.nact > 12 && 10 * tb >= 9 * target)
+            {
+                slong need = 0;
+                if (!zas && !classes && L.nact >= LADDER_KNAP_MIN_R)
+                {
+                    slong * cls2, j2, k2;
+                    fmpz_poly_struct * lv;
+                    fmpz_t two;
+                    cls2 = flint_malloc(L.nact * sizeof(slong));
+                    lv = flint_malloc(L.nact * sizeof(fmpz_poly_struct));
+                    for (j2 = 0, k2 = 0; j2 < r; j2++)
+                        if (L.active[j2])
+                            lv[k2++] = lifted->p[j2];
+                    fmpz_init_set_ui(two, 2);
+                    _fmpz_poly_factor_knapsack_classes(cls2, L.g, lv, L.nact, two, &need);
+                    fmpz_clear(two);
+                    flint_free(cls2);
+                    flint_free(lv);
+                }
+                FPF_TR("    [tcert?] wide: knapsack need %wd\n", need);
+                if (tb > need)
+                    try_cert = 0;
+            }
+
+            if (try_cert)
             {
                 if ((slong) fmpz_bits(P) >= tb)
                 {
