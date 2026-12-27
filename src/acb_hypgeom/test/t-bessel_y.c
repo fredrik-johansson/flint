@@ -195,5 +195,52 @@ TEST_FUNCTION_START(acb_hypgeom_bessel_y, state)
         acb_clear(nu); acb_clear(z); acb_clear(r1); acb_clear(r2); acb_clear(t);
     }
 
+    /* Y and H1 of large real order below the turning point, where the
+       series along the real line applies for exact input (the half case
+       of sd_series.c), against a ball containing z (the planned contour) */
+    for (iter = 0; iter < 30 * 0.1 * flint_test_multiplier(); iter++)
+    {
+        acb_t nu, z, zb, r1, r2, t;
+        slong prec = 16 + n_randint(state, 500), e = 8 + n_randint(state, 120);
+        int kind = n_randint(state, 2);
+
+        acb_init(nu); acb_init(z); acb_init(zb); acb_init(r1); acb_init(r2); acb_init(t);
+
+        /* nu = 2^e m / 16 + 1/4, z = nu c / 64, 4 <= c < 64 */
+        acb_set_ui(nu, 16 + n_randint(state, 16));
+        acb_mul_2exp_si(nu, nu, e - 4);
+        acb_set_d(t, 0.25);
+        acb_add(nu, nu, t, ARF_PREC_EXACT);
+        acb_mul_ui(z, nu, 4 + n_randint(state, 60), ARF_PREC_EXACT);
+        acb_mul_2exp_si(z, z, -6);
+        arf_set_round(arb_midref(acb_realref(z)), arb_midref(acb_realref(z)), 20, ARF_RND_DOWN);
+        acb_set(zb, z);
+        mag_set_ui_2exp_si(arb_radref(acb_realref(zb)), 1, -prec - e - 60);
+
+        if (kind == 0)
+        {
+            acb_hypgeom_bessel_y(r1, nu, z, prec);
+            acb_hypgeom_bessel_y(r2, nu, zb, prec);
+        }
+        else
+        {
+            acb_hypgeom_bessel_h1(r1, nu, z, prec);
+            acb_hypgeom_bessel_h1(r2, nu, zb, prec);
+        }
+
+        if (!acb_overlaps(r1, r2) || acb_rel_accuracy_bits(r1) < prec - 10)
+        {
+            flint_printf("FAIL: below the turning point\n\n");
+            flint_printf("kind = %d, prec = %wd\n", kind, prec);
+            flint_printf("nu = "); acb_printd(nu, 30); flint_printf("\n\n");
+            flint_printf("z = "); acb_printd(z, 30); flint_printf("\n\n");
+            flint_printf("r1 = "); acb_printd(r1, 30); flint_printf("\n\n");
+            flint_printf("r2 = "); acb_printd(r2, 30); flint_printf("\n\n");
+            flint_abort();
+        }
+
+        acb_clear(nu); acb_clear(z); acb_clear(zb); acb_clear(r1); acb_clear(r2); acb_clear(t);
+    }
+
     TEST_FUNCTION_END(state);
 }

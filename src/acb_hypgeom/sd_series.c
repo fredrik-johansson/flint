@@ -4639,8 +4639,23 @@ cleanup:
       Re P = -A (cosh v + 1) - |nu| (sinh |v| + |v|) <= -2A - A v^2 / 2,
       so that the two rays contribute at most 2 e^(-2A) sqrt(pi / (2A)).
 
+    - for A < 0 with |A| < nu, alpha > 0 and nu > 0 (Y and the Hankel
+      functions of real order nu > x = 2 alpha > 0, below the turning
+      point: the half case): the contour of H1 (H2) from the valley
+      SD_MINUS(0) to SD_PLUS(0) (SD_PLUS(-1)) runs along the real line
+      through the dominant saddle w_s, on to the lower saddle w_2 = w_s +
+      u2, u2 = 2 atanh(|A| / nu), and from there vertically to w_2 +- i pi
+      and along the horizontal ray to the right.  On the left, g = -P is
+      convex as before; on (0, u2), g' = 2 sinh(u/2) (|A| cosh(u/2) - nu
+      sinh(u/2)) > 0, so that |e^P| <= e^-g(U) on [U, u2]; on the vertical
+      segment Re phi <= phi(w_2) (sinh(Re w_2) > 0), and on the ray Re phi
+      decreases from below phi(w_2) at a rate of at least nu.  So the part
+      of the contour beyond U is at most e^-g(U) (u2 - U + pi + 1/nu),
+      which is added to the real and imaginary parts (the integral along
+      the line is real; the rest is not).
+
     These are the contours of I and K for real order nu >= 0 and argument
-    x > 0 and of J for real order nu > x > 0.  The integral is taken from
+    x > 0 and of J for real order nu > x > 0 (and the half case).  The integral is taken from
     the valley a to the valley b if the contour joins them, and 0 is
     returned otherwise (or if the series does not reach the precision).
     With Im w_s = m pi / 2, e^c = e^(Re c) e^(-i pi nu m / 2), so that the
@@ -4652,6 +4667,8 @@ typedef struct
 {
     double aA, anu, adl, nu, dl;
     int vertical;
+    int half;       /* the contour of Y below the turning point (see below) */
+    double u2;      /* there, the lower saddle at u2 = 2 atanh(|A| / nu) */
 }
 sdl_ctx;
 
@@ -4708,6 +4725,14 @@ sdl_log_tails(const sdl_ctx * c, double V)
             double sn = side ? -c->nu : c->nu, sd = side ? -c->dl : c->dl;
             g = aA * chm1 - sn * shmu - sd * sh;
             dg = aA * sh - sn * chm1 - sd * ch;
+            if (side == 0 && c->half)
+            {
+                /* (the rest of the contour from U, see the half case) */
+                if (!(U < c->u2))
+                    return HUGE_VAL;
+                res = _sd_logaddexp(res, -g + log(c->u2 - U + SD_PI + 1.0 / c->anu));
+                continue;
+            }
             if (!(dg > 0.0))
                 return HUGE_VAL;
             res = _sd_logaddexp(res, -g - log(dg));
@@ -4806,12 +4831,12 @@ cleanup:
     return ok;
 }
 
-int
-_sd_series_line_real(arb_t res, int * m, int * imag, const acb_t alpha, const acb_t nu,
+static int
+sdl_series_line_real(arb_t res, mag_t imerr, int * m, int * imag, const acb_t alpha, const acb_t nu,
     sd_end a, sd_end b, slong prec)
 {
     double ar, ai, aarg, aabs, nud, A2, Ad, y = 0.0, wre = 0.0, mag, r, V, lead, target;
-    int sA, kk, vertical = 0, sign = 0, found = 0, nusign = 1;
+    int sA, kk, vertical = 0, sign = 0, found = 0, nusign = 1, half = 0;
     slong K, wp, mm = 0;
     sdl_ctx ctx;
 
@@ -4865,6 +4890,30 @@ _sd_series_line_real(arb_t res, int * m, int * imag, const acb_t alpha, const ac
         yb = ((nusign > 0) ? 0.0 : SD_PI) - aarg;
 
         vertical = (A > 0.0);
+
+        /* the half case (exact alpha > 0 and nu > 0, |A| < nu): H1 or H2
+           through the dominant saddle on the real line; (with binary
+           splitting at a rational point, the planned contour costs less
+           from about 8000 bits: Y_nu(13 nu / 256), nu ~ 2^32 or 2^64:
+           1000 bits 440, 590 -> 150, 90 us; 4096 bits 1.9, 1.7 -> 1.4,
+           0.7 ms; 8192 bits 4.8, 3.8 -> 5.8, 2.8 ms; 16384 bits 15, 11 ->
+           31, 14 ms) */
+        if (!vertical && imerr != NULL && ai == 0.0 && ar > 0.0 && nud > 0.0
+            && Ad < nud * (1.0 - 1e-6) && acb_is_exact(alpha) && acb_is_exact(nu)
+            && fabs(yb) < 1e-9
+            && (prec < 6000 || sdl_rational_choice(alpha, nu, prec, 1) == 0))
+        {
+            int kl = sdl_valley(SD_MINUS, 0.0, aarg);
+            int k0 = sdl_valley(SD_PLUS, SD_PI, aarg), k1 = sdl_valley(SD_PLUS, -SD_PI, aarg);
+
+            y = 0.0;
+            if (sdl_match(a, SD_MINUS, kl) && (sdl_match(b, SD_PLUS, k0) || sdl_match(b, SD_PLUS, k1)))
+                found = 1, sign = 1, half = 1;
+            else if (sdl_match(b, SD_MINUS, kl) && (sdl_match(a, SD_PLUS, k0) || sdl_match(a, SD_PLUS, k1)))
+                found = 1, sign = -1, half = 1;
+            continue;
+        }
+
         /* (|A| > |nu|: certain for imaginary alpha, where
            A^2 = nu^2 + 4 |alpha|^2, also when the doubles do not show
            it, for |nu| much larger than |alpha|) */
@@ -4937,7 +4986,7 @@ _sd_series_line_real(arb_t res, int * m, int * imag, const acb_t alpha, const ac
            alpha i^m (real), A = phi''(w~) = kappa (q - (-1)^m / q) and
            delta = phi'(w~) = kappa (q + (-1)^m / q) - nu, which the
            convergent makes |delta| <= 1/4 or so */
-        rat = inexact ? 0 : sdl_rational_choice(alpha, nu, prec, 1);
+        rat = (inexact || half) ? 0 : sdl_rational_choice(alpha, nu, prec, 1);
         if (rat)
         {
             arb_t z0, xs;
@@ -4999,6 +5048,8 @@ _sd_series_line_real(arb_t res, int * m, int * imag, const acb_t alpha, const ac
         ctx.nu = nud;
         ctx.dl = dld;
         ctx.vertical = vertical;
+        ctx.half = half;
+        ctx.u2 = half ? 2.0 * atanh(Ad / fabs(nud)) : 0.0;
         lead = 0.5 * log(2.0 / Ad) + 0.5 * log(SD_PI);
         target = lead - (prec + 5.0) * SD_LN2 - log(8.0);
         K = _sd_series_choose(&r, &V, sdl_log_bound_cb, &ctx,
@@ -5096,7 +5147,7 @@ _sd_series_line_real(arb_t res, int * m, int * imag, const acb_t alpha, const ac
         arb_add(t, acb_realref(nu), acb_realref(dlc), 30);
         arb_abs(t, vertical ? acb_realref(dlc) : t);
         arb_sub(t, aAb, t, 30);
-        if (!arb_is_positive(t))
+        if (!half && !arb_is_positive(t))
             goto cleanup;
 
         /* the normalized series and E1 + E3 */
@@ -5226,6 +5277,28 @@ _sd_series_line_real(arb_t res, int * m, int * imag, const acb_t alpha, const ac
                 arb_submul(g, t, u, bpr);
                 arb_submul(g, dd, sh, bpr);
                 arb_clear(dd);
+                if (side == 0 && half)
+                {
+                    /* e^-g(U) (u2 - U + pi + 1/nu), for U < u2 =
+                       2 atanh(|A| / nu) */
+                    arb_div(u, aAb, acb_realref(nu), bpr);
+                    arb_atanh(u, u, bpr);
+                    arb_mul_2exp_si(u, u, 1);
+                    arb_sub(u, u, U, bpr);
+                    if (!arb_is_positive(u))
+                        goto cleanup;
+                    arb_const_pi(dg, bpr);
+                    arb_add(u, u, dg, bpr);
+                    arb_inv(dg, acb_realref(nu), bpr);
+                    arb_add(u, u, dg, bpr);
+                    arb_neg(g, g);
+                    arb_exp(g, g, bpr);
+                    arb_mul(g, g, u, bpr);
+                    arb_get_mag(e1, g);
+                    mag_add(err, err, e1);
+                    mag_set(imerr, e1);
+                    continue;
+                }
                 if (!arb_is_positive(dg))
                     goto cleanup;
                 arb_neg(g, g);
@@ -5239,6 +5312,12 @@ _sd_series_line_real(arb_t res, int * m, int * imag, const acb_t alpha, const ac
 
         arb_exp(t, c, wp);
         arb_mul(res, res, t, prec + 10);
+        if (half)
+        {
+            /* the part of the rest that is not real, times |e^c| */
+            arb_get_mag(e1, t);
+            mag_mul(imerr, imerr, e1);
+        }
         if (inexact)
         {
             arb_exp(t, Gc, wp);
@@ -5266,16 +5345,27 @@ cleanup:
 }
 
 int
+_sd_series_line_real(arb_t res, int * m, int * imag, const acb_t alpha, const acb_t nu,
+    sd_end a, sd_end b, slong prec)
+{
+    return sdl_series_line_real(res, NULL, m, imag, alpha, nu, a, b, prec);
+}
+
+int
 _sd_series_line(acb_t res, const acb_t alpha, const acb_t nu, sd_end a, sd_end b, slong prec)
 {
     arb_t t;
+    mag_t imerr;
     int m, imag, ok;
 
     arb_init(t);
-    ok = _sd_series_line_real(t, &m, &imag, alpha, nu, a, b, prec);
+    mag_init(imerr);
+    ok = sdl_series_line_real(t, imerr, &m, &imag, alpha, nu, a, b, prec);
     if (ok)
     {
         acb_set_arb(res, t);
+        /* (the half case: the rest of the contour, which is not real) */
+        arb_add_error_mag(acb_imagref(res), imerr);
         if (imag)
             acb_mul_onei(res, res);
         if (m % 4 != 0)
@@ -5301,6 +5391,7 @@ _sd_series_line(acb_t res, const acb_t alpha, const acb_t nu, sd_end a, sd_end b
         }
     }
     arb_clear(t);
+    mag_clear(imerr);
     return ok;
 }
 
