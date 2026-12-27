@@ -275,6 +275,92 @@ method_nointegration(acb_t res, int kind, int scaled, const acb_t nu, const acb_
     }
 }
 
+/* A precision at which acb_exp of exp(x + iy) does not give up for
+   exact x (arb_exp gives up on |x| >= 2^(2 prec)): above half the
+   exponent of x, up to the limit of _acb_hypgeom_bessel_extreme_bits. */
+slong
+_acb_hypgeom_exp_prec(const arb_t x, slong prec)
+{
+    slong e = arf_abs_bound_lt_2exp_si(arb_midref(x));
+
+    if (e >= 2 * prec - 8 && e <= 1048576 + 16 * prec)
+        return FLINT_MAX(prec, e / 2 + 16);
+    return prec;
+}
+
+/* The precision for the series and expansions of method_nointegration
+   at arguments beyond the range of doubles.  For huge |z| ~ 2^E, the
+   exponentials e^(+-z), e^(+-iz) need z to an absolute accuracy of
+   2^-prec, that is E more bits (arb_exp gives up beyond 2^(2 prec)); for
+   tiny |z| ~ 2^-E, the power z^nu = e^(nu log z) needs log2 |nu E| more
+   bits.  Only where it helps: not for wide balls z (absolute radius of
+   the size of 1 for huge z), and not for exponents so large that the
+   arithmetic would not end (beyond about 2^20 bits plus 16 prec, the
+   result is then a crude enclosure). */
+slong
+_acb_hypgeom_bessel_extreme_bits(const acb_t nu, const acb_t z, slong prec)
+{
+    slong lim = 1048576 + 16 * prec, extra = 0;
+    fmpz_t E, F;
+    double num;
+
+    if (!acb_is_finite(z) || acb_contains_zero(z) || !acb_is_finite(nu))
+        return 0;
+
+    fmpz_init(E);
+    fmpz_init(F);
+
+    /* |z| < 2^E */
+    arf_abs_bound_lt_2exp_fmpz(E, arb_midref(acb_realref(z)));
+    arf_abs_bound_lt_2exp_fmpz(F, arb_midref(acb_imagref(z)));
+    if (arf_is_zero(arb_midref(acb_realref(z))) || (!arf_is_zero(arb_midref(acb_imagref(z))) && fmpz_cmp(F, E) > 0))
+        fmpz_swap(E, F);
+
+    num = hypot(arf_get_d(arb_midref(acb_realref(nu)), ARF_RND_NEAR),
+                arf_get_d(arb_midref(acb_imagref(nu)), ARF_RND_NEAR));
+
+    /* e^(+-z): only if z is accurate to an absolute 1 */
+    if (fmpz_sgn(E) > 0 && fmpz_cmp_si(E, 2 * prec) >= 0 && fmpz_cmp_si(E, lim) <= 0)
+    {
+        mag_t r;
+        mag_init(r);
+        mag_hypot(r, arb_radref(acb_realref(z)), arb_radref(acb_imagref(z)));
+        if (mag_cmp_2exp_si(r, 0) < 0)
+            extra = fmpz_get_si(E);
+        mag_clear(r);
+    }
+
+    /* z^nu, z^(-1/2): log2 |(|nu| + 1) log z| */
+    fmpz_abs(E, E);
+    if (fmpz_cmp_si(E, 64) >= 0 && isfinite(num) && num < 1e300)
+        extra += fmpz_bits(E) + (slong) log2(num + 1.0) + 3;
+
+    fmpz_clear(E);
+    fmpz_clear(F);
+    return FLINT_MIN(extra, lim);
+}
+
+static void
+method_extreme(acb_t res, int kind, int scaled, const acb_t nu, const acb_t z, slong prec)
+{
+    slong extra = _acb_hypgeom_bessel_extreme_bits(nu, z, prec);
+
+    /* (Y and K of a large integer order at tiny z: the truncated limit
+       formula; the finite sum of the full one has |nu| terms) */
+    if ((kind == KIND_Y || kind == KIND_K) && acb_is_int(nu)
+        && arf_cmpabs_2exp_si(arb_midref(acb_realref(z)), 0) < 0
+        && arf_cmpabs_2exp_si(arb_midref(acb_imagref(z)), 0) < 0
+        && _acb_hypgeom_bessel_yk_int_order(res, kind, scaled, nu, z, prec + extra))
+    {
+        acb_set_round(res, res, prec);
+        return;
+    }
+
+    method_nointegration(res, kind, scaled, nu, z, prec + extra);
+    if (extra != 0)
+        acb_set_round(res, res, prec);
+}
+
 /* an upper bound for the absolute value of e^{-z} (scaled I) or e^{z}
    (scaled K) over the ball z */
 static void
@@ -2813,7 +2899,7 @@ bessel_slack(acb_t res, int kind, int scaled, const acb_t nu, const acb_t z, slo
     if (!isfinite(zn) || !isfinite(num)
         || zn > 1e300 || num > 1e300 || zn < 1e-300)
     {
-        method_nointegration(res, kind, scaled, nu, z, prec);
+        method_extreme(res, kind, scaled, nu, z, prec);
         goto finish;
     }
 
@@ -3515,6 +3601,42 @@ acb_hypgeom_bessel_jy(acb_t res1, acb_t res2, const acb_t nu, const acb_t z,
 
     hopeless = goal <= 0 || target < 4 || !acb_is_finite(nu) || !acb_is_finite(z)
         || !isfinite(zn) || !isfinite(num);
+
+    /* Y of a large integer order with |z|^2 << |nu|: the truncated limit
+       formula in bessel (the joint methods have the full finite sum of
+       |nu| terms, or the integration: 2 ms instead of 20 us for
+       nu = 10^100, z = 2^-20 at 64 bits) */
+    if (acb_is_int(nu) && acb_is_exact(nu) && acb_is_exact(z)
+        && isfinite(num) && num >= 64.0 && num <= 1e300
+        && (zn * zn <= 0.5 * num || zn < 1e-300) && !acb_contains_zero(z))
+    {
+        if (res1 != NULL)
+            bessel(res1, KIND_J, 0, nu, z, prec);
+        bessel(res2, KIND_Y, 0, nu, z, prec);
+        acb_clear(t);
+        acb_clear(u);
+        return;
+    }
+
+    /* arguments beyond the range of doubles: the series and expansions
+       with the bits of the exponents of z (see method_extreme) */
+    if (acb_is_finite(nu) && acb_is_finite(z) && !acb_contains_zero(z)
+        && isfinite(num) && num <= 1e300 && (!isfinite(zn) || zn > 1e300 || zn < 1e-300))
+    {
+        slong extra = _acb_hypgeom_bessel_extreme_bits(nu, z, prec);
+
+        acb_hypgeom_bessel_jy_nointegration((res1 != NULL) ? t : NULL, u, nu, z, prec + extra);
+        if ((res1 == NULL || bessel_real_case(KIND_J, nu, z)) && acb_is_finite(t))
+            arb_zero(acb_imagref(t));
+        if (bessel_real_case(KIND_Y, nu, z) && acb_is_finite(u))
+            arb_zero(acb_imagref(u));
+        if (res1 != NULL)
+            acb_set_round(res1, t, prec);
+        acb_set_round(res2, u, prec);
+        acb_clear(t);
+        acb_clear(u);
+        return;
+    }
 
     /* where the series is short or the asymptotic expansion converges,
        computing J and Y together through the series and asymptotic

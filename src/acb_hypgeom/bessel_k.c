@@ -40,7 +40,7 @@ acb_hypgeom_bessel_k_asymp(acb_t res, const acb_t nu, const acb_t z, int scaled,
     if (!scaled)
     {
         acb_neg(a, z);
-        acb_exp(a, a, prec);
+        acb_exp(a, a, _acb_hypgeom_exp_prec(acb_realref(z), prec));
         acb_mul(t, t, a, prec);
     }
 

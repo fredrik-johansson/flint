@@ -450,6 +450,10 @@ int _acb_hypgeom_bessel_bb_jet(acb_ptr res, int kind, const acb_t nu, const acb_
    exact z of many bits (gamma_upper_bb.c); returns 0 if not applicable */
 int _acb_hypgeom_gamma_upper_bb(acb_t res, const acb_t s, const acb_t z, slong prec);
 int _acb_hypgeom_gamma_lower_bb(acb_t res, const acb_t s, const acb_t z, slong prec);
+/* the bits added to the precision of the series and expansions for
+   arguments beyond the range of doubles (bessel.c) */
+slong _acb_hypgeom_bessel_extreme_bits(const acb_t nu, const acb_t z, slong prec);
+slong _acb_hypgeom_exp_prec(const arb_t x, slong prec);
 int _acb_hypgeom_gamma_fmpqi_jet(acb_ptr res, const fmpqi_t s, slong len, slong prec);
 /* the same by the saddle-point series (P3) for large Re(s); returns 0 if not applicable */
 int _acb_hypgeom_gamma_fmpqi_saddle_jet(acb_ptr res, const fmpqi_t s, slong len, slong prec);

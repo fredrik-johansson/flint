@@ -77,7 +77,7 @@ hankel(acb_t res, const acb_t nu, const acb_t z, int which, slong prec)
     do { \
         expr; \
         acc = acb_rel_accuracy_bits(t); \
-        if (acb_is_finite(t) && acc > best_acc) \
+        if (acb_is_finite(t) && (acc > best_acc || !acb_is_finite(best))) \
         { \
             acb_swap(best, t); \
             best_acc = acc; \
@@ -85,6 +85,69 @@ hankel(acb_t res, const acb_t nu, const acb_t z, int which, slong prec)
         if (best_acc >= goal - 5) \
             goto done; \
     } while (0)
+
+    /* arguments beyond the range of doubles: K at -iz or iz where H is
+       recessive, and J +- i Y, whose dispatchers add the bits of the
+       exponents of z to the precision; the integration does not apply
+       there */
+    {
+        double zr = arf_get_d(arb_midref(acb_realref(z)), ARF_RND_NEAR);
+        double zi = arf_get_d(arb_midref(acb_imagref(z)), ARF_RND_NEAR);
+        double zn = hypot(zr, zi);
+
+        if (!isfinite(zn) || zn > 1e300 || zn < 1e-300)
+        {
+
+            /* where H is recessive (and on the positive real line):
+               H1(z) = -(2i/pi) e^(-i pi nu/2) K(-iz), -pi/2 < arg z <= pi,
+               H2(z) = (2i/pi) e^(i pi nu/2) K(iz), -pi < arg z <= pi/2 */
+            if (zn > 1.0 &&
+                ((which == 1 ? arb_is_positive(acb_imagref(z)) : arb_is_negative(acb_imagref(z)))
+                || (arb_is_zero(acb_imagref(z)) && arb_is_positive(acb_realref(z)))))
+            {
+                acb_t u;
+                acb_init(u);
+                if (which == 1)
+                    acb_div_onei(u, z);
+                else
+                    acb_mul_onei(u, z);
+                acb_hypgeom_bessel_k(t, nu, u, prec + 10);
+                acb_mul_2exp_si(u, nu, -1);
+                if (which == 1)
+                    acb_neg(u, u);
+                acb_exp_pi_i(u, u, prec + 10);
+                acb_mul(t, t, u, prec + 10);
+                acb_const_pi(u, prec + 10);
+                acb_div(t, t, u, prec + 10);
+                acb_mul_2exp_si(t, t, 1);
+                if (which == 1)
+                    acb_div_onei(t, t);
+                else
+                    acb_mul_onei(t, t);
+                acb_clear(u);
+                TRY((void) 0);
+            }
+
+            TRY(hankel_jy(t, which, nu, z, prec + 10));
+
+            /* (J and Y one by one, which give at least the bound of their
+               asymptotic expansions for real z far beyond the precision) */
+            {
+                acb_t u;
+                acb_init(u);
+                acb_hypgeom_bessel_j(t, nu, z, prec + 10);
+                acb_hypgeom_bessel_y(u, nu, z, prec + 10);
+                if (which == 1)
+                    acb_mul_onei(u, u);
+                else
+                    acb_div_onei(u, u);
+                acb_add(t, t, u, prec + 10);
+                acb_clear(u);
+                TRY((void) 0);
+            }
+            goto done;
+        }
+    }
 
     /* the asymptotic expansion */
     if (arb_is_positive(acb_realref(z)) && _acb_hypgeom_bessel_asymp_converges(nu, z, prec))

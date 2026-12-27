@@ -282,7 +282,7 @@ acb_hypgeom_bessel_j_asymp_prefactors_fallback(acb_t Ap, acb_t Am, acb_t C,
     acb_pow(Am, u, v, prec);
 
     /* Ap, Am *= exp(+/- iz) */
-    acb_exp_invexp(u, v, t, prec);
+    acb_exp_invexp(u, v, t, _acb_hypgeom_exp_prec(acb_imagref(z), prec));
     acb_mul(Ap, Ap, u, prec);
     acb_mul(Am, Am, v, prec);
 
@@ -374,7 +374,7 @@ acb_hypgeom_bessel_j_asymp_prefactors(acb_t Ap, acb_t Am, acb_t C,
         acb_mul(t, t, u, wp);
         acb_add(t, t, z, wp);
         acb_mul_onei(t, t);
-        acb_exp_invexp(Ap, Am, t, prec);
+        acb_exp_invexp(Ap, Am, t, _acb_hypgeom_exp_prec(acb_imagref(z), prec));
 
         /* (2 pi z)^(-1/2) */
         acb_const_pi(C, prec);
@@ -404,7 +404,7 @@ acb_hypgeom_bessel_j_asymp_prefactors(acb_t Ap, acb_t Am, acb_t C,
     acb_init(v);
 
     acb_mul_onei(t, z);
-    acb_exp_invexp(Ap, Am, t, prec);
+    acb_exp_invexp(Ap, Am, t, _acb_hypgeom_exp_prec(acb_imagref(z), prec));
 
     /* u = nu / 2; 3u exactly for exact nu */
     acb_mul_2exp_si(u, nu, -1);

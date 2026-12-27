@@ -54,6 +54,8 @@ TEST_FUNCTION_START(acb_hypgeom_bessel_yk_int_order, state)
             if (n_randint(state, 4) == 0)
                 arb_neg(acb_realref(z), acb_realref(z));
         }
+        else if (n_randint(state, 4) == 0)
+            arb_neg(acb_realref(z), acb_realref(z));   /* on the cut */
         acb_mul_2exp_si(z, z, ez - 2);
         acb_get_mid(z, z);
         acb_set_round(z, z, prec);
@@ -86,6 +88,40 @@ TEST_FUNCTION_START(acb_hypgeom_bessel_yk_int_order, state)
                 flint_printf("r1 = "); acb_printd(r1, 30); flint_printf("\n\n");
                 flint_printf("r2 = "); acb_printd(r2, 30); flint_printf("\n\n");
                 flint_abort();
+            }
+
+            /* on the cut, the imaginary part 2 (-1)^n J_n(x) of Y_n(-x)
+               and -pi I_n(x) of K_n(-x) (checked against mpmath for
+               n = 100, 101), to its own accuracy */
+            if (arb_is_zero(acb_imagref(z)) && arb_is_negative(acb_realref(z)) && !scaled)
+            {
+                acb_neg(t, z);
+                if (kind == ACB_HYPGEOM_KIND_BESSEL_Y)
+                {
+                    acb_hypgeom_bessel_j(t, nu, t, prec + 20);
+                    acb_mul_2exp_si(t, t, 1);
+                    if (fmpz_is_odd(n))
+                        acb_neg(t, t);
+                }
+                else
+                {
+                    acb_hypgeom_bessel_i(t, nu, t, prec + 20);
+                    acb_neg(t, t);
+                    arb_const_pi(acb_realref(r2), prec + 20);
+                    acb_mul_arb(t, t, acb_realref(r2), prec + 20);
+                }
+
+                if (!arb_overlaps(acb_imagref(r1), acb_realref(t))
+                    || arb_rel_accuracy_bits(acb_imagref(r1)) < prec - 10)
+                {
+                    flint_printf("FAIL: imaginary part on the cut\n\n");
+                    flint_printf("kind = %d, prec = %wd\n\n", kind, prec);
+                    flint_printf("nu = "); acb_printd(nu, 30); flint_printf("\n\n");
+                    flint_printf("z = "); acb_printd(z, 30); flint_printf("\n\n");
+                    flint_printf("r1 = "); acb_printd(r1, 30); flint_printf("\n\n");
+                    flint_printf("t = "); acb_printd(t, 30); flint_printf("\n\n");
+                    flint_abort();
+                }
             }
 
             if (acb_rel_accuracy_bits(r1) < prec - 10)

@@ -1287,10 +1287,32 @@ gamma_incomplete_core_u(acb_t res, const acb_t s, const acb_t z, int upper,
 
     /* inputs not faithfully representable as doubles: the cost
        estimate below is meaningless, and the series and asymptotic
-       expansions handle all such inputs quickly */
-    if (!isfinite(zn) || !isfinite(num) || zn > 1e300 || num > 1e300)
+       expansions handle all such inputs quickly; for arguments beyond
+       the range of doubles, with the bits of the exponents of z (z^s
+       and e^-z, as for the Bessel functions) */
+    if (!isfinite(zn) || !isfinite(num) || zn > 1e300 || num > 1e300
+        || (zn < 1e-300 && !acb_contains_zero(z)))
     {
-        method_nointegration(res, s, z, upper, 0, prec);
+        slong extra = (isfinite(num) && num <= 1e300) ? _acb_hypgeom_bessel_extreme_bits(s, z, prec) : 0;
+
+        /* (the lower function for huge z: Gamma(s) - Gamma(s, z), with
+           Gamma(s) at the precision and only Gamma(s, z) at the raised
+           one; the series of the lower function would run at the raised
+           precision throughout, Gamma(s) included: 9 s at 2^(10^6)) */
+        if (!upper && extra != 0 && !(zn < 1e-300))
+        {
+            acb_t g;
+            acb_init(g);
+            method_nointegration(res, s, z, 1, 0, prec + extra);
+            acb_hypgeom_gamma(g, s, prec + 10);
+            acb_sub(res, g, res, prec);
+            acb_clear(g);
+            return;
+        }
+
+        method_nointegration(res, s, z, upper, 0, prec + extra);
+        if (extra != 0)
+            acb_set_round(res, res, prec);
         return;
     }
 
@@ -2176,7 +2198,10 @@ gamma_incomplete_x(acb_t res, const acb_t s, const acb_t z, int upper,
     if (!acb_is_finite(g))
     {
         /* poles in s (the regularized functions may still be finite) */
-        method_nointegration(res, s, z, upper, regularized, prec);
+        slong extra = _acb_hypgeom_bessel_extreme_bits(s, z, prec);
+        method_nointegration(res, s, z, upper, regularized, prec + extra);
+        if (extra != 0)
+            acb_set_round(res, res, prec);
     }
     else if (regularized == 0)
     {

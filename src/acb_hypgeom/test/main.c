@@ -46,6 +46,7 @@
 #include "t-ei.c"
 #include "t-ei_series.c"
 #include "t-erf.c"
+#include "t-extreme_args.c"
 #include "t-erfc.c"
 #include "t-erfc_series.c"
 #include "t-erfi_series.c"
@@ -148,6 +149,7 @@ test_struct tests[] =
     TEST_FUNCTION(acb_hypgeom_ei),
     TEST_FUNCTION(acb_hypgeom_ei_series),
     TEST_FUNCTION(acb_hypgeom_erf),
+    TEST_FUNCTION(acb_hypgeom_extreme_args),
     TEST_FUNCTION(acb_hypgeom_erfc),
     TEST_FUNCTION(acb_hypgeom_erfc_series),
     TEST_FUNCTION(acb_hypgeom_erfi_series),

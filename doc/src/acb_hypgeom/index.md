@@ -1082,6 +1082,16 @@ precision, up to 1000 bits, a result up to 12 bits short of that is
 accepted). The same holds for the automatic versions of the other
 Bessel functions below. See
 [](algorithms/special-functions/steepest-descent#choice).
+
+Arguments $z$ outside the range of doubles ($|z| > 10^{300}$ or
+$|z| < 10^{-300}$, with exponents of any size) go to the convergent
+series and the asymptotic expansions, with the working precision
+increased by the bits that the exponentials $e^{\pm z}$ and the powers
+$z^{\nu}$ need. For large $|z|$ this is about $\log_2 |z|$ bits, so
+the time grows with $\log_2 |z|$ (about a second for
+$|z| \approx 2^{10^6}$ at 64 bits); beyond $\log_2 |z| \approx 2^{20} +
+16 \mathit{prec}$ the result is a crude enclosure. The incomplete gamma
+functions handle such $z$ likewise.
 :::
 :::
 

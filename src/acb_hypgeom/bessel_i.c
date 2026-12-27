@@ -31,12 +31,20 @@ bessel_i_scaled_A(acb_t A, const acb_t nu, const acb_t z, int sign, slong prec)
     arb_init(s);
     acb_init(t);
 
-    arb_const_pi(m, prec);
-    arb_mul(m, m, acb_imagref(nu), prec);
-    if (sign > 0)
-        arb_neg(m, m);
-    arb_submul_ui(m, acb_realref(z), 2, prec);
-    arb_exp(m, m, prec);
+    /* (the modulus to an absolute 2^-prec: the bits of the larger term
+       added, and acb_exp at a precision at which it does not give up) */
+    {
+        slong e1 = arf_abs_bound_lt_2exp_si(arb_midref(acb_realref(z)));
+        slong e2 = arf_abs_bound_lt_2exp_si(arb_midref(acb_imagref(nu)));
+        slong wp = prec + 8 + FLINT_MAX(0, FLINT_MIN(FLINT_MAX(e1, e2 + 2), 1048576 + 16 * prec));
+
+        arb_const_pi(m, wp);
+        arb_mul(m, m, acb_imagref(nu), wp);
+        if (sign > 0)
+            arb_neg(m, m);
+        arb_submul_ui(m, acb_realref(z), 2, wp);
+        arb_exp(m, m, _acb_hypgeom_exp_prec(m, prec));
+    }
 
     /* e^(sign pi i Re(nu)) e^(-2 i Im(z)) */
     arb_set(acb_realref(t), acb_realref(nu));
@@ -140,13 +148,13 @@ acb_hypgeom_bessel_i_asymp_prefactors(acb_t A, acb_t B, acb_t C,
     {
         acb_neg(u, z);
         acb_mul_2exp_si(u, u, 1);
-        acb_exp(u, u, prec);
+        acb_exp(u, u, _acb_hypgeom_exp_prec(acb_realref(u), prec));
         acb_mul(A, t, u, prec);
         acb_one(B);
     }
     else
     {
-        acb_exp_invexp(B, A, z, prec);
+        acb_exp_invexp(B, A, z, _acb_hypgeom_exp_prec(acb_realref(z), prec));
         acb_mul(A, A, t, prec);
     }
 

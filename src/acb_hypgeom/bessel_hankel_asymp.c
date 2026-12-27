@@ -25,6 +25,7 @@
 
 #include "acb.h"
 #include "acb_hypgeom.h"
+#include "acb_hypgeom/impl.h"
 
 /* a precision at which nu + 1/2 and 2 nu + 1 are formed without loss
    (for exact nu of up to prec bits): prec plus the bits of |nu| */
@@ -57,7 +58,7 @@ hankel_asymp_prefactors(acb_t Ap, acb_t Am, acb_t C,
        exact reduction of nu and of z (their difference at the working
        precision would lose the bits of |z| and |nu|) */
     acb_mul_onei(t, z);
-    acb_exp_invexp(Ap, Am, t, prec);
+    acb_exp_invexp(Ap, Am, t, _acb_hypgeom_exp_prec(acb_imagref(z), prec));
     acb_mul_2exp_si(u, nu, 1);
     acb_add_ui(u, u, 1, nu_shift_prec(nu, prec));
     acb_mul_2exp_si(u, u, -2);

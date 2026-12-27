@@ -55,9 +55,57 @@ _acb_hypgeom_bessel_yk_int_order(acb_t res, int kind, int scaled,
     if (!acb_is_exact(nu) || !acb_is_int(nu) || !acb_is_exact(z)
         || !acb_is_finite(z) || acb_contains_zero(z))
         return 0;
-    /* (principal branch: z not on the cut) */
+    /* on the cut (principal branch, arg z = pi): from -z > 0 with
+       Y_n(-x) = (-1)^n (Y_n(x) + 2i J_n(x)), K_n(-x) = (-1)^n K_n(x)
+       - pi i I_n(x) (DLMF 10.11.2, 10.34.2) */
     if (!arb_is_positive(acb_realref(z)) && arb_is_zero(acb_imagref(z)))
-        return 0;
+    {
+        acb_t w, v;
+
+        if (!arb_is_negative(acb_realref(z)))
+            return 0;
+
+        acb_init(w);
+        acb_init(v);
+        acb_neg(w, z);
+        ok = _acb_hypgeom_bessel_yk_int_order(res, kind, 0, nu, w, prec);
+        if (ok)
+        {
+            /* (Y_n, K_n are real on x > 0: the imaginary part is then the
+               term with J_n or I_n alone, to its own accuracy) */
+            arb_zero(acb_imagref(res));
+            fmpz_init(n);
+            arf_get_fmpz(n, arb_midref(acb_realref(nu)), ARF_RND_DOWN);
+            if (kind == ACB_HYPGEOM_KIND_BESSEL_Y)
+            {
+                acb_hypgeom_bessel_j(v, nu, w, prec);
+                acb_mul_onei(v, v);
+                acb_mul_2exp_si(v, v, 1);
+                acb_add(res, res, v, prec);
+                if (fmpz_is_odd(n))
+                    acb_neg(res, res);
+            }
+            else
+            {
+                if (fmpz_is_odd(n))
+                    acb_neg(res, res);
+                acb_hypgeom_bessel_i(v, nu, w, prec);
+                acb_const_pi(w, prec);
+                acb_mul(v, v, w, prec);
+                acb_div_onei(v, v);
+                acb_add(res, res, v, prec);
+                if (scaled)
+                {
+                    acb_exp(v, z, prec);
+                    acb_mul(res, res, v, prec);
+                }
+            }
+            fmpz_clear(n);
+        }
+        acb_clear(w);
+        acb_clear(v);
+        return ok;
+    }
 
     fmpz_init(n);
     arf_get_fmpz(n, arb_midref(acb_realref(nu)), ARF_RND_DOWN);
