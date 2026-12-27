@@ -141,6 +141,7 @@ _fmpz_poly_factor_choose_prime(nmod_poly_factor_t fac, ulong * pp,
     slong est_r = -1, cld_bits = 0, mig_bits = 0, cert_bits = 0;
     int use_cert_est = !getenv("FPF_NO_CERT_EST");
     double last_rec_est = -1.0;
+    double rec_nr = getenv("FPF_REC_NR") ? atof(getenv("FPF_REC_NR")) : 40.0;
 
     if (kfixed > 0)
     {
@@ -402,7 +403,10 @@ next_prime:
                 lift_est = 2.5 * n * (double) B * FLINT_MAX(1.0, log2((double) best_r));
                 est_r = best_r;
             }
-            rec_est = lift_est + 10.0 * best_r * (double) best_r * best_r + 200.0 * n * best_r;
+            /* with at most 12 factors the trace certificate usually ends
+               the recombination cheaply */
+            rec_est = lift_est + 10.0 * best_r * (double) best_r * best_r
+                        + ((best_r <= 12) ? rec_nr : 200.0) * n * best_r;
             /* the next prime is the smallest admissible one after p */
             ddf_est = (p < 13) ? 1.2 * n * (double) n : 0.15 * pow((double) n, 2.5);
             if (getenv("FPF_TRACE"))
