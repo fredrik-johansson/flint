@@ -140,6 +140,8 @@ typedef struct
 {
     ulong p;
     int sq;
+    int want;           /* compute the DDF (phase 2) */
+    nmod_poly_t t;
     nmod_poly_factor_t ddf;
     slong * degs;
 }
@@ -164,22 +166,30 @@ _cp_worker(slong i, void * varg)
     const fmpz_poly_struct * f = arg->f;
     slong n = fmpz_poly_degree(f);
     ulong p = e->p;
-    nmod_poly_t t;
+
+    /* phase 1: reduction and squarefree test */
+    fmpz_poly_get_nmod_poly(e->t, f);
+    e->sq = (arg->use_small && p <= 127 && n >= 64) ? _nmod_poly_is_squarefree_u8_small(e->t)
+                                                   : nmod_poly_is_squarefree(e->t);
+}
+
+static void
+_cp_worker2(slong i, void * varg)
+{
+    _cp_arg * arg = varg;
+    _cp_entry * e = arg->e + i;
+    slong n = fmpz_poly_degree(arg->f);
     flint_rand_t state;
 
-    nmod_poly_init(t, p);
-    fmpz_poly_get_nmod_poly(t, f);
-    e->sq = (arg->use_small && p <= 127 && n >= 64) ? _nmod_poly_is_squarefree_u8_small(t)
-                                                   : nmod_poly_is_squarefree(t);
-    if (e->sq)
+    /* phase 2: distinct-degree factorisation of the wanted images */
+    if (e->want)
     {
-        nmod_poly_make_monic(t, t);
+        nmod_poly_make_monic(e->t, e->t);
         flint_rand_init(state);
-        flint_rand_set_seed(state, p, p + 1);
-        _cp_ddf_dispatch(e->ddf, &e->degs, t, p, n, arg->use_packed, arg->use_small, state);
+        flint_rand_set_seed(state, e->p, e->p + 1);
+        _cp_ddf_dispatch(e->ddf, &e->degs, e->t, e->p, n, arg->use_packed, arg->use_small, state);
         flint_rand_clear(state);
     }
-    nmod_poly_clear(t);
 }
 
 #define CHOOSE_PRIME_JUMP_LIMIT (UWORD(1) << (FLINT_BITS / 2 + 8))
@@ -317,6 +327,7 @@ _fmpz_poly_factor_choose_prime(nmod_poly_factor_t fac, ulong * pp,
                 for (j = 0; j < ncache; j++)
                 {
                     nmod_poly_factor_clear(cache[j].ddf);
+                    nmod_poly_clear(cache[j].t);
                     flint_free(cache[j].degs);
                 }
                 ncache = 0;
@@ -335,6 +346,8 @@ _fmpz_poly_factor_choose_prime(nmod_poly_factor_t fac, ulong * pp,
                     }
                     cache[ncache].p = q;
                     cache[ncache].sq = 0;
+                    cache[ncache].want = 0;
+                    nmod_poly_init(cache[ncache].t, q);
                     nmod_poly_factor_init(cache[ncache].ddf);
                     cache[ncache].degs = flint_malloc((n + 1) * sizeof(slong));
                     ncache++;
@@ -344,6 +357,34 @@ _fmpz_poly_factor_choose_prime(nmod_poly_factor_t fac, ulong * pp,
                 arg.use_packed = use_packed;
                 arg.use_small = use_small;
                 flint_parallel_do(_cp_worker, &arg, ncache, 0, FLINT_PARALLEL_STRIDED);
+                /* the main loop jumps after 3 consecutive non-squarefree
+                   images: factor only images it will certainly reach */
+                {
+                    slong fl = failures, nw = 0;
+                    for (j = 0; j < ncache; j++)
+                    {
+                        if (cache[j].sq)
+                        {
+                            cache[j].want = 1;
+                            nw++;
+                            fl = 0;
+                        }
+                        else if (++fl >= 3)
+                        {
+                            slong j3;
+                            for (j3 = j + 1; j3 < ncache; j3++)
+                            {
+                                nmod_poly_factor_clear(cache[j3].ddf);
+                                nmod_poly_clear(cache[j3].t);
+                                flint_free(cache[j3].degs);
+                            }
+                            ncache = j + 1;   /* drop the rest */
+                            break;
+                        }
+                    }
+                    if (nw > 0)
+                        flint_parallel_do(_cp_worker2, &arg, ncache, 0, FLINT_PARALLEL_STRIDED);
+                }
                 if (getenv("FPF_TRACE"))
                 {
                     flint_printf("    [batch]");
@@ -433,7 +474,15 @@ _fmpz_poly_factor_choose_prime(nmod_poly_factor_t fac, ulong * pp,
                 degs[j] = cur->degs[j];
         }
         else
-            _cp_ddf_dispatch(ddf, &degs, t, p, n, use_packed, use_small, state);
+        {
+            /* the same seed as in the parallel batches, so that the
+               result does not depend on the number of threads */
+            flint_rand_t st2;
+            flint_rand_init(st2);
+            flint_rand_set_seed(st2, p, p + 1);
+            _cp_ddf_dispatch(ddf, &degs, t, p, n, use_packed, use_small, st2);
+            flint_rand_clear(st2);
+        }
         nmod_poly_clear(t);
 
 #ifdef FPF_PROF
@@ -644,6 +693,7 @@ cleanup:
     for (j = 0; j < ncache; j++)
     {
         nmod_poly_factor_clear(cache[j].ddf);
+        nmod_poly_clear(cache[j].t);
         flint_free(cache[j].degs);
     }
     nmod_poly_clear(best_img);

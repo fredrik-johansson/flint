@@ -1472,6 +1472,28 @@ _ladder_knapsack(fmpz_poly_factor_t final_fac, ladder_struct * L,
         if (L->active[i])
             map[j++] = i;
 
+    /* experimental: leaves by decreasing degree; the lattice reduction
+       time depends on the order (H1: 3x faster than the order of the
+       modular factorisation) */
+    {
+        int ks = getenv("FPF_KSORT") ? atoi(getenv("FPF_KSORT")) : 2;
+        if (ks != 0)
+        {
+            slong a2, b2;
+            for (a2 = 1; a2 < nact; a2++)
+                for (b2 = a2; b2 > 0; b2--)
+                {
+                    slong d1 = lifted->p[map[b2 - 1]].length, d2 = lifted->p[map[b2]].length;
+                    if ((ks == 1 && d1 > d2) || (ks == 2 && d1 < d2))
+                    {
+                        slong tt = map[b2]; map[b2] = map[b2 - 1]; map[b2 - 1] = tt;
+                    }
+                    else
+                        break;
+                }
+        }
+    }
+
     while (1)
     {
         for (j = 0; j < nact; j++)
