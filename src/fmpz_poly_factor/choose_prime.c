@@ -82,6 +82,17 @@ _approx_cert_bits(const fmpz_poly_t f)
     return lb + R + FLINT_BIT_COUNT(n) + 26;
 }
 
+/* experimental: word-packed GF(2) / bitsliced GF(3) */
+static int
+_packed_is_fast(ulong p, slong n)
+{
+    if (p == 2)
+        return n >= 1 && n <= 255;
+    if (p == 3)
+        return n >= 1 && n <= 48;
+    return 0;
+}
+
 static int
 _u8_small_ddf_is_fast(ulong p, slong n)
 {
@@ -136,6 +147,8 @@ _fmpz_poly_factor_choose_prime(nmod_poly_factor_t fac, ulong * pp,
     int newpol = (kfixed <= 0) && !getenv("FPF_OLDPRIME");
     int use_count = (getenv("FPF_U8COUNT") != NULL), best_is_count = 0;
     int use_small = !getenv("FPF_NO_U8SMALL");
+    int use_packed = !getenv("FPF_NO_PACKED");
+    int use_count3 = !getenv("FPF_NO_COUNT3");
     nmod_poly_t best_img;
     double ddf_est = 0, lift_est = -1;
     slong est_r = -1, cld_bits = 0, mig_bits = 0, cert_bits = 0;
@@ -202,7 +215,8 @@ _fmpz_poly_factor_choose_prime(nmod_poly_factor_t fac, ulong * pp,
         nmod_poly_init(t, p);
         fmpz_poly_get_nmod_poly(t, f);
 
-        if (!((use_small && p <= 127 && n >= 64) ? _nmod_poly_is_squarefree_u8_small(t)
+        if (!((use_packed && _packed_is_fast(p, n)) ? _nmod_poly_is_squarefree_packed(t) :
+              (use_small && p <= 127 && n >= 64) ? _nmod_poly_is_squarefree_u8_small(t)
                                                  : nmod_poly_is_squarefree(t)))
         {
             nmod_poly_clear(t);
@@ -257,11 +271,24 @@ _fmpz_poly_factor_choose_prime(nmod_poly_factor_t fac, ulong * pp,
             goto next_prime;
         }
 
+        /* experimental: for p = 3 a byte Berlekamp count first detects
+           irreducible images cheaply */
+        if (use_count3 && p == 3 && n <= 160 && _nmod_poly_factor_berlekamp_u8_count(t) == 1)
+        {
+            nmod_poly_clear(t);
+            res = 1;
+            goto cleanup;
+        }
+
         nmod_poly_factor_init(ddf);
 #ifdef FPF_PROF
         double fpf_c0 = fpf_now();
 #endif
-        if (use_small && _u8_small_ddf_is_fast(p, n))
+        if (use_packed && _packed_is_fast(p, n))
+        {
+            _nmod_poly_factor_distinct_deg_packed(ddf, &degs, t);
+        }
+        else if (use_small && _u8_small_ddf_is_fast(p, n))
         {
             _nmod_poly_factor_distinct_deg_u8_small(ddf, &degs, t);
         }
@@ -462,7 +489,9 @@ next_prime:
             nmod_poly_factor_init(eq);
             /* experimental: blocks of large factors by byte Berlekamp */
             slong mj = best->p[j].length - 1;
-            if (best_p == 2 && mj > 512 && !getenv("FPF_NO_U8EDF"))
+            if (use_packed && _packed_is_fast(best_p, mj))
+                _nmod_poly_factor_equal_deg_packed(eq, best->p + j, best_degs[j], state);
+            else if (best_p == 2 && mj > 512 && !getenv("FPF_NO_U8EDF"))
                 _nmod_poly_factor_berlekamp_u8(eq, best->p + j, state);
             else if (best_p <= 127 && mj <= 4096 && !getenv("FPF_NO_U8EDF"))
                 _nmod_poly_factor_equal_deg_u8_small(eq, best->p + j, best_degs[j], state);
