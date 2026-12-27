@@ -64,6 +64,8 @@
 #include "fmpz_vec.h"
 #include "fmpz_poly.h"
 #include "fmpz_poly_factor.h"
+#include "fmpz_mat.h"
+#include "fmpz_lll.h"
 #include "fpf_prof.h"
 #include "fpf_prof.h"
 #ifdef FPF_PROF
@@ -1146,6 +1148,120 @@ cleanup:
 }
 
 /*
+    Experimental, off by default (FPF_KN_MP): it works, but on the S_7
+    products (192 leaves) it is about 4 times slower than van Hoeij.
+    Continuation of the gradual reduction with fmpz_lll (which raises the
+    floating-point precision as needed) from stage c, whose column has been
+    added to the active rows of G (exact, possibly not reduced). Each stage
+    is reduced with removal by fmpz_lll_with_removal, whose result is
+    certified: the removed rows have squared Gram-Schmidt norms at least
+    the given bound. Returns the number of classes, 0 on failure.
+*/
+static slong
+kg_word_mp(slong * cls, kg_struct * G, const ulong * A, const int * W,
+           slong r, slong K, slong K0, int w, slong c)
+{
+    kn_struct * L = &G->L;
+    const slong len = r / 2;
+    slong d = G->d, newd = -1, i, j, nc = 0;
+    fmpz_mat_t M, M2;
+    fmpz_lll_t fl;
+    fmpz_t gs, sum, x, mod, half;
+
+    fmpz_lll_context_init_default(fl);
+    fmpz_init(gs); fmpz_init(sum); fmpz_init(x); fmpz_init(mod); fmpz_init(half);
+
+    fmpz_mat_init(M, d, r + K);
+    for (i = 0; i < d; i++)
+        for (j = 0; j <= r + c; j++)
+            fmpz_set_si(fmpz_mat_entry(M, i, j), (slong) L->B[i][j]);
+
+    while (1)
+    {
+        ulong bound = ((ulong) len << (2 * w)) + (ulong) (c + 1) * (ulong) (len / 2) * (ulong) (len / 2);
+
+        fmpz_set_ui(gs, bound);
+        fmpz_add_ui(gs, gs, 1);
+        newd = fmpz_lll_with_removal(M, NULL, gs, fl);
+        FPF_TR("      [kgmp] stage %wd d %wd -> %wd\n", c, M->r, newd);
+
+        if (newd < 0 || c == K - 1 || (c == K0 - 1 && newd < r / 2))
+            break;
+
+        /* next stage: the columns up to the requested information, then
+           the others, all at once (each call of fmpz_lll has a high fixed
+           cost); the modulus rows first, then the kept rows with the new
+           columns (x A[t] mod 2^W[t], symmetric) */
+        {
+            slong c0 = c + 1, ce = (c0 < K0) ? K0 - 1 : K - 1, k = ce - c0 + 1, t;
+
+            if (getenv("FPF_KGMP_STEP"))
+                ce = FLINT_MIN(ce, c0 + atol(getenv("FPF_KGMP_STEP")) - 1), k = ce - c0 + 1;
+
+            fmpz_mat_init(M2, newd + k, r + K);
+            for (t = 0; t < k; t++)
+            {
+                fmpz_one(fmpz_mat_entry(M2, t, r + c0 + t));
+                fmpz_mul_2exp(fmpz_mat_entry(M2, t, r + c0 + t), fmpz_mat_entry(M2, t, r + c0 + t), W[c0 + t]);
+            }
+            for (i = 0; i < newd; i++)
+            {
+                for (j = 0; j < r + c0; j++)
+                    fmpz_set(fmpz_mat_entry(M2, i + k, j), fmpz_mat_entry(M, i, j));
+                for (t = c0; t <= ce; t++)
+                {
+                    fmpz_zero(sum);
+                    for (j = 0; j < r; j++)
+                    {
+                        fmpz_tdiv_q_2exp(x, fmpz_mat_entry(M, i, j), w);
+                        fmpz_addmul_ui(sum, x, A[j * K + t]);
+                    }
+                    fmpz_one(mod);
+                    fmpz_mul_2exp(mod, mod, W[t]);
+                    fmpz_fdiv_q_2exp(half, mod, 1);
+                    fmpz_fdiv_r_2exp(sum, sum, W[t]);
+                    if (fmpz_cmp(sum, half) >= 0)
+                        fmpz_sub(sum, sum, mod);
+                    fmpz_set(fmpz_mat_entry(M2, i + k, r + t), sum);
+                }
+            }
+            c = ce;
+        }
+        fmpz_mat_swap(M, M2);
+        fmpz_mat_clear(M2);
+    }
+
+    if (newd >= 0)
+    {
+        /* classes of leaves agreeing on the first newd rows */
+        slong * rep = flint_malloc(r * sizeof(slong));
+        slong k;
+
+        for (j = 0; j < r; j++)
+        {
+            for (k = 0; k < nc; k++)
+            {
+                slong q = rep[k];
+                for (i = 0; i < newd; i++)
+                    if (!fmpz_equal(fmpz_mat_entry(M, i, q), fmpz_mat_entry(M, i, j)))
+                        break;
+                if (i == newd)
+                    break;
+            }
+            if (k == nc)
+                rep[nc++] = j;
+            cls[j] = k;
+        }
+
+        flint_free(rep);
+    }
+
+    fmpz_mat_clear(M);
+    fmpz_clear(gs); fmpz_clear(sum); fmpz_clear(x); fmpz_clear(mod); fmpz_clear(half);
+    return nc;
+}
+
+/*
     Gradual version of _fmpz_poly_factor_knapsack_word; 0 on failure. The
     first K0 slices carry the requested information; the others are only
     used (in order) when these do not separate the leaves, which is cheap
@@ -1245,7 +1361,12 @@ kg_word(slong * cls, const ulong * A, const int * W, slong r, slong K,
            strongly, so that the non-factor directions end up beyond the
            bound */
         if (!kg_reduce(&G, last ? FLINT_MAX(delta, 0.9) : FLINT_MIN(delta, 0.75)))
+        {
+            /* too large for double precision: continue in multiprecision */
+            if (getenv("FPF_KN_MP"))
+                nc = kg_word_mp(cls, &G, A, W, r, K, K0, w, c);
             goto cleanup;
+        }
 
         /* certify the removal of the trailing rows which look long enough
            when there are enough of them or when they are much longer than
