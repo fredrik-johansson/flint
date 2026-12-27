@@ -691,5 +691,57 @@ TEST_FUNCTION_START(acb_hypgeom_jet_rs_bb, state)
         _acb_vec_clear(B, 2);
     }
 
+    /* the same for real b = 1 - nu far left of the origin (the tail by
+       the walk through the poles of 1 / (b + k), where the terms are
+       tiny), z << nu */
+    for (iter = 0; iter < 10 * 0.1 * flint_test_multiplier(); iter++)
+    {
+        acb_t nu, w, S;
+        acb_ptr bb, E;
+        slong prec = 64 + n_randint(state, 1000), m = 1 + n_randint(state, 3);
+
+        acb_init(nu); acb_init(w); acb_init(S);
+        bb = _acb_vec_init(4);
+        E = _acb_vec_init(m);
+
+        acb_set_si(nu, 11);
+        acb_mul_2exp_si(nu, nu, 7 + n_randint(state, 10));
+        acb_set_d(w, 0.25);
+        acb_add(nu, nu, w, ARF_PREC_EXACT);
+        /* w = -z^2 / 4, z ~ nu / 32 (exact) */
+        acb_mul_2exp_si(w, nu, -5);
+        acb_set_round(w, w, 10);
+        acb_get_mid(w, w);
+        acb_sqr(w, w, ARF_PREC_EXACT);
+        acb_mul_2exp_si(w, w, -2);
+        acb_neg(w, w);
+
+        acb_sub_ui(bb, nu, 1, ARF_PREC_EXACT);
+        acb_neg(bb, bb);
+        acb_one(bb + 1);
+        acb_one(bb + 2);
+        if (!_acb_hypgeom_pfq_jet_rs(E, NULL, NULL, 0, bb, bb + 2, 2, w, m, prec))
+        {
+            flint_printf("FAIL: rs with real b far left of the origin\n\n");
+            flint_printf("prec = %wd, m = %wd\n", prec, m);
+            flint_printf("nu = "); acb_printd(nu, 20); flint_printf("\n");
+            flint_abort();
+        }
+        acb_hypgeom_pfq_direct(S, NULL, 0, bb, 2, w, -1, prec);
+        if (!acb_overlaps(E, S) || acb_rel_accuracy_bits(E) < acb_rel_accuracy_bits(S) - 20)
+        {
+            flint_printf("FAIL: rs with real b far left of the origin (value)\n\n");
+            flint_printf("prec = %wd, m = %wd\n", prec, m);
+            flint_printf("nu = "); acb_printd(nu, 20); flint_printf("\n");
+            flint_printf("E = "); acb_printd(E, 30); flint_printf("\n");
+            flint_printf("S = "); acb_printd(S, 30); flint_printf("\n");
+            flint_abort();
+        }
+
+        acb_clear(nu); acb_clear(w); acb_clear(S);
+        _acb_vec_clear(bb, 4);
+        _acb_vec_clear(E, m);
+    }
+
     TEST_FUNCTION_END(state);
 }

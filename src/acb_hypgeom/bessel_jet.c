@@ -667,11 +667,14 @@ bessel_0f1_loss_eval(int kind, const acb_t nu, const acb_t z, double fallback)
         return fallback;
 
     /* the largest term |w|^k / (k! |nu + 1|_k), from the ratios up to
-       beyond -Re nu (not for large negative orders: Y and K of order
-       2^40 (11/8 + 3i/8) at z ~ 1 through J and I at -nu) */
+       beyond -Re nu (not for very large negative orders: Y and K of order
+       2^40 (11/8 + 3i/8) at z ~ 1 through J and I at -nu; up to some 10^7
+       steps in doubles, a few milliseconds: Y, K of order ~ 1.44 10^6 at
+       z ~ nu / 20 through J, I at -nu, where the fallback, about |z| /
+       log 2 bits for J, is far too many) */
     nr = arf_get_d(arb_midref(acb_realref(nu)), ARF_RND_NEAR);
     ni = arf_get_d(arb_midref(acb_imagref(nu)), ARF_RND_NEAR);
-    if (nr < -1e5)
+    if (nr < -1e7)
         return fallback;
     an = hypot(arf_get_d(arb_midref(acb_realref(z)), ARF_RND_NEAR),
                arf_get_d(arb_midref(acb_imagref(z)), ARF_RND_NEAR));
@@ -852,6 +855,42 @@ bessel_ji_0f1_jet(acb_ptr res, int kind, const acb_t nu, const acb_t z, slong le
     quotient of the shifted series.  For K, the precision has the
     cancellation 2 |Re z| / log 2 on top.
 */
+/* The cancellation of K = (pi / 2) (I_(-nu) - I_nu) / sin(nu pi): about
+   2 |Re z| / log 2 bits for |z| >~ |nu| (the default), evaluated at 64
+   bits for large orders, where it is far less: K_nu(z), nu ~ 1.44 10^6,
+   z ~ nu / 20, none against 2 10^5 bits by the default. */
+static double
+bessel_k_0f1_cancel(const acb_t nu, const acb_t z, slong prec)
+{
+    double zr = fabs(arf_get_d(arb_midref(acb_realref(z)), ARF_RND_NEAR)), c = 2.8853900817779268 * zr;
+    double an = hypot(arf_get_d(arb_midref(acb_realref(nu)), ARF_RND_NEAR),
+                      arf_get_d(arb_midref(acb_imagref(nu)), ARF_RND_NEAR));
+
+    if (prec >= 1024 && an >= 1e4 && an > 4.0 * zr && c > 64.0)
+    {
+        acb_t a, k, t;
+        mag_t ma, mk;
+        acb_init(a); acb_init(k); acb_init(t);
+        mag_init(ma); mag_init(mk);
+        acb_neg(t, nu);
+        acb_hypgeom_bessel_i(a, t, z, 64);
+        acb_hypgeom_bessel_k(k, nu, z, 64);
+        acb_sin_pi(t, nu, 64);
+        acb_mul(k, k, t, 64);
+        acb_get_mag(ma, a);
+        acb_get_mag_lower(mk, k);
+        if (mag_is_finite(ma) && !mag_is_zero(mk))
+        {
+            double d = mag_get_d_log2_approx(ma) - mag_get_d_log2_approx(mk);
+            if (d < c)
+                c = fmax(d, 0.0) + 8.0;
+        }
+        acb_clear(a); acb_clear(k); acb_clear(t);
+        mag_clear(ma); mag_clear(mk);
+    }
+    return c;
+}
+
 static int
 bessel_yk_0f1_jet(acb_ptr res, int kind, const acb_t nu, const acb_t z, slong len, slong prec)
 {
@@ -878,10 +917,10 @@ bessel_yk_0f1_jet(acb_ptr res, int kind, const acb_t nu, const acb_t z, slong le
        K ~ e^(-Re z): about 2 |Re z| / log 2 bits) */
     if (kind == ACB_HYPGEOM_KIND_BESSEL_K)
     {
-        double zr = fabs(arf_get_d(arb_midref(acb_realref(z)), ARF_RND_NEAR));
-        if (!(zr * 2.8853900817779268 <= 4.0 * (double) prec))
+        double c = bessel_k_0f1_cancel(nu, z, prec);
+        if (!(c <= 4.0 * (double) prec))
             return 0;
-        wp += (slong) (zr * 2.8853900817779268);
+        wp += (slong) c;
     }
 
     A = _acb_vec_init(L);
@@ -1783,6 +1822,8 @@ bessel_j_asymp_regime(const acb_t nu, const acb_t z, slong prec)
     (Cauchy on the disk of radius R + d around m for the shift to nu',
     and on the disk of radius R + d around nu' for d/dz c_k).
 */
+#define FEWTERMS_PREC 60000
+
 static int
 bessel_jet_nu(acb_ptr res, int kind, const acb_t nu, const acb_t z, slong len, slong prec)
 {
@@ -1857,15 +1898,42 @@ bessel_jet_nu(acb_ptr res, int kind, const acb_t nu, const acb_t z, slong len, s
         /* (Y and K from J and I of orders +-nu: for |z| up to prec / 2
            where the series of the order -nu cancels by at most prec / 2;
            Y_32.25(32) at 128 bits: 0.85 -> 0.42 ms) */
+        /* (or with the number of terms bounded as above, z << nu, from
+           FEWTERMS_PREC bits: Y, K of order ~ 1.44 10^6 at z ~ nu / 20 and
+           10^5 bits, a few thousand terms, 2.8 -> 1.4 s against the
+           integration; at 33220 bits 0.30 -> 0.52 s, where the bound of
+           the tail through the poles of the series at -nu costs) */
+        int fewterms = 0;
         if (!small_z && (kind == ACB_HYPGEOM_KIND_BESSEL_Y || kind == ACB_HYPGEOM_KIND_BESSEL_K)
-            && az <= 0.5 * prec)
+            && az > 0.5 * prec && prec >= FEWTERMS_PREC && acb_is_exact(m) && acb_is_exact(mz))
+        {
+            double w = 0.25 * az * az, an = hypot(arf_get_d(arb_midref(acb_realref(m)), ARF_RND_NEAR),
+                arf_get_d(arb_midref(acb_imagref(m)), ARF_RND_NEAR));
+            double lt = 0.0, lmax = 0.0;
+            slong kk, kmax = 2 * prec + 64;
+            for (kk = 1; kk <= kmax; kk++)
+            {
+                lt += log(w / (kk * fmax(fabs(an - 1.0) - kk, 1.0)));
+                lmax = fmax(lmax, lt);
+                if (lt < lmax - (prec + 10) * 0.6931471805599453)
+                    break;
+            }
+            fewterms = (kk <= kmax) && an > 4.0 * kmax;
+        }
+        if (!small_z && (kind == ACB_HYPGEOM_KIND_BESSEL_Y || kind == ACB_HYPGEOM_KIND_BESSEL_K)
+            && (az <= 0.5 * prec || fewterms))
         {
             acb_t mn;
             acb_init(mn);
             acb_neg(mn, m);
-            small_z = bessel_0f1_loss((kind == ACB_HYPGEOM_KIND_BESSEL_Y) ? ACB_HYPGEOM_KIND_BESSEL_J
-                : ACB_HYPGEOM_KIND_BESSEL_I, mn, mz)
-                + ((kind == ACB_HYPGEOM_KIND_BESSEL_K) ? 2.885 * fabs(zr) : 0.0) <= 0.5 * prec;
+            {
+                int kj = (kind == ACB_HYPGEOM_KIND_BESSEL_Y) ? ACB_HYPGEOM_KIND_BESSEL_J : ACB_HYPGEOM_KIND_BESSEL_I;
+                double l0 = bessel_0f1_loss(kj, mn, mz);
+                if (fewterms)
+                    l0 = bessel_0f1_loss_eval(kj, mn, mz, l0);
+                small_z = l0 + ((kind == ACB_HYPGEOM_KIND_BESSEL_K) ?
+                    (fewterms ? bessel_k_0f1_cancel(m, mz, prec) : 2.885 * fabs(zr)) : 0.0) <= 0.5 * prec;
+            }
             acb_clear(mn);
         }
     }

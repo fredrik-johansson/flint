@@ -337,7 +337,7 @@ _acb_hypgeom_pfq_jet_rs(acb_ptr res, acb_srcptr a, acb_srcptr alpha, slong p,
     acb_t x;
     mag_t R, tn, u, v;
     slong n, i, j, k, wp, e, hmax;
-    int ok = 0;
+    int ok = 0, walk = 0;
 
     /* (exact parameters of up to 64 bits, or prec / 8 for large ones such
        as 2^300 (11/8) + 1/4: the block size shrinks with their bits) */
@@ -413,6 +413,12 @@ _acb_hypgeom_pfq_jet_rs(acb_ptr res, acb_srcptr a, acb_srcptr alpha, slong p,
             if (j < p || !arb_is_positive(Bj))
             {
                 arb_clear(Bj);
+                /* (with denominators only: the tail by the walk below) */
+                if (p == 0)
+                {
+                    walk = 1;
+                    break;
+                }
                 goto cleanup0;
             }
         }
@@ -435,8 +441,13 @@ _acb_hypgeom_pfq_jet_rs(acb_ptr res, acb_srcptr a, acb_srcptr alpha, slong p,
     /* (R <= 15/16, with room for the rounding of the doubles above) */
     mag_set_ui(u, 15);
     mag_mul_2exp_si(u, u, -4);
-    if (mag_cmp(R, u) > 0)
-        goto cleanup0;
+    if (!walk && mag_cmp(R, u) > 0)
+    {
+        if (p == 0)
+            walk = 1;
+        else
+            goto cleanup0;
+    }
 
     /* |t_n| by majorants of the coefficients through the recurrence:
        |T P1|_k <= sum_j |T_j| |P1_(k-j)|, and for the quotient by P2,
@@ -482,7 +493,7 @@ _acb_hypgeom_pfq_jet_rs(acb_ptr res, acb_srcptr a, acb_srcptr alpha, slong p,
             for (j = 0; j < m; j++)
                 mag_mul(T + j, T + j, wm);
         }
-        if (k == n)
+        if (k == n && !walk)
         {
             mag_zero(tn);
             for (j = 0; j < m; j++)
@@ -493,6 +504,66 @@ _acb_hypgeom_pfq_jet_rs(acb_ptr res, acb_srcptr a, acb_srcptr alpha, slong p,
             mag_geom_series(u, R, 0);
             mag_mul(tn, tn, u);
             ok = mag_is_finite(tn);
+        }
+        else if (k == n)
+        {
+            /* The tail for denominators only (p = 0) where the ratio bound
+               does not hold from n on: b_j far left of the origin (0F1 at
+               -nu for Y and K with real nu ~ 1.44 10^6, z ~ nu / 20), the
+               terms pass the poles of 1 / (b_j + k) before they decrease
+               for good, but are tiny there.  The norm sum_i |c_i| rho^i of
+               the terms, submultiplicative, by the factors |w| / prod_j
+               (|b_j + k| - |beta_j| rho) from k = n on, summed, until all
+               b_j + k are positive and the factor is at most 1/2 (then
+               decreasing in k): the rest is at most twice the last term. */
+            mag_t nk, fk, sum, wl;
+            slong kk, kmax = n + 16 * (slong) 1000000;
+
+            mag_init(nk); mag_init(fk); mag_init(sum); mag_init(wl);
+            acb_get_mag(wl, w);
+            mag_zero(nk);
+            for (j = 0; j < m; j++)
+            {
+                mag_mul_2exp_si(u, T + j, -e * j);
+                mag_add(nk, nk, u);
+            }
+            mag_zero(sum);
+            ok = 0;
+            for (kk = n; kk < kmax && mag_is_finite(nk); kk++)
+            {
+                int past = 1;
+                mag_add(sum, sum, nk);
+                mag_set(fk, wl);
+                for (j = 0; j < q; j++)
+                {
+                    arb_t B;
+                    arb_init(B);
+                    /* |b_j + kk| - |beta_j| rho, from below */
+                    acb_add_si(x, b + j, kk, MAG_BITS);
+                    acb_get_mag_lower(v, x);
+                    acb_get_mag(u, beta + j);
+                    mag_mul_2exp_si(u, u, -e);
+                    mag_sub_lower(v, v, u);
+                    if (mag_is_zero(v))
+                        mag_inf(fk);
+                    else
+                        mag_div(fk, fk, v);
+                    if (!(arf_cmp_si(arb_midref(acb_realref(b + j)), -kk) > 0))
+                        past = 0;
+                    arb_clear(B);
+                }
+                mag_mul(nk, nk, fk);
+                if (past && mag_cmp_2exp_si(fk, -1) <= 0)
+                {
+                    /* the rest: nk (1 + 1/2 + ...) */
+                    mag_mul_2exp_si(nk, nk, 1);
+                    mag_add(sum, sum, nk);
+                    ok = mag_is_finite(sum);
+                    break;
+                }
+            }
+            mag_set(tn, sum);
+            mag_clear(nk); mag_clear(fk); mag_clear(sum); mag_clear(wl);
         }
         _mag_vec_clear(T, m);
         _mag_vec_clear(T2, m);
