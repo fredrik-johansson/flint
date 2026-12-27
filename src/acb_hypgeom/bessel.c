@@ -1390,6 +1390,7 @@ typedef struct
     int intorder;
     int hp;             /* which cost model (see series_cost) */
     int shortin;        /* exact nu and z of at most 64 bits */
+    slong hbits;        /* the bits of exact nu and z (WORD_MAX if inexact) */
 }
 bessel_model;
 
@@ -2210,6 +2211,7 @@ bessel_model_init(bessel_model * B, int kind, const acb_t nu, const acb_t z,
     B->real = real_case;
     B->intorder = intorder;
     B->shortin = acb_is_exact(nu) && acb_is_exact(z) && acb_bits(nu) <= 64 && acb_bits(z) <= 64;
+    B->hbits = (acb_is_exact(nu) && acb_is_exact(z)) ? FLINT_MAX(acb_bits(nu), acb_bits(z)) : WORD_MAX;
     /* (in the form without cancellation: for nu ~ 2^100, z ~ 2^60 the
        difference gave 0 terms, and the series was taken, 2-60 s at 10^5
        bits against 0.2-0.6 s by the integration) */
@@ -2344,6 +2346,24 @@ integration_cost(int kind, const bessel_model * B, double absA, slong prec, doub
         double plan = known ? 10.0 : 120.0 + 0.35 * bits;
         double inex = inexact ? 1.4 : 1.0;
 
+        /* (exact data of few bits: the series runs at a rational point
+           near the saddle, from 2000 bits for real phi'' and 8000 for
+           complex (sdl_rational_choice in sd_series.c), which the model
+           of the steps at full precision does not see: measured, 1.3
+           times faster at 4096 bits, 2.7 at 16384, 4.5 at 65536 (real),
+           and the integration was not taken where it costs less: K_nu(z),
+           nu ~ 1.44 10^6, z ~ 0.81 nu, at 10^5 bits 6.0 s by the series
+           against 1.0 s, I at 33220 bits 0.26 against 0.15 s; only for
+           |nu| >= 4 prec, as measured: I_nu(13 nu), nu ~ 90000, at 33220
+           bits took 0.09 s that way, 0.037 by the expansion) */
+        if (!inexact && B->hbits <= prec / 16 && num >= 4.0 * prec)
+        {
+            if (realA && prec >= 2048)
+                inex = pow(prec / 2048.0, -0.43);
+            else if (!realA && prec >= 8192)
+                inex = pow(prec / 8192.0, -0.6);
+        }
+
         /* (the search for the number of terms in _sd_series_cost costs
            about 20 us, as much as the series at 64 bits: a quick
            estimate where the contour is known) */
@@ -2354,7 +2374,7 @@ integration_cost(int kind, const bessel_model * B, double absA, slong prec, doub
         else if (prec < 192)
             ;
         else if (absA > 0.0
-            && npaths * 0.5 * (plan + _sd_series_cost_lower(absA, realA, prec))
+            && npaths * 0.5 * (plan + fmin(inex, 1.0) * _sd_series_cost_lower(absA, realA, prec))
                 < fmin(other, cq))
             cq = fmin(cq, npaths * 0.5 * (plan + inex * _sd_series_cost(absA, num / absA, realA, prec)));
 
