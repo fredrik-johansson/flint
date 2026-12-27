@@ -1187,7 +1187,11 @@ kg_word(slong * cls, const ulong * A, const int * W, slong r, slong K,
         G.d = d + 1;
         G.n = col + 1;
 
-        if (!kg_reduce(&G, (c == K - 1) ? FLINT_MAX(delta, 0.9) : delta))
+        /* the intermediate stages only prepare the next ones: a weaker
+           reduction saves swaps (about 15%) without delaying the removals
+           noticeably; the last stage is reduced more strongly, so that the
+           non-factor directions end up beyond the bound */
+        if (!kg_reduce(&G, (c == K - 1) ? FLINT_MAX(delta, 0.9) : FLINT_MIN(delta, 0.75)))
             goto cleanup;
 
         /* certify the removal of the trailing rows which look long enough
