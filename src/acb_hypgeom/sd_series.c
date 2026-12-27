@@ -5875,10 +5875,12 @@ sds_piece_jet_start(acb_ptr res, slong m, const mag_t re, const sds_plan * pl, c
     arb_t u;
     mag_t err, e1, D, rk;
     slong bp = P->big ? P->bprec : 64, K = pl->K, k, j, wq = wp + pl->loss;
-    int ok = 0;
+    int ok = 0, s0exact = 0;
+    fmpq_t s0q;
 
     if (K < 2)
         return 0;
+    fmpq_init(s0q);
 
     acb_init(w); acb_init(A); acb_init(c); acb_init(s0); acb_init(d); acb_init(kappa);
     acb_init(t); acb_init(W); acb_init(w0m); acb_init(nub); acb_init(E0); acb_init(a4);
@@ -5919,6 +5921,54 @@ sds_piece_jet_start(acb_ptr res, slong m, const mag_t re, const sds_plan * pl, c
     acb_conj(kappa, d);
     acb_mul_arb(kappa, kappa, u, wq);
 
+    /* (the exact s_0 = (alpha z_0 - nu) / (alpha z_0 + nu) for rational
+       real data, as in sds_piece_start, so that the powers of s_0 in the
+       moments are products by short numbers; and the division by the
+       exact 4A = 4 nu: Gamma(s + e, z), s ~ 1.44 10^6, z ~ s - 2 s^(1/3),
+       len 2, 33220 bits: 2.9 -> 2.0 s) */
+    s0exact = 0;
+    if (P->xzstart != NULL && acb_is_exact(P->xzstart) && acb_is_real(P->xzstart)
+        && acb_is_exact(alpha) && acb_is_real(alpha) && acb_is_exact(nu) && acb_is_real(nu))
+    {
+        fmpq_t q2, za, zq;
+        fmpq_init(q2); fmpq_init(za); fmpq_init(zq);
+        arf_get_fmpq(zq, arb_midref(acb_realref(P->xzstart)));
+        arf_get_fmpq(za, arb_midref(acb_realref(alpha)));
+        fmpq_mul(za, za, zq);
+        arf_get_fmpq(zq, arb_midref(acb_realref(nu)));
+        fmpq_sub(s0q, za, zq);
+        fmpq_add(q2, za, zq);
+        if (!fmpq_is_zero(q2) && fmpz_bits(fmpq_denref(s0q)) + fmpz_bits(fmpq_numref(s0q)) < 8 * 64
+            && fmpz_bits(fmpq_numref(q2)) + fmpz_bits(fmpq_denref(q2)) < 8 * 64)
+        {
+            mag_t m1, m2;
+            fmpq_div(s0q, s0q, q2);
+            mag_init(m1); mag_init(m2);
+            arb_set_fmpq(acb_realref(t), s0q, wq + 30);
+            arb_zero(acb_imagref(t));
+            acb_sub(t, t, s0, 64);
+            acb_get_mag(m1, t);
+            acb_get_mag_lower(m2, s0);
+            {
+                mag_t m3;
+                mag_init(m3);
+                mag_one(m3);
+                mag_mul_2exp_si(m3, m3, -(wq / 2));
+                mag_max(m2, m2, m3);
+                mag_clear(m3);
+            }
+            mag_mul_2exp_si(m2, m2, -40);
+            if (mag_cmp(m1, m2) < 0)
+            {
+                arb_set_fmpq(acb_realref(s0), s0q, wq + 30);
+                arb_zero(acb_imagref(s0));
+                s0exact = 1;
+            }
+            mag_clear(m1); mag_clear(m2);
+        }
+        fmpq_clear(q2); fmpq_clear(za); fmpq_clear(zq);
+    }
+
 #define RHO(kk) (R + ((kk) + 5) * m)
     /* (k+1) rho_(k+1) = -4A rho_(k-5) + (1 - k + 8A) rho_(k-3) + 4 nu rho_(k-2)
        + 2k rho_(k-1) - 2e (rho_k - rho_(k-2)) */
@@ -5957,21 +6007,33 @@ sds_piece_jet_start(acb_ptr res, slong m, const mag_t re, const sds_plan * pl, c
     acb_mul(E0, E0, A, wq);
     acb_mul_2exp_si(E0, E0, 1);
     acb_exp(E0, E0, wq);
+    /* (-4A, by which the division is cheap where A is short; else its
+       inverse) */
     acb_mul_2exp_si(a4, A, 2);
-    acb_inv(a4, a4, wq);
     acb_neg(a4, a4);
+    if (acb_bits(A) > 128)
+        acb_inv(a4, a4, wq);
     acb_set(p, E0);
     for (k = 1; k < K; k++)
     {
         if (k >= 2)
         {
-            acb_mul(p, p, s0, wq);
+            if (s0exact)
+            {
+                acb_mul_fmpz(p, p, fmpq_numref(s0q), wq);
+                acb_div_fmpz(p, p, fmpq_denref(s0q), wq);
+            }
+            else
+                acb_mul(p, p, s0, wq);
             acb_mul_ui(t, mo + k - 2, k - 1, wq);
             acb_add(t, t, p, wq);
         }
         else
             acb_set(t, p);
-        acb_mul(mo + k, t, a4, wq);
+        if (acb_bits(A) > 128)
+            acb_mul(mo + k, t, a4, wq);
+        else
+            acb_div(mo + k, t, a4, wq);
     }
 
     for (j = 0; j < m; j++)
@@ -6072,6 +6134,7 @@ cleanup:
     _acb_vec_clear(cf, 5);
     arb_clear(u);
     mag_clear(err); mag_clear(e1); mag_clear(D); mag_clear(rk);
+    fmpq_clear(s0q);
     return ok;
 }
 

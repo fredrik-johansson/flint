@@ -19,10 +19,11 @@ acb_hypgeom_pfq_series_sum_forward(acb_poly_t s, acb_poly_t t,
     const acb_poly_t z, int regularized,
     slong n, slong len, slong prec)
 {
-    acb_poly_t u, v;
+    acb_poly_t u, v, r;
     acb_poly_t tmp;
     slong k, i;
 
+    acb_poly_init(r);
     acb_poly_init(u);
     acb_poly_init(v);
     acb_poly_init(tmp);
@@ -36,6 +37,13 @@ acb_hypgeom_pfq_series_sum_forward(acb_poly_t s, acb_poly_t t,
         {
             acb_poly_add(s, s, t, prec);
 
+            /* The ratio of the terms, z prod (a_i + k) / prod (b_j + k),
+               first, then its product with the term: where the rotations
+               of the factors cancel in the ratio (complex z ~ 0.81 s and
+               b = s + 1 + e), the boxes of the term are not inflated by
+               each of them in turn (by about (|cos t| + |sin t|) for a
+               rotation by t): sum_k z^k / (s + 1 + e)_k at s ~ 2^20 (11 +
+               3i) / 8 lost 0.6 bits a term, all of them in 700 terms. */
             if (p > 0)
             {
                 acb_poly_add_si(u, a, k, prec);
@@ -45,24 +53,25 @@ acb_hypgeom_pfq_series_sum_forward(acb_poly_t s, acb_poly_t t,
                     acb_poly_add_si(v, a + i, k, prec);
                     acb_poly_mullow(u, u, v, len, prec);
                 }
-
-                acb_poly_mullow(t, t, u, len, prec);
             }
+            else
+                acb_poly_one(u);
 
             if (q > 0)
             {
-                acb_poly_add_si(u, b, k, prec);
+                acb_poly_add_si(r, b, k, prec);
 
                 for (i = 1; i < q; i++)
                 {
                     acb_poly_add_si(v, b + i, k, prec);
-                    acb_poly_mullow(u, u, v, len, prec);
+                    acb_poly_mullow(r, r, v, len, prec);
                 }
 
-                acb_poly_div_series(t, t, u, len, prec);
+                acb_poly_div_series(u, u, r, len, prec);
             }
 
-            acb_poly_mullow(t, t, z, len, prec);
+            acb_poly_mullow(u, u, z, len, prec);
+            acb_poly_mullow(t, t, u, len, prec);
         }
     }
     else
@@ -90,20 +99,20 @@ acb_hypgeom_pfq_series_sum_forward(acb_poly_t s, acb_poly_t t,
         {
             acb_poly_add(s, s, t, prec);
 
+            /* (the ratio of the terms first, as above) */
             if (p > 0)
             {
-                acb_poly_add_si(u, a, k, prec);
+                acb_poly_add_si(r, a, k, prec);
 
                 for (i = 1; i < p; i++)
                 {
                     acb_poly_add_si(v, a + i, k, prec);
-                    acb_poly_mullow(tmp, u, v, len, prec);
-                    acb_poly_swap(tmp, u);
+                    acb_poly_mullow(tmp, r, v, len, prec);
+                    acb_poly_swap(tmp, r);
                 }
-
-                acb_poly_mullow(tmp, t, u, len, prec);
-                acb_poly_swap(tmp, t);
             }
+            else
+                acb_poly_one(r);
 
             if (q > 0)
             {
@@ -118,8 +127,10 @@ acb_hypgeom_pfq_series_sum_forward(acb_poly_t s, acb_poly_t t,
 
                 if (acb_poly_length(u) > 0 && !acb_contains_zero(u->coeffs))
                 {
-                    acb_poly_div_series(tmp, t, u, len, prec);
-                    acb_poly_mullow(t, tmp, z, len, prec);
+                    acb_poly_div_series(tmp, r, u, len, prec);
+                    acb_poly_mullow(r, tmp, z, len, prec);
+                    acb_poly_mullow(tmp, t, r, len, prec);
+                    acb_poly_swap(tmp, t);
                 }
                 else
                 {
@@ -145,12 +156,14 @@ acb_hypgeom_pfq_series_sum_forward(acb_poly_t s, acb_poly_t t,
             }
             else
             {
-                acb_poly_mullow(tmp, t, z, len, prec);
-                acb_poly_swap(tmp, t);
+                acb_poly_mullow(tmp, r, z, len, prec);
+                acb_poly_mullow(r, t, tmp, len, prec);
+                acb_poly_swap(r, t);
             }
         }
     }
 
+    acb_poly_clear(r);
     acb_poly_clear(u);
     acb_poly_clear(v);
     acb_poly_clear(tmp);

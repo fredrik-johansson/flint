@@ -130,21 +130,35 @@ static void
 _mag_pow_fmpq_expinv(mag_t res, const arb_t z, const fmpq_t e, int with_exp)
 {
     arb_t t, u;
+    slong wp, b;
+
+    /* (with the bits of the exponents e log z and z: at 30 bits, the
+       bound for e ~ z ~ 2^40 was some 2^10000 too large, and the series
+       for gamma(a + eps, z) had 70 times the terms it needs) */
+    wp = MAG_PREC;
+    b = fmpz_bits(fmpq_numref(e)) - fmpz_bits(fmpq_denref(e));
+    if (b > 0)
+        wp += b + 8;
+    b = arf_abs_bound_lt_2exp_si(arb_midref(z));
+    if (b > 0 && b < WORD_MAX / 4)
+        wp += b;
+    wp = FLINT_MIN(wp, MAG_PREC + 4096);
+
     arb_init(t);
     arb_init(u);
-    arb_set_round(t, z, MAG_PREC);
+    arb_set_round(t, z, wp);
     if (!arb_is_positive(t))
     {
         mag_inf(res);
     }
     else
     {
-        arb_pow_fmpq(u, t, e, MAG_PREC);
+        arb_pow_fmpq(u, t, e, wp);
         if (with_exp)
         {
             arb_neg(t, t);
-            arb_exp(t, t, MAG_PREC);
-            arb_mul(u, u, t, MAG_PREC);
+            arb_exp(t, t, wp);
+            arb_mul(u, u, t, wp);
         }
         arb_get_mag(res, u);
     }

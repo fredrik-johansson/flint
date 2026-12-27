@@ -77,6 +77,24 @@ ref_bound(mag_t M, const acb_t s, void * param)
     return ok && mag_is_finite(M);
 }
 
+static int
+ref_eval_lower(acb_t res, const acb_t s, void * param, slong prec)
+{
+    acb_hypgeom_gamma_lower(res, s, (acb_srcptr) param, 0, prec);
+    return acb_is_finite(res);
+}
+
+static int
+ref_bound_lower(mag_t M, const acb_t s, void * param)
+{
+    mag_t D;
+    int ok;
+    mag_init(D);
+    ok = _acb_hypgeom_gamma_incomplete_integration_bounds(M, D, s, (acb_srcptr) param, 0);
+    mag_clear(D);
+    return ok && mag_is_finite(M);
+}
+
 TEST_FUNCTION_START(acb_hypgeom_gamma_incomplete_jet, state)
 {
     slong iter;
@@ -450,6 +468,81 @@ TEST_FUNCTION_START(acb_hypgeom_gamma_incomplete_jet, state)
         _acb_vec_clear(A, len);
         _acb_vec_clear(B, len);
         acb_clear(s); acb_clear(z); acb_clear(t);
+    }
+
+    /* rational s of up to 2^70 and short z: the lower function for z
+       below s, where P is small (it took two terms of the series, the
+       number chosen from the exponent of z alone, and fell to 1 - Q), and
+       the upper one near the saddle point z ~ s (the binary splitting
+       of the series for rational s), against the DFT of the values,
+       with the accuracy */
+    for (iter = 0; iter < 10 * 0.1 * flint_test_multiplier(); iter++)
+    {
+        acb_t s, z;
+        acb_ptr A, B;
+        mag_t R;
+        slong len, prec, k;
+        int upper = n_randint(state, 2);
+        double q;
+
+        acb_init(s); acb_init(z);
+        mag_init(R);
+        len = 1 + n_randint(state, 4);
+        prec = 64 + n_randint(state, 400);
+        A = _acb_vec_init(len);
+        B = _acb_vec_init(len);
+
+        acb_set_ui(s, 1 + n_randint(state, 1000));
+        acb_mul_2exp_si(s, s, n_randint(state, 70));
+        arb_set_d(acb_imagref(s), 0.25);
+        arb_add(acb_realref(s), acb_realref(s), acb_imagref(s), ARF_PREC_EXACT);
+        arb_zero(acb_imagref(s));
+        /* (a third of the time complex, for the lower function: the
+           series by itself) */
+        if (!upper && n_randint(state, 3) == 0)
+        {
+            arb_mul_2exp_si(acb_imagref(s), acb_realref(s), -4 - (slong) n_randint(state, 10));
+            arb_set_round(acb_imagref(s), acb_imagref(s), 20);
+            arb_get_mid_arb(acb_imagref(s), acb_imagref(s));
+        }
+        if (upper)
+            q = 0.9 + n_randint(state, 200) / 1000.0;
+        else
+            q = 0.05 + n_randint(state, 900) / 1000.0;
+        arb_set_d(acb_realref(z), q);
+        arb_mul(acb_realref(z), acb_realref(z), acb_realref(s), 20);
+        acb_get_mid(z, z);
+        if (acb_is_zero(z))
+            acb_one(z);
+
+        if (upper)
+            acb_hypgeom_gamma_upper_jet(A, s, z, len, 1, 0, prec);
+        else
+            acb_hypgeom_gamma_lower_jet(A, s, z, len, 1, 0, prec);
+
+        mag_set_d(R, 0.0625);
+        if (_acb_hypgeom_jet_dft(B, upper ? ref_eval : ref_eval_lower,
+                upper ? ref_bound : ref_bound_lower, (void *) z, s, R, len, prec + 20))
+        {
+            for (k = 0; k < len; k++)
+            {
+                if (!acb_overlaps(A + k, B + k) || acb_rel_accuracy_bits(A + k) < prec - 30)
+                {
+                    flint_printf("FAIL: rational s, %s\n", upper ? "upper" : "lower");
+                    flint_printf("len = %wd, prec = %wd, k = %wd\n", len, prec, k);
+                    flint_printf("s = "); acb_printd(s, 20); flint_printf("\n");
+                    flint_printf("z = "); acb_printd(z, 20); flint_printf("\n");
+                    acb_printd(A + k, 20); flint_printf("\n");
+                    acb_printd(B + k, 20); flint_printf("\n");
+                    flint_abort();
+                }
+            }
+        }
+
+        _acb_vec_clear(A, len);
+        _acb_vec_clear(B, len);
+        acb_clear(s); acb_clear(z);
+        mag_clear(R);
     }
 
     TEST_FUNCTION_END(state);

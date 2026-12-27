@@ -16,11 +16,12 @@ void
 acb_hypgeom_pfq_sum_forward(acb_t s, acb_t t,
     acb_srcptr a, slong p, acb_srcptr b, slong q, const acb_t z, slong n, slong prec)
 {
-    acb_t u, v;
+    acb_t u, v, w;
     slong k, i;
 
     acb_init(u);
     acb_init(v);
+    acb_init(w);
 
     acb_zero(s);
     acb_one(t);
@@ -29,6 +30,10 @@ acb_hypgeom_pfq_sum_forward(acb_t s, acb_t t,
     {
         acb_add(s, s, t, prec);
 
+        /* (the ratio of the terms first, then its product with the term:
+           where the rotations of z and of the parameters cancel in it,
+           the box of the term is not inflated by each of them in turn;
+           see acb_hypgeom_pfq_series_sum_forward) */
         if (p > 0)
         {
             acb_add_ui(u, a, k, prec);
@@ -39,25 +44,28 @@ acb_hypgeom_pfq_sum_forward(acb_t s, acb_t t,
                 acb_mul(u, u, v, prec);
             }
 
-            acb_mul(t, t, u, prec);
+            acb_mul(u, u, z, prec);
         }
+        else
+            acb_set(u, z);
 
         if (q > 0)
         {
-            acb_add_ui(u, b, k, prec);
+            acb_add_ui(v, b, k, prec);
 
             for (i = 1; i < q; i++)
             {
-                acb_add_ui(v, b + i, k, prec);
-                acb_mul(u, u, v, prec);
+                acb_add_ui(w, b + i, k, prec);
+                acb_mul(v, v, w, prec);
             }
 
-            acb_div(t, t, u, prec);
+            acb_div(u, u, v, prec);
         }
 
-        acb_mul(t, t, z, prec);
+        acb_mul(t, t, u, prec);
     }
 
     acb_clear(u);
     acb_clear(v);
+    acb_clear(w);
 }

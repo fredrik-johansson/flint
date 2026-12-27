@@ -679,17 +679,49 @@ bessel_0f1_loss_eval(int kind, const acb_t nu, const acb_t z, double fallback)
     an = hypot(arf_get_d(arb_midref(acb_realref(z)), ARF_RND_NEAR),
                arf_get_d(arb_midref(acb_imagref(z)), ARF_RND_NEAR));
     w = 0.25 * an * an;
-    lt = lmax = 0.0;
+    lmax = 0.0;
     kmax = (slong) fmin(1e8, 4.0 * an + 2.0 * hypot(nr, ni) + 100.0);
-    for (k = 1; k <= kmax; k++)
+    /* (the squares of the ratios multiplied in doubles, with the exponent
+       kept apart, and the logarithm only at the local maxima, where a
+       ratio below 1 follows one above: with a logarithm per step, Y and K
+       of order 2^20 (11 + 3i) / 8 at z ~ 2^-40 nu took 3 ms here) */
     {
-        double d = hypot(nr + k, ni), r = log(w / (k * fmax(d, 1e-300)));
-        lt += r;
-        if (lt > lmax)
-            lmax = lt;
-        /* (beyond -Re nu the ratios decrease: past the largest term) */
-        if (r < 0.0 && k >= -nr)
-            break;
+        double P = 1.0, w2 = w * w, q, qprev = 0.0, dmin;
+        slong E = 0;
+        int ex;
+
+        /* (a lower bound for |nu + j| over the integers j: once k dmin
+           >= w, the ratios w / (j |nu + j|) stay below 1 for j >= k) */
+        dmin = fmax(fabs(ni), (fabs(nr) < 1e15) ? fabs(nr - floor(nr + 0.5)) : 0.0);
+
+        for (k = 1; k <= kmax; k++)
+        {
+            double d2 = (nr + k) * (nr + k) + ni * ni;
+            q = w2 / ((double) k * (double) k * fmax(d2, 1e-300));
+            if (q < 1.0 && qprev >= 1.0)
+            {
+                /* the local maximum at k - 1 */
+                lt = 0.5 * (log(P) + E * 0.6931471805599453);
+                if (lt > lmax)
+                    lmax = lt;
+            }
+            P *= q;
+            if (P > 1e200 || P < 1e-200)
+            {
+                P = frexp(P, &ex);
+                E += ex;
+            }
+            qprev = q;
+            /* (beyond -Re nu the ratios decrease: past the largest term) */
+            if (q < 1.0 && (k >= -nr || k * dmin >= w))
+                break;
+        }
+        if (k > kmax && qprev >= 1.0)
+        {
+            lt = 0.5 * (log(P) + E * 0.6931471805599453);
+            if (lt > lmax)
+                lmax = lt;
+        }
     }
 
     return fmax((lmax - lF) * 1.4426950408889634, 0.0) + 4.0;

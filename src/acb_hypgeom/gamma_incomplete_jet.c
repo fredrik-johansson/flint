@@ -62,10 +62,13 @@
 */
 
 #include <math.h>
+#include "fmpq.h"
 #include "acb.h"
 #include "acb_poly.h"
 #include "acb_hypgeom.h"
 #include "acb_hypgeom/impl.h"
+#include "arb_hypgeom.h"
+#include "arb_poly.h"
 
 typedef struct
 {
@@ -292,6 +295,48 @@ gjet_series_loss_eval(const acb_t s, const acb_t z, int kummer, double fallback)
     return fmax((lmax - lS) * 1.4426950408889634, 0.0) + 4.0;
 }
 
+/* log2 of an estimate of |P(s, z)| (Re s > 0 large, |z| below |s|; 0
+   where it does not apply): the leading term z^s e^(-z) / Gamma(s + 1)
+   times the sum of the terms, about (s + 1) / (s + 1 - |z|), at most
+   sqrt(s) */
+static double
+gjet_log2_p(const acb_t s, const acb_t z)
+{
+    double sr = arf_get_d(arb_midref(acb_realref(s)), ARF_RND_NEAR);
+    double si = arf_get_d(arb_midref(acb_imagref(s)), ARF_RND_NEAR);
+    double zr = arf_get_d(arb_midref(acb_realref(z)), ARF_RND_NEAR);
+    double zi = arf_get_d(arb_midref(acb_imagref(z)), ARF_RND_NEAR);
+    double za = hypot(zr, zi), sa = hypot(sr, si), lp = 0.0;
+    acb_t lg, t;
+    slong xp;
+
+    if (!(sr > 1.0 && sa < 1e300 && za > 1e-300 && za < sa))
+        return 0.0;
+
+    /* Re(s log z - z - lgamma(s + 1)) in ball arithmetic with the bits
+       of its terms (they cancel for large s) */
+    xp = 64 + _acb_hypgeom_exp_bits(s, z);
+    acb_init(lg); acb_init(t);
+    acb_add_ui(lg, s, 1, xp);
+    acb_lgamma(lg, lg, xp);
+    acb_log(t, z, xp);
+    acb_mul(t, t, s, xp);
+    acb_sub(t, t, z, xp);
+    acb_sub(t, t, lg, xp);
+    if (arb_is_finite(acb_realref(t)) && mag_cmp_2exp_si(arb_radref(acb_realref(t)), 4) < 0)
+        lp = 1.4426950408889634 * (arf_get_d(arb_midref(acb_realref(t)), ARF_RND_NEAR)
+            + log((sa + 1.0) / fmax(sa + 1.0 - za, sqrt(sa))));
+    acb_clear(lg); acb_clear(t);
+    return FLINT_MIN(lp, 0.0);
+}
+
+/* whether P(s, z) is small, by more than 20 bits */
+static int
+gjet_lower_small(const acb_t s, const acb_t z)
+{
+    return gjet_log2_p(s, z) < -20.0;
+}
+
 /*
     The jet in s by the series for gamma*(s, z) at exact s, z.  Returns 0
     if not applicable (the caller then checks the accuracy).
@@ -306,7 +351,7 @@ gjet_series(acb_ptr res, int upper, int regularized, const acb_t s, const acb_t 
     double zr, zi, zabs, sabs, loss;
     slong wp, k, m = 0, len1;
     acb_ptr Gam = NULL;
-    int ok = 0, at_pole = 0, kummer, nonreg, need_gamma;
+    int ok = 0, at_pole = 0, kummer, nonreg, need_gamma, ptiny;
 
     if (!acb_is_exact(s) || !acb_is_exact(z) || acb_is_zero(z))
         return 0;
@@ -323,6 +368,18 @@ gjet_series(acb_ptr res, int upper, int regularized, const acb_t s, const acb_t 
        sum_k (s)_k (-z)^k / (Gamma(s + 1 + k) k!) (= gamma* without the
        factor e^(-z)); the form with less */
     kummer = (zr < 0.0);
+
+    /* (the upper function where P is below 2^-prec: a few terms, whose
+       bound for the rest is as small, and Q = 1 - P; complex s ~ 2^20
+       (11 + 3i) / 8, z ~ 0.81 s at 4096 bits 1.3 ms, against 14 ms by
+       the expansion at the end point; this is what happened while the
+       term count took log2 |z| from the exponent of z) */
+    ptiny = upper && !kummer && gjet_log2_p(s, z) < -(double) (prec + 40);
+    if (ptiny)
+    {
+        loss = 0.0;
+        goto have_loss;
+    }
 
     /* The number of terms: for the first form, with the ratio
        |z| / |s + 1 + k| ~ (|z| / |s|) e^(-k / |s|) of the terms, N with
@@ -357,7 +414,10 @@ gjet_series(acb_ptr res, int upper, int regularized, const acb_t s, const acb_t 
                cancellation for huge |s|) */
             nt = c / (sqrt(L * L + c / (sabs + 1.0)) + L) + 10.0;
         }
-        if (!(nt <= 4.0 * prec + 100.0))
+        /* (more for the lower function where P is small, which the
+           other methods compute as 1 - Q) */
+        if (!(nt <= 4.0 * prec + 100.0)
+            && !(!upper && nt <= 64.0 * prec + 1000.0 && gjet_lower_small(s, z)))
             return 0;
         /* (for z of many bits, where each term costs a product with a
            long number, about 2.8 + 0.0015 wp units: only if that is below
@@ -372,11 +432,36 @@ gjet_series(acb_ptr res, int upper, int regularized, const acb_t s, const acb_t 
         if (acb_bits(z) > 128
             && nt * (2.8 + 0.0015 * prec) > 10.0 * _acb_hypgeom_gamma_upper_cost(s, z, prec))
             return 0;
+        /* (for short z, about (0.8 + h / 200) (1 + prec / 30000) us a term
+           for s of h bits, three times that for complex data, against
+           some microseconds a unit of the estimate of the other methods,
+           times 1.5 for their jets: Gamma(s, 13 s / 16) at s = 2^300 11/8
+           took 9.8 ms by the series at 1024 bits, 2.0 ms by the expansion
+           at the end point, 33 against 5.7 ms at 4096 bits; s ~ 2^20 15
+           against 4.8 ms.  Only where that expansion applies: otherwise
+           the integration or the DFT, s = 1408.25, z ~ 0.81 s, 1024 bits
+           1.7 against 75 ms.  Not where the other methods cancel: the
+           lower function as 1 - Q where P is small.) */
+        else if (acb_bits(z) <= 128 && nt > 200.0 && !(!upper && gjet_lower_small(s, z)))
+        {
+            double tt = (0.8 + acb_bits(s) / 200.0) * (1.0 + prec / 30000.0)
+                * ((acb_is_real(s) && acb_is_real(z)) ? 1.0 : 3.0);
+            double tw;
+            if (nt * tt > 1.5 * _acb_hypgeom_gamma_upper_cost(s, z, prec)
+                && _acb_hypgeom_gamma_endpoint_terms(&tw,
+                    arf_get_d(arb_midref(acb_realref(s)), ARF_RND_NEAR),
+                    arf_get_d(arb_midref(acb_imagref(s)), ARF_RND_NEAR),
+                    zr, zi, prec + 10) > 0)
+                return 0;
+        }
     }
     loss = (zabs - fabs(zr)) * 1.4426950408889634;
     /* (for larger |s|, at precision where the evaluation at 64 bits
        costs little) */
-    if (prec >= 256 && sabs >= 8.0)
+    /* (also below, where the default is large: complex s ~ 2^20, z ~
+       0.81 s at 128 bits, (|z| - Re z) / log 2 = 43000 bits against
+       none, and the lower jets fell to 1 - Q) */
+    if ((prec >= 256 || loss > 0.5 * prec) && sabs >= 8.0)
         loss = gjet_series_loss_eval(s, z, kummer, loss);
 
     /* (upper: and the cancellation in Q = 1 - P, where |z| exceeds |s|
@@ -400,6 +485,7 @@ gjet_series(acb_ptr res, int upper, int regularized, const acb_t s, const acb_t 
     if (!(loss <= 4.0 * (double) prec))
         return 0;
 
+have_loss:
     /* Gamma(s, z) at a nonpositive integer s0 = -m: one more coefficient
        of Q; near (not at) such a point the product cancels */
     if (upper && regularized != 1)
@@ -422,7 +508,9 @@ gjet_series(acb_ptr res, int upper, int regularized, const acb_t s, const acb_t 
     }
 
     len1 = len + at_pole;
-    wp = prec + (slong) loss + 2 * len1 + 20;
+    /* (with the bits of the exponent s log z of z^s: for s ~ 2^40 the
+       lower jets fell 25 bits short) */
+    wp = prec + (slong) loss + 2 * len1 + 20 + _acb_hypgeom_exp_bits(s, z);
 
     acb_poly_init(a); acb_poly_init(b); acb_poly_init(w); acb_poly_init(F);
     G = _acb_vec_init(len1);
@@ -469,7 +557,7 @@ gjet_series(acb_ptr res, int upper, int regularized, const acb_t s, const acb_t 
 
         /* (z of many bits and short s: rectangular splitting with exact
            short block numerators, as for the 0F1 jets of J and I) */
-        if (prec >= 1000 && acb_bits(z) > 256 && acb_bits(s) <= 64)
+        if (!ptiny && prec >= 1000 && acb_bits(z) > 256 && acb_bits(s) <= 64)
         {
             acb_ptr pa = _acb_vec_init(6);
             /* pa: a, alpha, b_0, b_1, beta_0, beta_1 */
@@ -496,13 +584,13 @@ gjet_series(acb_ptr res, int upper, int regularized, const acb_t s, const acb_t 
                 acb_poly_set_coeff_si(a, 1, 1);
                 acb_neg(t, z);
                 acb_poly_set_acb(w, t);
-                acb_hypgeom_pfq_series_direct(F, a, 1, bb, 2, w, 0, -1, len1, wp);
+                acb_hypgeom_pfq_series_direct(F, a, 1, bb, 2, w, 0, ptiny ? len1 + 2 : -1, len1, wp);
                 acb_poly_clear(bb); acb_poly_clear(bb + 1);
             }
             else
             {
                 acb_poly_set_acb(w, z);
-                acb_hypgeom_pfq_series_direct(F, NULL, 0, b, 1, w, 0, -1, len1, wp);
+                acb_hypgeom_pfq_series_direct(F, NULL, 0, b, 1, w, 0, ptiny ? len1 + 2 : -1, len1, wp);
             }
             acb_poly_fit_length(F, len1);
             for (k = F->length; k < len1; k++)
@@ -896,13 +984,14 @@ static void
 gjet_regularize_upper(acb_ptr res, int regularized, const acb_t s, const acb_t z, slong len, slong prec)
 {
     acb_ptr E = _acb_vec_init(len), T = _acb_vec_init(len);
+    slong xp = prec + 10 + _acb_hypgeom_exp_bits(s, z);
 
     if (regularized == 1)
     {
         acb_ptr h = _acb_vec_init(2);
         acb_set(h, s);
         acb_one(h + 1);
-        _acb_poly_rgamma_series(E, h, 2, len, prec + 10);
+        _acb_poly_rgamma_series(E, h, 2, len, xp);
         _acb_poly_mullow(T, E, len, res, len, len, prec);
         _acb_vec_swap(res, T, len);
         _acb_vec_clear(h, 2);
@@ -913,7 +1002,7 @@ gjet_regularize_upper(acb_ptr res, int regularized, const acb_t s, const acb_t z
         slong k;
         acb_init(ms);
         acb_neg(ms, s);
-        gjet_pow_series(E, z, ms, len, prec + 10);
+        gjet_pow_series(E, z, ms, len, xp);
         for (k = 1; k < len; k += 2)
             acb_neg(E + k, E + k);
         _acb_poly_mullow(T, E, len, res, len, len, prec);
@@ -933,8 +1022,13 @@ gjet_from_upper(acb_ptr res, int upper, int regularized, const acb_t s, const ac
     acb_ptr U, E, T, ss;
 
     acb_t t;
-    slong wp = prec + 10, k;
+    slong wp = prec + 10, k, xp;
     int ok;
+
+    /* (the factors Gamma(s + e), 1 / Gamma(s + e), z^(-s - e) with the bits
+       of their exponents: gamma(s, z) at s ~ 2^200, z ~ s, 128 bits, had
+       none left) */
+    xp = wp + _acb_hypgeom_exp_bits(s, z);
 
     p.upper = 1;
     p.regularized = 0;
@@ -978,7 +1072,7 @@ gjet_from_upper(acb_ptr res, int upper, int regularized, const acb_t s, const ac
         else if (upper && regularized == 2)
         {
             acb_neg(t, s);
-            gjet_pow_series(E, z, t, len, wp);
+            gjet_pow_series(E, z, t, len, xp);
             for (k = 1; k < len; k += 2)
                 acb_neg(E + k, E + k);
             _acb_poly_mullow(res, U, len, E, len, len, wp);
@@ -986,7 +1080,7 @@ gjet_from_upper(acb_ptr res, int upper, int regularized, const acb_t s, const ac
         else
         {
             /* Q */
-            _acb_poly_rgamma_series(E, ss, 2, len, wp);
+            _acb_poly_rgamma_series(E, ss, 2, len, xp);
             _acb_poly_mullow(T, U, len, E, len, len, wp);
 
             if (upper)
@@ -1001,13 +1095,13 @@ gjet_from_upper(acb_ptr res, int upper, int regularized, const acb_t s, const ac
                     _acb_vec_swap(res, T, len);
                 else if (regularized == 0)
                 {
-                    _acb_poly_gamma_series(E, ss, 2, len, wp);
+                    _acb_poly_gamma_series(E, ss, 2, len, xp);
                     _acb_poly_mullow(res, T, len, E, len, len, wp);
                 }
                 else
                 {
                     acb_neg(t, s);
-                    gjet_pow_series(E, z, t, len, wp);
+                    gjet_pow_series(E, z, t, len, xp);
                     for (k = 1; k < len; k += 2)
                         acb_neg(E + k, E + k);
                     _acb_poly_mullow(res, T, len, E, len, len, wp);
@@ -1025,6 +1119,196 @@ gjet_from_upper(acb_ptr res, int upper, int regularized, const acb_t s, const ac
     _acb_vec_clear(T, len);
     _acb_vec_clear(ss, 2);
     acb_clear(t);
+    return ok;
+}
+
+/* Rational s > 0 of few bits and z > 0 short: gamma(s + e, z) by binary
+   splitting of its series (the terms are positive, so the series loses
+   nothing), and Gamma(s + e, z) = Gamma(s + e) - gamma(s + e, z), with the
+   cancellation Gamma(s) / Gamma(s, z) (estimated at 64 bits) where z > s.
+   The terms decrease slowly near z ~ s: Gamma(s, z) at s ~ 1.44 10^6,
+   z ~ s - 2 s^(1/3), len 2: 260000 terms at 33220 bits, 0.37 against 2.0 s
+   by the integration (two pieces of 23000 terms of products of long
+   numbers), 470000 terms at 10^5 bits, 0.8 against 23.5 s. */
+static int
+gjet_fmpq(acb_ptr res, int upper, int regularized, const acb_t s, const acb_t z,
+    slong len, slong prec)
+{
+    fmpq_t sq;
+    arb_t zz, logz, g;
+    arb_ptr L, G, h;
+    acb_ptr E, T, U;
+    mag_t tol, err;
+    slong N, wp, k;
+    double sd, zd, loss = 0.0;
+    int ok = 0;
+
+    if (!acb_is_exact(s) || !acb_is_exact(z) || !acb_is_real(s) || !acb_is_real(z))
+        return 0;
+    if (!arb_is_positive(acb_realref(s)) || !arb_is_positive(acb_realref(z)))
+        return 0;
+    if (arb_bits(acb_realref(s)) > 128 || arb_bits(acb_realref(z)) > FLINT_MAX(128, prec / 64))
+        return 0;
+
+    sd = arf_get_d(arb_midref(acb_realref(s)), ARF_RND_NEAR);
+    zd = arf_get_d(arb_midref(acb_realref(z)), ARF_RND_NEAR);
+    /* (the series needs about e z terms beyond s; there, the upper
+       function is small and the expansions at infinity serve) */
+    if (!(sd < 1e30 && zd < 1e30) || zd > 2.0 * sd + 0.25 * prec + 100.0)
+        return 0;
+
+    /* The terms: N with N L + N^2 / (2 s) = wp log 2, L = log(s / z), as
+       for gjet_series; measured, about (0.45 + wp / 30000) us each (s ~ 2^20,
+       z ~ s - 2 s^(1/3): 18700 terms at 128 bits 9.8 ms, 92000 at 4096
+       bits 62 ms, 265000 at 33220 bits 0.36 s), against the cost
+       estimate of the value (some microseconds per unit) times 1.5 for
+       the other methods of the jets: 0.36 against 2.0 s there, but 9.8
+       against 3.6 ms at 128 bits.  Unless the other methods cancel: the
+       lower function as 1 - Q where it is small (z well below s). */
+    {
+        double L = log((sd + 1.0) / zd);
+        double c = 2.0 * (prec + 20) * 0.6931471805599453;
+        double nt = c / (sqrt(L * L + c / (sd + 1.0)) + L) + 10.0;
+        double tb = nt * (0.45 + prec / 30000.0) + 300.0;
+        int cancels = 0;
+
+        if (!upper)
+            cancels = gjet_lower_small(s, z);
+
+        if (!(nt < 1e8) || (!cancels && !(tb <= 1.5 * _acb_hypgeom_gamma_upper_cost(s, z, prec))))
+            return 0;
+    }
+
+    fmpq_init(sq);
+    arb_init(zz); arb_init(logz); arb_init(g);
+    L = _arb_vec_init(len);
+    G = _arb_vec_init(len);
+    h = _arb_vec_init(2);
+    E = _acb_vec_init(len);
+    T = _acb_vec_init(len);
+    U = _acb_vec_init(len);
+    mag_init(tol); mag_init(err);
+
+    arf_get_fmpq(sq, arb_midref(acb_realref(s)));
+    arb_set(zz, acb_realref(z));
+
+    /* the cancellation Gamma(s) / Gamma(s, z) for z > s (at most about one
+       bit below) */
+    if (upper && zd > sd)
+    {
+        acb_t v, lg;
+        acb_init(v); acb_init(lg);
+        acb_hypgeom_gamma_upper(v, s, z, 0, 64);
+        acb_lgamma(lg, s, 64);
+        if (acb_is_finite(v) && !acb_contains_zero(v) && acb_is_finite(lg))
+        {
+            acb_log(v, v, 64);
+            loss = (arf_get_d(arb_midref(acb_realref(lg)), ARF_RND_NEAR)
+                - arf_get_d(arb_midref(acb_realref(v)), ARF_RND_NEAR)) * 1.4426950408889634;
+            loss = FLINT_MAX(loss, 0.0);
+        }
+        else
+            loss = INFINITY;
+        acb_clear(v); acb_clear(lg);
+    }
+    if (!(loss <= (double) prec))
+        goto cleanup;
+
+    /* (and the bits of the exponent s log z of the factor z^(s + e)) */
+    wp = prec + (slong) loss + 2 * len + 20 + _acb_hypgeom_exp_bits(s, z);
+
+    /* gamma(s, z) at 64 bits for the tolerance */
+    {
+        arb_t ss;
+        arb_init(ss);
+        arb_set(ss, acb_realref(s));
+        arb_hypgeom_gamma_lower(g, ss, zz, 0, 64);
+        arb_clear(ss);
+    }
+    if (!arb_is_finite(g) || arb_contains_zero(g))
+        goto cleanup;
+    arb_get_mag_lower(tol, g);
+    mag_mul_2exp_si(tol, tol, -wp);
+
+    N = _arb_hypgeom_gamma_lower_fmpq_0_choose_N_jet(err, sq, zz, tol, len);
+    if (N < 0 || N > 4 * (sd + zd) + 64 * (double) prec)
+        goto cleanup;
+
+    arb_log(logz, zz, wp);
+    _arb_hypgeom_gamma_lower_fmpq_0_bsplit_jet(L, sq, zz, logz, N, len, wp);
+    for (k = 0; k < len; k++)
+        arb_add_error_mag(L + k, err);
+
+    if (upper && regularized != 1)
+    {
+        /* Gamma(s + e, z) = Gamma(s + e) - gamma(s + e, z) */
+        arb_set(h, acb_realref(s));
+        arb_one(h + 1);
+        _arb_poly_gamma_series(G, h, 2, len, wp);
+        for (k = 0; k < len; k++)
+        {
+            arb_sub(L + k, G + k, L + k, wp);
+            acb_set_arb(U + k, L + k);
+        }
+        if (regularized == 2)
+            gjet_regularize_upper(U, 2, s, z, len, wp);
+    }
+    else
+    {
+        for (k = 0; k < len; k++)
+            acb_set_arb(U + k, L + k);
+
+        if (regularized != 0)
+        {
+            /* P = gamma(s + e, z) / Gamma(s + e) */
+            acb_ptr R = _acb_vec_init(len), hh = _acb_vec_init(2);
+            acb_set(hh, s);
+            acb_one(hh + 1);
+            _acb_poly_rgamma_series(R, hh, 2, len, wp);
+            _acb_poly_mullow(T, R, len, U, len, len, wp);
+            _acb_vec_swap(U, T, len);
+            _acb_vec_clear(R, len);
+            _acb_vec_clear(hh, 2);
+
+            if (upper)
+            {
+                /* Q = 1 - P */
+                _acb_vec_neg(U, U, len);
+                acb_add_ui(U, U, 1, wp);
+            }
+            else if (regularized == 2)
+            {
+                /* gamma* = z^(-s - e) P */
+                acb_t ms;
+                acb_init(ms);
+                acb_neg(ms, s);
+                gjet_pow_series(E, z, ms, len, wp);
+                for (k = 1; k < len; k += 2)
+                    acb_neg(E + k, E + k);
+                _acb_poly_mullow(T, E, len, U, len, len, wp);
+                _acb_vec_swap(U, T, len);
+                acb_clear(ms);
+            }
+        }
+    }
+
+    for (k = 0; k < len; k++)
+    {
+        acb_set_round(res + k, U + k, prec);
+        arb_zero(acb_imagref(res + k));
+    }
+    ok = _acb_vec_is_finite(res, len);
+
+cleanup:
+    fmpq_clear(sq);
+    arb_clear(zz); arb_clear(logz); arb_clear(g);
+    _arb_vec_clear(L, len);
+    _arb_vec_clear(G, len);
+    _arb_vec_clear(h, 2);
+    _acb_vec_clear(E, len);
+    _acb_vec_clear(T, len);
+    _acb_vec_clear(U, len);
+    mag_clear(tol); mag_clear(err);
     return ok;
 }
 
@@ -1117,6 +1401,24 @@ gjet_s(acb_ptr res, int upper, int regularized, const acb_t s, const acb_t z,
         ok = 1;
         for (k = 0; k < len && ok; k++)
             ok = acb_rel_accuracy_bits(res + k) >= prec - 20;
+    }
+    /* (for rational s and short z, where the series by itself does not
+       apply or falls short) */
+    if (!ok)
+    {
+        acb_ptr r2 = _acb_vec_init(len);
+        if (gjet_fmpq(r2, upper, regularized, m, mz, len, prec))
+        {
+            int ok2 = 1;
+            for (k = 0; k < len && ok2; k++)
+                ok2 = acb_rel_accuracy_bits(r2 + k) >= prec - 20;
+            if (ok2)
+            {
+                _acb_vec_swap(res, r2, len);
+                have_series = ok = 1;
+            }
+        }
+        _acb_vec_clear(r2, len);
     }
 
     if (!ok)

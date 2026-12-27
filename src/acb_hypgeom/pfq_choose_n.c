@@ -446,7 +446,15 @@ acb_hypgeom_pfq_series_choose_n(const acb_poly_struct * a, slong p,
     bim = bre + q;
 
     acb_get_mag(zmag, z->coeffs);
-    log2_z = mag_get_d_log2_approx(zmag);
+
+    /* (accurately, as in acb_hypgeom_pfq_choose_n: from the exponent
+       alone, log2 |z| was 21 for z = 1.17 10^6, and the terms of
+       sum_k z^k / (s + 1 + e)_k for s = 1.44 10^6 seemed to grow; two
+       terms were taken) */
+    if (mag_cmp_2exp_si(zmag, -1000) > 0 && mag_cmp_2exp_si(zmag, 1000) < 0)
+        log2_z = log(mag_get_d(zmag)) * 1.4426950408889634074;
+    else
+        log2_z = mag_get_d_log2_approx(zmag);
 
     n_skip = 1;
     n_min = 1;
