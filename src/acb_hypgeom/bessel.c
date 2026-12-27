@@ -2355,8 +2355,13 @@ integration_cost(int kind, const bessel_model * B, double absA, slong prec, doub
            nu ~ 1.44 10^6, z ~ 0.81 nu, at 10^5 bits 6.0 s by the series
            against 1.0 s, I at 33220 bits 0.26 against 0.15 s; only for
            |nu| >= 4 prec, as measured: I_nu(13 nu), nu ~ 90000, at 33220
-           bits took 0.09 s that way, 0.037 by the expansion) */
-        if (!inexact && B->hbits <= prec / 16 && num >= 4.0 * prec)
+           bits took 0.09 s that way, 0.037 by the expansion; not for Y
+           below the turning point, whose contour has a piece left to the
+           quadrature, which the estimate of the series does not see:
+           Y_nu(0.81 nu (1 + pi 2^-10)), nu ~ 1.44 10^6, at 10^5 bits, took
+           over 120 s for the start of the bit-burst algorithm) */
+        if (!inexact && B->hbits <= prec / 16 && num >= 4.0 * prec
+            && !(kind == KIND_Y && zn < num))
         {
             if (realA && prec >= 2048)
                 inex = pow(prec / 2048.0, -0.43);

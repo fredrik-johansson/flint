@@ -130,7 +130,7 @@ slong
 _acb_hypgeom_bb_start(acb_t z0, const acb_t z, int cut, double pscale)
 {
     double zn;
-    slong r, ez;
+    slong r, ez, rb;
 
     if (!acb_is_exact(z) || acb_is_zero(z))
         return 0;
@@ -145,9 +145,17 @@ _acb_hypgeom_bb_start(acb_t z0, const acb_t z, int cut, double pscale)
        32 bits below |z| / pscale: the terms of the first step decrease
        like (|h| pscale / |z|)^n (with nu = 2^100 and |z| = 1000, 32 bits
        left 2^58 terms) */
-    r = FLINT_MAX(32, 32 - ez);
+    /* (8 bits instead of 32 for large parameters, pscale >= 3 10^5,
+       where the start values cost more with the bits of z_0 than the
+       extra step of the bit-burst algorithm: J_nu, nu ~ 1.44 10^6, at
+       z ~ nu - 2 nu^(1/3) of full precision, 60000 bits, 9.2 -> 5.6 s,
+       10^5 bits 25 -> 15 s; Y at z ~ 0.81 nu 16 -> 11 s; for small
+       parameters the start costs little, and the extra step 10 to 20
+       percent) */
+    rb = (pscale >= 3e5) ? 8 : 32;
+    r = FLINT_MAX(rb, rb - ez);
     if (pscale > 0.0)
-        r = FLINT_MAX(r, 32 + (slong) ceil(log2(pscale / zn + 2.0)));
+        r = FLINT_MAX(r, rb + (slong) ceil(log2(pscale / zn + 2.0)));
 
     /* (away from the cut on the negative real axis) */
     if (cut && arf_sgn(arb_midref(acb_realref(z))) < 0
