@@ -1154,6 +1154,8 @@ static void _lift_recombine(fmpz_poly_factor_t final_fac,
     factor. Since the classes refine the true partition, every class
     product which divides the cofactor is an irreducible factor.
 */
+static int _classes_look_true(const fmpz_poly_t g, const fmpz_poly_struct * leaves, const slong * cls, slong nact, slong nc, const fmpz_t P);
+
 static int
 _ladder_knap_check(fmpz_poly_factor_t final_fac, const ladder_struct * L,
                    const fmpz_poly_struct * leaves, const slong * cls,
@@ -1601,9 +1603,12 @@ _ladder_knapsack(fmpz_poly_factor_t final_fac, ladder_struct * L,
         nmod_poly_clear(t);
 
         {
+        int trust = getenv("FPF_NO_TRUST") ? 0 :
+                    _classes_look_true(L->g, leaves, cls, nact, nc, Pk);
+        FPF_TR("    [classes] nc %wd power sums: %d\n", nc, trust);
         FPF_BEGIN(FPF_KN_RECURSE);
         _lift_recombine(final_fac, gfac, L->g, exp, p, NULL, cutoff,
-                        use_van_hoeij, 1);
+                        use_van_hoeij, (trust == 1) ? 2 : 1);
         FPF_END(FPF_KN_RECURSE);
         }
         nmod_poly_factor_clear(gfac);
@@ -1616,6 +1621,102 @@ _ladder_knapsack(fmpz_poly_factor_t final_fac, ladder_struct * L,
     fmpz_poly_factor_clear(own);
     nmod_poly_factor_clear(rest);
     fmpz_clear(Pk);
+    return res;
+}
+
+static slong _root_bound_bits(const fmpz_poly_t g);
+
+/* experimental: 1 if the first K power sums of every class are those of
+   a factor (|l^k s_k| < |l|^k n 2^(kR)), K <= 8 as large as P allows;
+   0 if some class fails (so the classes are finer than the true factors),
+   -1 if P is too small */
+#define CLASS_PS_K 8
+
+static int
+_classes_look_true(const fmpz_poly_t g, const fmpz_poly_struct * leaves,
+                   const slong * cls, slong nact, slong nc, const fmpz_t P)
+{
+    slong n = fmpz_poly_degree(g), R = _root_bound_bits(g), c, j, k, i, K;
+    fmpz B[CLASS_PS_K + 1], S[CLASS_PS_K + 1], ps[CLASS_PS_K + 1], e[CLASS_PS_K + 1];
+    fmpz_t x, l, lk;
+    int res = 1;
+
+    fmpz_init(x); fmpz_init(l); fmpz_init(lk);
+    for (k = 0; k <= CLASS_PS_K; k++)
+    {
+        fmpz_init(B + k); fmpz_init(S + k); fmpz_init(ps + k); fmpz_init(e + k);
+    }
+    fmpz_set(l, fmpz_poly_lead(g));
+
+    K = 0;
+    fmpz_one(lk);
+    for (k = 1; k <= CLASS_PS_K; k++)
+    {
+        fmpz_mul(lk, lk, l);
+        fmpz_abs(B + k, lk);
+        fmpz_mul_ui(B + k, B + k, n);
+        fmpz_mul_2exp(B + k, B + k, k * R);
+        fmpz_mul_2exp(x, B + k, 1);
+        if (fmpz_cmp(x, P) >= 0)
+            break;
+        K = k;
+    }
+    if (K == 0)
+        res = -1;
+
+    for (c = 0; c < nc && res == 1; c++)
+    {
+        for (k = 1; k <= K; k++)
+            fmpz_zero(S + k);
+        for (j = 0; j < nact; j++)
+        {
+            const fmpz_poly_struct * h = leaves + j;
+            slong d = fmpz_poly_degree(h);
+            if (cls[j] != c)
+                continue;
+            /* elementary symmetric e_i = (-1)^i h_{d-i}, Newton's identities */
+            for (i = 1; i <= K; i++)
+            {
+                if (i <= d)
+                {
+                    if (i & 1)
+                        fmpz_neg(e + i, h->coeffs + d - i);
+                    else
+                        fmpz_set(e + i, h->coeffs + d - i);
+                }
+                else
+                    fmpz_zero(e + i);
+            }
+            for (k = 1; k <= K; k++)
+            {
+                fmpz_mul_si(ps + k, e + k, (k & 1) ? k : -k);
+                for (i = 1; i < k; i++)
+                {
+                    if (i & 1)
+                        fmpz_addmul(ps + k, e + i, ps + k - i);
+                    else
+                        fmpz_submul(ps + k, e + i, ps + k - i);
+                }
+                fmpz_mod(ps + k, ps + k, P);
+                fmpz_add(S + k, S + k, ps + k);
+            }
+        }
+        fmpz_one(lk);
+        for (k = 1; k <= K && res == 1; k++)
+        {
+            fmpz_mul(lk, lk, l);
+            fmpz_mul(x, S + k, lk);
+            fmpz_smod(x, x, P);
+            if (fmpz_cmpabs(x, B + k) >= 0)
+                res = 0;
+        }
+    }
+
+    for (k = 0; k <= CLASS_PS_K; k++)
+    {
+        fmpz_clear(B + k); fmpz_clear(S + k); fmpz_clear(ps + k); fmpz_clear(e + k);
+    }
+    fmpz_clear(x); fmpz_clear(l); fmpz_clear(lk);
     return res;
 }
 
@@ -2130,6 +2231,20 @@ _lift_recombine(fmpz_poly_factor_t final_fac,
             if (classes && L.nact <= (getenv("FPF_KZM") ? atol(getenv("FPF_KZM")) : LADDER_KNAP_ZAS_MAX))
                 zas = 1;
             target = zas ? _mignotte_bits(L.g) : vh;
+            if (classes == 2)
+            {
+                /* classes whose power sums look like those of true factors:
+                   single tests as the precision doubles, up to the bound
+                   for a factor of the largest class degree */
+                slong maxd = 0, cb;
+                for (i = 0; i < r; i++)
+                    if (L.active[i])
+                        maxd = FLINT_MAX(maxd, fac->p[i].length - 1);
+                cb = fmpz_bits(fmpz_poly_lead(L.g)) + maxd
+                     + (FLINT_ABS(fmpz_poly_max_bits(L.g)) + FLINT_BIT_COUNT(n + 1)) + 4;
+                zas = 1;
+                target = FLINT_MIN(_mignotte_bits(L.g), cb);
+            }
             FPF_TR("    [target] n %wd H %wd nact %wd zas %d vh %wd target %wd\n", n, FLINT_ABS(fmpz_poly_max_bits(L.g)), L.nact, zas, vh, target);
             /* experimental: when the knapsack will be the final method,
                lift only to the precision its cheapest columns need */
@@ -2270,6 +2385,14 @@ _lift_recombine(fmpz_poly_factor_t final_fac,
     _ladder_flush(&L);
 
     n = fmpz_poly_degree(L.g);
+
+    /* trusted classes that the single tests did not all find: they were
+       finer than the true factors after all, use van Hoeij */
+    if (classes == 2 && L.nact > 1)
+    {
+        FPF_TR("    [classes] %wd trusted classes left: van Hoeij\n", L.nact);
+        zas = 0;
+    }
 
     if (L.failed)
     {
