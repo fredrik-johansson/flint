@@ -561,7 +561,7 @@ _hensel_lift_tree_recursive(slong * link, fmpz_poly_t * v, fmpz_poly_t * w,
     in parallel when threads are available and both are large enough.
     Each job gets its own context (the gr rings are built lazily).
 */
-#define HENSEL_PAR_MIN_AREA 4096
+#define HENSEL_PAR_MIN_AREA 256
 
 typedef struct
 {
