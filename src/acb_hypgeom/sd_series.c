@@ -6265,8 +6265,8 @@ sd_series_jet_impl(acb_ptr res, slong m, const mag_t re, const sd_contour * C, c
     mag_t err, rk;
     double mag = 0.0;
     slong wp, k;
-    int i, pass, ok = 1, nsel = 0, nselq = 0, rat;
-    char sel[SD_MAXPIECES], selq[SD_MAXPIECES];
+    int i, pass, ok = 1, nsel = 0, nselq = 0, nselb = 0, rat;
+    char sel[SD_MAXPIECES], selq[SD_MAXPIECES], selb[SD_MAXPIECES];
 
     if (m <= 0)
         return 1;
@@ -6342,9 +6342,26 @@ sd_series_jet_impl(acb_ptr res, slong m, const mag_t re, const sd_contour * C, c
                 pl[i].K = 0;
             }
         }
+    /* (pieces which need the quadrature where that is not allowed: only
+       bounded, below, as the pieces below the tolerance, if the bound at
+       low precision is far below the rest: the piece of Y_nu(z) of real
+       nu ~ 2^100 >> z ~ 2^60 from the lower saddle, where the planned
+       tolerance was not met, sent the jet at 33220 bits to the DFT, over
+       two minutes) */
+    nselb = 0;
     for (i = 0; i < C->npieces && ok; i++)
-        if (pl[i].K < 0 || (pl[i].quad && !quad))
+    {
+        selb[i] = 0;
+        if (pl[i].K < 0)
             ok = 0;
+        else if (pl[i].quad && !quad)
+        {
+            selb[i] = 1;
+            nselb++;
+            pl[i].quad = 0;
+            pl[i].K = -2;
+        }
+    }
     if (!ok)
         goto cleanup;
 
@@ -6363,7 +6380,7 @@ sd_series_jet_impl(acb_ptr res, slong m, const mag_t re, const sd_contour * C, c
         nselq += selq[i];
         sel[i] = (pl[i].K == 0 && !pl[i].quad);
         nsel += sel[i];
-        if (sel[i] || selq[i])
+        if (sel[i] || selq[i] || selb[i])
             continue;
 
         ok = sds_piece_jet(t, m, re, pl + i, P, pc, alpha, nu,
@@ -6424,6 +6441,40 @@ sd_series_jet_impl(acb_ptr res, slong m, const mag_t re, const sd_contour * C, c
         if (ok)
         {
             acb_get_mag(err, s);
+            mag_one(rk);
+            for (k = 0; k < m; k++)
+            {
+                mag_t e1;
+                mag_init(e1);
+                mag_div(e1, err, rk);
+                acb_add_error_mag(sum + k, e1);
+                mag_mul_lower(rk, rk, re);
+                mag_clear(e1);
+            }
+        }
+    }
+
+    /* the bounded pieces: by the quadrature at low precision with nu in
+       the disk, accepted if 2^-(prec + 10) below the rest */
+    if (ok && nselb > 0)
+    {
+        slong bp = 64;
+        acb_set(nub, nu);
+        mag_add(arb_radref(acb_realref(nub)), arb_radref(acb_realref(nub)), re);
+        mag_add(arb_radref(acb_imagref(nub)), arb_radref(acb_imagref(nub)), re);
+        ok = _sd_integrate_pieces(s, C, P, alpha, P->sym, nub, P->has_start ? P->xstart : NULL, bp, selb);
+        if (ok)
+        {
+            mag_t lo;
+            mag_init(lo);
+            acb_get_mag(err, s);
+            acb_get_mag_lower(lo, sum);
+            mag_mul_2exp_si(lo, lo, -(prec + 10));
+            ok = mag_is_finite(err) && mag_cmp(err, lo) <= 0;
+            mag_clear(lo);
+        }
+        if (ok)
+        {
             mag_one(rk);
             for (k = 0; k < m; k++)
             {

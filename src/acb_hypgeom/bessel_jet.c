@@ -1034,6 +1034,38 @@ bessel_yk_large_order_jet(acb_ptr res, int kind, const acb_t nu, const acb_t z, 
             sufmax[k] = FLINT_MAX(sufmax[k + 1], lt);
         }
         Lmax = sufmax[0];
+
+        /* (the cancellation of P evaluated, for K: the largest term against
+           |P| = 2 |K| |z/2|^nu (N negligible), with K at 64 bits; the
+           estimate 2 x / nu / log 2 was some 330 bits low for K_1408.25(1144)
+           at 33220 bits, and the jet went to the DFT, 4.8 s) */
+        if (!isY)
+        {
+            acb_t f, l;
+            slong xp = 64 + _acb_hypgeom_exp_bits(nu, z);
+            acb_init(f); acb_init(l);
+            acb_hypgeom_bessel_k(f, nu, z, 64);
+            if (acb_is_finite(f) && !acb_contains_zero(f))
+            {
+                acb_log(f, f, xp);
+                acb_mul_2exp_si(l, z, -1);
+                acb_log(l, l, xp);
+                acb_mul(l, l, nu, xp);
+                acb_add(f, f, l, xp);
+                if (arb_is_finite(acb_realref(f)) && mag_cmp_2exp_si(arb_radref(acb_realref(f)), 4) < 0)
+                {
+                    double lP = arf_get_d(arb_midref(acb_realref(f)), ARF_RND_NEAR) + 0.6931471805599453;
+                    lossB = fmax(0.0, (Lmax - lP) / 0.6931471805599453) + 10.0;
+                }
+            }
+            acb_clear(f); acb_clear(l);
+            if (!(lossB <= 2.0 * prec))
+            {
+                flint_free(sufmax);
+                return 0;
+            }
+            wp = prec + 2 * len + 30 + (slong) lossB;
+        }
     }
 
     g = _acb_vec_init(len); S = _acb_vec_init(len); E = _acb_vec_init(len);
@@ -1328,6 +1360,31 @@ bessel_yk_large_order_jet(acb_ptr res, int kind, const acb_t nu, const acb_t z, 
 
         L = len + integer;
         wp2 = wp + ((integer || !(sd > 0.0)) ? 0 : (slong) FLINT_MAX(0.0, -log2(sd)));
+        /* (and the cancellation of (z/2)^(-nu) T against J_nu, I_nu, whose
+           difference N is of the size of the P part (where P and N cancel,
+           as for K below the turning point): log2 |J_nu| - log2 |P part|,
+           with J_nu or I_nu at 64 bits; K_1408.25(1144) at 33220 bits lost
+           some 330 bits there, and the jet went to the DFT, 4.8 s) */
+        {
+            acb_t f;
+            mag_t mf, mr;
+            acb_init(f);
+            mag_init(mf); mag_init(mr);
+            if (isY)
+                acb_hypgeom_bessel_j(f, nu, z, 64);
+            else
+                acb_hypgeom_bessel_i(f, nu, z, 64);
+            acb_get_mag(mf, f);
+            acb_get_mag_lower(mr, res);
+            if (mag_is_finite(mf) && !mag_is_zero(mr) && mag_cmp(mf, mr) > 0)
+            {
+                double ex = mag_get_d_log2_approx(mf) - mag_get_d_log2_approx(mr);
+                if (ex < 4.0 * prec)
+                    wp2 += (slong) ex + 4;
+            }
+            acb_clear(f);
+            mag_clear(mf); mag_clear(mr);
+        }
         Jv = _acb_vec_init(L); Tv = _acb_vec_init(L); Ev = _acb_vec_init(L);
         Sv = _acb_vec_init(L); Cv = _acb_vec_init(L); Nv = _acb_vec_init(L);
         acb_poly_init(bb); acb_poly_init(bb + 1); acb_poly_init(ww); acb_poly_init(F);
@@ -1355,7 +1412,17 @@ bessel_yk_large_order_jet(acb_ptr res, int kind, const acb_t nu, const acb_t z, 
             acb_poly_fit_length(F, L);
             for (k = F->length; k < L; k++)
                 acb_zero(F->coeffs + k);
-            /* 1 / ((nu + e) Gamma(nu + e)) */
+            /* 1 / ((nu + e) Gamma(nu + e)) (with the series of Gamma again
+               where wj exceeds the precision wp of G0: the cancellation
+               of the difference N, see wp2) */
+            if (wj > wp + 16)
+            {
+                acb_ptr hh = _acb_vec_init(2);
+                acb_set(hh, nu);
+                acb_one(hh + 1);
+                _acb_poly_gamma_series(G0, hh, 2, len + 1, wj);
+                _acb_vec_clear(hh, 2);
+            }
             acb_mul(Q, G0, nu, wj);
             for (k = 1; k < L; k++)
             {
@@ -1391,7 +1458,55 @@ bessel_yk_large_order_jet(acb_ptr res, int kind, const acb_t nu, const acb_t z, 
             if (isY)
                 acb_neg(t, t);
             acb_poly_set_acb(ww, t);
-            acb_hypgeom_pfq_series_direct(F, NULL, 0, bb, 2, ww, 1, -1, L, wp2);
+            /* (by rectangular splitting with exact short block numerators
+               where it applies, times 1 / (n! Gamma(1 - nu + n - e)): the
+               generic series in the order lost some 340 bits of T in its
+               bounds for K_1408.25(1144) at 33220 bits, where P and N then
+               cancel by some 700 bits; the jet went to the DFT, 4.8 s) */
+            {
+                acb_ptr pb = _acb_vec_init(4), Ts = _acb_vec_init(L), Rg = _acb_vec_init(L);
+                int have = 0;
+                acb_set_ui(pb, n + 1);
+                acb_neg(pb + 1, nu);
+                acb_add_ui(pb + 1, pb + 1, n + 1, ARF_PREC_EXACT);
+                acb_zero(pb + 2);
+                acb_set_si(pb + 3, -1);
+                have = _acb_hypgeom_pfq_jet_rs(Ts, NULL, NULL, 0, pb, pb + 2, 2, t, L, wp2);
+                /* (for Y the terms alternate, and T cancels by about as
+                   many bits as the 0F1 series of an argument of the size of
+                   z: Y_1408.25(1144) at 33220 bits, some 307; the bits it
+                   falls short of wp2 are those, and T is summed once more
+                   with them; the precision of the other parts suffices) */
+                if (have && acb_rel_accuracy_bits(Ts) < wp2 - 16)
+                {
+                    slong extra = wp2 - acb_rel_accuracy_bits(Ts) + 16;
+                    if (extra <= 4 * prec)
+                    {
+                        acb_sqr(t, half_z, wp2 + extra);
+                        if (isY)
+                            acb_neg(t, t);
+                        have = _acb_hypgeom_pfq_jet_rs(Ts, NULL, NULL, 0, pb, pb + 2, 2, t, L, wp2 + extra);
+                    }
+                }
+                if (have)
+                {
+                    /* 1 / (n! Gamma(1 - nu + n - e)) */
+                    acb_ptr hh = _acb_vec_init(2);
+                    acb_set(hh, pb + 1);
+                    acb_set_si(hh + 1, -1);
+                    _acb_poly_rgamma_series(Rg, hh, 2, L, wp2);
+                    acb_set_ui(u, n + 1);
+                    acb_rgamma(u, u, wp2);
+                    _acb_vec_scalar_mul(Rg, Rg, L, u, wp2);
+                    acb_poly_fit_length(F, L);
+                    _acb_poly_mullow(F->coeffs, Ts, L, Rg, L, L, wp2);
+                    _acb_poly_set_length(F, L);
+                    _acb_vec_clear(hh, 2);
+                }
+                _acb_vec_clear(pb, 4); _acb_vec_clear(Ts, L); _acb_vec_clear(Rg, L);
+                if (!have)
+                    acb_hypgeom_pfq_series_direct(F, NULL, 0, bb, 2, ww, 1, -1, L, wp2);
+            }
             acb_poly_fit_length(F, L);
             for (k = F->length; k < L; k++)
                 acb_zero(F->coeffs + k);
