@@ -31,8 +31,15 @@ void fmpz_poly_factor_squarefree(fmpz_poly_factor_t fac, const fmpz_poly_t F)
 
         fmpz_poly_scalar_divexact_fmpz(f, F, &(fac->c));
 
+        fmpz_poly_t v, w, s;
+
+        fmpz_poly_init(v);
+        fmpz_poly_init(w);
+        fmpz_poly_init(s);
+
         fmpz_poly_derivative(t1, f);
-        fmpz_poly_gcd(d, f, t1);
+        /* experimental: the cofactors come with the gcd */
+        fmpz_poly_gcd_cofactors_exp(d, v, w, f, t1);
 
         if (d->length == 1)
         {
@@ -40,15 +47,7 @@ void fmpz_poly_factor_squarefree(fmpz_poly_factor_t fac, const fmpz_poly_t F)
         }
         else
         {
-            fmpz_poly_t v, w, s;
             slong i;
-
-            fmpz_poly_init(v);
-            fmpz_poly_init(w);
-            fmpz_poly_init(s);
-
-            fmpz_poly_divexact(v, f, d);
-            fmpz_poly_divexact(w, t1, d);
 
             for (i = 1; ; i++)
             {
@@ -62,18 +61,17 @@ void fmpz_poly_factor_squarefree(fmpz_poly_factor_t fac, const fmpz_poly_t F)
                     break;
                 }
 
-                fmpz_poly_gcd(d, v, s);
-                fmpz_poly_divexact(v, v, d);
-                fmpz_poly_divexact(w, s, d);
+                fmpz_poly_gcd_cofactors_exp(d, t1, w, v, s);
+                fmpz_poly_swap(v, t1);
 
                 if (d->length > 1)
                     fmpz_poly_factor_insert(fac, d, i);
             }
 
-            fmpz_poly_clear(v);
-            fmpz_poly_clear(w);
-            fmpz_poly_clear(s);
         }
+        fmpz_poly_clear(v);
+        fmpz_poly_clear(w);
+        fmpz_poly_clear(s);
         fmpz_poly_clear(f);
         fmpz_poly_clear(d);
         fmpz_poly_clear(t1);

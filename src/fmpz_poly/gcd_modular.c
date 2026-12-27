@@ -11,6 +11,7 @@
 */
 
 #include <string.h>
+#include <stdlib.h>
 #include "ulong_extras.h"
 #include "nmod.h"
 #include "nmod_vec.h"
@@ -852,6 +853,33 @@ _num_threads_for_batch(slong batch_size, slong len)
     stored (P has much larger coefficients than G), or if G or the
     quotient is short, exact division over Z is cheaper.
 */
+/* experimental: capture of the exact quotients computed while verifying
+   (see fmpz_poly_gcd_cofactors_exp) */
+typedef struct
+{
+    int active;
+    int which;          /* 0: A, 1: B */
+    int ok[2];
+    fmpz_poly_struct Q[2];
+}
+_gcd_capture_t;
+
+static FLINT_TLS_PREFIX _gcd_capture_t _gcd_cap = {0, 0, {0, 0}};
+
+static void
+_gcd_capture_store(const fmpz * Q, slong lenQ)
+{
+    if (_gcd_cap.active)
+    {
+        fmpz_poly_struct * D = _gcd_cap.Q + _gcd_cap.which;
+        fmpz_poly_fit_length(D, lenQ);
+        _fmpz_vec_set(D->coeffs, Q, lenQ);
+        _fmpz_poly_set_length(D, lenQ);
+        _fmpz_poly_normalise(D);
+        _gcd_cap.ok[_gcd_cap.which] = 1;
+    }
+}
+
 static int
 _verify_divides(const fmpz * P, slong lenP, const fmpz * G, slong lenG,
     nn_srcptr Hres, slong Hstride, slong Poff, nn_srcptr Hprimes,
@@ -890,6 +918,9 @@ _verify_divides(const fmpz * P, slong lenP, const fmpz * G, slong lenG,
                 && _check_product(P, lenP, G, lenG, Q, lenQ, T);
         else
             result = _fmpz_poly_divides(Q, P, lenP, G, lenG);
+
+        if (result)
+            _gcd_capture_store(Q, lenQ);
 
         _fmpz_vec_clear(Q, lenQ);
         _fmpz_vec_clear(T, lenP);
@@ -937,6 +968,7 @@ _verify_divides(const fmpz * P, slong lenP, const fmpz * G, slong lenG,
             if (_check_product_mod(P, lenP, G, lenG, Q, lenQ, T, mbits))
             {
                 result = 1;
+                _gcd_capture_store(Q, lenQ);
                 break;
             }
 
@@ -1082,10 +1114,15 @@ _verify_candidate(const fmpz * G, slong lenG,
     for (k = 0; k < num_stored; k++)
         stored_bits += FLINT_BIT_COUNT(Hprimes[k]) - 1;
 
+    _gcd_cap.ok[0] = _gcd_cap.ok[1] = 0;
+
     /* B first: it is usually cheaper */
-    return _verify_divides(B, len2, G, lenG, Hres, Hstride, lenG + len1,
-                Hprimes, num_stored, stored_bits, gamma, trailing, it)
-        && _verify_divides(A, len1, G, lenG, Hres, Hstride, lenG,
+    _gcd_cap.which = 1;
+    if (!_verify_divides(B, len2, G, lenG, Hres, Hstride, lenG + len1,
+                Hprimes, num_stored, stored_bits, gamma, trailing, it))
+        return 0;
+    _gcd_cap.which = 0;
+    return _verify_divides(A, len1, G, lenG, Hres, Hstride, lenG,
                 Hprimes, num_stored, stored_bits, gamma, trailing, it);
 }
 
@@ -1170,9 +1207,6 @@ void _fmpz_poly_gcd_modular_primes(fmpz * res, const fmpz * poly1, slong len1,
         _fmpz_vec_scalar_divexact_fmpz(Bcopy, poly2, len2, bc);
         B = Bcopy;
     }
-
-    fmpz_clear(ac);
-    fmpz_clear(bc);
 
     Gc = _fmpz_vec_init(len2);
 
@@ -1410,6 +1444,32 @@ void _fmpz_poly_gcd_modular_primes(fmpz * res, const fmpz * poly1, slong len1,
         }
     }
 
+    /* experimental: cofactors of the inputs, poly / res = (cont / d) Q */
+    if (_gcd_cap.active)
+    {
+        if (res_len == 1)
+        {
+            /* G = 1: the cofactors are the primitive parts */
+            _gcd_cap.which = 0; _gcd_capture_store(A, len1);
+            _gcd_cap.which = 1; _gcd_capture_store(B, len2);
+        }
+        if (_gcd_cap.ok[0] && _gcd_cap.ok[1])
+        {
+            fmpz_t t;
+            fmpz_init(t);
+            fmpz_divexact(t, ac, d);
+            if (!fmpz_is_one(t))
+                fmpz_poly_scalar_mul_fmpz(_gcd_cap.Q + 0, _gcd_cap.Q + 0, t);
+            fmpz_divexact(t, bc, d);
+            if (!fmpz_is_one(t))
+                fmpz_poly_scalar_mul_fmpz(_gcd_cap.Q + 1, _gcd_cap.Q + 1, t);
+            fmpz_clear(t);
+        }
+    }
+
+    fmpz_clear(ac);
+    fmpz_clear(bc);
+
     /* finally multiply by content */
     if (fmpz_is_one(d))
         _fmpz_vec_swap(res, Gc, res_len);
@@ -1474,5 +1534,75 @@ fmpz_poly_gcd_modular(fmpz_poly_t res, const fmpz_poly_t poly1,
             _fmpz_poly_set_length(res, len2);
             _fmpz_poly_normalise(res);
         }
+    }
+}
+
+/*
+    Experimental: G = gcd(A, B) together with the cofactors A / G and B / G,
+    reusing the exact quotients computed by the verification of the
+    modular algorithm when it is used.
+*/
+void
+fmpz_poly_gcd_cofactors_exp(fmpz_poly_t G, fmpz_poly_t Abar, fmpz_poly_t Bbar,
+                            const fmpz_poly_t A, const fmpz_poly_t B)
+{
+    slong len1 = A->length, len2 = B->length;
+    int swap = 0, done = 0;
+    const fmpz_poly_struct * P1 = A, * P2 = B;
+
+    if (len1 < len2)
+    {
+        P1 = B; P2 = A;
+        len1 = B->length; len2 = A->length;
+        swap = 1;
+    }
+
+    if (len2 >= 2 && len1 >= 6 && !fmpz_is_zero(P1->coeffs) && !fmpz_is_zero(P2->coeffs)
+        && FLINT_ABS(_fmpz_vec_max_bits(P1->coeffs, len1)) + FLINT_ABS(_fmpz_vec_max_bits(P2->coeffs, len2)) > 40
+        && !getenv("FPF_NO_COFACTORS"))
+    {
+        fmpz_poly_t g;
+        fmpz_poly_init2(g, len2);
+
+        _gcd_cap.active = 1;
+        _gcd_cap.ok[0] = _gcd_cap.ok[1] = 0;
+        fmpz_poly_init(_gcd_cap.Q + 0);
+        fmpz_poly_init(_gcd_cap.Q + 1);
+
+        _fmpz_poly_gcd_modular(g->coeffs, P1->coeffs, len1, P2->coeffs, len2);
+        _fmpz_poly_set_length(g, len2);
+        _fmpz_poly_normalise(g);
+
+        if (_gcd_cap.ok[0] && _gcd_cap.ok[1])
+        {
+            fmpz_poly_swap(G, g);
+            fmpz_poly_swap(swap ? Bbar : Abar, _gcd_cap.Q + 0);
+            fmpz_poly_swap(swap ? Abar : Bbar, _gcd_cap.Q + 1);
+            done = 1;
+        }
+
+        _gcd_cap.active = 0;
+        fmpz_poly_clear(_gcd_cap.Q + 0);
+        fmpz_poly_clear(_gcd_cap.Q + 1);
+        fmpz_poly_clear(g);
+    }
+
+    if (!done)
+    {
+        fmpz_poly_t g;
+        fmpz_poly_init(g);
+        fmpz_poly_gcd(g, A, B);
+        if (fmpz_poly_is_zero(g))
+        {
+            fmpz_poly_zero(Abar);
+            fmpz_poly_zero(Bbar);
+        }
+        else
+        {
+            fmpz_poly_divexact(Abar, A, g);
+            fmpz_poly_divexact(Bbar, B, g);
+        }
+        fmpz_poly_swap(G, g);
+        fmpz_poly_clear(g);
     }
 }
