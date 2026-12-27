@@ -1422,6 +1422,9 @@ gamma_incomplete_core_u(acb_t res, const acb_t s, const acb_t z, int upper,
     ? 4.0 + nterm * (0.19 + (0.1 + 0.0004 * (double) FLINT_MAX((w), amin)) * afac) \
     : asymp_cost(num, zn, FLINT_MAX((w), amin), nterm))
 #define AWP(w) FLINT_MAX((w), amin)
+/* (the cost of the expansion at w bits for the result: for the lower
+   function as Gamma(s) - Gamma(s, z), Gamma(s, z) with lsm bits less) */
+#define ACOSTR(w) ACOST(FLINT_MAX((w) - lsm, 16))
 
     asymp_ok = isfinite(asymp_terms(num, zn, goal + 8, nterm))
         && (upper || aloss == 0.0);
@@ -1437,7 +1440,13 @@ gamma_incomplete_core_u(acb_t res, const acb_t s, const acb_t z, int upper,
 
         if (zn > sre && zre > 0.0 && sre < 1e15 && zn < 1e15)
         {
-            double lsmall = 1.45 * (lgamma(fmax(sre, 1.0)) - (sre - 1.0) * log(zn) + zre);
+            /* (with 1 / log 2, not 1.45, and a margin: the bits by which
+               Gamma(s, z) is computed with less are not to be
+               overestimated, and 1.45 was 360 bits too many for
+               Gamma(10.25, 50000), where the result fell short and the
+               integration took over the quadrature at 10^5 bits) */
+            double lsmall = 1.4426950408889634 * (lgamma(fmax(sre, 1.0)) - (sre - 1.0) * log(zn) + zre);
+            lsmall = 0.999 * lsmall - 10.0;
 
             if (lsmall > 0.0)
             {
@@ -1565,6 +1574,43 @@ gamma_incomplete_core_u(acb_t res, const acb_t s, const acb_t z, int upper,
                                       int_ok ? c_int : INFINITY)
         && _acb_hypgeom_gamma_upper_bb(res, s, z, prec))
         return;
+    /* The lower function likewise as Gamma(s) - Gamma(s, z), where
+       Gamma(s, z) is small against Gamma(s) by lsmall >= 0 bits (|z| >
+       Re s, Re z > 0) and needs that many fewer: gamma(10.25, 10^4 (1 +
+       pi 2^-10)) at 10^5 bits, 0.72 s by the series, 0.3 s this way. */
+    if (!upper && prec >= GAMMA_BB_PREC && !inexact
+        && acb_bits(s) <= prec / 256 && acb_bits(z) >= 256
+        && zn > sre + 1.0 && sre >= 1.0 && sre < 1e15 && zn < 1e15
+        && arf_sgn(arb_midref(acb_realref(z))) > 0)
+    {
+        double zre = arf_get_d(arb_midref(acb_realref(z)), ARF_RND_NEAR);
+        double ls = 1.4426950408889634 * (lgamma(sre) - (sre - 1.0) * log(zn) + zre);
+        slong bp;
+
+        ls = 0.999 * ls - 10.0;
+        bp = prec - (slong) fmax(ls, 0.0) + 20;
+        if (bp >= GAMMA_BB_PREC / 2 && GAMMA_BB_COST(bp)
+                < fmin(asymp_first ? GAMMA_BB_ASYMP * c_first : c_first, int_ok ? c_int : INFINITY))
+        {
+            acb_t g;
+            acb_init(g);
+            acb_init(t);
+            if (_acb_hypgeom_gamma_upper_bb(t, s, z, bp))
+            {
+                acb_gamma(g, s, prec + 10);
+                acb_sub(g, g, t, prec + 10);
+                if (acb_rel_accuracy_bits(g) >= accept)
+                {
+                    acb_set_round(res, g, prec);
+                    acb_clear(g);
+                    acb_clear(t);
+                    return;
+                }
+            }
+            acb_clear(g);
+            acb_clear(t);
+        }
+    }
     /* (elementary closed forms) */
     if (acb_is_exact(s) && acb_is_int(s)
         && arf_cmp_si(arb_midref(acb_realref(s)), 1) >= 0
@@ -1716,7 +1762,7 @@ gamma_incomplete_core_u(acb_t res, const acb_t s, const acb_t z, int upper,
            or once it is cheaper than the next round of the series and
            expansions */
         if (int_ok && !int_tried
-            && (int_first || c_int <= (series_first ? series_cost(sre, zn, swp, intpar) : ACOST(awp))))
+            && (int_first || c_int <= (series_first ? series_cost(sre, zn, swp, intpar) : ACOSTR(awp))))
         {
             int_tried = 1;
             if (_acb_hypgeom_gamma_incomplete_integration(t, s, z, upper, prec))
@@ -1747,7 +1793,7 @@ gamma_incomplete_core_u(acb_t res, const acb_t s, const acb_t z, int upper,
             {
                 /* (with exact input, not where the expansion is not
                    expected to get there, unless nothing else has) */
-                TRY_INTEGRATION_IF(ACOST(awp));
+                TRY_INTEGRATION_IF(ACOSTR(awp));
                 method_asymp(t, s, z, upper, awp, lsm);
                 keep_best(best, &best_acc, t);
                 NOTE_ATTEMPT();

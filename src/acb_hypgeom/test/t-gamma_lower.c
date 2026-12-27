@@ -148,5 +148,32 @@ TEST_FUNCTION_START(acb_hypgeom_gamma_lower, state)
         acb_clear(enz);
     }
 
+    /* gamma(s, z) = Gamma(s) - Gamma(s, z) with Gamma(s, z) small by some
+       43000 bits: the bits it needs were overestimated (1.45 for 1 / log 2),
+       the expansion fell short and the integration took the quadrature
+       at 60000 bits (minutes) */
+    {
+        acb_t s, z, r, t;
+        arb_t u;
+        acb_init(s); acb_init(z); acb_init(r); acb_init(t); arb_init(u);
+        acb_set_d(s, 10.25);
+        acb_set_ui(z, 30000);
+        arb_const_pi(u, 60100);
+        arb_mul_2exp_si(u, u, -10);
+        arb_add_ui(u, u, 1, 60100);
+        acb_mul_arb(z, z, u, 60100);
+        acb_get_mid(z, z);
+        acb_hypgeom_gamma_lower(r, s, z, 0, 60000);
+        acb_hypgeom_gamma_lower(t, s, z, 0, 1000);
+        if (!acb_overlaps(r, t) || acb_rel_accuracy_bits(r) < 59980)
+        {
+            flint_printf("FAIL: lower, Gamma(s, z) small\n");
+            acb_printd(r, 30); flint_printf("\n");
+            acb_printd(t, 30); flint_printf("\n");
+            flint_abort();
+        }
+        acb_clear(s); acb_clear(z); acb_clear(r); acb_clear(t); arb_clear(u);
+    }
+
     TEST_FUNCTION_END(state);
 }
