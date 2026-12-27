@@ -345,12 +345,16 @@ gjet_series(acb_ptr res, int upper, int regularized, const acb_t s, const acb_t 
             return 0;
         /* (for z of many bits, where each term costs a product with a
            long number, about 2.8 + 0.0015 wp units: only if that is below
-           the DFT of the values, some five of them; Gamma(s, z) at s ~ 2^40
-           (11/8 + 3i/8), z ~ 0.81 s: 3400 terms at 1024 bits 8.6 ms against
-           1 ms by the DFT, 27000 terms at 8192 bits 0.22 against 0.05 s;
-           but s ~ 2^20 (..), 26000 terms at 8192 bits 0.20 against 0.34 s) */
+           the DFT of the values, which costs some ten of them; Gamma(s, z)
+           at s ~ 2^40 (11/8 + 3i/8), z ~ 0.81 s: 3400 terms at 1024 bits
+           8.6 ms against 1 ms by the DFT, 27000 terms at 8192 bits 0.25
+           against 0.05 s (ratio 30 to 40); s ~ 2^20, 3500 terms at 1024
+           bits (ratio 15) 3.9 against 1 ms; but s = 1408.25, z ~ s/16 at
+           33220 bits (ratio 5.7) 0.083 against 4.0 s, z ~ 0.8 s at 1024
+           bits (ratio 8) 1.9 against 54 ms, and z ~ s 0.11 against 2.8 s
+           at 33220 bits) */
         if (acb_bits(z) > 128
-            && nt * (2.8 + 0.0015 * prec) > 5.0 * _acb_hypgeom_gamma_upper_cost(s, z, prec))
+            && nt * (2.8 + 0.0015 * prec) > 10.0 * _acb_hypgeom_gamma_upper_cost(s, z, prec))
             return 0;
     }
     loss = (zabs - fabs(zr)) * 1.4426950408889634;
