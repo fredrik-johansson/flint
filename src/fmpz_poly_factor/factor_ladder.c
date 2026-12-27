@@ -1590,7 +1590,7 @@ _fmpz_poly_factor_lift_recombine(fmpz_poly_factor_t final_fac,
     set S with 0 < deg(S) <= n/2 passes (complements of factors are
     factors), g is irreducible.
 */
-#define LADDER_TRACE_CERT_MAX 16
+#define LADDER_TRACE_CERT_MAX 12
 #define LADDER_TRACE_CERT_MARGIN 24
 
 /* bits B such that every root of g has absolute value < 2^B */
@@ -1678,26 +1678,43 @@ _trace_certify(const ladder_struct * L, const fmpz_poly_factor_t lifted,
     }
 
     /* subsets not containing the last leaf (if S gives a factor, so does
-       its complement); the bounds hold for factors of any degree */
-    top = UWORD(1) << (k - 1);
-    for (mask = 1; mask < top && res; mask++)
+       its complement); the bounds hold for factors of any degree. The
+       subsets are enumerated in Gray code order, one addition per power
+       sum and subset. Returns 1 if all fail (irreducible), -1 if all
+       passing subsets have vanishing power sums (likely structural; more
+       power sums may help), 0 otherwise. */
     {
-        pass = 1;
-        for (j = 0; j < K && pass; j++)
+        fmpz * acc = _fmpz_vec_init(K);
+        int allzero = 1;
+        top = UWORD(1) << (k - 1);
+        for (mask = 1; mask < top && res != 0; mask++)
         {
-            fmpz_zero(x);
-            for (i = 0; i < k - 1; i++)
-                if (mask & (UWORD(1) << i))
-                    fmpz_add(x, x, t + i * K + j);
-            fmpz_smod(x, x, P);
-            if (fmpz_cmpabs(x, bound + j) >= 0)
-                pass = 0;
+            slong bit = flint_ctz(mask);
+            ulong g = mask ^ (mask >> 1);
+            int add = (g >> bit) & 1;
+            pass = 1;
+            for (j = 0; j < K; j++)
+            {
+                if (add)
+                    fmpz_add(acc + j, acc + j, t + bit * K + j);
+                else
+                    fmpz_sub(acc + j, acc + j, t + bit * K + j);
+            }
+            for (j = 0; j < K && pass; j++)
+            {
+                fmpz_smod(x, acc + j, P);
+                if (fmpz_cmpabs(x, bound + j) >= 0)
+                    pass = 0;
+                else if (!fmpz_is_zero(x))
+                    allzero = 0;
+            }
+            if (pass)
+            {
+                res = allzero ? -1 : 0;
+                FPF_TR("    [tcert] subset %wx passes (P %wd bits)\n", g, (slong) fmpz_bits(P));
+            }
         }
-        if (pass)
-        {
-            res = 0;
-            FPF_TR("    [tcert] subset %wx passes (P %wd bits)\n", mask, (slong) fmpz_bits(P));
-        }
+        _fmpz_vec_clear(acc, K);
     }
 
     for (i = 0; i < k * K; i++)
@@ -1833,7 +1850,7 @@ _lift_recombine(fmpz_poly_factor_t final_fac,
             FPF_TR("    [target] n %wd H %wd nact %wd zas %d vh %wd target %wd\n", n, FLINT_ABS(fmpz_poly_max_bits(L.g)), L.nact, zas, vh, target);
             /* experimental: when the knapsack will be the final method,
                lift only to the precision its cheapest columns need */
-            if (!zas && !classes && L.nact >= LADDER_KNAP_MIN_R &&
+            if (!zas && !classes && L.nact >= 64 &&
                 L.nact <= LADDER_KNAP_MAX_R && !getenv("FPF_NO_EARLY_KNAP"))
             {
                 slong need, * cls2, j2, k2;
@@ -1872,8 +1889,12 @@ _lift_recombine(fmpz_poly_factor_t final_fac,
             {
                 if ((slong) fmpz_bits(P) >= tb)
                 {
+                    int tc;
                     trace_tried = K;
-                    if (_trace_certify(&L, lifted, P, K))
+                    tc = _trace_certify(&L, lifted, P, K);
+                    if (tc == 0)
+                        trace_tried = LADDER_TRACE_CERT_K;
+                    if (tc == 1)
                     {
                         FPF_TR("    [tcert] irreducible (K = %wd, %wd bits)\n", K, (slong) fmpz_bits(P));
                         fmpz_poly_factor_insert(final_fac, L.g, exp);

@@ -75,6 +75,8 @@ _fmpz_poly_factor_choose_prime(nmod_poly_factor_t fac, ulong * pp,
         kbase = (slong) ceil(2.0 * (H + 64) / n);
         kbase = FLINT_MAX(kbase, 1);
         kbase = FLINT_MIN(kbase, 3);
+        if (getenv("FPF_KBASE") && n <= 128)
+            kbase = FLINT_MIN(kbase, atol(getenv("FPF_KBASE")));
         /* very large coefficients: lifting is expensive and a DDF is
            cheap, so search longer for an irreducibility certificate */
         kmax = (H >= 8 * n) ? 16 : 8;
