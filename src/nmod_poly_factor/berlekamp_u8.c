@@ -264,6 +264,116 @@ _u8_solve_tril_unit(const uint8_t * L, slong Ls, uint8_t * B, slong Bs,
     }
 }
 
+/*
+    Rank of the m x n window by row reduction (destroys A). Each pivot row
+    is normalised and its multiples 0, u, 2u, ..., (p - 1) u are tabulated,
+    so that eliminating below the pivot costs one byte addition and one
+    conditional subtraction per entry (no multiplications). For small
+    matrices this beats the recursive LU, whose base case multiplies and
+    reduces each entry.
+*/
+/* y += t mod p on len bytes, entries canonical (vectorises: the unsigned
+   minimum of x and x - p) */
+static void
+_u8_add_mod(uint8_t * restrict y, const uint8_t * restrict t, slong len, uint8_t p)
+{
+    slong j;
+    for (j = 0; j < len; j++)
+    {
+        uint8_t x = y[j] + t[j];
+        uint8_t z = x - p;
+        y[j] = (z < x) ? z : x;
+    }
+}
+
+static void
+_u8_add_mod3(uint8_t * restrict r, const uint8_t * restrict a, const uint8_t * restrict b, slong len, uint8_t p)
+{
+    slong j;
+    for (j = 0; j < len; j++)
+    {
+        uint8_t x = a[j] + b[j];
+        uint8_t z = x - p;
+        r[j] = (z < x) ? z : x;
+    }
+}
+
+static slong
+_u8_rank_rows(uint8_t * A, slong s, slong m, slong n, const u8ctx * ctx)
+{
+    const uint8_t p = ctx->p;
+    slong rank = 0, col, i, j, k, w;
+    uint8_t * tab, * tmp;
+    uint8_t mt[256];
+
+    if (m <= 0 || n <= 0)
+        return 0;
+
+    /* full 32-byte vectors: work on the column window [col & ~31, w) with
+       w = n rounded up to 32 (<= s); entries left of col vanish in all
+       rows below the current rank, entries at n and beyond are padding */
+    w = ((n + 31) / 32) * 32;
+    FLINT_ASSERT(w <= s);
+    tab = flint_malloc(p * w + w);
+    tmp = tab + p * w;
+
+    /* products a b mod p for a, b < 16 (p <= 13; padding entries may be
+       any byte, the mask keeps the lookup in range) */
+    {
+        slong a, b;
+        for (a = 0; a < 16; a++)
+            for (b = 0; b < 16; b++)
+                mt[16 * a + b] = (uint8_t) ((a * b) % p);
+    }
+
+    for (col = 0; col < n && rank < m; col++)
+    {
+        uint8_t * r, inv;
+        slong ca = col & ~WORD(31), L = w - ca;
+
+        for (i = rank; i < m; i++)
+            if (A[i * s + col] != 0)
+                break;
+        if (i == m)
+            continue;
+        if (i != rank)
+        {
+            memcpy(tmp, A + i * s + ca, L);
+            memcpy(A + i * s + ca, A + rank * s + ca, L);
+            memcpy(A + rank * s + ca, tmp, L);
+        }
+
+        r = A + rank * s;
+        inv = ctx->inv[r[col]];
+
+        /* tab[k] = k * (inv * r) on the window */
+        {
+            uint8_t * t1 = tab + w;
+            const uint8_t * mi = mt + 16 * inv;
+            memset(tab, 0, L);
+            for (j = 0; j < L; j++)
+                t1[j] = mi[r[ca + j] & 15];
+            for (k = 2; k < p; k++)
+                _u8_add_mod3(tab + k * w, tab + (k - 1) * w, t1, L, p);
+        }
+
+        for (i = rank + 1; i < m; i++)
+        {
+            uint8_t * y = A + i * s + ca;
+            uint8_t c = A[i * s + col];
+            if (c != 0)
+                _u8_add_mod(y, tab + (p - c) * w, L, p);
+        }
+
+        rank++;
+    }
+
+    flint_free(tab);
+    return rank;
+}
+
+#define U8_RANK_ROWS_MAX 160
+
 /* LU of the m x n window, as nmod_mat_lu_recursive (rank_check = 0) */
 static slong
 _u8_lu(slong * P, uint8_t * A, slong s, slong m, slong n, const u8ctx * ctx)
@@ -345,10 +455,23 @@ _u8_berlekamp_rows(uint8_t * Q, slong s, const nmod_poly_t f, const u8ctx * ctx,
             b[j] = a[j - 1];
         _u8_addmul(b, R, n, top, pp);
     }
+    /* T[k][c] = T[k][c - 1] + R_k, without divisions */
     for (k = 0; k < p; k++)
-        for (c = 0; c < p; c++)
+    {
+        uint8_t * t0 = T + (k * p) * n;
+        memset(t0, 0, n);
+        for (c = 1; c < p; c++)
+        {
+            const uint8_t * a = T + (k * p + c - 1) * n;
+            const uint8_t * b = R + k * n;
+            uint8_t * t = T + (k * p + c) * n;
             for (j = 0; j < n; j++)
-                T[(k * p + c) * n + j] = (c * R[k * n + j]) % p;
+            {
+                uint8_t x = a[j] + b[j];
+                t[j] = (x >= pp) ? x - pp : x;
+            }
+        }
+    }
 
     start = flint_calloc(n, 1);
     start[p * (i0 - 1)] = 1;
@@ -559,7 +682,7 @@ _u8_compressed_system(slong * s_out, slong * low_out, slong * m_out,
     m = n - 1 - low;
     nc = n - low;
 
-    Q = flint_malloc(m * s + 1);
+    Q = flint_calloc(m * s + 1, 1);
     _u8_berlekamp_rows(Q, s, f, ctx, low + 1, m);
 
     {
@@ -968,7 +1091,10 @@ _nmod_poly_is_irreducible_berlekamp_u8(const nmod_poly_t f)
 
     Q = _u8_compressed_system(&s, &low, &m, &nc, &ctx, v);
     P = flint_malloc(m * sizeof(slong));
-    rank = _u8_lu(P, Q, s, m, nc, &ctx);
+    if (m <= U8_RANK_ROWS_MAX && !getenv("U8_NO_RANK_ROWS"))
+        rank = _u8_rank_rows(Q, s, m, nc, &ctx);
+    else
+        rank = _u8_lu(P, Q, s, m, nc, &ctx);
 
     /* the number of irreducible factors is 1 + (m - rank) */
     res = (rank == m);
@@ -977,4 +1103,521 @@ _nmod_poly_is_irreducible_berlekamp_u8(const nmod_poly_t f)
     flint_free(Q);
     nmod_poly_clear(v);
     return res;
+}
+
+/* experimental: the number of irreducible factors of f (squarefree, p <= 13) */
+slong
+_nmod_poly_factor_berlekamp_u8_count(const nmod_poly_t f)
+{
+    nmod_poly_t v;
+    u8ctx ctx;
+    uint8_t * Q;
+    slong * P;
+    slong s, low, m, nc, rank;
+
+    if (f->length <= 2)
+        return 1;
+
+    nmod_poly_init_mod(v, f->mod);
+    nmod_poly_make_monic(v, f);
+    Q = _u8_compressed_system(&s, &low, &m, &nc, &ctx, v);
+    if (m <= U8_RANK_ROWS_MAX)
+        rank = _u8_rank_rows(Q, s, m, nc, &ctx);
+    else
+    {
+        P = flint_malloc(m * sizeof(slong));
+        rank = _u8_lu(P, Q, s, m, nc, &ctx);
+        flint_free(P);
+    }
+    flint_free(Q);
+    nmod_poly_clear(v);
+    return 1 + (m - rank);
+}
+
+/*
+    Experimental: distinct-degree factorisation for small degrees and
+    p <= 13 in bytes.
+
+    The rows x^(p i) mod f (i < n) are the matrix of the Frobenius map on
+    F_p[x]/f, so x^(p^(k+1)) = sum_i c_i x^(p i) for x^(p^k) = sum c_i x^i:
+    one byte vector-matrix product per degree instead of a modular
+    exponentiation. The gcds with the cofactor g are computed in bytes too.
+
+    Everything is built on one primitive, r <- r + c b mod p over 32-byte
+    blocks, with c b mod p by table lookup (pshufb on x86). Buffers have
+    32 bytes of zero padding beyond every polynomial's length, so blocks
+    never need a tail.
+*/
+
+#if defined(__AVX2__)
+#include <immintrin.h>
+#endif
+
+/* p < 128: c b mod p = lo[c][b & 15] + hi[c][b >> 4] mod p (b < 128);
+   for p <= 16 the hi table is zero and one lookup suffices */
+#define U8D_MAX_P 127
+
+typedef struct
+{
+    uint8_t p;
+    uint8_t one_table;
+    uint8_t inv[128];
+    uint8_t lo[128][32];   /* lo[c][k] = c k mod p, twice for 256-bit lookup */
+    uint8_t hi[128][32];   /* hi[c][k] = 16 c k mod p */
+}
+u8dctx;
+
+static void
+u8dctx_init(u8dctx * c, ulong p)
+{
+    slong a, k;
+    c->p = p;
+    c->one_table = (p <= 16);
+    c->inv[0] = 0;
+    c->inv[1] = 1;
+    for (a = 2; a < (slong) p; a++)     /* inv(a) = -(p / a) inv(p % a) */
+        c->inv[a] = (p - ((p / a) * c->inv[p % a]) % p) % p;
+    for (a = 0; a < (slong) p; a++)
+    {
+        uint8_t x = 0, y = 0, a16 = (16 * a) % p;
+        for (k = 0; k < 16; k++)
+        {
+            c->lo[a][k] = c->lo[a][k + 16] = x;
+            c->hi[a][k] = c->hi[a][k + 16] = y;
+            x += a; x = (x >= p) ? x - p : x;
+            y += a16; y = (y >= p) ? y - p : y;
+        }
+    }
+}
+
+static inline uint8_t
+U8D_MUL(const u8dctx * ctx, uint8_t a, uint8_t b)
+{
+    uint8_t x = ctx->lo[a][b & 15] + ctx->hi[a][b >> 4];
+    return (x >= ctx->p) ? x - ctx->p : x;
+}
+
+/* r[j] <- r[j] + c b[j] mod p for j < round32(len); entries < p */
+static inline void
+_u8d_axpy(uint8_t * r, uint8_t c, const uint8_t * b, slong len, const u8dctx * ctx)
+{
+    slong j;
+#if defined(__AVX2__)
+    __m256i L = _mm256_loadu_si256((const __m256i *) ctx->lo[c]);
+    __m256i P = _mm256_set1_epi8(ctx->p);
+    if (ctx->one_table)
+    {
+        for (j = 0; j < len; j += 32)
+        {
+            __m256i B = _mm256_loadu_si256((const __m256i *) (b + j));
+            __m256i R = _mm256_loadu_si256((const __m256i *) (r + j));
+            __m256i X = _mm256_add_epi8(R, _mm256_shuffle_epi8(L, B));
+            X = _mm256_min_epu8(X, _mm256_sub_epi8(X, P));
+            _mm256_storeu_si256((__m256i *) (r + j), X);
+        }
+    }
+    else
+    {
+        __m256i H = _mm256_loadu_si256((const __m256i *) ctx->hi[c]);
+        __m256i F = _mm256_set1_epi8(15);
+        for (j = 0; j < len; j += 32)
+        {
+            __m256i B = _mm256_loadu_si256((const __m256i *) (b + j));
+            __m256i R = _mm256_loadu_si256((const __m256i *) (r + j));
+            __m256i Bl = _mm256_and_si256(B, F);
+            __m256i Bh = _mm256_and_si256(_mm256_srli_epi16(B, 4), F);
+            __m256i X = _mm256_add_epi8(R, _mm256_shuffle_epi8(L, Bl));
+            X = _mm256_min_epu8(X, _mm256_sub_epi8(X, P));
+            X = _mm256_add_epi8(X, _mm256_shuffle_epi8(H, Bh));
+            X = _mm256_min_epu8(X, _mm256_sub_epi8(X, P));
+            _mm256_storeu_si256((__m256i *) (r + j), X);
+        }
+    }
+#else
+    const uint8_t p = ctx->p;
+    slong n = ((len + 31) / 32) * 32;
+    for (j = 0; j < n; j++)
+    {
+        uint8_t x = r[j] + U8D_MUL(ctx, c, b[j]);
+        r[j] = (x >= p) ? x - p : x;
+    }
+#endif
+}
+
+/* rows x^(p i) mod f, i < n, at Q + i s (zero-padded to s, s % 32 == 0);
+   f monic. Row i = x^p row (i - 1): coefficients k with k + p >= n fold
+   in R_e = x^(n + e) mod f, e < p. */
+static void
+_u8d_frob_rows(uint8_t * Q, slong s, const nmod_poly_t f, const u8dctx * ctx)
+{
+    const slong n = f->length - 1;
+    const slong p = ctx->p;
+    slong i, j, k, ne = FLINT_MIN(p, n);
+    uint8_t * R;
+
+    /* R_e for e < p; only e = k + p - n with k < n occur, e < p */
+    R = flint_calloc(p * s + 32, 1);
+    for (j = 0; j < n; j++)
+        R[j] = (f->coeffs[j] == 0) ? 0 : p - f->coeffs[j];
+    for (k = 1; k < p; k++)
+    {
+        const uint8_t * a = R + (k - 1) * s;
+        uint8_t * b = R + k * s;
+        uint8_t top = a[n - 1];
+        for (j = 1; j < n; j++)
+            b[j] = a[j - 1];
+        if (top != 0)
+            _u8d_axpy(b, top, R, n, ctx);
+    }
+
+    memset(Q, 0, n * s);
+    Q[0] = 1;
+    for (i = 1; i < n; i++)
+    {
+        const uint8_t * prev = Q + (i - 1) * s;
+        uint8_t * cur = Q + i * s;
+        for (k = 0; k + p < n; k++)
+            cur[k + p] = prev[k];
+        for (k = n - ne; k < n; k++)
+            if (prev[k] != 0)
+                _u8d_axpy(cur, prev[k], R + (k + p - n) * s, n, ctx);
+    }
+
+    flint_free(R);
+}
+
+static inline slong
+_u8d_normalise(const uint8_t * a, slong len)
+{
+    while (len > 0 && a[len - 1] == 0)
+        len--;
+    return len;
+}
+
+/* a <- a mod b, lb >= 1; a stays zero beyond its new length */
+static slong
+_u8d_rem(uint8_t * a, slong la, const uint8_t * b, slong lb, const u8dctx * ctx)
+{
+    const uint8_t p = ctx->p;
+    uint8_t binv = ctx->inv[b[lb - 1]];
+    slong i;
+
+    if (la < lb)
+        return la;
+
+    for (i = la - 1; i >= lb - 1; i--)
+    {
+        uint8_t c = a[i];
+        if (c != 0)
+            _u8d_axpy(a + i - (lb - 1), U8D_MUL(ctx, p - c, binv), b, lb, ctx);
+    }
+    return _u8d_normalise(a, lb - 1);
+}
+
+/* a <- c a */
+static void
+_u8d_scale(uint8_t * a, slong len, uint8_t c, const u8dctx * ctx)
+{
+    slong j;
+    for (j = 0; j < len; j++)
+        a[j] = U8D_MUL(ctx, c, a[j]);
+}
+
+/* g <- monic gcd(a, b); a, b destroyed (zero-padded buffers of equal capacity) */
+static slong
+_u8d_gcd(uint8_t * g, uint8_t * a, slong la, uint8_t * b, slong lb, slong cap, const u8dctx * ctx)
+{
+    la = _u8d_normalise(a, la);
+    lb = _u8d_normalise(b, lb);
+
+    while (lb > 0)
+    {
+        uint8_t * t;
+        slong lt;
+        la = _u8d_rem(a, la, b, lb, ctx);
+        t = a; a = b; b = t;
+        lt = la; la = lb; lb = lt;
+    }
+
+    memset(g, 0, cap);
+    if (la > 0)
+    {
+        memcpy(g, a, la);
+        _u8d_scale(g, la, ctx->inv[g[la - 1]], ctx);
+    }
+    return la;
+}
+
+/* q <- a / d exactly (d monic); a destroyed; q zero beyond its length */
+static slong
+_u8d_divexact_monic(uint8_t * q, uint8_t * a, slong la, const uint8_t * d, slong ld,
+                     slong cap, const u8dctx * ctx)
+{
+    const uint8_t p = ctx->p;
+    slong i, lq = la - ld + 1;
+
+    memset(q, 0, cap);
+    for (i = la - 1; i >= ld - 1; i--)
+    {
+        uint8_t c = a[i];
+        q[i - (ld - 1)] = c;
+        if (c != 0)
+            _u8d_axpy(a + i - (ld - 1), p - c, d, ld, ctx);
+    }
+    return lq;
+}
+
+static void
+_u8d_get_nmod_poly(nmod_poly_t r, const uint8_t * a, slong len)
+{
+    slong j;
+    nmod_poly_fit_length(r, len);
+    for (j = 0; j < len; j++)
+        r->coeffs[j] = a[j];
+    _nmod_poly_set_length(r, len);
+    _nmod_poly_normalise(r);
+}
+
+void
+_nmod_poly_factor_distinct_deg_u8_small(nmod_poly_factor_t res, slong * const * degs,
+                                         const nmod_poly_t f)
+{
+    const slong n = f->length - 1;
+    const ulong p = f->mod.n;
+    u8dctx dc;
+    uint8_t * Q, * buf, * g, * h, * u, * v, * d, * w;
+    slong s, cap, i, j, k, lg, num = 0;
+    nmod_poly_t t;
+
+    res->num = 0;
+    if (n < 1)
+        return;
+
+    u8dctx_init(&dc, p);
+
+    s = ((n + 31) / 32) * 32;
+    cap = s + 64;           /* >= n + 1 + 32 */
+    Q = flint_calloc(n * s + 32, 1);
+    buf = flint_calloc(6 * cap, 1);
+    g = buf; h = g + cap; u = h + cap; v = u + cap; d = v + cap; w = d + cap;
+    nmod_poly_init_mod(t, f->mod);
+
+    _u8d_frob_rows(Q, s, f, &dc);
+
+    for (j = 0; j <= n; j++)
+        g[j] = (uint8_t) f->coeffs[j];
+    lg = n + 1;
+
+    /* h = x mod f */
+    if (n > 1)
+        h[1] = 1;
+    else
+        h[0] = (uint8_t) ((p - f->coeffs[0]) % p);
+
+    for (k = 1; 2 * k <= lg - 1; k++)
+    {
+        slong lu, ld;
+
+        /* h <- h(x^p) = sum h_i Q_i */
+        memset(w, 0, cap);
+        for (i = 0; i < n; i++)
+            if (h[i] != 0)
+                _u8d_axpy(w, h[i], Q + i * s, n, &dc);
+        memcpy(h, w, cap);
+
+        /* u = h - x mod g; d = gcd(u, g) */
+        memcpy(u, h, cap);
+        if (n > 1)
+            u[1] = (u[1] == 0) ? (uint8_t) (p - 1) : u[1] - 1;
+        lu = _u8d_rem(u, _u8d_normalise(u, n), g, lg, &dc);
+        memcpy(v, g, cap);
+        ld = _u8d_gcd(d, u, lu, v, lg, cap, &dc);
+
+        if (ld > 1)
+        {
+            _u8d_get_nmod_poly(t, d, ld);
+            nmod_poly_factor_insert(res, t, 1);
+            (*degs)[num++] = k;
+            memcpy(v, g, cap);
+            lg = _u8d_divexact_monic(g, v, lg, d, ld, cap, &dc);
+        }
+    }
+
+    if (lg > 1)
+    {
+        _u8d_get_nmod_poly(t, g, lg);
+        nmod_poly_factor_insert(res, t, 1);
+        (*degs)[num++] = lg - 1;
+    }
+
+    nmod_poly_clear(t);
+    flint_free(buf);
+    flint_free(Q);
+}
+
+/* experimental: squarefree test by a byte gcd(f, f'), p <= 127 */
+int
+_nmod_poly_is_squarefree_u8_small(const nmod_poly_t f)
+{
+    const slong n = f->length - 1;
+    const ulong p = f->mod.n;
+    u8dctx dc;
+    uint8_t * buf, * a, * b, * g;
+    slong cap, j, la, lb, lg;
+
+    if (n < 2)
+        return 1;
+
+    u8dctx_init(&dc, p);
+    cap = ((n + 1 + 31) / 32) * 32 + 64;
+    buf = flint_calloc(3 * cap, 1);
+    a = buf; b = a + cap; g = b + cap;
+    for (j = 0; j <= n; j++)
+        a[j] = (uint8_t) f->coeffs[j];
+    for (j = 1; j <= n; j++)
+        b[j - 1] = (uint8_t) n_mulmod2(f->coeffs[j], j % p, p);
+    la = n + 1;
+    lb = _u8d_normalise(b, n);
+    if (lb == 0)
+    {
+        flint_free(buf);
+        return 0;
+    }
+    lg = _u8d_gcd(g, a, la, b, lb, cap, &dc);
+    flint_free(buf);
+    return lg == 1;
+}
+
+/*
+    Experimental: equal-degree splitting for p <= 127 in bytes. For g a
+    product of irreducibles of degree d and random a, the trace
+    T = a + a^p + ... + a^(p^(d-1)) mod g is constant modulo each factor
+    (the trace from F_(p^d) to F_p), so the gcds of T - c with g, c in F_p,
+    split g into up to p groups at once. The powers a^(p^i) are byte
+    vector-matrix products with the Frobenius rows of g.
+*/
+
+static void
+_u8d_poly_from_bytes(nmod_poly_t r, const uint8_t * a, slong len)
+{
+    _u8d_get_nmod_poly(r, a, len);
+}
+
+static void
+_u8d_edf_rec(nmod_poly_factor_t res, const nmod_poly_t g, slong d,
+             flint_rand_t state, const u8dctx * dc)
+{
+    const slong m = g->length - 1;
+    const uint8_t p = dc->p;
+    slong s, cap, i, j, attempt;
+    uint8_t * Q, * buf, * cur, * nxt, * T, * G, * u, * v, * h, * w;
+    nmod_poly_t t;
+    nmod_poly_struct * groups;
+    slong ngroups = 0;
+
+    if (m <= d)
+    {
+        if (m > 0)
+            nmod_poly_factor_insert(res, g, 1);
+        return;
+    }
+
+    s = ((m + 31) / 32) * 32;
+    cap = s + 64;
+    Q = flint_calloc(m * s + 32, 1);
+    buf = flint_calloc(8 * cap, 1);
+    cur = buf; nxt = cur + cap; T = nxt + cap; G = T + cap; u = G + cap;
+    v = u + cap; h = v + cap; w = h + cap;
+    groups = flint_malloc(sizeof(nmod_poly_struct) * p);
+    nmod_poly_init_mod(t, g->mod);
+
+    _u8d_frob_rows(Q, s, g, dc);
+
+    for (attempt = 0; ngroups < 2; attempt++)
+    {
+        slong lG, c;
+
+        for (j = 0; j < ngroups; j++)
+            nmod_poly_clear(groups + j);
+        ngroups = 0;
+
+        memset(cur, 0, cap);
+        memset(T, 0, cap);
+        for (j = 0; j < m; j++)
+            cur[j] = n_randint(state, p);
+
+        for (i = 0; i < d; i++)
+        {
+            _u8d_axpy(T, 1, cur, m, dc);
+            if (i + 1 < d)
+            {
+                memset(nxt, 0, cap);
+                for (j = 0; j < m; j++)
+                    if (cur[j] != 0)
+                        _u8d_axpy(nxt, cur[j], Q + j * s, m, dc);
+                memcpy(cur, nxt, cap);
+            }
+        }
+
+        memset(G, 0, cap);
+        for (j = 0; j <= m; j++)
+            G[j] = (uint8_t) g->coeffs[j];
+        lG = m + 1;
+
+        for (c = 0; c < p && lG > 1; c++)
+        {
+            slong lu, ld;
+            memcpy(u, T, cap);
+            u[0] = (u[0] >= c) ? u[0] - c : u[0] + p - c;
+            lu = _u8d_normalise(u, m);
+            lu = _u8d_rem(u, lu, G, lG, dc);
+            memcpy(v, G, cap);
+            ld = _u8d_gcd(h, u, lu, v, lG, cap, dc);
+
+            if (ld == lG && ngroups == 0)
+                break;          /* everything in one group: retry */
+
+            if (ld > 1)
+            {
+                nmod_poly_init_mod(groups + ngroups, g->mod);
+                _u8d_poly_from_bytes(groups + ngroups, h, ld);
+                ngroups++;
+                if (ld == lG)
+                {
+                    lG = 1;
+                    break;
+                }
+                memcpy(v, G, cap);
+                lG = _u8d_divexact_monic(G, v, lG, h, ld, cap, dc);
+            }
+        }
+
+        if (ngroups == 1)
+        {
+            /* cannot happen: the first group is everything only when
+               there is a single group, which breaks above */
+            nmod_poly_clear(groups + 0);
+            ngroups = 0;
+        }
+    }
+
+    flint_free(Q);
+    flint_free(buf);
+    nmod_poly_clear(t);
+
+    for (j = 0; j < ngroups; j++)
+    {
+        _u8d_edf_rec(res, groups + j, d, state, dc);
+        nmod_poly_clear(groups + j);
+    }
+    flint_free(groups);
+}
+
+void
+_nmod_poly_factor_equal_deg_u8_small(nmod_poly_factor_t res, const nmod_poly_t g,
+                                     slong d, flint_rand_t state)
+{
+    u8dctx dc;
+    u8dctx_init(&dc, g->mod.n);
+    _u8d_edf_rec(res, g, d, state, &dc);
 }

@@ -1790,6 +1790,10 @@ _lift_recombine(fmpz_poly_factor_t final_fac,
 
     /* one-word precision */
     a = FLINT_MAX(1, (slong) floor(LADDER_WORD / lp));
+    /* the word-size start needs p^a < 2^LADDER_WORD (exactly 2^62 for p = 2
+       with the floor above) */
+    while (a >= 3 && !_pow_below_word(p, a))
+        a--;
     FPF_BEGIN(FPF_START_LIFT);
     prev = (a >= 2 && r >= 2 && _pow_below_word(p, a)) ?
         _fmpz_poly_hensel_start_lift_nmod(lifted, link, v, w, f, fac, a) :

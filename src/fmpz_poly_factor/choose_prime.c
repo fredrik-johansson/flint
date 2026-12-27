@@ -25,6 +25,24 @@
 #define LIFT_COST_EXTRA_PRIMES 32768.0
 
 /* primes grow geometrically after failures up to this size */
+#define CHOOSE_PRIME_COUNT_MAX_N 160
+
+/* experimental: where the byte DDF by Frobenius matrix and byte gcds beats
+   both the word DDF and the byte Berlekamp band (x86-64, AVX2) */
+static int
+_u8_small_ddf_is_fast(ulong p, slong n)
+{
+    if (p > 127 || n < 2)
+        return 0;
+    if (p <= 3)
+        return n <= 72;
+    if (p <= 7)
+        return n <= 192;
+    if (p <= 13)
+        return n <= 192;
+    return n <= 512;
+}
+
 #define CHOOSE_PRIME_JUMP_LIMIT (UWORD(1) << (FLINT_BITS / 2 + 8))
 
 /*
@@ -63,6 +81,9 @@ _fmpz_poly_factor_choose_prime(nmod_poly_factor_t fac, ulong * pp,
     int res = 0;
 
     int newpol = (kfixed <= 0) && !getenv("FPF_OLDPRIME");
+    int use_count = (getenv("FPF_U8COUNT") != NULL), best_is_count = 0;
+    int use_small = !getenv("FPF_NO_U8SMALL");
+    nmod_poly_t best_img;
     double ddf_est = 0, lift_est = -1;
     slong est_r = -1, cld_bits = 0, mig_bits = 0;
 
@@ -88,6 +109,7 @@ _fmpz_poly_factor_choose_prime(nmod_poly_factor_t fac, ulong * pp,
     degs = flint_malloc((n + 1) * sizeof(slong));
     best_degs = flint_malloc((n + 1) * sizeof(slong));
     nmod_poly_factor_init(best);
+    nmod_poly_init(best_img, 2);
 
     /*
         The loop ends: only the finitely many primes dividing the leading
@@ -124,7 +146,8 @@ _fmpz_poly_factor_choose_prime(nmod_poly_factor_t fac, ulong * pp,
         nmod_poly_init(t, p);
         fmpz_poly_get_nmod_poly(t, f);
 
-        if (!nmod_poly_is_squarefree(t))
+        if (!((use_small && p <= 127 && n >= 64) ? _nmod_poly_is_squarefree_u8_small(t)
+                                                 : nmod_poly_is_squarefree(t)))
         {
             nmod_poly_clear(t);
             if (++failures >= 3 && p < CHOOSE_PRIME_JUMP_LIMIT)
@@ -136,11 +159,41 @@ _fmpz_poly_factor_choose_prime(nmod_poly_factor_t fac, ulong * pp,
         nmod_poly_make_monic(t, t);
         ngood++;
 
+        /* experimental: for small degrees and p <= 13 only count the
+           factors (rank of the byte Berlekamp matrix); the degrees are
+           computed for the chosen prime only */
+        if (use_count && p <= 13 && n <= CHOOSE_PRIME_COUNT_MAX_N && H <= n)
+        {
+            rp = _nmod_poly_factor_berlekamp_u8_count(t);
+            if (rp == 1)
+            {
+                nmod_poly_clear(t);
+                res = 1;
+                goto cleanup;
+            }
+            if (rp <= best_r)
+            {
+                nmod_poly_clear(best_img);
+                nmod_poly_init_mod(best_img, t->mod);
+                nmod_poly_set(best_img, t);
+                best_r = rp;
+                best_p = p;
+                best_is_count = 1;
+            }
+            nmod_poly_clear(t);
+            size = prev_size;
+            goto next_prime;
+        }
+
         nmod_poly_factor_init(ddf);
 #ifdef FPF_PROF
         double fpf_c0 = fpf_now();
 #endif
-        if (_nmod_poly_factor_berlekamp_u8_is_fast(p, n))
+        if (use_small && _u8_small_ddf_is_fast(p, n))
+        {
+            _nmod_poly_factor_distinct_deg_u8_small(ddf, &degs, t);
+        }
+        else if (_nmod_poly_factor_berlekamp_u8_is_fast(p, n))
         {
             /* small degrees by gcds, the rest by a byte Berlekamp matrix;
                cheaper than the DDF here */
@@ -184,12 +237,15 @@ _fmpz_poly_factor_choose_prime(nmod_poly_factor_t fac, ulong * pp,
                 best_degs[j] = degs[j];
             best_r = rp;
             best_p = p;
+            best_is_count = 0;
         }
         nmod_poly_factor_clear(ddf);
 
         size = 0;
         for (i = 1; i < n; i++)
             size += Z->pos_degs[i];
+
+next_prime:
 
         /* with a large leading coefficient the trace-based block search
            cannot help, so recombination of many local factors is lattice
@@ -275,7 +331,36 @@ _fmpz_poly_factor_choose_prime(nmod_poly_factor_t fac, ulong * pp,
         prev_size = size;
     }
 
+    if (best_is_count)
+    {
+        /* degrees of the chosen image */
+        nmod_poly_factor_t dd;
+        nmod_poly_factor_init(dd);
+        if (use_small && _u8_small_ddf_is_fast(best_p, n))
+            _nmod_poly_factor_distinct_deg_u8_small(dd, &degs, best_img);
+        else if (_nmod_poly_factor_berlekamp_u8_is_fast(best_p, n))
+            _nmod_poly_factor_berlekamp_u8_ddf(dd, &degs, best_img, state);
+        else
+            nmod_poly_factor_distinct_deg(dd, best_img, &degs);
+        zassenhaus_prune_start_add_factors(Z);
+        for (j = 0; j < dd->num; j++)
+            zassenhaus_prune_add_factor(Z, degs[j], (dd->p[j].length - 1) / degs[j]);
+        zassenhaus_prune_end_add_factors(Z);
+        nmod_poly_factor_swap(best, dd);
+        for (j = 0; j < best->num; j++)
+            best_degs[j] = degs[j];
+        nmod_poly_factor_clear(dd);
+        if (zassenhaus_prune_must_be_irreducible(Z))
+        {
+            res = 1;
+            goto cleanup;
+        }
+    }
+
     /* equal-degree splitting of the chosen image only */
+#ifdef FPF_PROF
+    double fpf_e0 = fpf_now();
+#endif
     fac->num = 0;
     for (j = 0; j < best->num; j++)
     {
@@ -287,15 +372,27 @@ _fmpz_poly_factor_choose_prime(nmod_poly_factor_t fac, ulong * pp,
         {
             nmod_poly_factor_t eq;
             nmod_poly_factor_init(eq);
-            nmod_poly_factor_equal_deg(eq, best->p + j, best_degs[j]);
+            /* experimental: blocks of large factors by byte Berlekamp */
+            slong mj = best->p[j].length - 1;
+            if (best_p == 2 && mj > 512 && !getenv("FPF_NO_U8EDF"))
+                _nmod_poly_factor_berlekamp_u8(eq, best->p + j, state);
+            else if (best_p <= 127 && mj <= 4096 && !getenv("FPF_NO_U8EDF"))
+                _nmod_poly_factor_equal_deg_u8_small(eq, best->p + j, best_degs[j], state);
+            else
+                nmod_poly_factor_equal_deg(eq, best->p + j, best_degs[j]);
             nmod_poly_factor_concat(fac, eq);
             nmod_poly_factor_clear(eq);
         }
     }
 
+#ifdef FPF_PROF
+    if (getenv("FPF_TRACE"))
+        flint_printf("    [edf] n %wd p %wu r %wd blocks %wd edf %.2f ms\n", n, best_p, fac->num, best->num, 1e3 * (fpf_now() - fpf_e0));
+#endif
     *pp = best_p;
 
 cleanup:
+    nmod_poly_clear(best_img);
     flint_rand_clear(state);
     nmod_poly_factor_clear(best);
     flint_free(degs);

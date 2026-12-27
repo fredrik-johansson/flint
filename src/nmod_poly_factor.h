@@ -130,6 +130,12 @@ _nmod_poly_factor_berlekamp_u8_is_fast(ulong p, slong n)
    of the compressed byte Berlekamp matrix */
 int _nmod_poly_is_irreducible_berlekamp_u8(const nmod_poly_t f);
 
+/* experimental */
+slong _nmod_poly_factor_berlekamp_u8_count(const nmod_poly_t f);
+int _nmod_poly_is_squarefree_u8_small(const nmod_poly_t f);
+void _nmod_poly_factor_equal_deg_u8_small(nmod_poly_factor_t res, const nmod_poly_t g, slong d, flint_rand_t state);
+void _nmod_poly_factor_distinct_deg_u8_small(nmod_poly_factor_t res, slong * const * degs, const nmod_poly_t f);
+
 /* whether nmod_poly_is_irreducible uses it (after cheap filters) in place
    of Rabin's test; measured on x86-64 */
 FLINT_FORCE_INLINE int
