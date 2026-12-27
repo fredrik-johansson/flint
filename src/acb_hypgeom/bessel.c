@@ -2934,16 +2934,17 @@ bessel_slack(acb_t res, int kind, int scaled, const acb_t nu, const acb_t z, slo
        turning point by binary splitting, real or Gaussian rational,
        sd_cubic.c, which the estimates do not see; at 33220 bits, nu ~
        2^20 (11/8 + 3i/8), z = nu +- 2 nu^(1/3): 3.6 and 1.9 s against 23
-       and 3.5 s by the series; real nu: 0.5 against 1.0 s.  Only where
-       the curvature |A| ~ 2 nu^(2/3) is at least about prec / 2: below,
-       the integration costs more, and from about prec / 3 down it falls
-       back to quadrature, nu = 1400 at 20500 bits 86 s against 0.02 s
-       by the series) */
+       and 3.5 s by the series; real nu: 0.5 against 1.0 s; 10^5 bits,
+       nu ~ 2^20: 0.28 against 6.7 s.  Only where the curvature |A| ~
+       2 nu^(2/3) is at least about 11 prec^(2/3) (measured at 20500,
+       33220, 60000 and 10^5 bits): below, the integration costs more, and
+       further down it falls back to quadrature, nu = 1400 at 20500 bits
+       86 s against 0.02 s by the series) */
     if (int_ok && !int_first && !inexact && (kind == KIND_J || kind == KIND_Y)
         && prec >= SD_TURN_PREC && acb_bits(nu) <= prec / 64 && acb_bits(z) <= prec / 64)
     {
         double absA = saddle_curvature(kind, nu, z);
-        if (absA * absA < 0.05 * num * (double) prec && absA >= 0.45 * (double) prec)
+        if (absA * absA < 0.05 * num * (double) prec && absA >= 11.0 * pow((double) prec, 2.0 / 3.0))
             int_first = 1;
     }
 
