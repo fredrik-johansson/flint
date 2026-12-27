@@ -10,6 +10,7 @@
     (at your option) any later version.  See <https://www.gnu.org/licenses/>.
 */
 
+#include <math.h>
 #include "acb.h"
 #include "acb_hypgeom.h"
 #include "acb_hypgeom/impl.h"
@@ -34,7 +35,8 @@ _acb_hypgeom_gamma_upper_bb(acb_t res, const acb_t s, const acb_t z, slong prec)
         return 0;
 
     acb_init(z0);
-    r = _acb_hypgeom_bb_start(z0, z, !(acb_is_int(s) && arb_is_positive(acb_realref(s))));
+    r = _acb_hypgeom_bb_start(z0, z, !(acb_is_int(s) && arb_is_positive(acb_realref(s))),
+        hypot(arf_get_d(arb_midref(acb_realref(s)), ARF_RND_NEAR), arf_get_d(arb_midref(acb_imagref(s)), ARF_RND_NEAR)));
     if (r == 0)
     {
         acb_clear(z0);
@@ -90,7 +92,8 @@ _acb_hypgeom_gamma_upper_bb_jet(acb_ptr res, const acb_t s, const acb_t z, slong
         return 0;
 
     acb_init(z0);
-    r = _acb_hypgeom_bb_start(z0, z, 1);
+    r = _acb_hypgeom_bb_start(z0, z, 1,
+        hypot(arf_get_d(arb_midref(acb_realref(s)), ARF_RND_NEAR), arf_get_d(arb_midref(acb_imagref(s)), ARF_RND_NEAR)));
     if (r == 0)
     {
         acb_clear(z0);

@@ -1045,15 +1045,89 @@ series_cancellation(int upper, int by_lower, double sre, double sn, double zn, d
 #define SD_START_COST_MIN 320.0
 
 /* the bit-burst algorithm for the upper function: from about 50000
-   bits, and its estimated cost in the units of the other estimates
-   (at 332193 bits, Gamma(s, z) for s = 3 2^14 + 1/4 and z = pi 2^16
-   took 40 s by the series and expansions and 3 s by the bit-burst
-   algorithm) */
-#define GAMMA_BB_COST(prec) (6.0e6 * pow((double) (prec) / 332000.0, 1.4))
+   bits, and its estimated cost in the units of the other estimates,
+   where the series and the expansions take some 0.53 us per unit
+   (Gamma(10.25, z), z of full length ~ 10 to 1000, at 10^5, 332000 and
+   10^6 bits, 0.49 to 0.59).  It takes 0.16, 0.78 and 2.9 to 3.7 s
+   there (s = 10.25, real z of 10^-3 to 10^7): at 10^6 bits Gamma(10.25,
+   z ~ 10) 3.3 s against 9.0 s by the series, z ~ 10^-3 2.9 against 4.6
+   s, z ~ 10^7 3.1 against 5.8 s by the expansion; at 10^5 bits z ~ 10
+   0.16 against 0.14 s, z ~ 1000 0.17 against 0.28 s. */
+#define GAMMA_BB_COST(prec) (1.5e6 * pow((double) (prec) / 332000.0, 1.31))
 #define GAMMA_BB_PREC 50000
+/* (against the expansion, whose estimate is 2 to 6 times its cost from
+   10^5 to 10^6 bits: Gamma(10.25, z) for z of full length ~ 6 prec at
+   10^5 and 332000 bits 0.072 and 0.73 s against 0.39 and 4.3 s, z ~ 10^7
+   at 10^6 bits 5.8 against 34 s; also 0.042 against 0.090 s at z ~ 10^12,
+   10^5 bits) */
+#define GAMMA_BB_ASYMP 0.25
 
 static void gamma_incomplete_core_u(acb_t res, const acb_t s, const acb_t z,
     int upper, slong prec, slong uprec);
+
+/* Whether the bit-burst algorithm (gamma_upper_bb.c) is expected to be
+   the cheapest for Gamma(s, z) at exact s (not a positive integer) and
+   exact z, by the estimates of the dispatch below (a simplified form of
+   them, for exact input), with the costs of the other methods
+   multiplied by fother (for the jets, gamma_incomplete_jet.c) */
+int
+_acb_hypgeom_gamma_upper_bb_better(const acb_t s, const acb_t z, slong prec, double fother)
+{
+    double num, zn, sre, zre, c_first, c_int, cancel;
+    int intpar, int_ok;
+
+    if (prec < GAMMA_BB_PREC || !acb_is_exact(s) || !acb_is_exact(z)
+        || !acb_is_finite(s) || !acb_is_finite(z) || acb_contains_zero(z)
+        || (acb_is_int(s) && arf_sgn(arb_midref(acb_realref(s))) > 0))
+        return 0;
+
+    zn = hypot(arf_get_d(arb_midref(acb_realref(z)), ARF_RND_NEAR),
+               arf_get_d(arb_midref(acb_imagref(z)), ARF_RND_NEAR));
+    num = hypot(arf_get_d(arb_midref(acb_realref(s)), ARF_RND_NEAR),
+                arf_get_d(arb_midref(acb_imagref(s)), ARF_RND_NEAR));
+    if (!isfinite(zn) || !isfinite(num) || zn > 1e300 || num > 1e300 || zn < 1e-270)
+        return 0;
+    sre = arf_get_d(arb_midref(acb_realref(s)), ARF_RND_NEAR);
+    zre = arf_get_d(arb_midref(acb_realref(z)), ARF_RND_NEAR);
+
+    int_ok = arf_cmpabs_2exp_si(arb_midref(acb_realref(z)), 860) < 0
+        && arf_cmpabs_2exp_si(arb_midref(acb_imagref(z)), 860) < 0
+        && arf_cmpabs_2exp_si(arb_midref(acb_realref(s)), 860) < 0
+        && arf_cmpabs_2exp_si(arb_midref(acb_imagref(s)), 860) < 0;
+    c_int = int_ok ? integration_cost(num, zn, acb_is_real(s) && acb_is_real(z), 1, prec) : INFINITY;
+
+    intpar = acb_is_int(s);
+    if (upper_by_lower_series(s) && !(zre > 0.0 || zn < num))
+        intpar |= 2;
+    if (!acb_is_real(z) && acb_bits(z) > 64)
+        intpar |= 4;
+
+    cancel = series_cancellation(1, upper_by_lower_series(s), sre, num, zn, zre);
+    cancel = FLINT_MIN(cancel, 4.0 * (double) prec);
+    c_first = 1.5 * series_cost(sre, zn, prec + 30 + (slong) cancel, intpar);
+    if (isfinite(asymp_terms(num, zn, prec + 8, 0.0)))
+        c_first = fmin(c_first, GAMMA_BB_ASYMP * asymp_cost(num, zn, prec + 8, 0.0));
+
+    /* (the saddle-point series, as below) */
+    if (int_ok && num > 0.0 && fmin(c_int, c_first) > SD_START_COST_MIN)
+    {
+        double si = arf_get_d(arb_midref(acb_imagref(s)), ARF_RND_NEAR);
+        double zi = arf_get_d(arb_midref(acb_imagref(z)), ARF_RND_NEAR);
+        double ur, ui, ch, sh, as0, c;
+
+        ur = log(zn / num);
+        ui = atan2(zi, zre) - atan2(si, sre);
+        ui = remainder(ui, 2.0 * 3.141592653589793);
+        ch = cosh(ur);
+        sh = cos(ui);
+        as0 = (ch + sh > 0.0) ? sqrt((ch - sh) / (ch + sh)) : 1.0;
+        c = _sd_series_cost_start(num, as0, prec);
+        if (c < INFINITY)
+            c_int = fmin(c_int, 1.5 * c + 50.0);
+    }
+
+    return GAMMA_BB_COST(prec) < fother * fmin(c_first, c_int);
+}
 
 static void
 gamma_incomplete_core(acb_t res, const acb_t s, const acb_t z, int upper,
@@ -1161,7 +1235,14 @@ gamma_incomplete_core_u(acb_t res, const acb_t s, const acb_t z, int upper,
     {
         slong p = prec + 10 + FLINT_MIN(prec / 40, 15);
 
-        if (zn <= 0.0625)
+        /* (not for the candidates of the bit-burst algorithm below, at
+           high precision, where the series and the expansion for z of
+           many bits cost more unless very close to 0 and infinity: at
+           10^6 bits, Gamma(10.25, z) for z ~ 10^-3 and 10^7) */
+        if (upper && !inexact && prec >= GAMMA_BB_PREC && acb_bits(s) <= prec / 256
+            && acb_bits(z) >= 256)
+            ;
+        else if (zn <= 0.0625)
         {
             if (inexact)
                 method_nointegration(res, s, z, upper, 0, FLINT_MIN(prec, goal) + 30);
@@ -1399,12 +1480,11 @@ gamma_incomplete_core_u(acb_t res, const acb_t s, const acb_t z, int upper,
     /* High precision, exact z of many bits, s of few bits: the
        bit-burst algorithm from a point of few bits close to z, where
        it is expected to be cheaper than the other methods.  (Its cost
-       is nearly independent of s and z; measured: 4 s at 332000 bits,
-       0.8 s at 104000 bits, against 0.65 c_first us for the series and
-       expansions.) */
+       is nearly independent of s and z, see GAMMA_BB_COST.) */
     if (upper && prec >= GAMMA_BB_PREC && !inexact
         && acb_bits(s) <= prec / 256 && acb_bits(z) >= 256
-        && GAMMA_BB_COST(prec) < fmin(c_first, int_ok ? c_int : INFINITY)
+        && GAMMA_BB_COST(prec) < fmin(asymp_first ? GAMMA_BB_ASYMP * c_first : c_first,
+                                      int_ok ? c_int : INFINITY)
         && _acb_hypgeom_gamma_upper_bb(res, s, z, prec))
         return;
     /* (elementary closed forms) */

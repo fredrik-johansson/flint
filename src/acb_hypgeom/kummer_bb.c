@@ -111,7 +111,9 @@ kbb_terms(double lh, double lz, double B, double ac, double lc,
 
     m0 = 0.0;
     m1 = l1;
-    for (n = 0; n < 100000000; n++)
+    /* (at most 8 wp + 10000 terms: beyond, the step is far too long for
+       the size of the coefficients, see _acb_hypgeom_bb_start) */
+    for (n = 0; n < 8 * wp + 10000; n++)
     {
         la = lh - lz + log2((B + n) / (n + 2.0));
         lb = 2.0 * lh - lz + lc + log2((ac + n) / ((n + 2.0) * (n + 1.0)));
@@ -125,7 +127,7 @@ kbb_terms(double lh, double lz, double B, double ac, double lc,
 }
 
 slong
-_acb_hypgeom_bb_start(acb_t z0, const acb_t z, int cut)
+_acb_hypgeom_bb_start(acb_t z0, const acb_t z, int cut, double pscale)
 {
     double zn;
     slong r, ez;
@@ -139,8 +141,13 @@ _acb_hypgeom_bb_start(acb_t z0, const acb_t z, int cut)
     ez = (slong) floor(log2(zn));
 
     /* 32 bits after the leading one, or after the binary point for
-       |z| >= 1 */
+       |z| >= 1; and for coefficients of size pscale large against |z|,
+       32 bits below |z| / pscale: the terms of the first step decrease
+       like (|h| pscale / |z|)^n (with nu = 2^100 and |z| = 1000, 32 bits
+       left 2^58 terms) */
     r = FLINT_MAX(32, 32 - ez);
+    if (pscale > 0.0)
+        r = FLINT_MAX(r, 32 + (slong) ceil(log2(pscale / zn + 2.0)));
 
     /* (away from the cut on the negative real axis) */
     if (cut && arf_sgn(arb_midref(acb_realref(z))) < 0
@@ -542,7 +549,7 @@ _acb_hypgeom_mu_bb(acb_t res, const acb_t a, const acb_t b, const acb_t z,
         return 0;
 
     acb_init(z0);
-    r = _acb_hypgeom_bb_start(z0, z, is_u);
+    r = _acb_hypgeom_bb_start(z0, z, is_u, kbb_abs_d(a) + kbb_abs_d(b));
     if (r == 0)
     {
         acb_clear(z0);

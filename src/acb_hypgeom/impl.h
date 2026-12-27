@@ -407,8 +407,10 @@ void _acb_hypgeom_bb_trunc(acb_t y, const acb_t z, slong r);
 /* The bit-burst algorithm (kummer_bb.c).  The starting point z0: the
    truncation of an exact z to r bits after the binary point, returned
    (0 if not applicable: z0 = z, z0 = 0, |z| out of range, or close to the
-   negative real axis from Re z < 0 with cut). */
-slong _acb_hypgeom_bb_start(acb_t z0, const acb_t z, int cut);
+   negative real axis from Re z < 0 with cut); with r at least
+   32 + log2(pscale / |z| + 2) for the size pscale of the coefficients of
+   the equation (|a| + |b|; 0 if not given). */
+slong _acb_hypgeom_bb_start(acb_t z0, const acb_t z, int cut, double pscale);
 
 /* From G and G' at zstart, the truncation of z at r bits: G and G' at z,
    for z G'' + (b - c z) G' - a c G = 0 (exact a, b, c, z, zstart);
@@ -434,6 +436,11 @@ int _acb_hypgeom_mu_bb_preferred(const acb_t a, const acb_t b, const acb_t z, in
    (bessel_bb.c); returns 0 if not applicable or not accurate */
 int _acb_hypgeom_bessel_bb(acb_t res, int kind, int scaled, const acb_t nu, const acb_t z, slong prec);
 
+/* Whether the bit-burst algorithm is expected to be the cheapest for J,
+   Y, I, K at exact nu and exact z of many bits, with the estimated costs
+   of the other methods multiplied by fother (bessel.c) */
+int _acb_hypgeom_bessel_bb_better(int kind, const acb_t nu, const acb_t z, slong prec, double fother);
+
 /* The same for the jets in the order: nu + e, e^k for k < len (exact nu
    of few bits, exact z of many bits); returns 0 if not applicable or not
    accurate */
@@ -442,6 +449,11 @@ int _acb_hypgeom_bessel_bb_jet(acb_ptr res, int kind, const acb_t nu, const acb_
 /* Gamma(s, z) by the bit-burst algorithm for exact s of few bits and
    exact z of many bits (gamma_upper_bb.c); returns 0 if not applicable */
 int _acb_hypgeom_gamma_upper_bb(acb_t res, const acb_t s, const acb_t z, slong prec);
+
+/* Whether that is expected to be the cheapest for exact s (not a
+   positive integer) and exact z, with the estimated costs of the other
+   methods multiplied by fother (gamma_incomplete.c) */
+int _acb_hypgeom_gamma_upper_bb_better(const acb_t s, const acb_t z, slong prec, double fother);
 
 /* The same for the jets in s: s + e, e^k for k < len (regularized = 0);
    returns 0 if not applicable or not accurate */

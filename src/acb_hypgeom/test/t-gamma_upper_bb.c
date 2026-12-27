@@ -82,5 +82,48 @@ TEST_FUNCTION_START(acb_hypgeom_gamma_upper_bb, state)
         flint_abort();
     }
 
+    /* the dispatch at 60000 bits, where the candidates of the bit-burst
+       algorithm skip the shortcuts for small and large z (and take the
+       series and the expansion there after the estimates), against 45000
+       bits */
+    if (flint_test_multiplier() >= 10)
+    {
+        acb_t s, z, r1, r2;
+        arb_t t;
+        slong i, prec1 = 60000, prec2 = 45000;
+
+        acb_init(s); acb_init(z); acb_init(r1); acb_init(r2);
+        arb_init(t);
+        acb_set_ui(s, 41);
+        acb_mul_2exp_si(s, s, -2);
+
+        for (i = 0; i < 2; i++)
+        {
+            arb_const_pi(t, prec1 + 10);
+            arb_mul_2exp_si(t, t, -10);
+            arb_add_ui(t, t, 1, prec1 + 10);
+            acb_set_arb(z, t);
+            if (i == 0)
+                acb_div_ui(z, z, 1000, prec1);
+            else
+                acb_mul_ui(z, z, 1000000, prec1);
+            acb_get_mid(z, z);
+
+            acb_hypgeom_gamma_upper(r1, s, z, 0, prec1);
+            acb_hypgeom_gamma_upper(r2, s, z, 0, prec2);
+
+            if (!acb_overlaps(r1, r2) || acb_rel_accuracy_bits(r1) < prec1 - 12)
+            {
+                flint_printf("FAIL: high precision (i = %wd)\n\n", i);
+                flint_printf("r1 = "); acb_printd(r1, 30); flint_printf("\n\n");
+                flint_printf("r2 = "); acb_printd(r2, 30); flint_printf("\n\n");
+                flint_abort();
+            }
+        }
+
+        acb_clear(s); acb_clear(z); acb_clear(r1); acb_clear(r2);
+        arb_clear(t);
+    }
+
     TEST_FUNCTION_END(state);
 }

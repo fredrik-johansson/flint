@@ -52,6 +52,22 @@ TEST_FUNCTION_START(acb_hypgeom_bessel_bb, state)
 
         /* z of many bits, |z| from 2^-8 to 2^30 */
         e = (slong) n_randint(state, 39) - 8;
+
+        /* or a large real order m 2^(b-1) + 1/2 (m <= 1000, b from 60 to
+           109), with |z| from about 1 to a few times nu (the starting
+           point then needs more bits, relative to the scale |z| / |nu|
+           of the function for |z| << |nu|) */
+        if (n_randint(state, 8) == 0)
+        {
+            slong b = 60 + n_randint(state, 50);
+
+            acb_zero(nu);
+            arb_set_ui(acb_realref(nu), 1 + n_randint(state, 1000));
+            arb_mul_2exp_si(acb_realref(nu), acb_realref(nu), b);
+            arb_add_ui(acb_realref(nu), acb_realref(nu), 1, ARF_PREC_EXACT);
+            arb_mul_2exp_si(acb_realref(nu), acb_realref(nu), -1);
+            e = b + 12 - (slong) n_randint(state, b + 12);
+        }
         arb_urandom(acb_realref(z), state, zbits);
         arb_urandom(acb_imagref(z), state, zbits);
         mag_zero(arb_radref(acb_realref(z)));
@@ -110,6 +126,56 @@ TEST_FUNCTION_START(acb_hypgeom_bessel_bb, state)
     {
         flint_printf("FAIL: no successful evaluation\n");
         flint_abort();
+    }
+
+    /* the dispatch at 60000 bits, where the candidates of the bit-burst
+       algorithm skip the shortcuts for small and large z (J_(41/4) at z ~
+       10^6 takes it, the others the series or the expansion), against
+       45000 bits */
+    if (flint_test_multiplier() >= 10)
+    {
+        acb_t nu, z, r1, r2;
+        arb_t t;
+        slong i, prec1 = 60000, prec2 = 45000;
+
+        acb_init(nu); acb_init(z); acb_init(r1); acb_init(r2);
+        arb_init(t);
+        acb_set_ui(nu, 41);
+        acb_mul_2exp_si(nu, nu, -2);
+
+        for (i = 0; i < 4; i++)
+        {
+            int kind = (i & 1) ? ACB_HYPGEOM_KIND_BESSEL_K : ACB_HYPGEOM_KIND_BESSEL_J;
+
+            arb_const_pi(t, prec1 + 10);
+            arb_mul_2exp_si(t, t, -10);
+            arb_add_ui(t, t, 1, prec1 + 10);
+            acb_set_arb(z, t);
+            acb_mul_ui(z, z, (i < 2) ? 3 : 1000000, prec1);
+            acb_get_mid(z, z);
+
+            if (kind == ACB_HYPGEOM_KIND_BESSEL_J)
+            {
+                acb_hypgeom_bessel_j(r1, nu, z, prec1);
+                acb_hypgeom_bessel_j(r2, nu, z, prec2);
+            }
+            else
+            {
+                acb_hypgeom_bessel_k(r1, nu, z, prec1);
+                acb_hypgeom_bessel_k(r2, nu, z, prec2);
+            }
+
+            if (!acb_overlaps(r1, r2) || acb_rel_accuracy_bits(r1) < prec1 - 12)
+            {
+                flint_printf("FAIL: high precision (i = %wd)\n\n", i);
+                flint_printf("r1 = "); acb_printd(r1, 30); flint_printf("\n\n");
+                flint_printf("r2 = "); acb_printd(r2, 30); flint_printf("\n\n");
+                flint_abort();
+            }
+        }
+
+        acb_clear(nu); acb_clear(z); acb_clear(r1); acb_clear(r2);
+        arb_clear(t);
     }
 
     TEST_FUNCTION_END(state);

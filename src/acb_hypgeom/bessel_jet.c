@@ -1539,9 +1539,14 @@ bessel_jet_nu(acb_ptr res, int kind, const acb_t nu, const acb_t z, slong len, s
        J_10.25(~p/4) at 10^5 bits 4.6 against 7.8 s, but J_10.25(~p/3) at
        30000 bits 1.0 against 0.66 s; J_10^6(~4 10^5) at 33220 bits 4.4
        against 6.6 s, but J_10^7(~10^5) 1.7 against 0.5 s (the series);
-       J_10.25(~p/2) at 10000 bits 0.17 against 0.10 s) */
-    if ((prec >= 20000 && acb_bits(m) <= 64 && acb_bits(mz) >= 256
-            && bessel_bb_jet_pays(m, mz, prec)
+       J_10.25(~p/2) at 10000 bits 0.17 against 0.10 s.  From 50000 bits,
+       also where the estimates of the value dispatch (bessel.c) favour it,
+       with the costs of the other methods weighted by 1.5 (their jets lose
+       more against it than the values): at 10^6 bits, len 2, J_10.25(~10^4)
+       31 s against 98 s by the series, but J_10.25(~100) 30 s against 21 s.) */
+    if ((prec >= 20000 && acb_bits(m) <= FLINT_MAX(64, prec / 256) && acb_bits(mz) >= 256
+            && (bessel_bb_jet_pays(m, mz, prec)
+                || _acb_hypgeom_bessel_bb_better(kind, m, mz, prec, 1.5))
             && _acb_hypgeom_bessel_bb_jet(res, kind, m, mz, len, prec))
         || bessel_yk_large_order_jet(res, kind, m, mz, len, prec)
         || (small_z && (bessel_ji_0f1_jet(res, kind, m, mz, len, prec)

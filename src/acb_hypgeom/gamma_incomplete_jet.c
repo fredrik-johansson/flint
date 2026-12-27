@@ -945,18 +945,28 @@ gjet_s(acb_ptr res, int upper, int regularized, const acb_t s, const acb_t z,
        against 0.32 s, Gamma(10.25, ~6250) at 10^5 bits 1.9 against 4.1 s,
        Gamma(100000.5, ~10^5) at 30000 bits 0.72 against 8.0 s; but
        Gamma(10.25, ~1250) at 20000 bits 0.23 against 0.21 s,
-       Gamma(100000.5, ~30000) at 30000 bits 0.33 against 0.26 s) */
+       Gamma(100000.5, ~30000) at 30000 bits 0.33 against 0.26 s.  From
+       50000 bits, it goes first (also before the expansion) where the
+       estimates of the value dispatch (gamma_incomplete.c) favour it, with
+       the costs of the other methods weighted by 1.5 (their jets lose more
+       against it than the values): at 10^6 bits, len 2, Gamma(10.25, z)
+       for z ~ 10, 1000, 10^7: 7.7, 7.7, 6.9 s against 19.5, 47, 31.5 s.) */
     if (upper)
     {
         double zr = arf_get_d(arb_midref(acb_realref(mz)), ARF_RND_NEAR);
         double zi = arf_get_d(arb_midref(acb_imagref(mz)), ARF_RND_NEAR);
         double sa = hypot(arf_get_d(arb_midref(acb_realref(m)), ARF_RND_NEAR),
                           arf_get_d(arb_midref(acb_imagref(m)), ARF_RND_NEAR));
-        if ((hypot(zr, zi) > fmax(2.0 * sa, 0.5 * prec) && gjet_asymp(res, m, mz, len, prec))
-            || (prec >= 20000 && acb_bits(m) <= 64 && acb_bits(mz) >= 256
-                && hypot(zr, zi) >= 0.5 * sa
-                && hypot(zr, zi) >= prec / 8.0 * fmin(1.0, pow(30000.0 / prec, 0.6))
-                && _acb_hypgeom_gamma_upper_bb_jet(res, m, mz, len, prec)))
+        int bb_ok, bb_first;
+
+        bb_ok = prec >= 20000 && acb_bits(m) <= FLINT_MAX(64, prec / 256) && acb_bits(mz) >= 256;
+        bb_first = bb_ok && _acb_hypgeom_gamma_upper_bb_better(m, mz, prec, 1.5);
+        bb_ok = bb_ok && !bb_first && hypot(zr, zi) >= 0.5 * sa
+                && hypot(zr, zi) >= prec / 8.0 * fmin(1.0, pow(30000.0 / prec, 0.6));
+
+        if ((bb_first && _acb_hypgeom_gamma_upper_bb_jet(res, m, mz, len, prec))
+            || (hypot(zr, zi) > fmax(2.0 * sa, 0.5 * prec) && gjet_asymp(res, m, mz, len, prec))
+            || (bb_ok && _acb_hypgeom_gamma_upper_bb_jet(res, m, mz, len, prec)))
         {
             have_series = 1;
             gjet_regularize_upper(res, regularized, m, mz, len, prec);

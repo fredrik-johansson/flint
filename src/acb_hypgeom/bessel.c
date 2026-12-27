@@ -123,26 +123,52 @@
    other methods, by their estimates (us) for an exact z of full
    precision, which are rough there: measured at 10^5 and 332193 bits,
    the series took 2.1 and 3.5 times its estimate, the expansion 19 and
-   35 times (K: 21 at 332193 bits), and the integration 0.6 times.  The Taylor steps of the
+   35 times (K: 21 at 332193 bits), and the integration 0.6 times; the
+   corrections below give 0.9 to 1.3 times the measured costs at 10^6
+   bits (the integration 0.34 times), and for the series 1.1 times at
+   10^7 bits (J_10.25(~100): 481 s).  The Taylor steps of the
    bit-burst algorithm take about 4.4 s at 332193 bits (complex z; 1.0 s
-   at 10^5 bits).  It also evaluates the function and its derivative at
-   the starting point by the other methods: a fraction of the steps where
-   the series or the expansion is the choice for z, but some 0.7 of the
-   integration at z where that is. */
+   at 10^5 bits), some 0.65 of that for real z (J_10.25(z) at 10^6 bits:
+   10 to 12 s for z of 10^-3 to 10^8 against 17 s), and 0.25 of it for I
+   and K at real nu and z > 0, where all is real (3.3 to 4 s for z of 100
+   to 10^6), growing somewhat faster beyond 10^6 bits (J: 234 s at 10^7
+   bits), see bessel_bb_rfac.  It also evaluates the
+   function and its derivative at the starting point by the other
+   methods: a fraction of the steps where the series or the expansion is
+   the choice for z, but some 0.7 of the integration at z where that is.
+   The costs of the other methods are multiplied by fother (1 for the
+   values; more for the jets, where the series loses more against the
+   bit-burst algorithm).  At 10^6 bits, J_10.25(z): the series 6.6 s at
+   z ~ 100 against 9.9 s, but 17.5 s at z ~ 10^4 against 12 s; the
+   expansion 36 s at z ~ 10^8 against 11.4 s. */
 static int
-bessel_bb_better(slong prec, double c_first, int asymp_first, double c_int, int kind)
+bessel_bb_better(slong prec, double c_first, int asymp_first, double c_int,
+    int kind, double rfac, double fother)
 {
     double p = (double) prec / 332193.0;
-    double steps = 4400.0 * pow(p, 1.23);
+    double steps = 4400.0 * pow(p, 1.23) * pow(fmax(p / 3.0, 1.0), 0.09) * rfac;
     double old_first, old_int;
 
-    old_first = c_first * pow(p, 0.45) * (asymp_first ? ((kind == KIND_K) ? 0.021 : 0.035) : 0.0035);
-    old_int = c_int * 0.0006;
+    old_first = fother * c_first * pow(p, 0.45)
+        * (asymp_first ? ((kind == KIND_K) ? 0.021 : 0.035) : 0.0035 * pow(fmax(p, 1.0), 0.25));
+    old_int = fother * c_int * 0.0006;
 
     if (old_int < old_first)
-        return 0.3 * old_int > 1.5 * steps;
+        return 0.3 * old_int > 1.2 * steps;
     else
-        return old_first > 2.0 * steps;
+        return old_first > steps;
+}
+
+/* (the factor of the cost of the Taylor steps for real data) */
+static double
+bessel_bb_rfac(int kind, const acb_t nu, const acb_t z)
+{
+    if (!acb_is_real(z))
+        return 1.0;
+    if ((kind == KIND_I || kind == KIND_K) && acb_is_real(nu)
+        && arb_is_positive(acb_realref(z)))
+        return 0.25;
+    return 0.65;
 }
 
 /* Large orders in the transition region, from 20000 bits: J, Y, K with
@@ -2471,6 +2497,44 @@ bessel_real_case(int kind, const acb_t nu, const acb_t z)
         || ((kind == KIND_J || kind == KIND_I) && acb_is_int(nu));
 }
 
+/* Whether the bit-burst algorithm is expected to be the cheapest at
+   exact nu and exact z of many bits, by the estimates of the dispatch
+   below, with the costs of the other methods multiplied by fother (for
+   the jets, bessel_jet.c) */
+int
+_acb_hypgeom_bessel_bb_better(int kind, const acb_t nu, const acb_t z, slong prec, double fother)
+{
+    bessel_model B;
+    double zn, num, c_first, c_int;
+    int asymp_first, intorder, series_plausible, int_ok;
+
+    if (prec < BESSEL_BB_PREC || !acb_is_exact(nu) || !acb_is_exact(z)
+        || acb_contains_zero(z) || !acb_is_finite(nu) || !acb_is_finite(z))
+        return 0;
+
+    if (bessel_bb_transition(kind, nu, z, prec))
+        return 1;
+
+    zn = hypot(arf_get_d(arb_midref(acb_realref(z)), ARF_RND_NEAR),
+               arf_get_d(arb_midref(acb_imagref(z)), ARF_RND_NEAR));
+    num = hypot(arf_get_d(arb_midref(acb_realref(nu)), ARF_RND_NEAR),
+                arf_get_d(arb_midref(acb_imagref(nu)), ARF_RND_NEAR));
+    if (!isfinite(zn) || !isfinite(num) || zn > 1e300 || num > 1e300 || zn < 1e-300)
+        return 0;
+
+    intorder = (kind == KIND_Y || kind == KIND_K) && acb_contains_int(nu);
+    bessel_model_init(&B, kind, nu, z, bessel_real_case(kind, nu, z), intorder, prec);
+    series_plausible = (B.nser <= 10.0 * (16.0 * (double) prec + 480.0))
+                        && ((intorder ? num : 0.0) <= 20.0 * (double) prec + 20000.0);
+    int_ok = integration_applicable(nu, z);
+    c_first = first_cost(&asymp_first, kind, &B, series_plausible, prec);
+    c_int = integration_cost(kind, &B, saddle_curvature(kind, nu, z), prec, c_first,
+        acb_is_real(z) && arb_is_positive(acb_realref(z)), 0);
+
+    return bessel_bb_better(prec, c_first, asymp_first, int_ok ? c_int : INFINITY,
+        kind, bessel_bb_rfac(kind, nu, z), fother);
+}
+
 static void
 bessel_slack(acb_t res, int kind, int scaled, const acb_t nu, const acb_t z, slong prec, slong slack);
 
@@ -2761,8 +2825,14 @@ bessel_slack(acb_t res, int kind, int scaled, const acb_t nu, const acb_t z, slo
        K with |z| far beyond |nu|^2 and beyond the precision: its
        expansion, whose terms decrease from the first one to less than
        the precision. */
-    if (slack == 0)
+    if (slack == 0 && !(!inexact && prec >= BESSEL_BB_PREC && acb_bits(nu) <= prec / 256
+                && acb_bits(z) >= 256))
     {
+        /* (not for the candidates of the bit-burst algorithm, which at
+           high precision costs less unless very close to 0 or infinity
+           in the scaled variables, see below: at 10^6 bits, K_10.25(z ~
+           10^6) 24 s by the expansion against 3.8 s, at 10^7 bits
+           J_10.25(z ~ 1) 322 s by the series against 181 s) */
         slong p = prec + 10 + FLINT_MIN(prec / 40, 15);
 
         if ((kind == KIND_J || kind == KIND_I)
@@ -2842,7 +2912,8 @@ bessel_slack(acb_t res, int kind, int scaled, const acb_t nu, const acb_t z, slo
        see bessel_bb_better. */
     if (!inexact && acb_bits(nu) <= prec / 256 && acb_bits(z) >= 256
         && ((prec >= BESSEL_BB_PREC
-                && bessel_bb_better(prec, c_first, asymp_first, int_ok ? c_int : INFINITY, kind))
+                && bessel_bb_better(prec, c_first, asymp_first, int_ok ? c_int : INFINITY,
+                    kind, bessel_bb_rfac(kind, nu, z), 1.0))
             || bessel_bb_transition(kind, nu, z, prec))
         && _acb_hypgeom_bessel_bb(res, kind, scaled, nu, z, prec))
         goto finish;

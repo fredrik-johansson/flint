@@ -10,6 +10,7 @@
     (at your option) any later version.  See <https://www.gnu.org/licenses/>.
 */
 
+#include <math.h>
 #include "acb.h"
 #include "acb_poly.h"
 #include "acb_hypgeom.h"
@@ -120,7 +121,8 @@ _acb_hypgeom_bessel_bb(acb_t res, int kind, int scaled, const acb_t nu,
         && acb_is_int(nu));
 
     acb_init(z0);
-    r = _acb_hypgeom_bb_start(z0, z, cut);
+    r = _acb_hypgeom_bb_start(z0, z, cut, 3.0 * hypot(arf_get_d(arb_midref(acb_realref(nu)), ARF_RND_NEAR),
+        arf_get_d(arb_midref(acb_imagref(nu)), ARF_RND_NEAR)));
     if (r == 0)
     {
         acb_clear(z0);
@@ -206,7 +208,8 @@ _acb_hypgeom_bessel_bb_jet(acb_ptr res, int kind, const acb_t nu,
     osc = (kind == ACB_HYPGEOM_KIND_BESSEL_J || kind == ACB_HYPGEOM_KIND_BESSEL_Y);
 
     acb_init(z0);
-    r = _acb_hypgeom_bb_start(z0, z, 1);
+    r = _acb_hypgeom_bb_start(z0, z, 1, 3.0 * hypot(arf_get_d(arb_midref(acb_realref(nu)), ARF_RND_NEAR),
+        arf_get_d(arb_midref(acb_imagref(nu)), ARF_RND_NEAR)));
     if (r == 0)
     {
         acb_clear(z0);
