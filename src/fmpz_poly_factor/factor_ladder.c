@@ -2135,7 +2135,7 @@ _lift_recombine(fmpz_poly_factor_t final_fac,
 {
     const slong r = fac->num;
     slong i, a, prev, n, target = 0, target_nact, num0;
-    int zas = 0, trace_tried = 0;
+    int zas = 0, trace_tried = 0, direct = 0;
     double lp = log2((double) p);
     fmpz_t fp, P, N, D;
     fmpz_poly_factor_t lifted;
@@ -2270,7 +2270,7 @@ _lift_recombine(fmpz_poly_factor_t final_fac,
             FPF_TR("    [target] n %wd H %wd nact %wd zas %d vh %wd target %wd\n", n, FLINT_ABS(fmpz_poly_max_bits(L.g)), L.nact, zas, vh, target);
             /* experimental: when the knapsack will be the final method,
                lift only to the precision its cheapest columns need */
-            if (!zas && !classes && L.nact >= 64 &&
+            if (!zas && !classes && L.nact >= LADDER_KNAP_MIN_R &&
                 L.nact <= LADDER_KNAP_MAX_R && !getenv("FPF_NO_EARLY_KNAP"))
             {
                 slong need, * cls2, j2, k2;
@@ -2287,8 +2287,17 @@ _lift_recombine(fmpz_poly_factor_t final_fac,
                 flint_free(cls2);
                 flint_free(lv);
                 FPF_TR("    [early] nact %wd vh %wd knapsack need %wd\n", L.nact, vh, need);
-                if (need > 0 && 2 * need < target)
+                if (L.nact >= 64 && need > 0 && 2 * need < target)
                     target = need;
+                /* experimental: much more precision needed than the van
+                   Hoeij start: go there directly (no intermediate steps,
+                   searches and failing knapsack attempts) */
+                else if (need > 4 * target && need <= LADDER_KNAP_MAX_BITS &&
+                         !getenv("FPF_NO_EARLY_RAISE"))
+                {
+                    target = need + 1;
+                    direct = 1;
+                }
             }
             target_nact = L.nact;
         }
@@ -2360,8 +2369,14 @@ _lift_recombine(fmpz_poly_factor_t final_fac,
                        chain ends exactly at the target, whereas doubling
                        steps can end with a nearly full step for a few
                        bits) */
-                    slong anew = getenv("FPF_CERT_DOUBLE") ? FLINT_MIN(2 * a, (slong) ceil(tb / lp))
-                                                           : (slong) ceil(tb / lp);
+                    slong tb2 = tb;
+                    slong anew;
+                    /* the final method needs not much more: lift there at
+                       once (the certificate works at any higher precision) */
+                    if (!zas && target > tb && 5 * tb >= 4 * target)
+                        tb2 = target;
+                    anew = getenv("FPF_CERT_DOUBLE") ? FLINT_MIN(2 * a, (slong) ceil(tb2 / lp))
+                                                     : (slong) ceil(tb2 / lp);
                     if (anew <= a)
                         anew = a + 1;
                     prev = _fmpz_poly_hensel_continue_lift(lifted, link, v, w, f, prev, a, anew, fp);
@@ -2389,6 +2404,8 @@ _lift_recombine(fmpz_poly_factor_t final_fac,
                 t = (t + 1) / 2;
             anew = t;
         }
+        if (direct)
+            anew = (slong) ceil(target / lp);
         if (anew <= a)
             anew = a + 1;
 
@@ -2404,7 +2421,7 @@ _lift_recombine(fmpz_poly_factor_t final_fac,
         a = anew;
         fmpz_pow_ui(P, fp, a);
 
-        if (L.nact > 2 || (classes && L.nact == 2))
+        if (!direct && (L.nact > 2 || (classes && L.nact == 2)))
         {
             fmpz_fdiv_q_2exp(N, P, 1);
             fmpz_sqrt(N, N);
