@@ -132,7 +132,11 @@ choose_large(int * reflect, slong * r, slong * n,
         ab = arf_abs_bound_lt_2exp_si(a);
         bb = arf_abs_bound_lt_2exp_si(b);
 
-        log2z = FLINT_MAX(ab, bb);
+        /* a lower bound for log2 |z| (|z| >= 2^(max(ab, bb) - 1)): with
+           the upper bound, the terms were assumed to decrease faster
+           than they do, by up to a bit per power of z (Gamma(1.4 2^60)
+           at 10^5 bits lost 900 bits) */
+        log2z = FLINT_MAX(ab, bb) - 1;
 
         /* piecewise approximation of the argument */
         if (arf_is_zero(b))

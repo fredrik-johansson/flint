@@ -123,5 +123,41 @@ TEST_FUNCTION_START(arb_hypgeom_gamma_fmpq, state)
         fmpq_clear(q);
     }
 
+    /* large x by the Stirling series: full accuracy (the number of
+       terms was chosen with an upper bound for log2 |x|, which lost up
+       to 900 bits for x = 11 2^57 + 5/4 at 10^5 bits) */
+    {
+        arb_t r;
+        fmpq_t q;
+        slong k, prec;
+
+        arb_init(r);
+        fmpq_init(q);
+
+        for (k = 41; k <= 101; k += 30)
+        {
+            for (prec = 2000; prec <= 64000; prec *= 4)
+            {
+                fmpz_set_ui(fmpq_numref(q), 11);
+                fmpz_mul_2exp(fmpq_numref(q), fmpq_numref(q), k);
+                fmpz_add_ui(fmpq_numref(q), fmpq_numref(q), 10);
+                fmpz_set_ui(fmpq_denref(q), 8);
+                fmpq_canonicalise(q);
+
+                arb_hypgeom_gamma_fmpq(r, q, prec);
+
+                if (arb_rel_accuracy_bits(r) < prec - 6)
+                {
+                    flint_printf("FAIL: accuracy for large x\n\n");
+                    flint_printf("prec = %wd, k = %wd, acc = %wd\n\n", prec, k, arb_rel_accuracy_bits(r));
+                    flint_abort();
+                }
+            }
+        }
+
+        arb_clear(r);
+        fmpq_clear(q);
+    }
+
     TEST_FUNCTION_END(state);
 }

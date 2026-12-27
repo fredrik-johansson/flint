@@ -2535,7 +2535,12 @@ first_cost(int * asymp_first, int kind, const bessel_model * B,
 
     if (series_plausible)
         cs = 1.2 * series_cost(kind, B, swp);
-    if (conv && (!B->hp || 5.0 + (0.35 * ((double) goal + 30.0) + 20.0) * 0.02 * sqrt((double) goal + 30.0) < cs))
+    /* (a lower bound: the cost per term of the expansion grows only
+       like wp^0.15 from some thousand bits, asymp_term_cost; with
+       0.02 sqrt(wp) the expansion was not considered for J_(1/4)(z ~
+       2^20) at 4 10^5 bits, which took the series, 2.4 s against 0.14) */
+    if (conv && (!B->hp || 5.0 + (0.35 * ((double) goal + 30.0) + 20.0)
+            * fmin(0.02 * sqrt((double) goal + 30.0), asymp_term_cost((double) goal + 30.0)) < cs))
         ca = asymp_cost(kind, B, goal + 30);
 
     *asymp_first = (ca <= cs) && (ca < INFINITY);

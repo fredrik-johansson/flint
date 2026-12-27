@@ -913,13 +913,19 @@ series_terms(double sre, double zn, slong wp)
     bits = 0.6931471805599453 * (double) wp;
     m = fmax(m - k1, 1.0);
 
-    for (i = 0; i < 4; i++)
+    /* (to convergence: from a start far above, as k0 ~ |z| for |z| just
+       below s1, four steps had left m at 4.3 10^7 for Gamma(1.5 10^9,
+       0.97 s1) at 10^5 bits, against 2.3 10^6 terms; the series then
+       looked 1000 times more costly than it is) */
+    for (i = 0; i < 200; i++)
     {
         L = log((b + m) / zn);
         f = (b + m) * L - lb - m - bits;
         if (!(f > 0.0) || !(L > 1e-6))
             break;
         m = fmax(m - f / L, 0.0);
+        if (f < 1.0)
+            break;
     }
 
     return k1 + m + 5.0;
@@ -943,7 +949,7 @@ series_cost(double sre, double zn, slong wp, int intpar)
        term with a short s, for 100 to 4000 terms from 350 to 3400
        bits; taken into account for an integer s, where the terminating
        expansion is the alternative) */
-    if (intpar == 3)
+    if ((intpar & 7) == 3)
         c = fmax(c, 0.44);
 
     /* (a complex z of full length is multiplied in at every term: with
@@ -951,6 +957,14 @@ series_cost(double sre, double zn, slong wp, int intpar)
        microseconds per term at 333, 3333 and 33333 bits) */
     if (intpar & 4)
         c = fmax(c, 0.4 + 3.5e-4 * p);
+
+    /* (exact s and z of h = intpar >> 8 bits, at high precision: the
+       series is summed by binary splitting, some 0.15 to 0.4 per term
+       for h of 23 to 43 at 10^5 and 2 10^5 bits; Gamma(1.5 10^9, 0.97
+       s) at 2 10^5 bits by the series 1.1 s, which was estimated as
+       100 s, by the integration 3.8 s) */
+    if ((intpar >> 8) > 0 && terms >= 1000.0 && wp >= 2000)
+        c = fmin(c, 0.3 + 0.005 * (double) (intpar >> 8));
 
     return 5.0 + 0.2 * (p - 128.0) + terms * c;
 }
@@ -1182,6 +1196,8 @@ gamma_upper_other_cost(const acb_t s, const acb_t z, slong prec)
         intpar |= 2;
     if (!acb_is_real(z) && acb_bits(z) > 64)
         intpar |= 4;
+    if (FLINT_MAX(acb_bits(s), acb_bits(z)) <= FLINT_MIN(prec / 32, 4096))
+        intpar |= FLINT_MAX(acb_bits(s), acb_bits(z)) << 8;
 
     cancel = series_cancellation(1, upper_by_lower_series(s), sre, num, zn, zre);
     cancel = FLINT_MIN(cancel, 4.0 * (double) prec);
@@ -1445,6 +1461,8 @@ gamma_incomplete_core_u(acb_t res, const acb_t s, const acb_t z, int upper,
         intpar |= 2;
     if (!acb_is_real(z) && acb_bits(z) > 64)
         intpar |= 4;
+    if (!inexact && FLINT_MAX(acb_bits(s), acb_bits(z)) <= FLINT_MIN(prec / 32, 4096))
+        intpar |= FLINT_MAX(acb_bits(s), acb_bits(z)) << 8;
 
     /* A positive integer s: the expansion of the upper function
        terminates, Gamma(s, z) = (s-1)! e^(-z) sum_{j<s} z^j / j!.  The
@@ -1617,8 +1635,16 @@ gamma_incomplete_core_u(acb_t res, const acb_t s, const acb_t z, int upper,
                 tw = fmin(tw, nw * (1.0 + (4.0 * h + 40.0) * log2(nw) / 500.0));
         }
 
+        /* (against the bit-burst algorithm below where it applies: the
+           expansion costs N full multiplications for z of full length,
+           Gamma(1.5 10^9, 0.97 s) at 10^5 bits 9.5 s) */
+        double cbb = INFINITY;
+        if (prec >= GAMMA_BB_PREC && acb_bits(s) <= prec / 256 && acb_bits(z) >= 256
+            && (upper || (zn <= 1.25 * num && sre >= 1.0)))
+            cbb = (upper ? 1.0 : 2.0) * GAMMA_BB_COST(prec);
+
         if (nw > 0 && 300.0 + tw + 600.0 * lb * lb
-                < fmin(c_first, int_ok ? c_int : INFINITY))
+                < fmin(fmin(c_first, int_ok ? c_int : INFINITY), cbb))
         {
             acb_init(t);
             if (_acb_hypgeom_gamma_incomplete_endpoint(t, s, z, upper, prec + 10)

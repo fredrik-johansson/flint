@@ -660,7 +660,8 @@ acb_hypgeom_bessel_j_transition(acb_t res, const acb_t nu, const acb_t z, slong 
         double nr = arf_get_d(arb_midref(acb_realref(nu)), ARF_RND_DOWN);
         double ni = arf_get_d(arb_midref(acb_imagref(nu)), ARF_RND_DOWN);
         double nn = hypot(nr, ni);
-        double kp = 0.5 * (sqrt(nn * nn + zz * zz) - nn), growth = 0.0, r, sum = 0.0;
+        /* (kp in a form without cancellation for |nu| >> |z|) */
+        double kp = 0.5 * zz * zz / (sqrt(nn * nn + zz * zz) + nn), growth = 0.0, r, sum = 0.0;
         slong k, kmax;
 
         /* the peak: beyond the near-pole of (nu+1)_k for negative Re nu
@@ -668,7 +669,11 @@ acb_hypgeom_bessel_j_transition(acb_t res, const acb_t nu, const acb_t z, slong 
            |z| is not small compared to |nu|) */
         kmax = (slong) (kp + 2.0 + ((nr < 0.0 && zz > -0.5 * nr) ? 2.0 * (-nr) : 0.0));
 
-        if (nn < 1e15 && zz < 1e15 && nn >= 2.0 && kp >= 1.0 && kmax < 20000)
+        /* (also for |nu| or |z| beyond 10^15, and kp < 1, where the
+           terms decrease from the first: Y_nu(z) by J_-nu for nu ~ 2^100,
+           z ~ 2^40 of full length otherwise ran at 5 prec, 4.2 s at 10^5
+           bits) */
+        if (nn < 1e300 && zz < 1e300 && nn >= 2.0 && kmax < 20000)
         {
             double lnu, anu, first;
 
