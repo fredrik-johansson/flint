@@ -1442,6 +1442,9 @@ _ladder_symmetry_split(fmpz_poly_factor_t final_fac, const ladder_struct * L,
    certificate (256) and the reduction rarely certifies */
 #define LADDER_KNAP_MAX_R (getenv("FPF_KNAP_MAXR") ? atol(getenv("FPF_KNAP_MAXR")) : 512)
 #define LADDER_KNAP_MAX_BITS 32768
+/* beyond this many leaves, a failed knapsack attempt is more likely; it
+   may leave a lift below the van Hoeij start */
+#define LADDER_KNAP_OLD_MAX_R 128
 
 static int
 _ladder_knapsack(fmpz_poly_factor_t final_fac, ladder_struct * L,
@@ -2135,7 +2138,7 @@ _lift_recombine(fmpz_poly_factor_t final_fac,
 {
     const slong r = fac->num;
     slong i, a, prev, n, target = 0, target_nact, num0;
-    int zas = 0, trace_tried = 0, direct = 0;
+    int zas = 0, trace_tried = 0, direct = 0, knap_tried = 0;
     double lp = log2((double) p);
     fmpz_t fp, P, N, D;
     fmpz_poly_factor_t lifted;
@@ -2482,7 +2485,7 @@ _lift_recombine(fmpz_poly_factor_t final_fac,
         fmpz_poly_factor_insert(final_fac, L.g, exp);
     }
     else if (!zas && !classes && L.nact >= (getenv("FPF_KMIN") ? atol(getenv("FPF_KMIN")) : LADDER_KNAP_MIN_R) &&
-             L.nact <= LADDER_KNAP_MAX_R &&
+             L.nact <= LADDER_KNAP_MAX_R && (knap_tried = 1) &&
              _ladder_knapsack_t(final_fac, &L, lifted, link, v, w, &prev, &a, P,
                               f, exp, p, cutoff, use_van_hoeij))
     {
@@ -2511,6 +2514,17 @@ _lift_recombine(fmpz_poly_factor_t final_fac,
         }
         else if (L.nact == r)
         {
+            /* a failed knapsack attempt may have stopped the lift below
+               the van Hoeij start, where its reduction is much slower */
+            if (knap_tried && L.nact > LADDER_KNAP_OLD_MAX_R)
+            {
+                slong anew = (slong) ceil(_van_hoeij_start_bits(L.g, L.nact) / lp);
+                if (anew > a)
+                {
+                    prev = _fmpz_poly_hensel_continue_lift(lifted, link, v, w, f, prev, a, anew, fp);
+                    a = anew;
+                }
+            }
             _fmpz_poly_factor_van_hoeij_with_lift(final_fac, fac, f, exp, p,
                                                   lifted, link, v, w, prev, a);
         }
