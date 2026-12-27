@@ -1,0 +1,708 @@
+/*
+    Copyright (C) 2026 Fredrik Johansson
+    Developed using Claude Opus 5.5
+
+    This file is part of FLINT.
+
+    FLINT is free software: you can redistribute it and/or modify it under
+    the terms of the GNU Lesser General Public License (LGPL) as published
+    by the Free Software Foundation; either version 3 of the License, or
+    (at your option) any later version.  See <https://www.gnu.org/licenses/>.
+*/
+
+#include <math.h>
+#include "fmpz.h"
+#include "fmpq.h"
+#include "fmpzi.h"
+#include "acb.h"
+#include "acb_poly.h"
+#include "arb_hypgeom.h"
+#include "acb_hypgeom.h"
+#include "arb_hypgeom/impl.h"
+#include "acb_hypgeom/impl.h"
+
+/*
+    Gamma(s + e) as a power series in e, for a Gaussian rational
+    s = (a + bi) / q of small height, by the incomplete gamma split of
+    _acb_hypgeom_gamma_bsgs_mid (see there for the error bounds),
+
+        Gamma(z) = N^z e^-N [ 1F1(1; 1+z; N) / z + 2F0(1, 1-z; ; -1/N) / N ],
+
+    at z = s - k + e with Re(s - k) in [1, 2), with both series summed by
+    binary splitting over Z[i][e] (exact leaves, products in ball
+    arithmetic at the working precision, truncated to the length of the
+    jet): quasi-linear in the precision, where the Stirling series costs
+    about p^2 and the baby-step giant-step algorithm p^1.5 for general z.
+    The coefficients of the jets: the truncation bounds of the two series
+    hold for |e| <= 1/2 (Re(z) >= 1/2), and divided by 2^-j for the j-th
+    coefficient (Cauchy).
+*/
+
+/* p_j / r_j with p_j = p0 + p1 j + pe e, r_j = r0 + r1 j + re e (Gaussian
+   integers p0, r0; integers p1, r1, pe, re); the series
+   sum_(k<n) prod_(j<k) p_j / r_j by binary splitting: for [a, b),
+   P = prod p_j, Q = prod r_j, T / Q = sum_(a<=k<b) prod_(a<=j<=k) p_j / r_j,
+   with T(a, b) = T(a, m) Q(m, b) + P(a, m) T(m, b) */
+typedef struct
+{
+    const fmpzi_struct * p0;
+    const fmpzi_struct * r0;
+    const fmpz * p1;
+    const fmpz * r1;
+    const fmpz * pe;
+    const fmpz * re;
+    slong len;
+    slong leaves;
+}
+gq_rec_struct;
+
+static void
+gq_linear(acb_ptr v, const fmpzi_t c0, const fmpz_t c1, const fmpz_t ce, slong j, slong len)
+{
+    fmpz_t t;
+    fmpz_init(t);
+    _acb_vec_zero(v, len);
+    fmpz_mul_si(t, c1, j);
+    fmpz_add(t, t, fmpzi_realref(c0));
+    arb_set_fmpz(acb_realref(v), t);
+    arb_set_fmpz(acb_imagref(v), fmpzi_imagref(c0));
+    if (len > 1)
+        acb_set_fmpz(v + 1, ce);
+    fmpz_clear(t);
+}
+
+/* exact binary splitting over Z[i][e] / (e^len) below the ball levels */
+
+static void
+gq_ex_linear(fmpzi_struct * v, const fmpzi_t c0, const fmpz_t c1, const fmpz_t ce, slong j, slong len)
+{
+    slong i;
+    for (i = 0; i < len; i++)
+        fmpzi_zero(v + i);
+    fmpz_mul_si(fmpzi_realref(v), c1, j);
+    fmpz_add(fmpzi_realref(v), fmpzi_realref(v), fmpzi_realref(c0));
+    fmpz_set(fmpzi_imagref(v), fmpzi_imagref(c0));
+    if (len > 1)
+        fmpz_set(fmpzi_realref(v + 1), ce);
+}
+
+/* res = A B mod e^len (res not aliased with A, B) */
+static void
+gq_ex_mullow(fmpzi_struct * res, const fmpzi_struct * A, const fmpzi_struct * B, slong len)
+{
+    slong i, j;
+    fmpzi_t t;
+
+    if (len == 1)
+    {
+        fmpzi_mul(res, A, B);
+        return;
+    }
+
+    fmpzi_init(t);
+    for (i = 0; i < len; i++)
+        fmpzi_zero(res + i);
+    for (i = 0; i < len; i++)
+    {
+        if (fmpzi_is_zero(A + i))
+            continue;
+        for (j = 0; i + j < len; j++)
+        {
+            if (fmpzi_is_zero(B + j))
+                continue;
+            fmpzi_mul(t, A + i, B + j);
+            fmpzi_add(res + i + j, res + i + j, t);
+        }
+    }
+    fmpzi_clear(t);
+}
+
+static int
+gq_ex_is_const(const fmpz_t c1, const fmpz_t ce)
+{
+    return fmpz_is_zero(c1) && fmpz_is_zero(ce);
+}
+
+/* for [a, b): P (unless constant numerators: then implicit, p0^(b-a)),
+   Q (unless constant denominators), T, as in gq_bsplit */
+static void
+gq_ex_bsplit(fmpzi_struct * P, fmpzi_struct * Q, fmpzi_struct * T,
+    const gq_rec_struct * R, slong a, slong b, int needP)
+{
+    slong len = R->len, i;
+    int pc = gq_ex_is_const(R->p1, R->pe), rc = gq_ex_is_const(R->r1, R->re);
+
+    if (b - a == 1)
+    {
+        gq_ex_linear(T, R->p0, R->p1, R->pe, a, len);
+        if (!pc)
+            for (i = 0; i < len; i++)
+                fmpzi_set(P + i, T + i);
+        if (!rc)
+            gq_ex_linear(Q, R->r0, R->r1, R->re, a, len);
+    }
+    else
+    {
+        fmpzi_struct * P2, * Q2, * T2, * U;
+        slong m = a + (b - a) / 2;
+        fmpzi_t c;
+
+        P2 = flint_malloc(4 * len * sizeof(fmpzi_struct));
+        Q2 = P2 + len;
+        T2 = Q2 + len;
+        U = T2 + len;
+        for (i = 0; i < 4 * len; i++)
+            fmpzi_init(P2 + i);
+        fmpzi_init(c);
+
+        gq_ex_bsplit(P, Q, T, R, a, m, 1);
+        gq_ex_bsplit(P2, Q2, T2, R, m, b, needP);
+
+        /* T = T Q2 + P T2 */
+        if (rc)
+        {
+            fmpzi_pow_ui(c, R->r0, b - m);
+            for (i = 0; i < len; i++)
+                fmpzi_mul(T + i, T + i, c);
+        }
+        else
+        {
+            gq_ex_mullow(U, T, Q2, len);
+            for (i = 0; i < len; i++)
+                fmpzi_swap(T + i, U + i);
+        }
+
+        if (pc)
+        {
+            fmpzi_pow_ui(c, R->p0, m - a);
+            for (i = 0; i < len; i++)
+            {
+                fmpzi_mul(U + i, T2 + i, c);
+                fmpzi_add(T + i, T + i, U + i);
+            }
+        }
+        else
+        {
+            gq_ex_mullow(U, P, T2, len);
+            for (i = 0; i < len; i++)
+                fmpzi_add(T + i, T + i, U + i);
+        }
+
+        if (!rc)
+        {
+            gq_ex_mullow(U, Q, Q2, len);
+            for (i = 0; i < len; i++)
+                fmpzi_swap(Q + i, U + i);
+        }
+
+        if (needP && !pc)
+        {
+            gq_ex_mullow(U, P, P2, len);
+            for (i = 0; i < len; i++)
+                fmpzi_swap(P + i, U + i);
+        }
+
+        for (i = 0; i < 4 * len; i++)
+            fmpzi_clear(P2 + i);
+        flint_free(P2);
+        fmpzi_clear(c);
+    }
+}
+
+static void
+gq_ex_set_acb(acb_ptr res, const fmpzi_struct * v, slong len)
+{
+    slong i;
+    for (i = 0; i < len; i++)
+    {
+        arb_set_fmpz(acb_realref(res + i), fmpzi_realref(v + i));
+        arb_set_fmpz(acb_imagref(res + i), fmpzi_imagref(v + i));
+    }
+}
+
+/* the number of terms below which the exact products have at most about
+   the working precision in bits */
+static slong
+gq_ex_leaves(const gq_rec_struct * R, slong n, slong prec)
+{
+    slong bpt;
+    bpt = FLINT_MAX(fmpzi_bits(R->p0), fmpzi_bits(R->r0))
+        + FLINT_MAX(fmpz_bits(R->p1), fmpz_bits(R->r1)) + FLINT_BIT_COUNT(n) + 2;
+    return FLINT_MAX(1, prec / (2 * bpt));
+}
+
+static void
+gq_bsplit(acb_ptr P, acb_ptr Q, acb_ptr T, const gq_rec_struct * R,
+    slong a, slong b, int needP, slong prec)
+{
+    slong len = R->len;
+
+    if (b - a <= R->leaves)
+    {
+        /* exact below */
+        fmpzi_struct * V;
+        slong i;
+        int pc = gq_ex_is_const(R->p1, R->pe), rc = gq_ex_is_const(R->r1, R->re);
+
+        V = flint_malloc(3 * len * sizeof(fmpzi_struct));
+        for (i = 0; i < 3 * len; i++)
+            fmpzi_init(V + i);
+
+        gq_ex_bsplit(V, V + len, V + 2 * len, R, a, b, needP);
+
+        gq_ex_set_acb(T, V + 2 * len, len);
+        if (pc)
+        {
+            fmpzi_pow_ui(V, R->p0, b - a);
+            for (i = 1; i < len; i++)
+                fmpzi_zero(V + i);
+        }
+        if (rc)
+        {
+            fmpzi_pow_ui(V + len, R->r0, b - a);
+            for (i = 1; i < len; i++)
+                fmpzi_zero(V + len + i);
+        }
+        gq_ex_set_acb(Q, V + len, len);
+        if (needP || pc)
+            gq_ex_set_acb(P, V, len);
+
+        for (i = 0; i < 3 * len; i++)
+            fmpzi_clear(V + i);
+        flint_free(V);
+    }
+    else
+    {
+        acb_ptr P2, Q2, T2, U;
+        slong m = a + (b - a) / 2;
+
+        P2 = _acb_vec_init(len);
+        Q2 = _acb_vec_init(len);
+        T2 = _acb_vec_init(len);
+        U = _acb_vec_init(len);
+
+        gq_bsplit(P, Q, T, R, a, m, 1, prec);
+        gq_bsplit(P2, Q2, T2, R, m, b, needP, prec);
+
+        /* T = T Q2 + P T2 */
+        _acb_poly_mullow(U, T, len, Q2, len, len, prec);
+        _acb_poly_mullow(T, P, len, T2, len, len, prec);
+        _acb_vec_add(T, T, U, len, prec);
+
+        _acb_poly_mullow(U, Q, len, Q2, len, len, prec);
+        _acb_vec_swap(Q, U, len);
+
+        if (needP)
+        {
+            _acb_poly_mullow(U, P, len, P2, len, len, prec);
+            _acb_vec_swap(P, U, len);
+        }
+
+        _acb_vec_clear(P2, len);
+        _acb_vec_clear(Q2, len);
+        _acb_vec_clear(T2, len);
+        _acb_vec_clear(U, len);
+    }
+}
+
+/* res = sum_(k<n) prod_(j<k) p_j / r_j (n >= 1) */
+static void
+gq_sum(acb_ptr res, const gq_rec_struct * R, slong n, slong prec)
+{
+    slong len = R->len;
+
+    if (n <= 1)
+    {
+        _acb_vec_zero(res, len);
+        acb_one(res);
+    }
+    else
+    {
+        acb_ptr P, Q, T;
+
+        gq_rec_struct R2 = *R;
+
+        P = _acb_vec_init(len);
+        Q = _acb_vec_init(len);
+        T = _acb_vec_init(len);
+
+        R2.leaves = gq_ex_leaves(R, n, prec);
+        gq_bsplit(P, Q, T, &R2, 0, n - 1, 0, prec);
+        _acb_poly_div_series(res, T, len, Q, len, len, prec);
+        acb_add_ui(res, res, 1, prec);
+
+        _acb_vec_clear(P, len);
+        _acb_vec_clear(Q, len);
+        _acb_vec_clear(T, len);
+    }
+}
+
+/* the rising factorial (c0 + c1 j + ce e)_{j<m} = prod_(j<m) (c0 + c1 j + ce e)
+   by binary splitting */
+static void
+gq_prod(acb_ptr res, const fmpzi_t c0, const fmpz_t c1, const fmpz_t ce,
+    slong a, slong b, slong len, slong prec)
+{
+    if (b - a == 1)
+    {
+        gq_linear(res, c0, c1, ce, a, len);
+    }
+    else
+    {
+        acb_ptr L, U;
+        slong m = a + (b - a) / 2;
+        L = _acb_vec_init(len);
+        U = _acb_vec_init(len);
+        gq_prod(L, c0, c1, ce, a, m, len, prec);
+        gq_prod(U, c0, c1, ce, m, b, len, prec);
+        _acb_poly_mullow(res, L, len, U, len, len, prec);
+        _acb_vec_clear(L, len);
+        _acb_vec_clear(U, len);
+    }
+}
+
+/* largest supported |Re(s)|, |Im(s)| for precision prec */
+#define GQ_MAX_SIZE(prec) ((double) (prec) * 4.0 + 10.0)
+
+int
+_acb_hypgeom_gamma_fmpqi_jet(acb_ptr res, const fmpzi_t a, const fmpz_t q,
+    slong len, slong prec)
+{
+    slong wp, wp2, Nl, n, n2, g1, w1, g2, w2, k, j;
+    double alpha, sr, si;
+    fmpz_t N, x, t, c1, ce, m1;
+    fmpzi_t A, c0;
+    gq_rec_struct R;
+    acb_ptr S1, S2, Z, U, E;
+    acb_t z, lN;
+    mag_t err, err2, b2, tm;
+    int ok = 1;
+
+    if (len < 1)
+        return 1;
+
+    if (fmpz_sgn(q) <= 0)
+        return 0;
+
+    sr = fmpz_get_d(fmpzi_realref(a)) / fmpz_get_d(q);
+    si = fmpz_get_d(fmpzi_imagref(a)) / fmpz_get_d(q);
+    if (!(fabs(sr) <= GQ_MAX_SIZE(prec) && fabs(si) <= GQ_MAX_SIZE(prec)))
+        return 0;
+
+    /* the poles: s a nonpositive integer */
+    if (fmpz_is_zero(fmpzi_imagref(a)) && fmpz_divisible(fmpzi_realref(a), q)
+        && fmpz_sgn(fmpzi_realref(a)) <= 0)
+        return 0;
+
+    fmpz_init(N); fmpz_init(x); fmpz_init(t); fmpz_init(c1); fmpz_init(ce); fmpz_init(m1);
+    fmpzi_init(A); fmpzi_init(c0);
+    acb_init(z); acb_init(lN);
+    mag_init(err); mag_init(err2); mag_init(b2); mag_init(tm);
+
+    S1 = _acb_vec_init(len);
+    S2 = _acb_vec_init(len);
+    Z = _acb_vec_init(len);
+    U = _acb_vec_init(len);
+    E = _acb_vec_init(len);
+
+    /* s = z + k with Re(z) in [1, 2): A = q z = a - k q */
+    fmpz_fdiv_q(t, fmpzi_realref(a), q);
+    k = fmpz_get_si(t) - 1;
+    fmpz_mul_si(t, q, k);
+    fmpz_sub(fmpzi_realref(A), fmpzi_realref(a), t);
+    fmpz_set(fmpzi_imagref(A), fmpzi_imagref(a));
+
+    /* the cancellation e^(pi |Im(z)|) of the split, the jet coefficients
+       (up to 2^j larger bounds), the rising factorial */
+    wp = prec + 30 + (slong) (4.54 * fabs(si)) + len + 2 * FLINT_BIT_COUNT(FLINT_ABS(k));
+
+    _arb_hypgeom_gamma_bsgs_params(&Nl, &g1, &w1, &g2, &w2, wp);
+    alpha = Nl / (0.69314718055994530942 * wp);
+    n = g1 * w1;
+    wp2 = FLINT_MAX(wp * (1 - alpha), 30) + len;
+    n2 = 2 + g2 * w2;
+    fmpz_set_si(N, Nl);
+
+    /* 1F1(1; 1+z; N) = sum_k N^k / (1+z)_k = sum_k prod_(j<k) q N / (A + q (1 + j) + q e) */
+    fmpz_mul(x, q, N);
+    fmpzi_zero(c0);
+    fmpz_add(fmpzi_realref(c0), fmpzi_realref(A), q);
+    fmpz_set(fmpzi_imagref(c0), fmpzi_imagref(A));
+    {
+        fmpzi_t px;
+        fmpz_t zero;
+        fmpzi_init(px);
+        fmpz_init(zero);
+        fmpz_set(fmpzi_realref(px), x);
+        R.p0 = px; R.p1 = zero; R.pe = zero;
+        R.r0 = c0; R.r1 = q; R.re = q;
+        R.len = len;
+        gq_sum(S1, &R, n, wp);
+        fmpzi_clear(px);
+        fmpz_clear(zero);
+    }
+
+    /* error: N^n / n! (1 + N/n + ...), for all |e| <= 1/2 */
+    mag_set_fmpz(err, N);
+    mag_pow_ui(err, err, n);
+    mag_rfac_ui(err2, n);
+    mag_mul(err, err, err2);
+    mag_set_fmpz(err2, N);
+    mag_div_ui(err2, err2, n);
+    mag_geom_series(err2, err2, 0);
+    mag_mul(err, err, err2);
+    for (j = 0; j < len; j++)
+    {
+        acb_add_error_mag(S1 + j, err);
+        mag_mul_2exp_si(err, err, 1);
+    }
+
+    /* z + e = (A + q e) / q; S1 / (z + e) */
+    _acb_vec_zero(Z, len);
+    arb_set_fmpz(acb_realref(Z), fmpzi_realref(A));
+    arb_set_fmpz(acb_imagref(Z), fmpzi_imagref(A));
+    acb_div_fmpz(Z, Z, q, wp);
+    acb_set(z, Z);
+    if (len > 1)
+        acb_one(Z + 1);
+    _acb_poly_div_series(U, S1, len, Z, FLINT_MIN(len, 2), len, wp);
+    _acb_vec_swap(S1, U, len);
+
+    /* 2F0(1, 1-z; ; -1/N) = sum_k prod_(j<k) (q (1 + j) - A - q e) / (-q N) */
+    fmpz_neg(fmpzi_realref(c0), fmpzi_realref(A));
+    fmpz_add(fmpzi_realref(c0), fmpzi_realref(c0), q);
+    fmpz_neg(fmpzi_imagref(c0), fmpzi_imagref(A));
+    fmpz_neg(ce, q);
+    {
+        fmpzi_t rx;
+        fmpz_t zero;
+        fmpzi_init(rx);
+        fmpz_init(zero);
+        fmpz_neg(fmpzi_realref(rx), x);
+        R.p0 = c0; R.p1 = q; R.pe = ce;
+        R.r0 = rx; R.r1 = zero; R.re = zero;
+        R.len = len;
+        gq_sum(S2, &R, n2, wp2);
+        fmpzi_clear(rx);
+        fmpz_clear(zero);
+    }
+
+    /* error: prod_(j<n2) |1 - z - e + j| / N^n2 <= prod (|1 - z + j| + 1/2)
+       / N^n2, where |1 - z + j| <= sqrt(j^2 + Im(z)^2) for j >= 1 (as
+       1 <= Re(z) < 2) and <= sqrt(1 + Im(z)^2) for j = 0 */
+    arb_get_mag(b2, acb_imagref(z));
+    mag_mul(b2, b2, b2);
+    mag_one(err);
+    for (j = 0; j < n2; j++)
+    {
+        mag_set_ui(tm, FLINT_MAX(j, 1));
+        mag_mul(tm, tm, tm);
+        mag_add(tm, tm, b2);
+        mag_sqrt(tm, tm);
+        if (len > 1)
+        {
+            mag_one(err2);
+            mag_mul_2exp_si(err2, err2, -1);
+            mag_add(tm, tm, err2);
+        }
+        mag_mul(err, err, tm);
+    }
+    mag_set_fmpz_lower(err2, N);
+    mag_pow_ui_lower(err2, err2, n2);
+    mag_div(err, err, err2);
+    for (j = 0; j < len; j++)
+    {
+        acb_add_error_mag(S2 + j, err);
+        mag_mul_2exp_si(err, err, 1);
+    }
+    _acb_vec_scalar_div_fmpz(S2, S2, len, N, wp2);
+
+    /* N^(z + e) e^-N (S1 + S2) */
+    _acb_vec_add(S1, S1, S2, len, wp);
+    arb_log_ui(acb_realref(lN), Nl, wp);
+    acb_mul(E, lN, z, wp);
+    acb_sub_fmpz(E, E, N, wp);
+    acb_exp(E, E, wp);
+    for (j = 1; j < len; j++)
+    {
+        acb_mul(E + j, E + j - 1, lN, wp);
+        acb_div_ui(E + j, E + j, j, wp);
+    }
+    _acb_poly_mullow(U, S1, len, E, len, len, wp);
+
+    /* Gamma(s + e) = Gamma(z + e) (z + e)_k, or Gamma(z + e) / (s + e)_(-k) */
+    if (k > 0)
+    {
+        gq_prod(E, A, q, q, 0, k, len, wp);
+        fmpz_pow_ui(t, q, k);
+        _acb_vec_scalar_div_fmpz(E, E, len, t, wp);
+        _acb_poly_mullow(res, U, len, E, len, len, prec);
+    }
+    else if (k < 0)
+    {
+        gq_prod(E, a, q, q, 0, -k, len, wp);
+        fmpz_pow_ui(t, q, -k);
+        _acb_vec_scalar_div_fmpz(E, E, len, t, wp);
+        if (acb_contains_zero(E))
+            ok = 0;
+        else
+            _acb_poly_div_series(res, U, len, E, len, len, prec);
+    }
+    else
+    {
+        _acb_vec_set_round(res, U, len, prec);
+    }
+
+    if (ok)
+        ok = _acb_vec_is_finite(res, len);
+
+    _acb_vec_clear(S1, len);
+    _acb_vec_clear(S2, len);
+    _acb_vec_clear(Z, len);
+    _acb_vec_clear(U, len);
+    _acb_vec_clear(E, len);
+    fmpz_clear(N); fmpz_clear(x); fmpz_clear(t); fmpz_clear(c1); fmpz_clear(ce); fmpz_clear(m1);
+    fmpzi_clear(A); fmpzi_clear(c0);
+    acb_clear(z); acb_clear(lN);
+    mag_clear(err); mag_clear(err2); mag_clear(b2); mag_clear(tm);
+
+    return ok;
+}
+
+/* s = x + yi as a / q */
+static void
+gq_set(fmpzi_t a, fmpz_t q, const fmpq_t x, const fmpq_t y)
+{
+    fmpz_lcm(q, fmpq_denref(x), fmpq_denref(y));
+    fmpz_divexact(fmpzi_realref(a), q, fmpq_denref(x));
+    fmpz_mul(fmpzi_realref(a), fmpzi_realref(a), fmpq_numref(x));
+    fmpz_divexact(fmpzi_imagref(a), q, fmpq_denref(y));
+    fmpz_mul(fmpzi_imagref(a), fmpzi_imagref(a), fmpq_numref(y));
+}
+
+/* Where the binary splitting is used by the public functions and by the
+   dispatch for exact input: from 6000 bits for values and 8000 for jets,
+   for |Re(s)| <= 2 prec and |Im(s)| <= prec / 5 (it costs 4.54 |Im(s)|
+   more bits), and heights up to prec / 32 bits.  Measured against the
+   Stirling series with the Bernoulli numbers cached (Gamma(2/7 + i/7)):
+   0.15x at 1000 bits, 1.3x at 6000, 1.9x at 10^4, 4x at 30000, 8x at 10^5;
+   jets of length 3: 1.0x at 6000, 1.5x at 10^4, 3x at 30000;
+   Gamma(1/7 + 8000i) at 30000 bits 1.0x; Gamma(10^5 + i/7) 0.66x at 30000
+   bits, 3.7x at 10^5. */
+#define ACB_GAMMA_FMPQI_PREC 6000
+#define ACB_GAMMA_FMPQI_JET_PREC 8000
+
+static int
+gq_use(const fmpzi_t a, const fmpz_t q, slong len, slong prec)
+{
+    slong h;
+    double sr, si;
+
+    if (prec < ((len == 1) ? ACB_GAMMA_FMPQI_PREC : ACB_GAMMA_FMPQI_JET_PREC))
+        return 0;
+    h = FLINT_MAX(fmpz_bits(q), fmpzi_bits(a));
+    if (h > prec / 32)
+        return 0;
+    sr = fmpz_get_d(fmpzi_realref(a)) / fmpz_get_d(q);
+    si = fmpz_get_d(fmpzi_imagref(a)) / fmpz_get_d(q);
+    return fabs(sr) <= 2.0 * prec && fabs(si) <= 0.2 * prec;
+}
+
+int
+_acb_hypgeom_gamma_exact_jet(acb_ptr res, const acb_t s, slong len, slong prec)
+{
+    fmpzi_t a;
+    fmpz_t q, m;
+    slong e1, e2, e;
+    int ok = 0;
+
+    if (!acb_is_exact(s) || !acb_is_finite(s) || prec < ACB_GAMMA_FMPQI_PREC
+        || arb_is_zero(acb_imagref(s)))
+        return 0;
+
+    /* (quick exclusion by the bits of the parts) */
+    if (arb_bits(acb_realref(s)) > prec / 32 || arb_bits(acb_imagref(s)) > prec / 32)
+        return 0;
+
+    fmpzi_init(a);
+    fmpz_init(q);
+    fmpz_init(m);
+
+    /* s = (a + bi) / 2^e */
+    arf_get_fmpz_2exp(fmpzi_realref(a), m, arb_midref(acb_realref(s)));
+    e1 = fmpz_get_si(m);
+    arf_get_fmpz_2exp(fmpzi_imagref(a), m, arb_midref(acb_imagref(s)));
+    e2 = fmpz_get_si(m);
+    if (arf_is_zero(arb_midref(acb_realref(s))))
+        e1 = e2;
+    e = FLINT_MIN(e1, e2);
+    fmpz_mul_2exp(fmpzi_realref(a), fmpzi_realref(a), e1 - e);
+    fmpz_mul_2exp(fmpzi_imagref(a), fmpzi_imagref(a), e2 - e);
+    if (e >= 0)
+    {
+        fmpz_mul_2exp(fmpzi_realref(a), fmpzi_realref(a), e);
+        fmpz_mul_2exp(fmpzi_imagref(a), fmpzi_imagref(a), e);
+        fmpz_one(q);
+    }
+    else
+    {
+        fmpz_one(q);
+        fmpz_mul_2exp(q, q, -e);
+    }
+
+    if (gq_use(a, q, len, prec))
+        ok = _acb_hypgeom_gamma_fmpqi_jet(res, a, q, len, prec);
+
+    fmpzi_clear(a);
+    fmpz_clear(q);
+    fmpz_clear(m);
+    return ok;
+}
+
+void
+acb_hypgeom_gamma_fmpqi_jet(acb_ptr res, const fmpq_t x, const fmpq_t y, slong len, slong prec)
+{
+    fmpzi_t a;
+    fmpz_t q;
+
+    if (len < 1)
+        return;
+
+    fmpzi_init(a);
+    fmpz_init(q);
+    gq_set(a, q, x, y);
+
+    if (!(gq_use(a, q, len, prec) && _acb_hypgeom_gamma_fmpqi_jet(res, a, q, len, prec)))
+    {
+        acb_struct h[2];
+        slong wp = prec + 30 + FLINT_MAX(fmpz_bits(q), fmpzi_bits(a));
+
+        acb_init(h);
+        acb_init(h + 1);
+        arb_set_fmpq(acb_realref(h), x, wp);
+        arb_set_fmpq(acb_imagref(h), y, wp);
+        acb_one(h + 1);
+        if (len == 1)
+            acb_hypgeom_gamma(res, h, prec);
+        else
+            _acb_poly_gamma_series(res, h, 2, len, prec);
+        acb_clear(h);
+        acb_clear(h + 1);
+    }
+
+    fmpzi_clear(a);
+    fmpz_clear(q);
+}
+
+void
+acb_hypgeom_gamma_fmpqi(acb_t res, const fmpq_t x, const fmpq_t y, slong prec)
+{
+    if (fmpq_is_zero(y))
+    {
+        arb_hypgeom_gamma_fmpq(acb_realref(res), x, prec);
+        arb_zero(acb_imagref(res));
+        return;
+    }
+
+    acb_hypgeom_gamma_fmpqi_jet(res, x, y, 1, prec);
+}

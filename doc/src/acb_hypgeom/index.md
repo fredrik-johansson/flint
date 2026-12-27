@@ -227,7 +227,8 @@ and corrects the shift and the reflection with
 `acb_hypgeom_log_rising_ui` and `acb_log_sin_pi`. At high precision,
 where `acb_hypgeom_gamma` uses `acb_hypgeom_gamma_bsgs`, it takes the
 logarithm of that value with the branch determined at low precision
-([](algorithms/special-functions/gamma#bsgs)). Elsewhere it uses the
+([](algorithms/special-functions/gamma#bsgs)); likewise for exact input
+of few bits with `acb_hypgeom_gamma_fmpqi`. Elsewhere it uses the
 Stirling series, which gives $\log\Gamma$ directly, with argument
 reduction by the log-rising factorial and, for negative real parts,
 the reflection formula $\log\Gamma(z) = \log\pi - \log\sin(\pi z) -
@@ -318,6 +319,39 @@ ball (see [](algorithms/special-functions/gamma#bsgs)).
 `acb_hypgeom_gamma`, `acb_hypgeom_rgamma` and `acb_hypgeom_lgamma` use
 this algorithm at high precision for $|\operatorname{Re} x|$ and
 $|\operatorname{Im} x|$ small compared to the precision.
+:::
+:::
+
+::: function
+void acb_hypgeom_gamma_fmpqi(acb_t res, const fmpq_t x, const fmpq_t y, slong prec)
+void acb_hypgeom_gamma_fmpqi_jet(acb_ptr res, const fmpq_t x, const fmpq_t y, slong len, slong prec)
+
+Sets `res` to $\Gamma(s)$, or the vector `res` of length `len` to the
+Taylor coefficients $[\varepsilon^j] \Gamma(s + \varepsilon)$, $0 \le j
+< \mathit{len}$, at the Gaussian rational $s = x + yi$. The result is
+indeterminate if $s$ is a pole.
+
+::: details
+With $s = a/q$ ($a \in \mathbb{Z}[i]$) and $s = z + k$,
+$\operatorname{Re}(z) \in [1, 2)$, the incomplete gamma split of
+`acb_hypgeom_gamma_bsgs` is evaluated at $z + \varepsilon$ with both
+series summed by binary splitting over $\mathbb{Z}[i][\varepsilon]$
+(exact below the working precision, in ball arithmetic above), and the
+rising factorial of $|k|$ factors is a product by binary splitting; the
+truncation bounds hold for $|\varepsilon| \le 1/2$ and give those of the
+coefficients by Cauchy's estimate. The cost is quasi-linear in the
+precision for fixed height, against about $p^2$ for the Stirling series
+and $p^{1.5}$ for `acb_hypgeom_gamma_bsgs`; this is used from 6000 bits
+(8000 for jets) for $|\operatorname{Re} s| \le 2p$,
+$|\operatorname{Im} s| \le p/5$ and heights up to $p/32$ bits, and the
+generic methods otherwise (`arb_hypgeom_gamma_fmpq` for real $s$).
+`acb_hypgeom_gamma`, `acb_hypgeom_rgamma`, `acb_hypgeom_lgamma` (taking
+the branch from a low-precision evaluation) and the power series functions
+`_acb_poly_gamma_series` and `_acb_poly_rgamma_series` (for $h = s +
+\varepsilon$) use it for exact input in the same range: $\Gamma(11/8 -
+3i/4)$ at $10^5$ bits takes 0.12 s against 0.7 s by the Stirling series
+with the Bernoulli numbers cached (1.5 s without), its jet of length 3
+0.33 s against 1.8 s.
 :::
 :::
 

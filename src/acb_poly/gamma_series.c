@@ -223,6 +223,11 @@ _acb_poly_gamma_series(acb_ptr res, acb_srcptr h, slong hlen, slong len, slong p
         return;
     }
 
+    /* exact Gaussian rational h[0] of few bits plus e at high precision:
+       binary splitting (acb_hypgeom/gamma_fmpqi.c) */
+    if (hlen == 2 && acb_is_one(h + 1) && _acb_hypgeom_gamma_exact_jet(res, h, len, prec))
+        return;
+
     wp = prec + FLINT_BIT_COUNT(prec);
 
     t = _acb_vec_init(len);

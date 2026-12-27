@@ -450,6 +450,8 @@ int _acb_hypgeom_bessel_bb_jet(acb_ptr res, int kind, const acb_t nu, const acb_
    exact z of many bits (gamma_upper_bb.c); returns 0 if not applicable */
 int _acb_hypgeom_gamma_upper_bb(acb_t res, const acb_t s, const acb_t z, slong prec);
 int _acb_hypgeom_gamma_lower_bb(acb_t res, const acb_t s, const acb_t z, slong prec);
+int _acb_hypgeom_gamma_fmpqi_jet(acb_ptr res, const fmpzi_t a, const fmpz_t q, slong len, slong prec);
+int _acb_hypgeom_gamma_exact_jet(acb_ptr res, const acb_t s, slong len, slong prec);
 
 /* Whether that is expected to be the cheapest for exact s (not a
    positive integer) and exact z, with the estimated costs of the other

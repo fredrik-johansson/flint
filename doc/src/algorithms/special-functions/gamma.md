@@ -13,7 +13,7 @@ methods:
 |---|---|---|
 | [Stirling series](#stirling) with argument reduction | general; large arguments; high precision | `arb_hypgeom_gamma_stirling`, `acb_hypgeom_gamma_stirling` |
 | [Taylor series of $1/\Gamma$](#taylor) with tabulated coefficients | $\lvert z\rvert \lesssim 160$ near the real axis, up to about 3400 bits | `arb_hypgeom_gamma_taylor`, `acb_hypgeom_gamma_taylor` |
-| [Rational arguments](#rational) | exact $p/q$ | `arb_hypgeom_gamma_fmpq` |
+| [Rational arguments](#rational) | exact $p/q$; Gaussian rationals | `arb_hypgeom_gamma_fmpq`, `acb_hypgeom_gamma_fmpqi` |
 | [Rising factorials](#rising) | argument reduction $\Gamma(z) = \Gamma(z+r)/(z)_r$ | `arb_hypgeom_rising_ui_rec`, `acb_hypgeom_rising_ui_rec` |
 
 and computes the [principal branch of $\log\Gamma$](#lgamma) with a
@@ -540,6 +540,34 @@ determined by a low-precision evaluation, the shift is corrected with
 bound for $|\psi|$; balls that straddle the branch cut are left to the
 Stirling series.
 
+**Gaussian rational arguments.** For $s = a/q$ with $a \in
+\mathbb{Z}[i]$, `acb_hypgeom_gamma_fmpqi_jet` evaluates the same split at
+$z + \varepsilon$ ($s = z + k$, $\operatorname{Re}(z) \in [1, 2)$),
+summing both series by binary splitting over
+$\mathbb{Z}[i][\varepsilon]/(\varepsilon^{\mathit{len}})$: the term
+ratios $qN/(a + q(j+1) + q\varepsilon)$ of ${}_1F_1(1; 1+z; N)$ and
+$-(q(j+1) - a - q\varepsilon)/(qN)$ of ${}_2F_0$ have Gaussian integer
+coefficients, so the lower levels of the product tree are exact (powers
+of a constant numerator or denominator are taken implicitly), and only
+the top levels, where the entries exceed the working precision, are
+rounded to balls. The rising factorial for the shift by $k$ is a product
+tree of the same kind. With $N \approx \alpha p$ and the term counts of
+`acb_hypgeom_gamma_bsgs`, the tail bounds hold for $|\varepsilon| \le
+1/2$, so that coefficient $j$ of the jet is bounded by $2^j$ times the
+tail (Cauchy's estimate). The working precision gets the $4.54
+|\operatorname{Im} s|$ bits of cancellation, the jet length and twice
+the bits of the shift. The cost is $O(M(p) \log^2 p)$ for fixed height,
+against $O(p^{2+o(1)})$ for the Stirling series with uncached Bernoulli
+numbers: $\Gamma(2/7 + i/7)$ takes 0.12 s at $10^5$ bits against 0.7 s
+(1.5 s with the Bernoulli numbers not yet computed), and 4 times less at
+$3 \cdot 10^4$ bits. `acb_hypgeom_gamma`, `acb_hypgeom_rgamma`,
+`acb_hypgeom_lgamma` and the power series gamma functions of `acb_poly`
+use it for exact non-real input from 6000 bits (8000 bits for jets) if
+$|\operatorname{Re} s| \le 2p$, $|\operatorname{Im} s| \le p/5$ and $a/q$
+has at most $p/32$ bits; beyond these bounds the generic methods are
+faster. For $\log\Gamma$ the branch is taken from a low-precision
+evaluation as above.
+
 ## The saddle-point series {#saddle}
 
 For large $x$, the substitution $t = x(1+v)$ in Euler's integral and
@@ -836,6 +864,7 @@ a single disk ($|tu - t'u'| \le |t'|\varepsilon_u + |u'|\varepsilon_t
 | exact $p/q$, $q \in \{2,3,4,6\}$, moderate $p$ | rising factorial and the constants $\sqrt\pi$, $\Gamma(1/3)$, $\Gamma(1/4)$ |
 | exact $p/q$, other $q$, very high precision | hypergeometric series by binary splitting |
 | real or complex, $\lvert z\rvert < 160$, precision $\le 3456$ bits, near the real axis | Taylor series of $1/\Gamma$ |
+| exact non-real, height $\le p/32$, $\lvert\operatorname{Re} z\rvert \le 2p$, $\lvert\operatorname{Im} z\rvert \le p/5$, precision $\ge 6000$ bits | incomplete gamma split by binary splitting over $\mathbb{Z}[i]$ (`acb_hypgeom_gamma_fmpqi`) |
 | real, $\lvert x\rvert < p/64$, precision $\ge 250000$ bits | incomplete gamma split by baby-step giant-step ([](#bsgs)) |
 | complex, $\lvert\operatorname{Re} z\rvert, \lvert\operatorname{Im} z\rvert < p/64$, precision $\ge 300000$ bits | incomplete gamma split by baby-step giant-step with complex giant-step values (`acb_hypgeom_gamma_bsgs`) |
 | exact $p/q$, $x \ge 20p$ to $50p$, precision $\ge 2 \cdot 10^5$ bits, small height | saddle-point series by binary splitting ([](#saddle)) |
@@ -855,7 +884,8 @@ no finite result, `acb_hypgeom_rgamma` returns the bound $|1/\Gamma(z)|
 
 - `arb_hypgeom_gamma`, `arb_hypgeom_rgamma`, `arb_hypgeom_lgamma`,
   `arb_hypgeom_gamma_fmpq`, `arb_hypgeom_gamma_fmpz` and the complex
-  `acb_hypgeom_gamma`, `acb_hypgeom_rgamma`, `acb_hypgeom_lgamma` are
+  `acb_hypgeom_gamma`, `acb_hypgeom_rgamma`, `acb_hypgeom_lgamma`,
+  `acb_hypgeom_gamma_fmpqi`, `acb_hypgeom_gamma_fmpqi_jet` are
   the implementations; `arb_gamma`, `arb_rgamma`, `arb_lgamma`,
   `arb_gamma_fmpq`, `arb_gamma_fmpz`, `acb_gamma`, `acb_rgamma`,
   `acb_lgamma` and the generic `gr_gamma`, `gr_rgamma` and `gr_lgamma`

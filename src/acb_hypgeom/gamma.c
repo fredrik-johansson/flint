@@ -185,6 +185,11 @@ acb_hypgeom_gamma(acb_t y, const acb_t x, slong prec)
     if (acb_hypgeom_gamma_taylor(y, x, 0, prec))
         return;
 
+    /* exact input of few bits (a Gaussian rational) at high precision:
+       binary splitting (gamma_fmpqi.c) */
+    if (_acb_hypgeom_gamma_exact_jet(y, x, 1, prec))
+        return;
+
     /* narrow balls at high precision: the midpoint evaluation avoids
        the rounding errors of ball arithmetic in the rising factorials */
     if (prec >= ACB_HYPGEOM_GAMMA_BALL_NARROW_PREC &&
@@ -214,6 +219,14 @@ acb_hypgeom_rgamma(acb_t y, const acb_t x, slong prec)
 
     if (acb_hypgeom_gamma_taylor(y, x, 1, prec))
         return;
+
+    /* exact input of few bits at high precision (gamma_fmpqi.c; Gamma has
+       no zeros) */
+    if (_acb_hypgeom_gamma_exact_jet(y, x, 1, prec + 2))
+    {
+        acb_inv(y, y, prec);
+        return;
+    }
 
     /* narrow balls at high precision: the midpoint evaluation avoids
        the rounding errors of ball arithmetic in the rising factorials */

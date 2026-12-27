@@ -43,6 +43,8 @@ void acb_hypgeom_gamma_stirling(acb_t res, const acb_t x, int reciprocal, slong 
 int acb_hypgeom_gamma_taylor(acb_t res, const acb_t x, int reciprocal, slong prec);
 void acb_hypgeom_gamma(acb_t y, const acb_t x, slong prec);
 void acb_hypgeom_gamma_bsgs(acb_t res, const acb_t x, slong prec);
+void acb_hypgeom_gamma_fmpqi(acb_t res, const fmpq_t x, const fmpq_t y, slong prec);
+void acb_hypgeom_gamma_fmpqi_jet(acb_ptr res, const fmpq_t x, const fmpq_t y, slong len, slong prec);
 void acb_hypgeom_rgamma(acb_t y, const acb_t x, slong prec);
 
 void acb_hypgeom_lgamma(acb_t y, const acb_t x, slong prec);

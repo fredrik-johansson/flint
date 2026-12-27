@@ -245,6 +245,62 @@ _acb_hypgeom_lgamma(acb_t y, const acb_t x, slong prec, int near_zero_check)
     if (acb_hypgeom_lgamma_taylor(y, x, prec))
         return;
 
+    /* exact input of few bits at high precision: the logarithm of Gamma by
+       binary splitting (gamma_fmpqi.c), with the branch from log Gamma at
+       low precision, as for acb_hypgeom_gamma_bsgs */
+    if (acb_is_exact(x) && prec >= 6000)
+    {
+        acb_t G, L;
+        arb_t pi;
+        fmpz_t q;
+        slong wp;
+        int done = 0;
+
+        acb_init(G); acb_init(L); arb_init(pi); fmpz_init(q);
+
+        wp = prec + 10;
+
+        if (_acb_hypgeom_gamma_exact_jet(G, x, 1, wp))
+        {
+            _acb_hypgeom_lgamma(L, x, 30, 0);
+
+            if (arb_is_negative(acb_realref(G)))
+            {
+                acb_neg(G, G);
+                acb_log(G, G, wp);
+                arb_const_pi(pi, wp);
+                arb_add(acb_imagref(G), acb_imagref(G), pi, wp);
+            }
+            else
+            {
+                acb_log(G, G, wp);
+            }
+
+            arb_sub(acb_imagref(L), acb_imagref(L), acb_imagref(G), 30);
+            arb_const_pi(pi, 30);
+            arb_div(acb_imagref(L), acb_imagref(L), pi, 30);
+            arb_mul_2exp_si(acb_imagref(L), acb_imagref(L), -1);
+
+            if (arb_get_unique_fmpz(q, acb_imagref(L)))
+            {
+                if (!fmpz_is_zero(q))
+                {
+                    arb_const_pi(pi, wp);
+                    arb_mul_fmpz(pi, pi, q, wp);
+                    arb_mul_2exp_si(pi, pi, 1);
+                    arb_add(acb_imagref(G), acb_imagref(G), pi, wp);
+                }
+                acb_set_round(y, G, prec);
+                done = 1;
+            }
+        }
+
+        acb_clear(G); acb_clear(L); arb_clear(pi); fmpz_clear(q);
+
+        if (done)
+            return;
+    }
+
     if (prec >= ACB_HYPGEOM_GAMMA_BALL_NARROW_PREC &&
         _acb_hypgeom_gamma_ball(y, x, 2, prec))
         return;

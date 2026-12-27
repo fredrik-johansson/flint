@@ -47,6 +47,21 @@ _acb_poly_rgamma_series(acb_ptr res, acb_srcptr h, slong hlen, slong len, slong 
         return;
     }
 
+    /* exact Gaussian rational h[0] of few bits plus e at high precision:
+       the inverse of the jet of Gamma by binary splitting
+       (acb_hypgeom/gamma_fmpqi.c) */
+    if (hlen == 2 && acb_is_one(h + 1))
+    {
+        acb_ptr g = _acb_vec_init(len);
+        if (_acb_hypgeom_gamma_exact_jet(g, h, len, prec + 10))
+        {
+            _acb_poly_inv_series(res, g, len, len, prec);
+            _acb_vec_clear(g, len);
+            return;
+        }
+        _acb_vec_clear(g, len);
+    }
+
     wp = prec + FLINT_BIT_COUNT(prec);
 
     t = _acb_vec_init(len);

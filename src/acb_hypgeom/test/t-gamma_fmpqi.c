@@ -1,0 +1,224 @@
+/*
+    Copyright (C) 2026 Fredrik Johansson
+    Developed using Claude Opus 5.5
+
+    This file is part of FLINT.
+
+    FLINT is free software: you can redistribute it and/or modify it under
+    the terms of the GNU Lesser General Public License (LGPL) as published
+    by the Free Software Foundation; either version 3 of the License, or
+    (at your option) any later version.  See <https://www.gnu.org/licenses/>.
+*/
+
+#include "test_helpers.h"
+#include "fmpq.h"
+#include "fmpzi.h"
+#include "acb.h"
+#include "acb_poly.h"
+#include "acb_hypgeom.h"
+#include "acb_hypgeom/impl.h"
+
+/* Gamma(s + e) at Gaussian rationals s by binary splitting: the internal
+   function at modest precision (all regimes of the shift, jets) against
+   the Stirling series on a ball containing s; the public functions, and
+   the dispatch for exact input, at high precision now and then */
+TEST_FUNCTION_START(acb_hypgeom_gamma_fmpqi, state)
+{
+    slong iter;
+
+    for (iter = 0; iter < 300 * 0.1 * flint_test_multiplier(); iter++)
+    {
+        fmpzi_t a;
+        fmpz_t q;
+        fmpq_t x, y;
+        acb_ptr r1, r2;
+        acb_struct h[2];
+        slong len, prec, k;
+        int ok;
+
+        fmpzi_init(a);
+        fmpz_init(q);
+        fmpq_init(x);
+        fmpq_init(y);
+        acb_init(h);
+        acb_init(h + 1);
+
+        len = 1 + n_randint(state, 4);
+        prec = 2 + n_randint(state, 600);
+        if (n_randint(state, 50) == 0)
+            prec = 6000 + n_randint(state, 4000);
+
+        r1 = _acb_vec_init(len);
+        r2 = _acb_vec_init(len);
+
+        fmpz_randtest(fmpzi_realref(a), state, 2 + n_randint(state, 16));
+        fmpz_randtest(fmpzi_imagref(a), state, 2 + n_randint(state, 16));
+        fmpz_randtest_not_zero(q, state, 2 + n_randint(state, 10));
+        fmpz_abs(q, q);
+        if (n_randint(state, 4) == 0)
+            fmpz_zero(fmpzi_imagref(a));
+
+        fmpq_set_fmpz_frac(x, fmpzi_realref(a), q);
+        fmpq_set_fmpz_frac(y, fmpzi_imagref(a), q);
+
+        ok = _acb_hypgeom_gamma_fmpqi_jet(r1, a, q, len, prec);
+
+        /* the reference on a ball containing s */
+        arb_set_fmpq(acb_realref(h), x, prec + 60);
+        arb_set_fmpq(acb_imagref(h), y, prec + 60);
+        acb_one(h + 1);
+        _acb_poly_gamma_series(r2, h, 2, len, prec + 30);
+
+        if (ok)
+        {
+            for (k = 0; k < len; k++)
+            {
+                if (!acb_overlaps(r1 + k, r2 + k) ||
+                    (acb_rel_accuracy_bits(r1 + k) < prec - 20 - 2 * len && acb_rel_accuracy_bits(r2 + k) > prec))
+                {
+                    flint_printf("FAIL: overlap or accuracy\n\n");
+                    flint_printf("prec = %wd, len = %wd, k = %wd\n\n", prec, len, k);
+                    flint_printf("a = "); fmpzi_print(a); flint_printf("  q = "); fmpz_print(q); flint_printf("\n\n");
+                    flint_printf("r1 = "); acb_printd(r1 + k, 30); flint_printf("\n\n");
+                    flint_printf("r2 = "); acb_printd(r2 + k, 30); flint_printf("\n\n");
+                    flint_abort();
+                }
+            }
+        }
+        else
+        {
+            /* only at the poles and far outside the supported range */
+            if (!(fmpz_is_zero(fmpzi_imagref(a)) && fmpz_divisible(fmpzi_realref(a), q)
+                    && fmpz_sgn(fmpzi_realref(a)) <= 0)
+                && fabs(fmpq_get_d(x)) < prec && fabs(fmpq_get_d(y)) < prec)
+            {
+                flint_printf("FAIL: not computed\n\n");
+                flint_printf("prec = %wd, len = %wd\n\n", prec, len);
+                flint_printf("a = "); fmpzi_print(a); flint_printf("  q = "); fmpz_print(q); flint_printf("\n\n");
+                flint_abort();
+            }
+        }
+
+        /* the public functions (and the fallback) */
+        if (n_randint(state, 4) == 0)
+        {
+            acb_hypgeom_gamma_fmpqi_jet(r1, x, y, len, prec);
+            for (k = 0; k < len; k++)
+            {
+                if (!acb_overlaps(r1 + k, r2 + k))
+                {
+                    flint_printf("FAIL: public jet\n\n");
+                    flint_printf("prec = %wd, len = %wd, k = %wd\n\n", prec, len, k);
+                    flint_printf("a = "); fmpzi_print(a); flint_printf("  q = "); fmpz_print(q); flint_printf("\n\n");
+                    flint_abort();
+                }
+            }
+
+            acb_hypgeom_gamma_fmpqi(r1, x, y, prec);
+            if (!acb_overlaps(r1, r2))
+            {
+                flint_printf("FAIL: public value\n\n");
+                flint_abort();
+            }
+        }
+
+        _acb_vec_clear(r1, len);
+        _acb_vec_clear(r2, len);
+        fmpzi_clear(a);
+        fmpz_clear(q);
+        fmpq_clear(x);
+        fmpq_clear(y);
+        acb_clear(h);
+        acb_clear(h + 1);
+    }
+
+    /* the dispatch for exact dyadic input at high precision: Gamma, 1/Gamma
+       and their jets against the Stirling series on a ball */
+    for (iter = 0; iter < 3 * 0.1 * flint_test_multiplier(); iter++)
+    {
+        acb_ptr r1, r2;
+        acb_struct h[2];
+        slong len, prec, k;
+        int kind;
+
+        len = 1 + n_randint(state, 3);
+        prec = 8000 + n_randint(state, 4000);
+        r1 = _acb_vec_init(len);
+        r2 = _acb_vec_init(len);
+        acb_init(h);
+        acb_init(h + 1);
+
+        arb_set_si(acb_realref(h), (slong) n_randint(state, 2000) - 1000);
+        arb_set_si(acb_imagref(h), (slong) n_randint(state, 2000) - 1000);
+        acb_mul_2exp_si(h, h, -(slong) n_randint(state, 8));
+        if (arb_is_zero(acb_imagref(h)))
+            arb_one(acb_imagref(h));
+        acb_one(h + 1);
+
+        kind = n_randint(state, 2);
+        if (kind)
+            _acb_poly_gamma_series(r1, h, 2, len, prec);
+        else
+            _acb_poly_rgamma_series(r1, h, 2, len, prec);
+
+        /* a ball containing the point: the generic code */
+        mag_set_ui_2exp_si(arb_radref(acb_realref(h)), 1, -prec - 40);
+        if (kind)
+            _acb_poly_gamma_series(r2, h, 2, len, prec);
+        else
+            _acb_poly_rgamma_series(r2, h, 2, len, prec);
+
+        for (k = 0; k < len; k++)
+        {
+            if (!acb_overlaps(r1 + k, r2 + k))
+            {
+                flint_printf("FAIL: dispatch\n\n");
+                flint_printf("prec = %wd, len = %wd, k = %wd\n\n", prec, len, k);
+                flint_abort();
+            }
+        }
+
+        _acb_vec_clear(r1, len);
+        _acb_vec_clear(r2, len);
+        acb_clear(h);
+        acb_clear(h + 1);
+    }
+
+    /* log Gamma of exact input at high precision: the branch against the
+       generic code at low precision */
+    for (iter = 0; iter < 3 * 0.1 * flint_test_multiplier(); iter++)
+    {
+        acb_t x, r1, r2;
+        slong prec;
+
+        acb_init(x);
+        acb_init(r1);
+        acb_init(r2);
+
+        prec = 6000 + n_randint(state, 4000);
+        arb_set_si(acb_realref(x), (slong) n_randint(state, 2000) - 1000);
+        arb_set_si(acb_imagref(x), (slong) n_randint(state, 2000) - 1000);
+        acb_mul_2exp_si(x, x, -(slong) n_randint(state, 8));
+        if (arb_is_zero(acb_imagref(x)))
+            arb_one(acb_imagref(x));
+
+        acb_hypgeom_lgamma(r1, x, prec);
+        acb_hypgeom_lgamma(r2, x, 2000);
+
+        if (!acb_overlaps(r1, r2) || acb_rel_accuracy_bits(r1) < prec - 20)
+        {
+            flint_printf("FAIL: lgamma\n\n");
+            flint_printf("prec = %wd\n\n", prec);
+            flint_printf("x = "); acb_printd(x, 30); flint_printf("\n\n");
+            flint_printf("r1 = "); acb_printd(r1, 30); flint_printf("\n\n");
+            flint_printf("r2 = "); acb_printd(r2, 30); flint_printf("\n\n");
+            flint_abort();
+        }
+
+        acb_clear(x);
+        acb_clear(r1);
+        acb_clear(r2);
+    }
+
+    TEST_FUNCTION_END(state);
+}
