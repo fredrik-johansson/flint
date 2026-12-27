@@ -753,6 +753,7 @@ kg_struct;
 
 #define KG_LIM (UWORD(1) << 60)
 #define KG_PREC 56
+#define KG_STRONG_DIM 150   /* from this dimension, reduce with delta = 0.99 */
 
 static ulong
 kg_rowmax(const ulong * b, slong n)
@@ -1359,8 +1360,11 @@ kg_word(slong * cls, const ulong * A, const int * W, slong r, slong K,
            reduction saves swaps (about 15%) without delaying the removals
            noticeably; the stages where we may stop are reduced more
            strongly, so that the non-factor directions end up beyond the
-           bound */
-        if (!kg_reduce(&G, last ? FLINT_MAX(delta, 0.9) : FLINT_MIN(delta, 0.75)))
+           bound. In large dimensions, a weakly reduced basis makes the
+           floating-point data inaccurate (entries blow up after a few
+           hundred thousand swaps): reduce strongly throughout */
+        if (!kg_reduce(&G, last ? FLINT_MAX(delta, 0.9) :
+                           (G.d >= KG_STRONG_DIM) ? 0.99 : FLINT_MIN(delta, 0.75)))
         {
             /* too large for double precision: continue in multiprecision */
             if (getenv("FPF_KN_MP"))
@@ -2232,7 +2236,10 @@ _fmpz_poly_factor_knapsack_classes(slong * cls, const fmpz_poly_t f,
 
     nc = _knapsack_classes(cls, &S, g, r, P, want, w, delta, need_bits);
 
-    if (nc == r && r >= 48)
+    /* no separation (or, with many leaves, a failure, usually in a large
+       dimension before the information suffices): more columns, which
+       may need more precision */
+    if ((nc == r && r >= 48) || (nc == 0 && r > 128))
         nc = _knapsack_classes(cls, &S, g, r, P, want + want / 4 + 32, w,
                                delta, need_bits);
 
