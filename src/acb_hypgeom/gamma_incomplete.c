@@ -1760,9 +1760,12 @@ gamma_incomplete_core_u(acb_t res, const acb_t s, const acb_t z, int upper,
 
         /* the integration, first when expected to be cheapest overall,
            or once it is cheaper than the next round of the series and
-           expansions */
+           expansions (both: where the expansion no longer gets there,
+           the series comes next; the integration with the quadrature at
+           high precision costs minutes) */
         if (int_ok && !int_tried
-            && (int_first || c_int <= (series_first ? series_cost(sre, zn, swp, intpar) : ACOSTR(awp))))
+            && (int_first || c_int <= (series_first ? series_cost(sre, zn, swp, intpar)
+                    : fmin(ACOSTR(awp), series_cost(sre, zn, swp, intpar)))))
         {
             int_tried = 1;
             if (_acb_hypgeom_gamma_incomplete_integration(t, s, z, upper, prec))
