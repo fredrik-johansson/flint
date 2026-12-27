@@ -1243,12 +1243,41 @@ _ladder_knap_check(fmpz_poly_factor_t final_fac, const ladder_struct * L,
         fmpz_poly_factor_insert(trial, prod, 1);
     }
 
-    fmpz_poly_set(rest, L->g);
-    for (i = 0; i < trial->num; i++)
+    if (trial->num >= 2 && !getenv("FPF_NO_PRODCHECK"))
     {
-        if (!fmpz_poly_divides(q, rest, trial->p + i))
+        /* experimental: one division by the product (balanced product
+           tree) instead of one division per factor */
+        slong m = trial->num, k;
+        fmpz_poly_struct * T = flint_malloc(sizeof(fmpz_poly_struct) * m);
+        for (k = 0; k < m; k++)
+        {
+            fmpz_poly_init(T + k);
+            fmpz_poly_set(T + k, trial->p + k);
+        }
+        while (m > 1)
+        {
+            for (k = 0; 2 * k + 1 < m; k++)
+                fmpz_poly_mul(T + k, T + 2 * k, T + 2 * k + 1);
+            if (m & 1)
+                fmpz_poly_swap(T + k, T + m - 1);
+            m = (m + 1) / 2;
+        }
+        k = fmpz_poly_divides(rest, L->g, T + 0);
+        for (m = 0; m < trial->num; m++)
+            fmpz_poly_clear(T + m);
+        flint_free(T);
+        if (!k)
             goto cleanup2;
-        fmpz_poly_swap(q, rest);
+    }
+    else
+    {
+        fmpz_poly_set(rest, L->g);
+        for (i = 0; i < trial->num; i++)
+        {
+            if (!fmpz_poly_divides(q, rest, trial->p + i))
+                goto cleanup2;
+            fmpz_poly_swap(q, rest);
+        }
     }
 
     for (i = 0; i < trial->num; i++)
