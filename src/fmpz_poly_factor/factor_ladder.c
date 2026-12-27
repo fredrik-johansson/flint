@@ -1668,7 +1668,7 @@ _fmpz_poly_factor_lift_recombine(fmpz_poly_factor_t final_fac,
     set S with 0 < deg(S) <= n/2 passes (complements of factors are
     factors), g is irreducible.
 */
-#define LADDER_TRACE_CERT_MAX 12
+#define LADDER_TRACE_CERT_MAX 20
 #define LADDER_TRACE_CERT_MARGIN 24
 
 /* bits B such that every root of g has absolute value < 2^B */
@@ -1757,29 +1757,66 @@ _trace_certify(const ladder_struct * L, const fmpz_poly_factor_t lifted,
 
     /* subsets not containing the last leaf (if S gives a factor, so does
        its complement); the bounds hold for factors of any degree. The
-       subsets are enumerated in Gray code order, one addition per power
-       sum and subset. Returns 1 if all fail (irreducible), -1 if all
-       passing subsets have vanishing power sums (likely structural; more
-       power sums may help), 0 otherwise. */
+       subsets are enumerated in Gray code order. A word filter comes first:
+       y = floor(2^64 t / P) for each value, so that the wrapped sum Y over
+       a subset is 2^64 frac(sum t / P) up to -k; a subset can only pass if
+       Y is within beta of 0 mod 2^64, where beta covers bound / P and the
+       rounding. Survivors are checked exactly. Returns 1 if all fail
+       (irreducible), -1 if all passing subsets have vanishing power sums
+       (likely structural; more power sums may help), 0 otherwise. */
     {
+        ulong y[LADDER_TRACE_CERT_MAX * LADDER_TRACE_CERT_K], Y[LADDER_TRACE_CERT_K], beta[LADDER_TRACE_CERT_K];
         fmpz * acc = _fmpz_vec_init(K);
-        int allzero = 1;
+        int allzero = 1, filt = 1;
+
+        for (j = 0; j < K; j++)
+        {
+            /* beta = ceil(2^64 bound / P) + k + 1, if small */
+            fmpz_mul_2exp(x, bound + j, 64);
+            fmpz_cdiv_q(x, x, P);
+            fmpz_add_ui(x, x, k + 1);
+            if (fmpz_bits(x) > 62)
+                filt = 0;
+            else
+                beta[j] = fmpz_get_ui(x);
+            Y[j] = 0;
+        }
+        for (i = 0; i < k * K; i++)
+        {
+            fmpz_mul_2exp(x, t + i, 64);
+            fmpz_fdiv_q(x, x, P);
+            y[i] = fmpz_get_ui(x);      /* t < P, so x < 2^64 */
+        }
+
         top = UWORD(1) << (k - 1);
         for (mask = 1; mask < top && res != 0; mask++)
         {
             slong bit = flint_ctz(mask);
             ulong g = mask ^ (mask >> 1);
             int add = (g >> bit) & 1;
-            pass = 1;
+
             for (j = 0; j < K; j++)
+                Y[j] = add ? Y[j] + y[bit * K + j] : Y[j] - y[bit * K + j];
+
+            if (filt)
             {
-                if (add)
-                    fmpz_add(acc + j, acc + j, t + bit * K + j);
-                else
-                    fmpz_sub(acc + j, acc + j, t + bit * K + j);
+                pass = 1;
+                for (j = 0; j < K && pass; j++)
+                    if (Y[j] >= beta[j] && Y[j] <= -beta[j])
+                        pass = 0;
+                if (!pass)
+                    continue;
             }
+
+            /* exact check of the subset g */
+            pass = 1;
             for (j = 0; j < K && pass; j++)
             {
+                slong b;
+                fmpz_zero(acc + j);
+                for (b = 0; b < k - 1; b++)
+                    if ((g >> b) & 1)
+                        fmpz_add(acc + j, acc + j, t + b * K + j);
                 fmpz_smod(x, acc + j, P);
                 if (fmpz_cmpabs(x, bound + j) >= 0)
                     pass = 0;
@@ -1959,7 +1996,8 @@ _lift_recombine(fmpz_poly_factor_t final_fac,
            only far enough for the trace certificate first (first power
            sum, then the first two if that fails) */
         if (trace_tried < LADDER_TRACE_CERT_K && L.nact >= 2 &&
-            L.nact <= LADDER_TRACE_CERT_MAX && !getenv("FPF_NO_TRACE_CERT"))
+            L.nact <= (getenv("FPF_CERT_MAX") ? atol(getenv("FPF_CERT_MAX")) : LADDER_TRACE_CERT_MAX)
+            && !getenv("FPF_NO_TRACE_CERT"))
         {
             slong K = trace_tried + 1;
             slong tb = _trace_cert_bits(&L, K);

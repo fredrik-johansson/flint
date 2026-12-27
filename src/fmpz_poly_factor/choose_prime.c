@@ -425,7 +425,7 @@ next_prime:
                 slong B = (best_r <= 5 && n <= 64) ? mig_bits : cld_bits + (slong) (2.5 * best_r);
                 /* experimental: with few factors, an irreducible input is
                    proved by the trace certificate at about cert_bits */
-                if (best_r <= 12 && use_cert_est)
+                if (best_r <= 20 && use_cert_est)
                     B = FLINT_MIN(B, cert_bits + best_r);
                 lift_est = 2.5 * n * (double) B * FLINT_MAX(1.0, log2((double) best_r));
                 est_r = best_r;
@@ -433,7 +433,7 @@ next_prime:
             /* with at most 12 factors the trace certificate usually ends
                the recombination cheaply */
             rec_est = lift_est + 10.0 * best_r * (double) best_r * best_r
-                        + ((best_r <= 12) ? rec_nr : 200.0) * n * best_r;
+                        + ((best_r <= 20) ? rec_nr : 200.0) * n * best_r;
             /* the next prime is the smallest admissible one after p */
             ddf_est = (p < 13) ? 1.2 * n * (double) n : 0.15 * pow((double) n, 2.5);
             if (getenv("FPF_TRACE"))
