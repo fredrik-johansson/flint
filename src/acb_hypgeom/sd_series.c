@@ -5007,6 +5007,15 @@ _sd_series_line_real(arb_t res, int * m, int * imag, const acb_t alpha, const ac
         if (K == 0)
             goto cleanup;
 
+        /* (close to the boundary of the region where the series applies,
+           near a turning point, the number of terms grows steeply as r
+           approaches V; at high precision the planned contour, with the
+           series at the turning point, then costs less: J_nu(nu - 2048
+           nu^(1/3)), nu ~ 2^32, 10^5 bits: K = 3.4 prec, 3.3 -> 2.1 s;
+           at K = 1.6 to 2.6 prec the two are within 25%) */
+        if (prec >= SD_TURN_PREC && K > 3 * prec)
+            goto cleanup;
+
         /* (the absolute error of c = A - nu log|z|, of size up to mag, is
            the relative error of e^c) */
         mag = Ad + fabs(nud) * fabs(wre) + 2.0;
