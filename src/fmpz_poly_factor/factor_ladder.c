@@ -1840,6 +1840,166 @@ _trace_certify(const ladder_struct * L, const fmpz_poly_factor_t lifted,
     return res;
 }
 
+/*
+    Experimental: Zassenhaus recombination with cheap filters before the
+    product and trial division of each subset: the first two power sums
+    (l^k s_k(G) is an integer of absolute value below |l|^k deg(G) 2^(k R)
+    for a factor G with lc(G) | l, as in the trace certificate) and the
+    constant term (l G(0) / lc(G) divides l g(0)). The power sum filters
+    are used only when P exceeds twice their bounds.
+*/
+static void
+_zassenhaus_filtered(fmpz_poly_factor_t final_fac, const fmpz_poly_factor_t lf,
+                     const fmpz_poly_t F, const fmpz_t P, slong exp,
+                     const zassenhaus_prune_t Z)
+{
+    const slong r = lf->num;
+    slong * subset, * idx;
+    slong i, k, len, n = fmpz_poly_degree(F), R;
+    fmpz * t1, * t2, * c0;
+    fmpz_t B1, B2, x, y, l, lg0, tmp2;
+    fmpz_poly_t Fcopy, Q, tryme, prod;
+    fmpz_poly_struct * f;
+    int use1, use2;
+
+    subset = flint_malloc(r * sizeof(slong));
+    idx = flint_malloc(r * sizeof(slong));
+    t1 = _fmpz_vec_init(r);
+    t2 = _fmpz_vec_init(r);
+    c0 = _fmpz_vec_init(r);
+    fmpz_init(B1); fmpz_init(B2); fmpz_init(x); fmpz_init(y); fmpz_init(l);
+    fmpz_init(lg0); fmpz_init(tmp2);
+    fmpz_poly_init(Q); fmpz_poly_init(tryme); fmpz_poly_init(Fcopy); fmpz_poly_init(prod);
+
+    f = (fmpz_poly_struct *) F;
+    fmpz_set(l, fmpz_poly_lead(F));
+    R = _root_bound_bits(F);
+
+    /* the bounds stay valid for factors of the cofactors (same l works:
+       lc of a factor of a factor divides l) */
+    fmpz_abs(B1, l);
+    fmpz_mul_ui(B1, B1, n);
+    fmpz_mul_2exp(B1, B1, R);
+    fmpz_mul(B2, l, l);
+    fmpz_mul_ui(B2, B2, n);
+    fmpz_mul_2exp(B2, B2, 2 * R);
+    fmpz_mul_2exp(x, B1, 1);
+    use1 = fmpz_cmp(x, P) < 0;
+    fmpz_mul_2exp(x, B2, 1);
+    use2 = fmpz_cmp(x, P) < 0;
+    fmpz_mul(lg0, l, F->coeffs + 0);
+
+    for (i = 0; i < r; i++)
+    {
+        const fmpz_poly_struct * h = lf->p + i;
+        slong d = fmpz_poly_degree(h);
+        /* monic h: e1 = -h_{d-1}, e2 = h_{d-2}; s1 = e1, s2 = e1^2 - 2 e2 */
+        fmpz_neg(x, h->coeffs + d - 1);
+        fmpz_mul(t1 + i, x, l);
+        fmpz_mod(t1 + i, t1 + i, P);
+        fmpz_mul(y, x, x);
+        if (d >= 2)
+            fmpz_submul_ui(y, h->coeffs + d - 2, 2);
+        fmpz_mul(y, y, l);
+        fmpz_mul(y, y, l);
+        fmpz_mod(t2 + i, y, P);
+        fmpz_mod(c0 + i, h->coeffs + 0, P);
+        subset[i] = i;
+    }
+
+    len = r;
+    for (k = 1; k <= len / 2; k++)
+    {
+        zassenhaus_subset_first(subset, len, k);
+        while (1)
+        {
+            slong total = 0, m = 0;
+            int pass = 1;
+
+            for (i = 0; i < len; i++)
+                if (subset[i] >= 0)
+                {
+                    idx[m++] = subset[i];
+                    total += fmpz_poly_degree(lf->p + subset[i]);
+                }
+
+            if (Z != NULL && !zassenhaus_prune_degree_is_possible(Z, total))
+                pass = 0;
+
+            if (pass && use1)
+            {
+                fmpz_zero(x);
+                for (i = 0; i < m; i++)
+                    fmpz_add(x, x, t1 + idx[i]);
+                fmpz_smod(x, x, P);
+                if (fmpz_cmpabs(x, B1) >= 0)
+                    pass = 0;
+            }
+            if (pass && use2)
+            {
+                fmpz_zero(x);
+                for (i = 0; i < m; i++)
+                    fmpz_add(x, x, t2 + idx[i]);
+                fmpz_smod(x, x, P);
+                if (fmpz_cmpabs(x, B2) >= 0)
+                    pass = 0;
+            }
+            if (pass && !fmpz_is_zero(lg0))
+            {
+                fmpz_set(x, l);
+                for (i = 0; i < m; i++)
+                {
+                    fmpz_mul(x, x, c0 + idx[i]);
+                    fmpz_mod(x, x, P);
+                }
+                fmpz_smod(x, x, P);
+                if (fmpz_is_zero(x) || !fmpz_divisible(lg0, x))
+                    pass = 0;
+            }
+
+            if (pass)
+            {
+                fmpz_poly_set_fmpz(tryme, l);
+                for (i = 0; i < m; i++)
+                {
+                    fmpz_poly_mul(tryme, tryme, lf->p + idx[i]);
+                    fmpz_poly_scalar_smod_fmpz(tryme, tryme, P);
+                }
+                fmpz_poly_primitive_part(tryme, tryme);
+                pass = fmpz_poly_divides(Q, f, tryme);
+            }
+
+            if (pass)
+            {
+                fmpz_poly_factor_insert(final_fac, tryme, exp);
+                f = Fcopy;
+                fmpz_poly_swap(f, Q);
+                fmpz_mul(lg0, l, f->coeffs + 0);
+                len -= k;
+                if (!zassenhaus_subset_next_disjoint(subset, len + k))
+                    break;
+            }
+            else
+            {
+                if (!zassenhaus_subset_next(subset, len))
+                    break;
+            }
+        }
+    }
+
+    if (fmpz_poly_degree(f) > 0)
+        fmpz_poly_factor_insert(final_fac, f, exp);
+
+    flint_free(subset);
+    flint_free(idx);
+    _fmpz_vec_clear(t1, r);
+    _fmpz_vec_clear(t2, r);
+    _fmpz_vec_clear(c0, r);
+    fmpz_clear(B1); fmpz_clear(B2); fmpz_clear(x); fmpz_clear(y); fmpz_clear(l);
+    fmpz_clear(lg0); fmpz_clear(tmp2);
+    fmpz_poly_clear(Q); fmpz_poly_clear(tryme); fmpz_poly_clear(Fcopy); fmpz_poly_clear(prod);
+}
+
 static void
 _lift_recombine(fmpz_poly_factor_t final_fac,
             const nmod_poly_factor_t fac, const fmpz_poly_t f, slong exp,
@@ -2166,7 +2326,10 @@ _lift_recombine(fmpz_poly_factor_t final_fac,
             if (L.active[i])
                 fmpz_poly_factor_insert(lf, lifted->p + i, 1);
         FPF_BEGIN(FPF_ZAS_RECOMB);
-        if (L.nact == r && L.Z != NULL)
+        if (!getenv("FPF_NO_ZFILTER"))
+            _zassenhaus_filtered(final_fac, lf, L.g, P, exp,
+                                 (L.nact == r) ? L.Z : NULL);
+        else if (L.nact == r && L.Z != NULL)
             fmpz_poly_factor_zassenhaus_recombination_with_prune(final_fac,
                                                          lf, L.g, P, exp, L.Z);
         else
