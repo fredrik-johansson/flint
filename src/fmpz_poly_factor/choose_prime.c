@@ -29,6 +29,59 @@
 
 /* experimental: where the byte DDF by Frobenius matrix and byte gcds beats
    both the word DDF and the byte Berlekamp band (x86-64, AVX2) */
+
+/* approximate log2 of the Mignotte bound without the factor lc (doubles) */
+static double
+_approx_mignotte_bits(const fmpz_poly_t f)
+{
+    slong n = fmpz_poly_degree(f), i, j, e, emax = WORD_MIN;
+    double s = 0.0, lnorm, llc, best = 0.0;
+
+    for (i = 0; i <= n; i++)
+        if (!fmpz_is_zero(f->coeffs + i))
+            emax = FLINT_MAX(emax, (slong) fmpz_bits(f->coeffs + i));
+    for (i = 0; i <= n; i++)
+    {
+        double m;
+        if (fmpz_is_zero(f->coeffs + i))
+            continue;
+        m = fmpz_get_d_2exp(&e, f->coeffs + i);
+        s += ldexp(m * m, 2 * (e - emax));
+    }
+    lnorm = emax + 0.5 * log2(s);
+    {
+        double m = fmpz_get_d_2exp(&e, fmpz_poly_lead(f));
+        llc = e + log2(fabs(m));
+    }
+    for (j = 0; j <= n - 1; j++)
+    {
+        double lb1 = (lgamma(n) - lgamma(j + 1.0) - lgamma(n - j)) / log(2.0) + lnorm;
+        double lb2 = (j >= 1) ? (lgamma(n) - lgamma((double) j) - lgamma(n - j + 1.0)) / log(2.0) + llc : -1e300;
+        double hi = FLINT_MAX(lb1, lb2), lo = FLINT_MIN(lb1, lb2);
+        double v = hi + log2(1.0 + exp2(lo - hi));
+        best = FLINT_MAX(best, v);
+    }
+    return best - llc;
+}
+
+/* precision of the trace certificate with K = 1 (see factor_ladder.c):
+   bits lc + Fujiwara root bound + log n + margin */
+static slong
+_approx_cert_bits(const fmpz_poly_t f)
+{
+    slong n = fmpz_poly_degree(f), k, lb = fmpz_bits(fmpz_poly_lead(f)), R = 0;
+    for (k = 1; k <= n; k++)
+    {
+        const fmpz * c = f->coeffs + n - k;
+        if (!fmpz_is_zero(c))
+        {
+            slong b = ((slong) fmpz_bits(c) - lb + k) / k + 2;
+            R = FLINT_MAX(R, b);
+        }
+    }
+    return lb + R + FLINT_BIT_COUNT(n) + 26;
+}
+
 static int
 _u8_small_ddf_is_fast(ulong p, slong n)
 {
@@ -85,7 +138,9 @@ _fmpz_poly_factor_choose_prime(nmod_poly_factor_t fac, ulong * pp,
     int use_small = !getenv("FPF_NO_U8SMALL");
     nmod_poly_t best_img;
     double ddf_est = 0, lift_est = -1;
-    slong est_r = -1, cld_bits = 0, mig_bits = 0;
+    slong est_r = -1, cld_bits = 0, mig_bits = 0, cert_bits = 0;
+    int use_cert_est = !getenv("FPF_NO_CERT_EST");
+    double last_rec_est = -1.0;
 
     if (kfixed > 0)
     {
@@ -155,6 +210,22 @@ _fmpz_poly_factor_choose_prime(nmod_poly_factor_t fac, ulong * pp,
             continue;
         }
         failures = 0;
+
+        /* experimental: the cap below assumed the next prime cheap; check
+           again with the actual prime */
+        if (last_rec_est > 0 && ngood >= 1 && !getenv("FPF_NO_RECAP"))
+        {
+            double est = (p < 13) ? 1.2 * n * (double) n : 0.15 * pow((double) n, 2.5);
+            if (use_small && _u8_small_ddf_is_fast(p, n) && p > 13)
+                est = 1.0 * n * (double) n;
+            if ((ngood + 1) * est > last_rec_est)
+            {
+                if (getenv("FPF_TRACE"))
+                    flint_printf("    [cap] skip p %wu: est %.0f\n", p, est);
+                nmod_poly_clear(t);
+                break;
+            }
+        }
 
         nmod_poly_make_monic(t, t);
         ngood++;
@@ -307,15 +378,27 @@ next_prime:
                 cld_bits = fmpz_bits(T);
                 fmpz_poly_CLD_bound(T, f, 0);
                 cld_bits = FLINT_MIN(cld_bits, (slong) fmpz_bits(T));
-                fmpz_poly_factor_mignotte(T, f);
-                fmpz_mul(T, T, fmpz_poly_lead(f));
-                mig_bits = fmpz_bits(T) + 2;
+                mig_bits = (slong) _approx_mignotte_bits(f) + fmpz_bits(fmpz_poly_lead(f)) + 11;
                 fmpz_clear(T);
+                cert_bits = _approx_cert_bits(f);
+                if (getenv("FPF_TRACE"))
+                {
+                    fmpz_t M;
+                    fmpz_init(M);
+                    fmpz_poly_factor_mignotte(M, f);
+                    fmpz_mul(M, M, fmpz_poly_lead(f));
+                    flint_printf("    [est] mig approx %wd exact %wd, cld %wd, cert %wd\n", mig_bits, (slong) fmpz_bits(M) + 2, cld_bits, cert_bits);
+                    fmpz_clear(M);
+                }
                 lift_est = 0;
             }
             if (best_r != est_r)
             {
                 slong B = (best_r <= 5 && n <= 64) ? mig_bits : cld_bits + (slong) (2.5 * best_r);
+                /* experimental: with few factors, an irreducible input is
+                   proved by the trace certificate at about cert_bits */
+                if (best_r <= 12 && use_cert_est)
+                    B = FLINT_MIN(B, cert_bits + best_r);
                 lift_est = 2.5 * n * (double) B * FLINT_MAX(1.0, log2((double) best_r));
                 est_r = best_r;
             }
@@ -324,6 +407,7 @@ next_prime:
             ddf_est = (p < 13) ? 1.2 * n * (double) n : 0.15 * pow((double) n, 2.5);
             if (getenv("FPF_TRACE"))
                 flint_printf("    [cap] ngood %wd r %wd ddf_est %.0f rec_est %.0f\n", ngood, best_r, ddf_est, rec_est);
+            last_rec_est = rec_est;
             if ((ngood + 1) * ddf_est > rec_est)
                 break;
         }

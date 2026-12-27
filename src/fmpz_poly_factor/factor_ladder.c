@@ -1427,7 +1427,8 @@ _ladder_knapsack(fmpz_poly_factor_t final_fac, ladder_struct * L,
     slong i, j, nc, need = 0, relift = 0;
     double lp = log2((double) p);
     fmpz_t Pk;
-    int res = 0, have_own = 0;
+    int res = 0, have_own = 0, checked = 0;
+    int retry_ok = !getenv("FPF_NO_KNAP_RETRY");
 
     leaves = flint_malloc(nact * sizeof(fmpz_poly_struct));
     map = flint_malloc(nact * sizeof(slong));
@@ -1452,7 +1453,51 @@ _ladder_knapsack(fmpz_poly_factor_t final_fac, ladder_struct * L,
         FPF_END(FPF_KN_CLASSES);
         }
         FPF_TR("    [knap] nact %wd bits %wd: nc %wd need %wd\n", nact, (slong) fmpz_bits(Pk), nc, need);
-        if (nc != 0 || need == 0 || need > LADDER_KNAP_MAX_BITS || ++relift > 1)
+
+        /* experimental: many classes failing the check usually mean
+           structural relations between the few columns that fit the
+           precision (e.g. power sums of sums of algebraic numbers): try
+           mixed columns, then more precision (more columns), which is
+           cheaper than recursing on the classes. Few classes are usually
+           the true factors, found by the class path below. */
+        if (nc > 1 && nc < nact && 2 * nc > nact && retry_ok && relift < 3
+            && 2 * fmpz_bits(Pk) <= LADDER_KNAP_MAX_BITS)
+        {
+            if (_ladder_knap_check_t(final_fac, L, leaves, cls, nact, nc, Pk, exp))
+            {
+                checked = 1;
+                break;
+            }
+            /* first try mixed columns at this precision: the few columns
+               needed may satisfy structural relations */
+            {
+                slong nc2 = _fmpz_poly_factor_knapsack_classes_mixed(cls, L->g, leaves, nact, Pk);
+                FPF_TR("    [knap] mixed columns: nc %wd\n", nc2);
+                if (nc2 == 1)
+                {
+                    nc = 1;
+                    break;
+                }
+                if (nc2 > 1 && nc2 < nc)
+                {
+                    nc = nc2;
+                    if (_ladder_knap_check_t(final_fac, L, leaves, cls, nact, nc, Pk, exp))
+                    {
+                        checked = 1;
+                        break;
+                    }
+                }
+                else
+                {
+                    /* restore the classes of the plain columns */
+                    nc = _fmpz_poly_factor_knapsack_classes(cls, L->g, leaves, nact, Pk, &need);
+                }
+            }
+            need = 2 * fmpz_bits(Pk);
+            relift++;
+            FPF_TR("    [knap] classes fail the check: retry at %wd bits\n", need);
+        }
+        else if (nc != 0 || need == 0 || need > LADDER_KNAP_MAX_BITS || ++relift > 1)
             break;
 
         {
@@ -1493,7 +1538,11 @@ _ladder_knapsack(fmpz_poly_factor_t final_fac, ladder_struct * L,
         }
     }
 
-    if (nc == 1)
+    if (checked)
+    {
+        res = 1;
+    }
+    else if (nc == 1)
     {
         /* the classes refine the true partition */
         fmpz_poly_factor_insert(final_fac, L->g, exp);

@@ -182,6 +182,7 @@ slong _fmpz_poly_factor_knapsack_word(slong * cls, const ulong * A,
 slong _fmpz_poly_factor_knapsack_classes(slong * cls, const fmpz_poly_t f,
                 const fmpz_poly_struct * g, slong r, const fmpz_t P,
                 slong * need_bits);
+slong _fmpz_poly_factor_knapsack_classes_mixed(slong * cls, const fmpz_poly_t f, const fmpz_poly_struct * g, slong r, const fmpz_t P);
 
 void _fmpz_poly_factor_lift_recombine(fmpz_poly_factor_t final_fac,
             const nmod_poly_factor_t fac, const fmpz_poly_t f, slong exp,

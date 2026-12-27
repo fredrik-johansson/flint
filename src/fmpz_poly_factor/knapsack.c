@@ -1424,11 +1424,38 @@ _fmpz_poly_factor_knapsack_classes(slong * cls, const fmpz_poly_t f,
     return nc;
 }
 
+/* experimental: mixed columns only (for classes that fail the check) */
+slong
+_fmpz_poly_factor_knapsack_classes_mixed(slong * cls, const fmpz_poly_t f,
+                    const fmpz_poly_struct * g, slong r, const fmpz_t P)
+{
+    kn_cands_struct S;
+    slong nc, want;
+    int w;
+    double delta;
+
+    if (fmpz_poly_degree(f) < 3 || r < 2 || fmpz_is_zero(f->coeffs + 0))
+        return 0;
+
+    kn_params(&want, &w, &delta, r);
+    kn_cands_init(&S, f);
+    nc = _knapsack_classes_mixed(cls, &S, g, r, P, want, w, delta);
+    kn_cands_clear(&S);
+    return nc;
+}
+
 #else
 
 slong
 _fmpz_poly_factor_knapsack_word(slong * cls, const ulong * A, const int * W,
                                 slong r, slong K, int w, double delta)
+{
+    return 0;
+}
+
+slong
+_fmpz_poly_factor_knapsack_classes_mixed(slong * cls, const fmpz_poly_t f,
+                    const fmpz_poly_struct * g, slong r, const fmpz_t P)
 {
     return 0;
 }
