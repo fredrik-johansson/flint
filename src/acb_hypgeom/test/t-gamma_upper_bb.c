@@ -15,8 +15,8 @@
 #include "acb_hypgeom.h"
 #include "acb_hypgeom/impl.h"
 
-/* the bit-burst algorithm for Gamma(s, z) (used from high precision),
-   directly at modest precision against the other methods */
+/* the bit-burst algorithm for Gamma(s, z) and gamma(s, z) (used from high
+   precision), directly at modest precision against the other methods */
 TEST_FUNCTION_START(acb_hypgeom_gamma_upper_bb, state)
 {
     slong iter, succ = 0;
@@ -25,7 +25,7 @@ TEST_FUNCTION_START(acb_hypgeom_gamma_upper_bb, state)
     {
         acb_t s, z, r1, r2;
         slong prec, zbits, e;
-        int ok;
+        int ok, upper;
 
         acb_init(s); acb_init(z); acb_init(r1); acb_init(r2);
 
@@ -54,17 +54,25 @@ TEST_FUNCTION_START(acb_hypgeom_gamma_upper_bb, state)
             arb_mul_2exp_si(acb_imagref(z), acb_imagref(z), -(slong) n_randint(state, 40));
         acb_mul_2exp_si(z, z, e);
 
-        ok = _acb_hypgeom_gamma_upper_bb(r1, s, z, prec);
+        /* (and the lower function, from gamma(s, z_0)) */
+        upper = n_randint(state, 2);
+        if (upper)
+            ok = _acb_hypgeom_gamma_upper_bb(r1, s, z, prec);
+        else
+            ok = _acb_hypgeom_gamma_lower_bb(r1, s, z, prec);
 
         if (ok)
         {
             succ++;
-            acb_hypgeom_gamma_upper(r2, s, z, 0, prec);
+            if (upper)
+                acb_hypgeom_gamma_upper(r2, s, z, 0, prec);
+            else
+                acb_hypgeom_gamma_lower(r2, s, z, 0, prec);
 
             if (!acb_overlaps(r1, r2) || acb_rel_accuracy_bits(r1) < prec - 12)
             {
                 flint_printf("FAIL: overlap or accuracy\n\n");
-                flint_printf("prec = %wd\n\n", prec);
+                flint_printf("upper = %d, prec = %wd\n\n", upper, prec);
                 flint_printf("s = "); acb_printd(s, 30); flint_printf("\n\n");
                 flint_printf("z = "); acb_printd(z, 30); flint_printf("\n\n");
                 flint_printf("r1 = "); acb_printd(r1, 30); flint_printf("\n\n");

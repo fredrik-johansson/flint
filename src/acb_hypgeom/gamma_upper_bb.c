@@ -21,11 +21,12 @@
     z (by the methods for such points, which sum by binary splitting),
     then the Taylor steps of kummer_bb.c for G(z) = Gamma(s, z), which
     satisfies z G'' + (1 - s + z) G' = 0 (a = 0, b = 1 - s, c = -1), with
-    G'(z) = -z^(s-1) e^(-z).
+    G'(z) = -z^(s-1) e^(-z).  The lower function likewise from gamma(s, z_0)
+    with G'(z) = +z^(s-1) e^(-z) (it solves the same equation).
 */
 
-int
-_acb_hypgeom_gamma_upper_bb(acb_t res, const acb_t s, const acb_t z, slong prec)
+static int
+gamma_bb(acb_t res, int upper, const acb_t s, const acb_t z, slong prec)
 {
     acb_t z0, G, G1, t, a, b, c;
     slong wp, r;
@@ -47,14 +48,18 @@ _acb_hypgeom_gamma_upper_bb(acb_t res, const acb_t s, const acb_t z, slong prec)
     acb_init(a); acb_init(b); acb_init(c);
     wp = prec + 30;
 
-    /* G(z_0), G'(z_0) = -z_0^(s-1) e^(-z_0) */
-    acb_hypgeom_gamma_upper(G, s, z0, 0, wp);
+    /* G(z_0), G'(z_0) = -+z_0^(s-1) e^(-z_0) */
+    if (upper)
+        acb_hypgeom_gamma_upper(G, s, z0, 0, wp);
+    else
+        acb_hypgeom_gamma_lower(G, s, z0, 0, wp);
     acb_sub_ui(t, s, 1, wp);
     acb_pow(G1, z0, t, wp);
     acb_neg(t, z0);
     acb_exp(t, t, wp);
     acb_mul(G1, G1, t, wp);
-    acb_neg(G1, G1);
+    if (upper)
+        acb_neg(G1, G1);
 
     acb_zero(a);
     acb_sub_ui(b, s, 1, ARF_PREC_EXACT);
@@ -72,6 +77,18 @@ _acb_hypgeom_gamma_upper_bb(acb_t res, const acb_t s, const acb_t z, slong prec)
     acb_clear(z0); acb_clear(G); acb_clear(G1); acb_clear(t);
     acb_clear(a); acb_clear(b); acb_clear(c);
     return ok;
+}
+
+int
+_acb_hypgeom_gamma_upper_bb(acb_t res, const acb_t s, const acb_t z, slong prec)
+{
+    return gamma_bb(res, 1, s, z, prec);
+}
+
+int
+_acb_hypgeom_gamma_lower_bb(acb_t res, const acb_t s, const acb_t z, slong prec)
+{
+    return gamma_bb(res, 0, s, z, prec);
 }
 
 /*

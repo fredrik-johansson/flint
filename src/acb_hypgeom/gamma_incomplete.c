@@ -1657,6 +1657,28 @@ gamma_incomplete_core_u(acb_t res, const acb_t s, const acb_t z, int upper,
             acb_clear(t);
         }
     }
+    /* The lower function for |z| up to 1.25 |s| directly, by the steps
+       from gamma(s, z_0) (it solves the same equation as Gamma(s, z)):
+       gamma(s, z) at s ~ 1.44 10^6, z ~ 0.81 s of full precision, 10^5
+       bits, 2.1 -> 0.35 s.  With a margin of 2 against the series, whose
+       estimate is high where its terms decrease fast (z ~ 2^-12 s complex
+       at 10^5 bits 0.35 s, 1.0 s this way). */
+    if (!upper && prec >= GAMMA_BB_PREC && !inexact
+        && acb_bits(s) <= prec / 256 && acb_bits(z) >= 256
+        && zn <= 1.25 * num && sre >= 1.0
+        && 2.0 * GAMMA_BB_COST(prec) < fmin(asymp_first ? GAMMA_BB_ASYMP * c_first : c_first,
+                                      int_ok ? c_int : INFINITY))
+    {
+        acb_init(t);
+        if (_acb_hypgeom_gamma_lower_bb(t, s, z, prec + 10)
+            && acb_rel_accuracy_bits(t) >= accept)
+        {
+            acb_set_round(res, t, prec);
+            acb_clear(t);
+            return;
+        }
+        acb_clear(t);
+    }
     /* (elementary closed forms) */
     if (acb_is_exact(s) && acb_is_int(s)
         && arf_cmp_si(arb_midref(acb_realref(s)), 1) >= 0
