@@ -1056,11 +1056,13 @@ gjet_from_upper(acb_ptr res, int upper, int regularized, const acb_t s, const ac
     ss = _acb_vec_init(2);
     acb_init(t);
 
-    /* for the lower function, by the bit-burst algorithm where it would
-       be taken for the upper one (gjet_s): gamma(s + e, z) at s ~ 1.44 10^6,
-       z ~ s of full precision, 33220 bits, 5.1 s by the integration */
+    /* for the lower function where it does not cancel (P not small), by
+       the bit-burst algorithm where it would be taken for the upper one
+       (gjet_s): gamma(s + e, z) at s ~ 1.44 10^6, z ~ s of full precision,
+       33220 bits, 5.1 s by the integration */
     ok = 0;
-    if (!upper && prec >= 20000 && acb_bits(s) <= FLINT_MAX(64, prec / 256) && acb_bits(z) >= 256)
+    if (!upper && prec >= 20000 && acb_bits(s) <= FLINT_MAX(64, prec / 256) && acb_bits(z) >= 256
+        && !gjet_lower_small(s, z))
     {
         double zr = arf_get_d(arb_midref(acb_realref(z)), ARF_RND_NEAR);
         double zi = arf_get_d(arb_midref(acb_imagref(z)), ARF_RND_NEAR);
@@ -1430,6 +1432,53 @@ gjet_s(acb_ptr res, int upper, int regularized, const acb_t s, const acb_t z,
         {
             have_series = 1;
             gjet_regularize_upper(res, regularized, m, mz, len, prec);
+        }
+    }
+    /* (the lower function by the same bit-burst steps, from gamma(s, z_0):
+       gamma(s + e, z) at s ~ 1.44 10^6, z of full precision, 10^5 bits:
+       z ~ s/16 fell to Gamma(s) - Gamma(s, z) (all bits lost), z ~ 0.81 s
+       took 3.7 s by the series with 59000 bits; now 0.8 and 1.1 s) */
+    if (!upper && !have_series && prec >= 20000
+        && acb_bits(m) <= FLINT_MAX(64, prec / 256) && acb_bits(mz) >= 256)
+    {
+        double zr = arf_get_d(arb_midref(acb_realref(mz)), ARF_RND_NEAR);
+        double zi = arf_get_d(arb_midref(acb_imagref(mz)), ARF_RND_NEAR);
+        double sa = hypot(arf_get_d(arb_midref(acb_realref(m)), ARF_RND_NEAR),
+                          arf_get_d(arb_midref(acb_imagref(m)), ARF_RND_NEAR));
+
+        /* (for |z| <= 1.25 |s|: beyond, gamma(s, z_0) costs more than
+           Gamma(s, z_0), and Gamma(s) - Gamma(s, z) does not cancel (see
+           gjet_from_upper): z ~ 1.625 s 1.4 against 1.2 s, z ~ s 2.0
+           against 2.5 s) */
+        if (hypot(zr, zi) <= 1.25 * sa
+            && (_acb_hypgeom_gamma_upper_bb_better(m, mz, prec, 1.5)
+                || hypot(zr, zi) >= prec / 8.0 * fmin(1.0, pow(30000.0 / prec, 0.6)))
+            && _acb_hypgeom_gamma_lower_bb_jet(res, m, mz, len, prec))
+        {
+            have_series = 1;
+            if (regularized != 0)
+            {
+                /* P = gamma / Gamma(s + e); gamma* = z^(-s - e) P */
+                acb_ptr R = _acb_vec_init(len), T = _acb_vec_init(len), hh = _acb_vec_init(2);
+                slong xp = prec + 10 + _acb_hypgeom_exp_bits(m, mz);
+                acb_set(hh, m);
+                acb_one(hh + 1);
+                _acb_poly_rgamma_series(R, hh, 2, len, xp);
+                _acb_poly_mullow(T, R, len, res, len, len, prec + 10);
+                _acb_vec_swap(res, T, len);
+                if (regularized == 2)
+                {
+                    acb_neg(hh, m);
+                    gjet_pow_series(R, mz, hh, len, xp);
+                    for (k = 1; k < len; k += 2)
+                        acb_neg(R + k, R + k);
+                    _acb_poly_mullow(T, R, len, res, len, len, prec + 10);
+                    _acb_vec_swap(res, T, len);
+                }
+                _acb_vec_clear(R, len);
+                _acb_vec_clear(T, len);
+                _acb_vec_clear(hh, 2);
+            }
         }
     }
     if (!have_series)

@@ -546,7 +546,8 @@ TEST_FUNCTION_START(acb_hypgeom_gamma_incomplete_jet, state)
     }
 
     /* the lower function for z of many bits at high precision (by the
-       bit-burst algorithm as for the upper one): gamma + Gamma = Gamma(s) */
+       bit-burst algorithm, from gamma(s, z_0) below s, else as Gamma(s) -
+       Gamma(s, z)): gamma + Gamma = Gamma(s) */
     for (iter = 0; iter < 1 * 0.1 * flint_test_multiplier(); iter++)
     {
         acb_t s, z, t;
@@ -559,11 +560,23 @@ TEST_FUNCTION_START(acb_hypgeom_gamma_incomplete_jet, state)
         G = _acb_vec_init(len);
         h = _acb_vec_init(2);
 
-        acb_set_ui(s, 1 + n_randint(state, 100));
         acb_set_d(t, 0.25);
-        acb_add(s, s, t, ARF_PREC_EXACT);
-        acb_mul_ui(z, s, 1 + n_randint(state, 30), ARF_PREC_EXACT);
-        acb_mul_2exp_si(z, z, 4 + n_randint(state, 8));
+        if (n_randint(state, 2))
+        {
+            /* z beyond s: Gamma(s) - Gamma(s, z) */
+            acb_set_ui(s, 1 + n_randint(state, 100));
+            acb_add(s, s, t, ARF_PREC_EXACT);
+            acb_mul_ui(z, s, 1 + n_randint(state, 30), ARF_PREC_EXACT);
+            acb_mul_2exp_si(z, z, 4 + n_randint(state, 8));
+        }
+        else
+        {
+            /* z below s, where P is small: the steps from gamma(s, z_0) */
+            acb_set_ui(s, 1000 + n_randint(state, 10000));
+            acb_add(s, s, t, ARF_PREC_EXACT);
+            acb_mul_ui(z, s, 1 + n_randint(state, 20), ARF_PREC_EXACT);
+            acb_mul_2exp_si(z, z, -4);
+        }
         arb_const_pi(acb_realref(t), prec + 20);
         arb_mul_2exp_si(acb_realref(t), acb_realref(t), -10);
         arb_add_ui(acb_realref(t), acb_realref(t), 1, prec + 20);

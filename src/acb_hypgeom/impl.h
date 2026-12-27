@@ -466,6 +466,7 @@ slong _acb_hypgeom_exp_bits(const acb_t s, const acb_t z);
 /* The same for the jets in s: s + e, e^k for k < len (regularized = 0);
    returns 0 if not applicable or not accurate */
 int _acb_hypgeom_gamma_upper_bb_jet(acb_ptr res, const acb_t s, const acb_t z, slong len, slong prec);
+int _acb_hypgeom_gamma_lower_bb_jet(acb_ptr res, const acb_t s, const acb_t z, slong len, slong prec);
 
 /* Y_n (kind 1) or K_n (kind 3, also scaled) for an exact integer n with
    |n| >= 64 and |z|^2 << |n| from the truncated finite sum of the limit

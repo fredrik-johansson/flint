@@ -78,10 +78,14 @@ _acb_hypgeom_gamma_upper_bb(acb_t res, const acb_t s, const acb_t z, slong prec)
     The jets in s: s = s_0 + e as a series, by the same Taylor steps with
     b = 1 - s_0 - e (_acb_hypgeom_kummer_bb_jet), from the jets of
     Gamma(s, z_0) (acb_hypgeom_gamma_upper_jet) and
-    G'(z_0) = -z_0^(s_0 - 1) e^(-z_0) exp(e log z_0).
+    G'(z_0) = -z_0^(s_0 - 1) e^(-z_0) exp(e log z_0).  Likewise the lower
+    function, which solves the same equation (with the constants, a = 0),
+    from gamma(s, z_0) and G'(z_0) = +z_0^(s_0 - 1) e^(-z_0) exp(e log z_0):
+    directly, without the cancellation of Gamma(s) - Gamma(s, z) where z is
+    below s.
 */
-int
-_acb_hypgeom_gamma_upper_bb_jet(acb_ptr res, const acb_t s, const acb_t z, slong len, slong prec)
+static int
+gamma_bb_jet(acb_ptr res, int upper, const acb_t s, const acb_t z, slong len, slong prec)
 {
     acb_t z0, t, L, c;
     acb_ptr G, G1, a, b;
@@ -107,7 +111,10 @@ _acb_hypgeom_gamma_upper_bb_jet(acb_ptr res, const acb_t s, const acb_t z, slong
     b = _acb_vec_init(2);
     wp = prec + 2 * len + 30;
 
-    acb_hypgeom_gamma_upper_jet(G, s, z0, len, 1, 0, wp);
+    if (upper)
+        acb_hypgeom_gamma_upper_jet(G, s, z0, len, 1, 0, wp);
+    else
+        acb_hypgeom_gamma_lower_jet(G, s, z0, len, 1, 0, wp);
 
     /* G'(z_0) */
     acb_sub_ui(t, s, 1, wp);
@@ -115,7 +122,8 @@ _acb_hypgeom_gamma_upper_bb_jet(acb_ptr res, const acb_t s, const acb_t z, slong
     acb_neg(t, z0);
     acb_exp(t, t, wp);
     acb_mul(G1, G1, t, wp);
-    acb_neg(G1, G1);
+    if (upper)
+        acb_neg(G1, G1);
     acb_log(L, z0, wp);
     for (k = 1; k < len; k++)
     {
@@ -150,4 +158,16 @@ _acb_hypgeom_gamma_upper_bb_jet(acb_ptr res, const acb_t s, const acb_t z, slong
     _acb_vec_clear(a, 2);
     _acb_vec_clear(b, 2);
     return ok;
+}
+
+int
+_acb_hypgeom_gamma_upper_bb_jet(acb_ptr res, const acb_t s, const acb_t z, slong len, slong prec)
+{
+    return gamma_bb_jet(res, 1, s, z, len, prec);
+}
+
+int
+_acb_hypgeom_gamma_lower_bb_jet(acb_ptr res, const acb_t s, const acb_t z, slong len, slong prec)
+{
+    return gamma_bb_jet(res, 0, s, z, len, prec);
 }
