@@ -956,47 +956,92 @@ series_cost(double sre, double zn, slong wp, int intpar)
 }
 
 /* The number of terms (1-s)_k / z^k of the asymptotic expansion needed
-   for wp bits: the k-th ratio is about hypot(|s|, k) / |z|, so that n
-   terms gain about n log(|z| / hypot(|s|, n/e)) (n! / z^n for small
-   |s|); infinite if the terms start growing before that. */
+   for wp bits: the k-th ratio is |1 - s + k| / |z|, so that n terms gain
+   G(n) = sum_(k<n) log(|z| / |a + k|), a = 1 - s, which is computed from
+   the integral, n log|z| - Re(a ((1 + t) log(1 + t) - t + t log a)),
+   t = n / a; the least n
+   with G(n) >= wp log 2 among those up to the last point
+   K = -Re a + sqrt(|z|^2 - Im a^2) where the ratios are at most one,
+   infinite if there is none.  (It was a fixed-point iteration with the
+   ratio modelled as hypot(|s|, k) / |z|, which does not see the dip of
+   |1 - s + k| near k = Re s - 1 and had not converged for |s| << |z|:
+   Gamma(10.25, 53248) at 10^5 bits got 52500 terms where none suffice.) */
 static double
-asymp_terms(double num, double zn, slong wp, double nterm)
+asymp_G(double ar, double ai, double lz, double n)
 {
-    /* (the least n with gain(n) >= wp log 2, by doubling and bisection;
-       infinite if the gain, which increases up to where the ratio
-       reaches 1, does not get there: four steps of the fixed-point
-       iteration n = wp log 2 / L(n) had not converged for |s| << |z|
-       and gave 52500 terms where none suffice, Gamma(10.25, 53248) at
-       10^5 bits, whose expansion reaches 77000 bits; the integration
-       then took over 10 minutes for the expansion's failure) */
-    double n, lo, hi, target = 0.693 * (double) wp;
-#define ASYMP_GAIN(m) ((m) * log(zn / hypot(num, 0.368 * (m) + 1.0)))
+    /* n (log|z| - log|a|) - Re(a ((1 + t) log(1 + t) - t)), t = n / a
+       (without the cancellation of the two values of F for |n| << |a|,
+       s ~ 2^100) */
+    double aa = ar * ar + ai * ai, tr = n * ar / aa, ti = -n * ai / aa, la = 0.5 * log(aa);
+    double hr, hi, ur, ui;
 
-    if (!(zn > 0.0) || !(zn < 1e300) || !(num < 1e300))
+    if (tr * tr + ti * ti < 1e-4)
+    {
+        /* sum_(j>=2) (-1)^j t^j / (j (j - 1)) */
+        double pr = tr * tr - ti * ti, pi = 2.0 * tr * ti, qr, qi;
+        int jj;
+        hr = hi = 0.0;
+        for (jj = 2; jj <= 10; jj++)
+        {
+            double c = ((jj % 2) ? -1.0 : 1.0) / (jj * (jj - 1.0));
+            hr += c * pr;
+            hi += c * pi;
+            qr = pr * tr - pi * ti;
+            qi = pr * ti + pi * tr;
+            pr = qr;
+            pi = qi;
+        }
+    }
+    else
+    {
+        /* (1 + t) log(1 + t) - t */
+        double lr = 0.5 * log((1.0 + tr) * (1.0 + tr) + ti * ti), li = atan2(ti, 1.0 + tr);
+        hr = (1.0 + tr) * lr - ti * li - tr;
+        hi = (1.0 + tr) * li + ti * lr - ti;
+    }
+    ur = ar * hr - ai * hi;
+    ui = ar * hi + ai * hr;
+    (void) ui;
+    return n * (lz - la) - ur;
+}
+
+static double
+asymp_terms(double sr, double si, double zn, slong wp, double nterm)
+{
+    double ar = 1.0 - sr, ai = -si, lz, target, K, lo, hi, n;
+
+    if (!(zn > 0.0) || !(zn < 1e300) || !(fabs(sr) < 1e300) || !(fabs(si) < 1e300) || !(zn > fabs(ai)))
         return INFINITY;
-    lo = 0.0;
-    hi = 1.0;
-    while (ASYMP_GAIN(hi) < target)
-    {
-        lo = hi;
-        hi *= 2.0;
-        /* (beyond the point where the ratio reaches 1, the gain falls) */
-        if (!(log(zn / hypot(num, 0.368 * lo + 1.0)) > 0.01) || hi > 1e18)
-            return INFINITY;
-    }
-    while (hi - lo > 1.0 + 1e-6 * hi)
-    {
-        double mid = 0.5 * (lo + hi);
-        if (ASYMP_GAIN(mid) >= target)
-            hi = mid;
-        else
-            lo = mid;
-    }
-    n = hi;
-#undef ASYMP_GAIN
-
-    if (!(hypot(num, n) < zn))
+    lz = log(zn);
+    target = 0.6931471805599453 * (double) wp;
+    K = -ar + sqrt((zn - ai) * (zn + ai));
+    if (!(K > 0.0))
+        return INFINITY;
+    /* (a little short of K: the terms there are about as large as at
+       K, the end of the range) */
+    if (!(asymp_G(ar, ai, lz, K) >= target))
         n = INFINITY;
+    else
+    {
+        /* G increases on [max(0, k1), K], k1 = -ar - sqrt(|z|^2 - ai^2),
+           where the ratios are at most one */
+        lo = fmax(0.0, -ar - sqrt((zn - ai) * (zn + ai)));
+        if (asymp_G(ar, ai, lz, lo) >= target)
+            n = lo;
+        else
+        {
+            hi = K;
+            while (hi - lo > 1.0 + 1e-9 * hi)
+            {
+                double mid = 0.5 * (lo + hi);
+                if (asymp_G(ar, ai, lz, mid) >= target)
+                    hi = mid;
+                else
+                    lo = mid;
+            }
+            n = ceil(hi);
+        }
+    }
 
     /* (for a positive integer s, the expansion terminates after s
        terms: Gamma(s, z) = (s-1)! e^(-z) sum_{k<s} z^k / k!) */
@@ -1004,9 +1049,9 @@ asymp_terms(double num, double zn, slong wp, double nterm)
 }
 
 static double
-asymp_cost(double num, double zn, slong wp, double nterm)
+asymp_cost(double sr, double si, double zn, slong wp, double nterm)
 {
-    return 4.0 + asymp_terms(num, zn, wp, nterm) * (0.15 + 0.0005 * (double) wp);
+    return 4.0 + asymp_terms(sr, si, zn, wp, nterm) * (0.15 + 0.0005 * (double) wp);
 }
 
 static double
@@ -1108,7 +1153,7 @@ static void gamma_incomplete_core_u(acb_t res, const acb_t s, const acb_t z,
 static double
 gamma_upper_other_cost(const acb_t s, const acb_t z, slong prec)
 {
-    double num, zn, sre, zre, c_first, c_int, cancel;
+    double num, zn, sre, sim, zre, c_first, c_int, cancel;
     int intpar, int_ok;
 
     if (!acb_is_exact(s) || !acb_is_exact(z)
@@ -1123,6 +1168,7 @@ gamma_upper_other_cost(const acb_t s, const acb_t z, slong prec)
     if (!isfinite(zn) || !isfinite(num) || zn > 1e300 || num > 1e300 || zn < 1e-270)
         return INFINITY;
     sre = arf_get_d(arb_midref(acb_realref(s)), ARF_RND_NEAR);
+    sim = arf_get_d(arb_midref(acb_imagref(s)), ARF_RND_NEAR);
     zre = arf_get_d(arb_midref(acb_realref(z)), ARF_RND_NEAR);
 
     int_ok = arf_cmpabs_2exp_si(arb_midref(acb_realref(z)), 860) < 0
@@ -1140,8 +1186,8 @@ gamma_upper_other_cost(const acb_t s, const acb_t z, slong prec)
     cancel = series_cancellation(1, upper_by_lower_series(s), sre, num, zn, zre);
     cancel = FLINT_MIN(cancel, 4.0 * (double) prec);
     c_first = 1.5 * series_cost(sre, zn, prec + 30 + (slong) cancel, intpar);
-    if (isfinite(asymp_terms(num, zn, prec + 8, 0.0)))
-        c_first = fmin(c_first, GAMMA_BB_ASYMP * asymp_cost(num, zn, prec + 8, 0.0));
+    if (isfinite(asymp_terms(sre, sim, zn, prec + 8, 0.0)))
+        c_first = fmin(c_first, GAMMA_BB_ASYMP * asymp_cost(sre, sim, zn, prec + 8, 0.0));
 
     /* (the saddle-point series, as below) */
     if (int_ok && num > 0.0 && fmin(c_int, c_first) > SD_START_COST_MIN)
@@ -1220,7 +1266,7 @@ static void
 gamma_incomplete_core_u(acb_t res, const acb_t s, const acb_t z, int upper,
     slong prec, slong uprec)
 {
-    double num, zn, sre, c_int, c_first, cancel, nterm = 0.0, aloss = 0.0, afac = 0.0;
+    double num, zn, sre, sim = 0.0, c_int, c_first, cancel, nterm = 0.0, aloss = 0.0, afac = 0.0;
     int asymp_ok, asymp_first, intpar;
     slong wp_next, need_wp, awpl, lsm = 0, amin = 0;
     slong wp, acc_in, goal, target, accept, best_acc = -WORD_MAX;
@@ -1347,9 +1393,9 @@ gamma_incomplete_core_u(acb_t res, const acb_t s, const acb_t z, int upper,
        has passed the negative integers (the other parameter regions
        are handled by the method selection in the series code) */
     {
-        double sim = arf_get_d(arb_midref(acb_imagref(s)), ARF_RND_NEAR);
         double nterms = 0.0;
 
+        sim = arf_get_d(arb_midref(acb_imagref(s)), ARF_RND_NEAR);
         sre = arf_get_d(arb_midref(acb_realref(s)), ARF_RND_NEAR);
 
         if (sre < 0.0 && fabs(sim) < -sre)
@@ -1394,7 +1440,7 @@ gamma_incomplete_core_u(acb_t res, const acb_t s, const acb_t z, int upper,
         double zre = arf_get_d(arb_midref(acb_realref(z)), ARF_RND_NEAR);
 
         nterm = sre;
-        if (!isfinite(asymp_terms(num, zn, goal + 8, 0.0)))
+        if (!isfinite(asymp_terms(sre, sim, zn, goal + 8, 0.0)))
         {
             /* (none for s - 1 <= |z|, where the largest term is the last
                one: computed as the difference of two equal expressions,
@@ -1420,13 +1466,13 @@ gamma_incomplete_core_u(acb_t res, const acb_t s, const acb_t z, int upper,
 /* the cost of the expansion at w bits, and its precision */
 #define ACOST(w) ((afac > 0.0) \
     ? 4.0 + nterm * (0.19 + (0.1 + 0.0004 * (double) FLINT_MAX((w), amin)) * afac) \
-    : asymp_cost(num, zn, FLINT_MAX((w), amin), nterm))
+    : asymp_cost(sre, sim, zn, FLINT_MAX((w), amin), nterm))
 #define AWP(w) FLINT_MAX((w), amin)
 /* (the cost of the expansion at w bits for the result: for the lower
    function as Gamma(s) - Gamma(s, z), Gamma(s, z) with lsm bits less) */
 #define ACOSTR(w) ACOST(FLINT_MAX((w) - lsm, 16))
 
-    asymp_ok = isfinite(asymp_terms(num, zn, goal + 8, nterm))
+    asymp_ok = isfinite(asymp_terms(sre, sim, zn, goal + 8, nterm))
         && (upper || aloss == 0.0);
 
     /* The lower function from the expansion, as Gamma(s) - Gamma(s,z):
@@ -1452,7 +1498,7 @@ gamma_incomplete_core_u(acb_t res, const acb_t s, const acb_t z, int upper,
             {
                 awpl = goal + 8 - (slong) fmin(lsmall, 1e9);
                 awpl = FLINT_MAX(awpl, 16);
-                asymp_ok = asymp_ok || isfinite(asymp_terms(num, zn, awpl, nterm));
+                asymp_ok = asymp_ok || isfinite(asymp_terms(sre, sim, zn, awpl, nterm));
                 /* (only for exact input: the bits are needed otherwise) */
                 if (asymp_ok && !inexact)
                     lsm = (slong) fmin(lsmall, 1e9);
