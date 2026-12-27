@@ -325,6 +325,40 @@ TEST_FUNCTION_START(acb_hypgeom_jet_rs_bb, state)
         }
     }
 
+    /* (at multipliers from 10) the jets at a turning point at high
+       precision, where the cubic series is summed by binary splitting over
+       Z[e] / e^m (from 20000 bits), against the sum step by step below */
+    if (flint_test_multiplier() >= 10)
+    {
+        acb_t nu, z;
+        acb_ptr A, B;
+        slong k;
+
+        acb_init(nu);
+        acb_init(z);
+        A = _acb_vec_init(2);
+        B = _acb_vec_init(2);
+        acb_set_si(nu, 786432);
+        acb_set_si(z, 786478);
+        acb_hypgeom_bessel_j_jet(A, nu, z, 2, 1, 20500);
+        acb_hypgeom_bessel_j_jet(B, nu, z, 2, 1, 19500);
+        for (k = 0; k < 2; k++)
+        {
+            if (!acb_overlaps(A + k, B + k) || acb_rel_accuracy_bits(A + k) < 20400)
+            {
+                flint_printf("FAIL: turning point (cubic binary splitting)\n\n");
+                flint_printf("k = %wd\n", k);
+                flint_printf("A = "); acb_printd(A + k, 30); flint_printf("\n");
+                flint_printf("B = "); acb_printd(B + k, 30); flint_printf("\n");
+                flint_abort();
+            }
+        }
+        acb_clear(nu);
+        acb_clear(z);
+        _acb_vec_clear(A, 2);
+        _acb_vec_clear(B, 2);
+    }
+
     /* the jets of Gamma(s, z) where the asymptotic series applies (z of
        few or many bits) against the expansion at the end point */
     nsucc = 0;

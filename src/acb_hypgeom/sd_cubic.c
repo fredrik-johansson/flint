@@ -128,10 +128,12 @@
 */
 
 #include <math.h>
+#include "acb_poly.h"
 #include "acb.h"
 #include "acb_hypgeom.h"
 #include "acb_hypgeom/sd.h"
 #include "fmpz_mat.h"
+#include "fmpz_vec.h"
 #include "fmpq.h"
 
 #define SDC_MAXPTS 4000
@@ -2279,6 +2281,479 @@ sdc_sum_turning_bs(acb_t S, const sdc_plan * pl, const acb_t nu, const acb_t dl,
     return ok;
 }
 
+/*
+    The same for jets in the order (_sd_cubic_sum_jet), with the kernel
+    c s^3 (the Airy kernel stays step by step): the recurrence of rho gains
+    -2e (rho_k - rho_(k-2)), so the entries of the step matrices in columns
+    0 and 2 gain -2Qe and +2Qe (over the denominators Q (k+1)), and the
+    products are products of matrices over Z[e] / e^m, stored as m integer
+    matrices (the coefficients of e^i): by fmpz_mat_mul, m (m + 1) / 2 of
+    them, or one by Kronecker substitution for large entries; the leaves
+    apply the steps by their structure (a row and a shift).  The moments
+    do not depend on e.  The state is a vector of series in e,
+    rho_1 = 2 dl - 2e.  J_786432(786478), len 3, 33220 bits: 6 -> 4 s.
+*/
+
+typedef struct
+{
+    fmpz_mat_struct * c;    /* c[i]: the coefficient of e^i */
+    slong m;
+}
+sdcj_pm_struct;
+
+typedef sdcj_pm_struct sdcj_pm_t[1];
+
+static void
+sdcj_pm_init(sdcj_pm_t A, slong r, slong cc, slong m)
+{
+    slong i;
+    A->m = m;
+    A->c = flint_malloc(sizeof(fmpz_mat_struct) * m);
+    for (i = 0; i < m; i++)
+        fmpz_mat_init(A->c + i, r, cc);
+}
+
+static void
+sdcj_pm_clear(sdcj_pm_t A)
+{
+    slong i;
+    for (i = 0; i < A->m; i++)
+        fmpz_mat_clear(A->c + i);
+    flint_free(A->c);
+}
+
+static void
+sdcj_pm_swap(sdcj_pm_t A, sdcj_pm_t B)
+{
+    sdcj_pm_struct t = *A;
+    *A = *B;
+    *B = t;
+}
+
+static slong
+sdcj_pm_bits(const sdcj_pm_t A)
+{
+    slong i, b = 0;
+    for (i = 0; i < A->m; i++)
+        b = FLINT_MAX(b, FLINT_ABS(fmpz_mat_max_bits(A->c + i)));
+    return b;
+}
+
+static void
+sdcj_mat_mul(fmpz_mat_t C, const fmpz_mat_t A, const fmpz_mat_t B)
+{
+    if (FLINT_MIN(FLINT_ABS(fmpz_mat_max_bits(A)), FLINT_ABS(fmpz_mat_max_bits(B))) < 12000
+        || !fmpz_mat_mul_fft_small(C, A, B))
+        fmpz_mat_mul(C, A, B);
+}
+
+/* C = A B mod e^m (C not aliased) */
+static void
+sdcj_pm_mul(sdcj_pm_t C, const sdcj_pm_t A, const sdcj_pm_t B)
+{
+    slong m = C->m, i, j, k, r, cc, ba, bb, bits;
+
+    r = fmpz_mat_nrows(C->c);
+    cc = fmpz_mat_ncols(C->c);
+    ba = sdcj_pm_bits(A);
+    bb = sdcj_pm_bits(B);
+
+    if (m == 1 || FLINT_MIN(ba, bb) < 3000)
+    {
+        fmpz_mat_t T;
+        fmpz_mat_init(T, r, cc);
+        for (k = 0; k < m; k++)
+        {
+            fmpz_mat_zero(C->c + k);
+            for (i = 0; i <= k; i++)
+            {
+                if (fmpz_mat_is_zero(A->c + i) || fmpz_mat_is_zero(B->c + k - i))
+                    continue;
+                sdcj_mat_mul(T, A->c + i, B->c + k - i);
+                fmpz_mat_add(C->c + k, C->c + k, T);
+            }
+        }
+        fmpz_mat_clear(T);
+        return;
+    }
+
+    /* Kronecker substitution: e = 2^bits, with bits above the size of any
+       coefficient of the full product (signed) */
+    {
+        fmpz_mat_t Ap, Bp, Cp;
+        fmpz_t x, t;
+        slong inner = fmpz_mat_ncols(A->c);
+
+        bits = ba + bb + FLINT_BIT_COUNT(inner) + FLINT_BIT_COUNT(m) + 2;
+        fmpz_mat_init(Ap, r, inner);
+        fmpz_mat_init(Bp, inner, cc);
+        fmpz_mat_init(Cp, r, cc);
+        fmpz_init(x);
+        fmpz_init(t);
+
+        for (i = 0; i < r; i++)
+            for (j = 0; j < inner; j++)
+                for (k = m - 1; k >= 0; k--)
+                {
+                    fmpz_mul_2exp(fmpz_mat_entry(Ap, i, j), fmpz_mat_entry(Ap, i, j), bits);
+                    fmpz_add(fmpz_mat_entry(Ap, i, j), fmpz_mat_entry(Ap, i, j), fmpz_mat_entry(A->c + k, i, j));
+                }
+        for (i = 0; i < inner; i++)
+            for (j = 0; j < cc; j++)
+                for (k = m - 1; k >= 0; k--)
+                {
+                    fmpz_mul_2exp(fmpz_mat_entry(Bp, i, j), fmpz_mat_entry(Bp, i, j), bits);
+                    fmpz_add(fmpz_mat_entry(Bp, i, j), fmpz_mat_entry(Bp, i, j), fmpz_mat_entry(B->c + k, i, j));
+                }
+
+        sdcj_mat_mul(Cp, Ap, Bp);
+
+        /* the coefficients as signed residues mod 2^bits */
+        for (i = 0; i < r; i++)
+            for (j = 0; j < cc; j++)
+            {
+                fmpz_set(x, fmpz_mat_entry(Cp, i, j));
+                for (k = 0; k < m; k++)
+                {
+                    fmpz_fdiv_r_2exp(t, x, bits);
+                    if (fmpz_bits(t) == (flint_bitcnt_t) bits)   /* >= 2^(bits-1) */
+                    {
+                        fmpz_t h;
+                        fmpz_init(h);
+                        fmpz_one(h);
+                        fmpz_mul_2exp(h, h, bits);
+                        fmpz_sub(t, t, h);
+                        fmpz_clear(h);
+                    }
+                    fmpz_set(fmpz_mat_entry(C->c + k, i, j), t);
+                    fmpz_sub(x, x, t);
+                    fmpz_fdiv_q_2exp(x, x, bits);
+                }
+            }
+
+        fmpz_mat_clear(Ap);
+        fmpz_mat_clear(Bp);
+        fmpz_mat_clear(Cp);
+        fmpz_clear(x);
+        fmpz_clear(t);
+    }
+}
+
+/* the non-Airy kernel: as sdc_bs_node with T over Z[e] / e^m */
+typedef struct
+{
+    sdcj_pm_t T;    /* (d+1) x d */
+    fmpz_t q;
+}
+sdcj_bs_node;
+
+static void
+sdcj_bs_node_init(sdcj_bs_node * N, slong m)
+{
+    sdcj_pm_init(N->T, SDC_BS_D + 1, SDC_BS_D, m);
+    fmpz_init(N->q);
+}
+
+static void
+sdcj_bs_node_clear(sdcj_bs_node * N)
+{
+    sdcj_pm_clear(N->T);
+    fmpz_clear(N->q);
+}
+
+/* L = T(k) L for the step k (non-Airy kernel), by the structure of T(k):
+   row 0 the recurrence, rows i >= 1 the shift times Q (k+1) */
+static void
+sdcj_apply_step(sdcj_pm_t L, slong k, const sdc_bs_ctx * ctx, fmpz * row, fmpz_t t0, fmpz_t t1, fmpz_t t3)
+{
+    slong c, i, j, m = L->m, d = SDC_BS_D;
+    fmpz_t qk;
+
+    fmpz_init(qk);
+    fmpz_mul_ui(qk, ctx->Q, k + 1);
+    fmpz_mul_2exp(t0, ctx->D, 1);           /* 2D (columns 0 and 2) */
+    fmpz_mul_si(t1, ctx->Q, 2 * k);         /* 2kQ (column 1) */
+    fmpz_mul_si(t3, ctx->Q, 1 - k);         /* (1 - k) Q (column 3) */
+
+    for (c = m - 1; c >= 0; c--)
+    {
+        fmpz_mat_struct * Lc = L->c + c;
+        /* the new row 0 of coefficient c */
+        for (j = 0; j < d; j++)
+        {
+            fmpz * r = row + j;
+            fmpz_mul(r, t0, fmpz_mat_entry(Lc, 0, j));
+            fmpz_addmul(r, t1, fmpz_mat_entry(Lc, 1, j));
+            fmpz_addmul(r, t0, fmpz_mat_entry(Lc, 2, j));
+            fmpz_addmul(r, t3, fmpz_mat_entry(Lc, 3, j));
+            fmpz_mul_2exp(qk, ctx->P, 3);
+            fmpz_addmul(r, qk, fmpz_mat_entry(Lc, 4, j));
+            fmpz_mul_si(qk, ctx->P, -4);
+            fmpz_addmul(r, qk, fmpz_mat_entry(Lc, 6, j));
+            if (c > 0)
+            {
+                /* -2Q e (rho_k - rho_(k-2)) */
+                fmpz_mul_si(qk, ctx->Q, -2);
+                fmpz_addmul(r, qk, fmpz_mat_entry(L->c + c - 1, 0, j));
+                fmpz_neg(qk, qk);
+                fmpz_addmul(r, qk, fmpz_mat_entry(L->c + c - 1, 2, j));
+            }
+        }
+        /* rows i >= 1: Q (k+1) times the old row i - 1 */
+        fmpz_mul_ui(qk, ctx->Q, k + 1);
+        for (i = d - 1; i >= 1; i--)
+            for (j = 0; j < d; j++)
+                fmpz_mul(fmpz_mat_entry(Lc, i, j), fmpz_mat_entry(Lc, i - 1, j), qk);
+        for (j = 0; j < d; j++)
+            fmpz_swap(fmpz_mat_entry(Lc, 0, j), row + j);
+    }
+
+    fmpz_clear(qk);
+}
+
+static void
+sdcj_bs_leaf(sdcj_bs_node * N, slong mm, const sdc_bs_ctx * ctx, slong m)
+{
+    fmpz_t den, t0, t1, t3;
+    fmpz * row;
+    slong i, j, k, c, d = SDC_BS_D, k0 = 3 * mm + ctx->pass;
+
+    fmpz_init(den); fmpz_init(t0); fmpz_init(t1); fmpz_init(t3);
+    row = _fmpz_vec_init(d);
+
+    /* the top d x d block of N->T as L (row d below stays zero) */
+    {
+        sdcj_pm_t L;
+        L->m = m;
+        L->c = flint_malloc(sizeof(fmpz_mat_struct) * m);
+        for (c = 0; c < m; c++)
+        {
+            fmpz_mat_zero(N->T->c + c);
+            fmpz_mat_window_init(L->c + c, N->T->c + c, 0, 0, d, d);
+        }
+        for (i = 0; i < d; i++)
+            fmpz_one(fmpz_mat_entry(L->c, i, i));
+
+        fmpz_one(den);
+        for (k = k0; k < k0 + 3; k++)
+        {
+            sdcj_apply_step(L, k, ctx, row, t0, t1, t3);
+            fmpz_mul(den, den, ctx->Q);
+            fmpz_mul_ui(den, den, k + 1);
+        }
+
+        /* times -(3 mm + 1 + pass) Q, over 4P den */
+        fmpz_divexact_ui(den, den, k0 + 1);
+        fmpz_mul(den, den, ctx->P);
+        fmpz_mul_2exp(den, den, 2);
+        fmpz_set(t0, ctx->Q);
+        if (fmpz_sgn(den) > 0)
+            fmpz_neg(t0, t0);
+        else
+            fmpz_neg(den, den);
+        for (c = 0; c < m; c++)
+        {
+            for (i = 0; i < d; i++)
+                for (j = 0; j < d; j++)
+                    fmpz_mul(fmpz_mat_entry(L->c + c, i, j), fmpz_mat_entry(L->c + c, i, j), t0);
+            fmpz_mat_window_clear(L->c + c);
+        }
+        flint_free(L->c);
+    }
+
+    fmpz_set(fmpz_mat_entry(N->T->c, d, 0), den);
+    fmpz_swap(N->q, den);
+
+    fmpz_clear(den); fmpz_clear(t0); fmpz_clear(t1); fmpz_clear(t3);
+    _fmpz_vec_clear(row, d);
+}
+
+/* N1 = N2 N1: T = T2 T1top, last row = q2 r1 + r2 T1top */
+static void
+sdcj_bs_combine(sdcj_bs_node * N1, const sdcj_bs_node * N2, slong m)
+{
+    sdcj_pm_t P, R;
+    slong j, c, d = SDC_BS_D;
+
+    sdcj_pm_init(P, d + 1, d, m);
+    R->m = m;
+    R->c = flint_malloc(sizeof(fmpz_mat_struct) * m);
+    for (c = 0; c < m; c++)
+        fmpz_mat_window_init(R->c + c, N1->T->c + c, 0, 0, d, d);
+    sdcj_pm_mul(P, N2->T, R);
+    for (c = 0; c < m; c++)
+    {
+        fmpz_mat_window_clear(R->c + c);
+        for (j = 0; j < d; j++)
+            fmpz_addmul(fmpz_mat_entry(P->c + c, d, j), N2->q, fmpz_mat_entry(N1->T->c + c, d, j));
+    }
+    flint_free(R->c);
+    sdcj_pm_swap(N1->T, P);
+    sdcj_pm_clear(P);
+    fmpz_mul(N1->q, N1->q, N2->q);
+}
+
+static void
+sdcj_bs_bsplit(sdcj_bs_node * R, const sdc_bs_ctx * ctx, slong a, slong b, slong m)
+{
+    if (b - a == 1)
+    {
+        sdcj_bs_leaf(R, a, ctx, m);
+    }
+    else
+    {
+        sdcj_bs_node N2;
+        slong mid = a + (b - a) / 2;
+        sdcj_bs_node_init(&N2, m);
+        sdcj_bs_bsplit(R, ctx, a, mid, m);
+        sdcj_bs_bsplit(&N2, ctx, mid, b, m);
+        sdcj_bs_combine(R, &N2, m);
+        sdcj_bs_node_clear(&N2);
+    }
+}
+
+/* res += p x mod e^m for the polynomial (A->c[k])_(i,j) (exact) and the
+   series x */
+static void
+sdcj_entry_mul(acb_ptr res, const sdcj_pm_t A, slong i, slong j, acb_srcptr x, slong m,
+    acb_ptr tmp, slong prec)
+{
+    slong k, l;
+    for (k = 0; k < m; k++)
+    {
+        const fmpz * c = fmpz_mat_entry(A->c + k, i, j);
+        if (fmpz_is_zero(c))
+            continue;
+        for (l = 0; k + l < m; l++)
+        {
+            acb_mul_fmpz(tmp, x + l, c, prec);
+            acb_add(res + k + l, res + k + l, tmp, prec);
+        }
+    }
+}
+
+/* the sum over the leaves [0, n) (pass 0: X = e_0; pass 1: X = (2 dl - 2e,
+   1, 0, ...)), S a series of length m */
+static void
+sdcj_bs_sum(acb_ptr S, const sdc_bs_ctx * ctx, slong n, slong m, slong prec)
+{
+    acb_ptr X, Y, s, tmp;
+    arb_t Q;
+    sdcj_bs_node C;
+    slong l, len, i, j, d = SDC_BS_D, lb;
+
+    X = _acb_vec_init(d * m);
+    Y = _acb_vec_init(d * m);
+    s = _acb_vec_init(m);
+    tmp = _acb_vec_init(1);
+    arb_init(Q);
+    sdcj_bs_node_init(&C, m);
+
+    acb_one(X + ctx->pass * m);
+    if (ctx->pass == 1)
+    {
+        arb_set_fmpz(acb_realref(X), ctx->D);
+        arb_div_fmpz(acb_realref(X), acb_realref(X), ctx->Q, prec);
+        arb_mul_2exp_si(acb_realref(X), acb_realref(X), 1);
+        if (m > 1)
+            acb_set_si(X + 1, -2);
+    }
+    _acb_vec_zero(S, m);
+    arb_one(Q);
+
+    sdcj_bs_leaf(&C, n / 2, ctx, m);
+    lb = FLINT_MAX(sdcj_pm_bits(C.T), (slong) fmpz_bits(C.q));
+    lb = FLINT_MAX(lb, 1);
+
+    for (l = 0; l < n; l += len)
+    {
+        len = FLINT_MAX((prec / 2 + 64) / lb, 16);
+        len = FLINT_MIN(len, n - l);
+        sdcj_bs_bsplit(&C, ctx, l, l + len, m);
+
+        /* (X, S) = (T X, q S + T[d] X) */
+        _acb_vec_scalar_mul_fmpz(s, S, m, C.q, prec);
+        for (j = 0; j < d; j++)
+            sdcj_entry_mul(s, C.T, d, j, X + j * m, m, tmp, prec);
+        for (i = 0; i < d; i++)
+        {
+            _acb_vec_zero(Y + i * m, m);
+            for (j = 0; j < d; j++)
+                sdcj_entry_mul(Y + i * m, C.T, i, j, X + j * m, m, tmp, prec);
+        }
+        _acb_vec_swap(S, s, m);
+        _acb_vec_swap(X, Y, d * m);
+        arb_mul_fmpz(Q, Q, C.q, prec);
+    }
+
+    _acb_vec_scalar_div_arb(S, S, m, Q, prec);
+
+    _acb_vec_clear(X, d * m);
+    _acb_vec_clear(Y, d * m);
+    _acb_vec_clear(s, m);
+    _acb_vec_clear(tmp, 1);
+    arb_clear(Q);
+    sdcj_bs_node_clear(&C);
+}
+
+/* S (series of length m) = sum_(k < K) rho_k M_k at A = 0 for exact real
+   rational nu and dl (or dl = NULL), by binary splitting; returns 0 if
+   this does not apply */
+static int
+sdc_sum_turning_bs_jet(acb_ptr S, const sdc_plan * pl, const acb_t nu, const acb_t dl,
+    slong K, slong m, slong prec)
+{
+    sdc_bs_ctx ctx;
+    fmpq_t q, qd;
+    acb_ptr M, S0, S1;
+    acb_t u, b, A0;
+    int ok = 0;
+
+    if (!acb_is_exact(nu) || !arb_is_zero(acb_imagref(nu)) || arb_is_zero(acb_realref(nu))
+        || arf_bits(arb_midref(acb_realref(nu))) > prec / 64)
+        return 0;
+    /* (the Airy kernel: step by step) */
+    if (pl->airy)
+        return 0;
+    if (dl != NULL && (!acb_is_exact(dl) || !arb_is_zero(acb_imagref(dl))
+        || arf_bits(arb_midref(acb_realref(dl))) > prec / 64))
+        return 0;
+
+    fmpz_init(ctx.P); fmpz_init(ctx.Q); fmpz_init(ctx.D);
+    fmpq_init(q); fmpq_init(qd);
+    M = _acb_vec_init(2);
+    S0 = _acb_vec_init(m);
+    S1 = _acb_vec_init(m);
+    acb_init(u); acb_init(b); acb_init(A0);
+
+    arf_get_fmpq(q, arb_midref(acb_realref(nu)));
+    if (dl != NULL)
+        arf_get_fmpq(qd, arb_midref(acb_realref(dl)));
+    fmpz_lcm(ctx.Q, fmpq_denref(q), fmpq_denref(qd));
+    fmpz_divexact(ctx.P, ctx.Q, fmpq_denref(q));
+    fmpz_mul(ctx.P, ctx.P, fmpq_numref(q));
+    fmpz_divexact(ctx.D, ctx.Q, fmpq_denref(qd));
+    fmpz_mul(ctx.D, ctx.D, fmpq_numref(qd));
+
+    acb_zero(A0);
+    ctx.pass = 0;
+    sdcj_bs_sum(S0, &ctx, (K + 2) / 3, m, prec);
+    ctx.pass = 1;
+    sdcj_bs_sum(S1, &ctx, (K + 1) / 3, m, prec);
+    sdc_moments01(M, u, b, NULL, NULL, A0, nu, pl->valley[0], pl->valley[1], prec);
+    _acb_vec_scalar_mul(S, S0, m, M + 0, prec);
+    _acb_vec_scalar_addmul(S, S1, m, M + 1, prec);
+    ok = _acb_vec_is_finite(S, m);
+
+    fmpz_clear(ctx.P); fmpz_clear(ctx.Q); fmpz_clear(ctx.D);
+    fmpq_clear(q); fmpq_clear(qd);
+    _acb_vec_clear(M, 2);
+    _acb_vec_clear(S0, m);
+    _acb_vec_clear(S1, m);
+    acb_clear(u); acb_clear(b); acb_clear(A0);
+    return ok;
+}
+
 /* The bits lost in the sum.  The terms rho_k M_k grow far beyond the
    sum (by hundreds of bits at thousands of bits of precision: the
    Cauchy majorant of rho on |s| = r is large, from the terms |A| r^4 and
@@ -2711,6 +3186,12 @@ _sd_cubic_sum_jet(acb_ptr S, mag_t err, const sdc_plan * pl, const acb_t A, cons
         acb_mul_2exp_si(cf + 6, dl, 1);
     }
 
+    /* (at a turning point with a rational order, at high precision: by
+       binary splitting over Z[e] / e^m) */
+    if (acb_is_zero(A) && K >= 1000 && prec >= 20000
+            && sdc_sum_turning_bs_jet(S, pl, nu, dl, K, m, prec))
+        goto bounds;
+
     acb_one(RHO(0));
     for (k = 0; k + 1 < K; k++)
     {
@@ -2740,6 +3221,7 @@ _sd_cubic_sum_jet(acb_ptr S, mag_t err, const sdc_plan * pl, const acb_t A, cons
         acb_dot(S + j, NULL, 0, col, 1, M, 1, K, prec);
     }
 
+bounds:
 #undef RHO
 
     /* M >= sup |rho| on |s| = r and |e| <= re: as in _sd_cubic_sum, times

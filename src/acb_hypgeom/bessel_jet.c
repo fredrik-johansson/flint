@@ -604,8 +604,12 @@ bessel_ji_0f1_jet(acb_ptr res, int kind, const acb_t nu, const acb_t z, slong le
     if (!acb_is_finite(nu) || !acb_is_finite(z) || acb_contains_zero(z))
         return 0;
 
+    /* (up to 16 prec bits of cancellation for data of few bits, where
+       the series is summed by binary splitting, as for the values:
+       J_786432(786478) at 10^5 bits cancels by about 6 prec, and the jet
+       took over 10 minutes by the DFT, 41 s this way) */
     loss = bessel_0f1_loss(kind, nu, z);
-    if (!(loss <= 4.0 * (double) prec))
+    if (!(loss <= ((acb_bits(nu) <= 64 && acb_bits(z) <= 64) ? 16.0 : 4.0) * (double) prec))
         return 0;
     wp = prec + (slong) loss + 2 * len + 20;
 
