@@ -698,7 +698,7 @@ bessel_ji_0f1_jet(acb_ptr res, int kind, const acb_t nu, const acb_t z, slong le
     acb_t t, u;
     double loss;
     slong wp, k;
-    int ok = 0;
+    int ok = 0, pass, rs = 0;
 
     if (kind != ACB_HYPGEOM_KIND_BESSEL_J && kind != ACB_HYPGEOM_KIND_BESSEL_I)
         return 0;
@@ -751,30 +751,56 @@ bessel_ji_0f1_jet(acb_ptr res, int kind, const acb_t nu, const acb_t z, slong le
 
     /* (z of many bits and short nu: rectangular splitting with exact
        short block numerators, 3-6 times faster from 4000 bits; J_101.25(120
-       (1 + pi 2^-10)) at 10^5 bits, len 3: 1.7 -> 0.3 s) */
-    if (prec >= 1000 && acb_bits(z) > 256 && acb_bits(nu) <= 64)
+       (1 + pi 2^-10)) at 10^5 bits, len 3: 1.7 -> 0.3 s; and where the
+       regularized direct sum fails, for orders far left of the origin,
+       Re(nu + 1) << 0, as for Y and K of order nu ~ 2^20 (11/8 + 3i/8)
+       at z ~ 1.6 through J and I at -nu, whose tail bound needs k beyond
+       -Re nu: the bound of the rectangular splitting holds for any exact
+       nu) */
+    rs = prec >= 1000 && acb_bits(z) > 256 && acb_bits(nu) <= 64;
+    for (pass = 0; pass < 2; pass++)
     {
-        acb_ptr bb = _acb_vec_init(4), G = _acb_vec_init(len);
-        acb_add_ui(bb, nu, 1, ARF_PREC_EXACT);
-        acb_one(bb + 1);
-        acb_one(bb + 2);
-        if (_acb_hypgeom_pfq_jet_rs(E, NULL, NULL, 0, bb, bb + 2, 2, t, len, wp))
+        if (pass == 1)
         {
-            acb_set(bb + 2, bb);
-            acb_one(bb + 3);
-            _acb_poly_rgamma_series(G, bb + 2, 2, len, wp);
-            acb_poly_fit_length(F, len);
-            _acb_poly_mullow(F->coeffs, E, len, G, len, len, wp);
-            _acb_poly_set_length(F, len);
-            _acb_poly_normalise(F);
+            if (rs || !acb_is_exact(nu)
+                || (F->length > 0 && _acb_vec_is_finite(F->coeffs, F->length)))
+                break;
+            rs = 1;
         }
-        else
-            acb_poly_zero(F);
-        _acb_vec_clear(bb, 4);
-        _acb_vec_clear(G, len);
+
+        acb_poly_zero(F);
+        if (rs)
+        {
+            acb_ptr bb = _acb_vec_init(4), G = _acb_vec_init(len);
+            acb_add_ui(bb, nu, 1, ARF_PREC_EXACT);
+            acb_one(bb + 1);
+            acb_one(bb + 2);
+            if (_acb_hypgeom_pfq_jet_rs(E, NULL, NULL, 0, bb, bb + 2, 2, t, len, wp))
+            {
+                acb_set(bb + 2, bb);
+                acb_one(bb + 3);
+                _acb_poly_rgamma_series(G, bb + 2, 2, len, wp);
+                acb_poly_fit_length(F, len);
+                _acb_poly_mullow(F->coeffs, E, len, G, len, len, wp);
+                _acb_poly_set_length(F, len);
+                _acb_poly_normalise(F);
+            }
+            _acb_vec_clear(bb, 4);
+            _acb_vec_clear(G, len);
+        }
+        if (acb_poly_is_zero(F))
+        {
+            if (pass == 1)
+            {
+                /* (neither: not finite) */
+                acb_poly_fit_length(F, 1);
+                acb_indeterminate(F->coeffs);
+                _acb_poly_set_length(F, 1);
+            }
+            else
+                acb_hypgeom_pfq_series_direct(F, NULL, 0, b, 2, w, 1, -1, len, wp);
+        }
     }
-    if (acb_poly_is_zero(F))
-        acb_hypgeom_pfq_series_direct(F, NULL, 0, b, 2, w, 1, -1, len, wp);
 
     /* (z/2)^nu_0 exp(e log(z/2)) */
     acb_mul_2exp_si(t, z, -1);
@@ -829,6 +855,14 @@ bessel_yk_0f1_jet(acb_ptr res, int kind, const acb_t nu, const acb_t z, slong le
     integer = acb_is_int(nu);
     L = len + integer;
     wp = prec + 2 * len + 20;
+    /* (and the bits of nu pi, the argument of sin and cos: Y of order nu ~
+       2^40 (11/8 + 3i/8) at z ~ 1.2 fell 17 bits short at 33220 bits) */
+    {
+        double an = hypot(arf_get_d(arb_midref(acb_realref(nu)), ARF_RND_NEAR),
+                          arf_get_d(arb_midref(acb_imagref(nu)), ARF_RND_NEAR));
+        if (an > 1.0 && an < 1e300)
+            wp += (slong) log2(an * 3.2);
+    }
     /* (for K, the cancellation between I_(-+nu) ~ e^|Re z| and
        K ~ e^(-Re z): about 2 |Re z| / log 2 bits) */
     if (kind == ACB_HYPGEOM_KIND_BESSEL_K)

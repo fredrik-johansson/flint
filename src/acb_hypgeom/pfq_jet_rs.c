@@ -382,7 +382,8 @@ _acb_hypgeom_pfq_jet_rs(acb_ptr res, acb_srcptr a, acb_srcptr alpha, slong p,
     mag_init(R); mag_init(tn); mag_init(u); mag_init(v);
     acb_init(x);
 
-    /* R = |w| prod max(1, (A_i + n) / (n + B_i)) prod 1 / (n + B_j) */
+    /* R = |w| prod max(1, (A_i + n) / (n + B_i)) prod 1 / (n + B_j),
+       or 1 / (|Im b_j| - |beta_j| rho) for those j >= p with n + B_j <= 0 */
     acb_get_mag(R, w);
     for (j = 0; j < q; j++)
     {
@@ -396,10 +397,23 @@ _acb_hypgeom_pfq_jet_rs(acb_ptr res, acb_srcptr a, acb_srcptr alpha, slong p,
         arb_sub_arf(Bj, Bj, arb_midref(acb_realref(x)), MAG_BITS);   /* n + B_j */
         if (!arb_is_positive(Bj))
         {
-            arb_clear(Bj);
-            goto cleanup0;
+            /* (for a denominator alone, |b_j + k + beta_j e| >= |Im b_j|
+               - |beta_j| rho for all k: b_j far left of the origin with
+               a large imaginary part, 0F1 at nu ~ -2^20 (11/8 + 3i/8)
+               for Y and K) */
+            if (j >= p)
+            {
+                arb_set_arf(Bj, arb_midref(acb_imagref(b + j)));
+                arb_abs(Bj, Bj);
+                arb_sub_arf(Bj, Bj, arb_midref(acb_realref(x)), MAG_BITS);
+            }
+            if (j < p || !arb_is_positive(Bj))
+            {
+                arb_clear(Bj);
+                goto cleanup0;
+            }
         }
-        arb_get_mag_lower(v, Bj);   /* n + B_j */
+        arb_get_mag_lower(v, Bj);   /* n + B_j, or the bound by Im b_j */
         if (j < p)
         {
             acb_get_mag(u, a + j);
