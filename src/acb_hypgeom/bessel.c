@@ -1775,6 +1775,16 @@ series_cancellation(int kind, bessel_model * B)
     if (num <= 2.0 || B->nr < 0.0 || (fabs(B->ni) > 0.05 * num && !B->have_eta)
         || !(num < 1e100 && zn < 1e100 && zn > 1e-100))
     {
+        /* (K with |z| < |nu| / 2, Re(nu) >= 0: the terms of both series
+           decrease from the first ones, and K ~ Gamma(nu) (z/2)^(-nu) / 2
+           is the size of the first term of the series with -nu, up to
+           e^(+-z); K_nu(z) at nu ~ 2^40 (complex), |z| ~ 2^8 at 53 bits
+           took the integration, 180 us, for an estimate of 511 bits
+           against 20 us by the series at 120 bits) */
+        if (kind == KIND_K && B->nr >= 0.0 && num > 2.0 && B->nser < 1.0
+            && zn < 0.5 * num && !B->intorder)
+            return fmin(cancel, 1.45 * (zn + B->zr) * zn / num + 10.0);
+
         if ((kind == KIND_J || kind == KIND_I) && B->nser >= 1.0 && num < 1e15)
         {
             double growth = 2.0 * B->nser * B->lz - d_lgamma(B->nser + 1.0)
@@ -1792,6 +1802,22 @@ series_cancellation(int kind, bessel_model * B)
         if (kind == KIND_J && B->nr >= 0.0 && num > zn && B->xi != 0.0 && B->xi > -1e15)
         {
             double lf = _log_diff(B->xi, series_log_term(B, 0.0, 1));
+            if (lf < 0.0)
+                cancel -= 1.45 * lf;
+        }
+
+        /* (the same for I at a complex order outside the domain of
+           eta: I ~ e^(xi +- pi Im(nu) / 2), + for arg z <= pi/2, as in
+           asymp_model; I_nu(z) at nu ~ 2^24 (0.66 + 0.75i), z ~ 2^16
+           (0.35 - 0.94i) at 53 bits: the series lost 125 bits for an
+           estimate of 71, and with the second attempt took 220 us
+           against 140 us by the integration) */
+        if (kind == KIND_I && B->nr >= 0.0 && num > zn && B->xi != 0.0 && B->xi > -1e15
+            && B->ni != 0.0)
+        {
+            double lI = B->xi + ((B->az <= 1.5707963267948966)
+                ? 1.5707963267948966 : -1.5707963267948966) * B->ni;
+            double lf = _log_diff(lI, series_log_term(B, 0.0, 1));
             if (lf < 0.0)
                 cancel -= 1.45 * lf;
         }
@@ -2004,6 +2030,10 @@ series_cost(int kind, const bessel_model * B, slong wp)
             terms = fmin(terms, series_terms(B, (slong) p));
         if ((kind == KIND_Y || kind == KIND_K) && B->zn > 0.5 * B->num)
             terms += 1.5 * B->num;
+        /* (K at a complex order: the two series in full, I_nu and I_-nu
+           with their prefactors) */
+        if (kind == KIND_K && B->ni != 0.0 && !B->intorder)
+            terms *= 2.0;
         c = terms * (0.3 + 0.001 * p);
         if (B->intorder)
             c += 10.0 + 0.1 * p + 2.0 * (1.4 * B->zn + 10.0) * (0.3 + 0.001 * p);
