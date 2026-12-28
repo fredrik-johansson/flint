@@ -836,15 +836,18 @@ acb_hypgeom_bessel_jy_integration(acb_t res1, acb_t res2, const acb_t nu, const 
     bound of the series costs few terms.
 */
 
+/* the jet along the planned contour for the problem P (with the work
+   W): 1 on success, 0 on failure, -1 if no contour was found */
 static int
-bessel_integral_jet(acb_ptr res, bessel_ctx * B, sd_end a, sd_end b, slong len, const mag_t re)
+bessel_integral_jet_plan(acb_ptr res, bessel_ctx * B, sd_problem * P, sd_work * W,
+    sd_end a, sd_end b, slong len, const mag_t re)
 {
     sd_contour C;
     int ok;
 
-    if (!bessel_ctx_prepare(B) || !_sd_plan(&C, &B->W, &B->P, a, b, 1))
-        return 0;
-    ok = _sd_series_jet(res, len, re, &C, &B->P, B->alpha, B->nu, B->prec, B->quad);
+    if (!_sd_plan(&C, W, P, a, b, 1))
+        return -1;
+    ok = _sd_series_jet(res, len, re, &C, P, B->alpha, B->nu, B->prec, B->quad);
     /* (near the limit of the Gaussian series, the linear term r_e in its
        bound can make it fail where the values succeed: a smaller disk,
        at the cost of log2(r_e / r) bits per order, which the precision
@@ -854,11 +857,45 @@ bessel_integral_jet(acb_ptr res, bessel_ctx * B, sd_end a, sd_end b, slong len, 
         mag_t r;
         mag_init(r);
         mag_mul_2exp_si(r, re, -4);
-        ok = _sd_series_jet(res, len, r, &C, &B->P, B->alpha, B->nu, B->prec + 4 * len, B->quad);
+        ok = _sd_series_jet(res, len, r, &C, P, B->alpha, B->nu, B->prec + 4 * len, B->quad);
         mag_clear(r);
     }
     _sd_contour_clear(&C);
     return ok;
+}
+
+static int
+bessel_integral_jet(acb_ptr res, bessel_ctx * B, sd_end a, sd_end b, slong len, const mag_t re)
+{
+    int ok;
+
+    if (!bessel_ctx_prepare(B))
+        return 0;
+    ok = bessel_integral_jet_plan(res, B, &B->P, &B->W, a, b, len, re);
+    if (ok >= 0)
+        return ok;
+
+    /* (no contour: once more with the narrow pair threshold, then with
+       frames, as for the values in bessel_integral) */
+    {
+        sd_problem P2;
+        sd_work W2;
+        double tol = B->prec * SD_LN2 + 12.0;
+        int big;
+
+        ok = 0;
+        for (big = 0; big <= 1 && !ok; big++)
+        {
+            if (_sd_problem_init_frames(&P2, B->alpha, 1, B->nu, NULL, tol, tol, QUAD_MAXDROP, big))
+            {
+                P2.pairw = 0.5;
+                _sd_work_init(&W2, &P2);
+                ok = (bessel_integral_jet_plan(res, B, &P2, &W2, a, b, len, re) > 0);
+                _sd_work_clear(&W2);
+            }
+        }
+        return ok;
+    }
 }
 
 static void
