@@ -2599,7 +2599,6 @@ static void
 sdcca_leaf(sdcca_node * N, slong k, const sdcc_ctx * ctx)
 {
     slong i;
-    fmpz_t xr, xi;
 
     fmpz_mat_zero(N->Ar); fmpz_mat_zero(N->Ai);
     fmpz_mat_zero(N->Br); fmpz_mat_zero(N->Bi);
@@ -2627,7 +2626,6 @@ sdcca_leaf(sdcca_node * N, slong k, const sdcc_ctx * ctx)
     fmpz_mul_si(fmpz_mat_entry(N->Br, 2, 0), ctx->Q, -(k + 1));
     fmpz_mul_si(fmpz_mat_entry(N->Br, 2, 1), ctx->Dr, -2);
     fmpz_mul_si(fmpz_mat_entry(N->Bi, 2, 1), ctx->Di, -2);
-    (void) xr; (void) xi;
     fmpz_mul_2exp(N->dBr, ctx->Pr, 2);
     fmpz_mul_2exp(N->dBi, ctx->Pi, 2);
 
@@ -2640,13 +2638,11 @@ static void
 sdcca_combine(sdcca_node * N1, const sdcca_node * N2)
 {
     fmpz_mat_t Tr, Ti, Ur, Ui, Vr, Vi, Xr, Xi;
-    fmpz_t f;
 
     fmpz_mat_init(Tr, 7, 3); fmpz_mat_init(Ti, 7, 3);
     fmpz_mat_init(Ur, 7, 3); fmpz_mat_init(Ui, 7, 3);
     fmpz_mat_init(Vr, 7, 7); fmpz_mat_init(Vi, 7, 7);
     fmpz_mat_init(Xr, 3, 3); fmpz_mat_init(Xi, 3, 3);
-    fmpz_init(f);
 
     fmpz_mat_transpose(Vr, N1->Ar);
     fmpz_mat_transpose(Vi, N1->Ai);
@@ -2656,7 +2652,6 @@ sdcca_combine(sdcca_node * N1, const sdcca_node * N2)
     fmpz_mat_scalar_mul_fmpz(N1->Wr, N1->Wr, N2->dA);
     fmpz_mat_scalar_mul_fmpz(N1->Wi, N1->Wi, N2->dA);
     sdcc_mat_scalar_mul(N1->Wr, N1->Wi, N2->dBr, N2->dBi);
-    (void) f;
     fmpz_mat_add(N1->Wr, N1->Wr, Ur);
     fmpz_mat_add(N1->Wi, N1->Wi, Ui);
 
@@ -2673,7 +2668,6 @@ sdcca_combine(sdcca_node * N1, const sdcca_node * N2)
     fmpz_mat_clear(Ur); fmpz_mat_clear(Ui);
     fmpz_mat_clear(Vr); fmpz_mat_clear(Vi);
     fmpz_mat_clear(Xr); fmpz_mat_clear(Xi);
-    fmpz_clear(f);
 }
 
 static void
@@ -2715,12 +2709,10 @@ sdcca_sum(acb_t S0, acb_t S1, const sdcc_ctx * ctx, slong K, slong prec)
 {
     acb_ptr x = _acb_vec_init(7), y = _acb_vec_init(6), t = _acb_vec_init(7), u = _acb_vec_init(6), wy = _acb_vec_init(7);
     acb_t s, v;
-    fmpz_t d;
     sdcca_node C;
     slong l, i, j, m, lb, len;
 
     acb_init(s); acb_init(v);
-    fmpz_init(d);
     sdcca_node_init(&C);
 
     /* x = e_0; y = (M_0, M_1, M_2) as the coefficients of M_0 and M_1,
@@ -2759,7 +2751,6 @@ sdcca_sum(acb_t S0, acb_t S1, const sdcc_ctx * ctx, slong K, slong prec)
         sdcca_bsplit(&C, ctx, l, l + m);
         acb_set_fmpz_fmpz(dB, C.dBr, C.dBi);
         acb_mul_fmpz(dd, dB, C.dA, prec);
-        (void) d;
 
         /* S += x^T W y / (dA dB) */
         for (j = 0; j < 2; j++)
@@ -2792,7 +2783,6 @@ sdcca_sum(acb_t S0, acb_t S1, const sdcc_ctx * ctx, slong K, slong prec)
 
     _acb_vec_clear(x, 7); _acb_vec_clear(y, 6); _acb_vec_clear(t, 7); _acb_vec_clear(u, 6); _acb_vec_clear(wy, 7);
     acb_clear(s); acb_clear(v);
-    fmpz_clear(d);
     sdcca_node_clear(&C);
 }
 

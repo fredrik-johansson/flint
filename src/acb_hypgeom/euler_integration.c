@@ -3933,11 +3933,10 @@ loop_2f1_split_right(acb_t res, const acb_t a1, const acb_t m1, const acb_t nega
 {
     acb_struct mu[3], al[3], be[3];
     acb_t p, J, Lp, t, u, w, zero, one;
-    double zr, zi;
+    double zr;
     int j, ok = 1;
 
     zr = arf_get_d(arb_midref(acb_realref(z)), ARF_RND_NEAR);
-    zi = arf_get_d(arb_midref(acb_imagref(z)), ARF_RND_NEAR);
     if (!(zr > 1.0) || (arb_contains_zero(acb_imagref(z)) && !arb_is_zero(acb_imagref(z)))
         || !arb_is_nonnegative(acb_realref(nega)) || !arb_is_nonnegative(acb_realref(a1)))
         return 0;
@@ -3952,7 +3951,6 @@ loop_2f1_split_right(acb_t res, const acb_t a1, const acb_t m1, const acb_t nega
         if (!ok)
             return 0;
     }
-    (void) zi;
 
     for (j = 0; j < 3; j++)
     {

@@ -1052,7 +1052,7 @@ asymp_G(double ar, double ai, double lz, double n)
        (without the cancellation of the two values of F for |n| << |a|,
        s ~ 2^100) */
     double aa = ar * ar + ai * ai, tr = n * ar / aa, ti = -n * ai / aa, la = 0.5 * log(aa);
-    double hr, hi, ur, ui;
+    double hr, hi, ur;
 
     if (tr * tr + ti * ti < 1e-4)
     {
@@ -1079,8 +1079,6 @@ asymp_G(double ar, double ai, double lz, double n)
         hi = (1.0 + tr) * li + ti * lr - ti;
     }
     ur = ar * hr - ai * hi;
-    ui = ar * hi + ai * hr;
-    (void) ui;
     return n * (lz - la) - ur;
 }
 

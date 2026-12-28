@@ -398,26 +398,24 @@ _sd_series_choose(double * rbest, double * Vbest, _sd_series_logb_func fb, const
         /* near the attainable accuracy: bracket the minimum of the
            bound in K and find it by a golden-section search */
         slong a = 2 * (slong) (0.35 * hi), c = 2 * (slong) (1.4 * hi / 2.0 + 1), x1, x2;
-        double fa, fc, f1, f2;
+        double fc, f1, f2;
 
         a = FLINT_MAX(a, 2);
         c = FLINT_MIN(c, Kmax);
         if (c <= hi)
             return 0;
-        fa = sds_best_rv(&r, &V, fb, ctx, c3, c4, Lam, a, Vmax);
         fc = sds_best_rv(&r, &V, fb, ctx, c3, c4, Lam, c, Vmax);
         /* (the minimum is between a and c unless the bound still
            decreases at c) */
         while (fc < b && c < Kmax)
         {
-            a = hi; fa = b;
+            a = hi;
             hi = c; b = fc;
             c = FLINT_MIN(2 * ((c * 3 / 2) / 2 + 1), Kmax);
             fc = sds_best_rv(&r, &V, fb, ctx, c3, c4, Lam, c, Vmax);
             if (b <= target)
                 break;
         }
-        (void) fa;
 
         if (!(b <= target))
         {
