@@ -254,5 +254,68 @@ TEST_FUNCTION_START(acb_hypgeom_inexact_input, state)
         acb_clear(nu); acb_clear(z); acb_clear(r); acb_clear(q); acb_clear(v);
     }
 
+    /* The scaled I and K on balls of relative radius 2^-p at |z| far
+       beyond |nu| (|nu|^2 ~ |z|): their condition number in z is about
+       |nu|^2 / (2 |z|) + 1/2, and that in nu |nu|^2 / |z|, so that the
+       result has some p - 4 bits
+       (e^(-x) I_nu(x) at nu ~ 1.3 10^6, x ~ 1.4 10^12 had lost the 41
+       bits of e^(-x) on the balls). */
+    for (iter = 0; iter < 300 * 0.1 * flint_test_multiplier(); iter++)
+    {
+        acb_t nu, z, r;
+        mag_t m;
+        slong prec, e, accn;
+        int f, cplx;
+
+        acb_init(nu); acb_init(z); acb_init(r);
+        mag_init(m);
+
+        prec = 53 + n_randint(state, 500);
+        e = 24 + n_randint(state, 17);
+        cplx = n_randint(state, 2);
+
+        arb_urandom(acb_realref(nu), state, prec);
+        arb_add_ui(acb_realref(nu), acb_realref(nu), 1, prec);
+        arb_mul_2exp_si(acb_realref(nu), acb_realref(nu), e / 2);
+        arb_urandom(acb_realref(z), state, prec);
+        arb_add_ui(acb_realref(z), acb_realref(z), 1, prec);
+        arb_mul_2exp_si(acb_realref(z), acb_realref(z), e);
+        if (cplx)
+            arb_mul_2exp_si(acb_imagref(z), acb_realref(z), -2);
+        acb_get_mid(nu, nu);
+        acb_get_mid(z, z);
+        accn = n_randint(state, 2);
+        acb_get_mag(m, z);
+        mag_mul_2exp_si(m, m, -prec);
+        arb_add_error_mag(acb_realref(z), m);
+        if (accn)
+        {
+            acb_get_mag(m, nu);
+            mag_mul_2exp_si(m, m, -prec);
+            arb_add_error_mag(acb_realref(nu), m);
+        }
+
+        for (f = 0; f < 2; f++)
+        {
+            if (f == 0)
+                acb_hypgeom_bessel_i_scaled(r, nu, z, prec);
+            else
+                acb_hypgeom_bessel_k_scaled(r, nu, z, prec);
+
+            if (!acb_is_finite(r) || acb_rel_accuracy_bits(r) < prec - 16)
+            {
+                flint_printf("FAIL: scaled on a ball (%d)\n\n", f);
+                flint_printf("prec = %wd\n", prec);
+                flint_printf("nu = "); acb_printd(nu, 30); flint_printf("\n\n");
+                flint_printf("z = "); acb_printd(z, 30); flint_printf("\n\n");
+                flint_printf("r = "); acb_printd(r, 30); flint_printf("\n\n");
+                flint_abort();
+            }
+        }
+
+        acb_clear(nu); acb_clear(z); acb_clear(r);
+        mag_clear(m);
+    }
+
     TEST_FUNCTION_END(state);
 }

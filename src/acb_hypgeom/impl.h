@@ -463,7 +463,7 @@ slong _acb_hypgeom_bessel_extreme_bits(const acb_t nu, const acb_t z, slong prec
 slong _acb_hypgeom_exp_prec(const arb_t x, slong prec);
 
 /* the accuracy which inexact input permits, heuristically (bessel.c) */
-slong _acb_hypgeom_bessel_attainable_accuracy(int kind, const acb_t nu, const acb_t z, double num, double zn, slong prec);
+slong _acb_hypgeom_bessel_attainable_accuracy(int kind, int scaled, const acb_t nu, const acb_t z, double num, double zn, slong prec);
 int _acb_hypgeom_gamma_fmpqi_jet(acb_ptr res, const fmpqi_t s, slong len, slong prec);
 /* the same by the saddle-point series (P3) for large Re(s); returns 0 if not applicable */
 int _acb_hypgeom_gamma_fmpqi_saddle_jet(acb_ptr res, const fmpqi_t s, slong len, slong prec);

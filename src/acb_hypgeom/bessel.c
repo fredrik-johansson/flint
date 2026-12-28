@@ -219,6 +219,33 @@ static void bessel_slack(acb_t res, int kind, int scaled, const acb_t nu,
         } \
     } while (0)
 
+/* (after the integration on inexact input balls, which as a rule gives
+   the image of the balls about as well as anything: where its result
+   falls far short of the target, the corners of the box where the
+   function is monotone, and the evaluation at the midpoints, once;
+   e^(-x) I_nu(x) at nu ~ 1.3 10^6, x ~ 1.4 10^12 on balls of radius
+   2^-512 lost the 41 bits of e^(-x) applied to the balls, which the
+   midpoint with the derivative of the scaled function does not) */
+#define AFTER_INTEGRATION_INEXACT() \
+    do { \
+        if (best_acc < accept - 8 && monotone_applicable(kind, scaled, nu, z)) \
+        { \
+            if (monotone_route(t, kind, scaled, nu, z, mprec, prec)) \
+                keep_best(best, &best_acc, t); \
+        } \
+        if (best_acc < accept - 8 && !mid_tried) \
+        { \
+            mid_tried = 1; \
+            if (midpoint_route_ode(t, &mid_failed, kind, scaled, nu, z, zn, mprec)) \
+                keep_best(best, &best_acc, t); \
+            if (best_acc < accept - 8 && !acb_is_exact(nu)) \
+            { \
+                midpoint_route(t, &mid_failed, kind, scaled, nu, z, mprec); \
+                keep_best(best, &best_acc, t); \
+            } \
+        } \
+    } while (0)
+
 #define NOTE_ATTEMPT() \
     do { \
         if (!inexact && acb_is_finite(t)) \
@@ -498,17 +525,43 @@ midpoint_route(acb_t res, int * mid_failed, int kind, int scaled,
 
     acb_get_mid(numid, nu);
     acb_get_mid(zmid, z);
-    bessel(res, kind, scaled, numid, zmid, mprec);
 
-    *mid_failed = !acb_is_finite(res) || acb_rel_accuracy_bits(res) <= 0;
-
-    if (!*mid_failed && _acb_hypgeom_bessel_integration_bounds(M, Dz, Dnu, kind, nu, z))
+    /* (scaled functions with both inputs inexact: the function at the
+       midpoint of nu on the ball z, whose methods see the derivative of
+       the scaled function, e^(-+z) (F' -+ F), plus the error from nu;
+       the bound (|F'| + |F|) for the former from the contour loses the
+       cancellation of F' and F, log2 |z| bits for e^(-x) I_nu(x) at
+       large x) */
+    if (scaled && !acb_is_exact(z) && !acb_is_exact(nu))
     {
-        propagated_error(err, Dz, Dnu, M, kind, scaled, nu, z);
-        acb_add_error_mag(res, err);
+        bessel(res, kind, scaled, numid, z, mprec);
+        *mid_failed = !acb_is_finite(res) || acb_rel_accuracy_bits(res) <= 0;
+
+        if (!*mid_failed && _acb_hypgeom_bessel_integration_bounds(M, Dz, Dnu, kind, nu, z))
+        {
+            enclosure_rad(err, nu);
+            mag_mul(err, err, Dnu);
+            scale_factor_bound(M, kind, z);
+            mag_mul(err, err, M);
+            acb_add_error_mag(res, err);
+        }
+        else
+            acb_indeterminate(res);
     }
     else
-        acb_indeterminate(res);
+    {
+        bessel(res, kind, scaled, numid, zmid, mprec);
+
+        *mid_failed = !acb_is_finite(res) || acb_rel_accuracy_bits(res) <= 0;
+
+        if (!*mid_failed && _acb_hypgeom_bessel_integration_bounds(M, Dz, Dnu, kind, nu, z))
+        {
+            propagated_error(err, Dz, Dnu, M, kind, scaled, nu, z);
+            acb_add_error_mag(res, err);
+        }
+        else
+            acb_indeterminate(res);
+    }
 
     mag_clear(Dz);
     mag_clear(Dnu);
@@ -1137,24 +1190,47 @@ cleanup:
    as good as possible; *mid_failed is set if the midpoint value has no
    relative accuracy. */
 static int
-ode_applicable(int kind, const acb_t nu, const acb_t z)
+ode_nu_out_of_range(const acb_t nu)
 {
-    /* (nu + 1 must be exact) */
-    if (!acb_is_exact(nu) || acb_bits(nu) > 1000
-        || (arf_cmpabs_2exp_si(arb_midref(acb_realref(nu)), -1000) < 0
+    return (arf_cmpabs_2exp_si(arb_midref(acb_realref(nu)), -1000) < 0
             && !arb_is_zero(acb_realref(nu)))
         || (arf_cmpabs_2exp_si(arb_midref(acb_imagref(nu)), -1000) < 0
             && !arb_is_zero(acb_imagref(nu)))
         || arf_cmpabs_2exp_si(arb_midref(acb_realref(nu)), 1000) > 0
-        || arf_cmpabs_2exp_si(arb_midref(acb_imagref(nu)), 1000) > 0)
+        || arf_cmpabs_2exp_si(arb_midref(acb_imagref(nu)), 1000) > 0;
+}
+
+/* the segments must not cross the branch cut */
+static int
+ode_segments_ok(int kind, const acb_t nu, const acb_t z)
+{
+    return arb_is_positive(acb_realref(z)) || !arb_contains_zero(acb_imagref(z))
+        || ((kind == KIND_J || kind == KIND_I) && acb_is_int(nu));
+}
+
+static int
+ode_applicable(int kind, const acb_t nu, const acb_t z)
+{
+    /* (nu + 1 must be exact) */
+    if (!acb_is_exact(nu) || acb_bits(nu) > 1000 || ode_nu_out_of_range(nu))
         return 0;
 
-    /* the segments must not cross the branch cut */
-    if (!(arb_is_positive(acb_realref(z)) || !arb_contains_zero(acb_imagref(z))
-        || ((kind == KIND_J || kind == KIND_I) && acb_is_int(nu))))
+    return ode_segments_ok(kind, nu, z);
+}
+
+/* Also for a narrow ball nu, with z inexact (the value at the midpoint
+   of z on the ball nu, and nu + 1 with the same radius; the bound of the
+   coefficients is over both balls): used for the scaled functions, whose
+   derivative e^(-+z) (F' -+ F) the bounds from the contour do not see
+   (see midpoint_route). */
+static int
+ode_applicable_nu_ball(int kind, const acb_t nu, const acb_t z)
+{
+    if (acb_is_exact(nu) || acb_is_exact(z) || acb_rel_one_accuracy_bits(nu) < 16
+        || ode_nu_out_of_range(nu) || acb_contains_int(nu))
         return 0;
 
-    return 1;
+    return ode_segments_ok(kind, nu, z);
 }
 
 /* g'(m) to lp bits from an enclosure g0 of g(m) and one more function
@@ -1321,7 +1397,7 @@ midpoint_route_ode(acb_t res, int * mid_failed, int kind, int scaled,
     slong lp;
     int sigma, ok = 0, pass;
 
-    if (!ode_applicable(kind, nu, z))
+    if (!ode_applicable(kind, nu, z) && !(scaled && ode_applicable_nu_ball(kind, nu, z)))
         return 0;
 
     acb_init(zm); acb_init(g1);
@@ -2669,16 +2745,27 @@ integration_applicable(const acb_t nu, const acb_t z)
    stop trying harder; it does not affect the correctness of the
    enclosure. */
 slong
-_acb_hypgeom_bessel_attainable_accuracy(int kind, const acb_t nu, const acb_t z, double num,
-    double zn, slong prec)
+_acb_hypgeom_bessel_attainable_accuracy(int kind, int scaled, const acb_t nu, const acb_t z,
+    double num, double zn, slong prec)
 {
     slong acc = prec, t;
 
     if (!acb_is_exact(z))
     {
+        /* (the relative condition number in z, |z F' / F| ~ |z| + |nu|;
+           for K scaled by e^z and I scaled by e^(-z) in the right
+           half-plane, where the factor cancels the exponential, |z| |sqrt(1 + nu^2 / z^2)
+           - 1| = |nu|^2 / (|z| + sqrt(|z|^2 + |nu|^2)), plus the 1/2 of
+           z^(-1/2): e^(-x) I_nu(x) at nu ~ 1.3 10^6, x ~ 1.4 10^12 lost
+           41 bits on the balls, which this target accepted) */
+        double lc = log2(1.0 + zn + num);
+
+        if (scaled && (kind == KIND_K || (kind == KIND_I && arb_is_positive(acb_realref(z)))))
+            lc = log2(1.5 + num * num / (zn + sqrt(zn * zn + num * num)));
+
         t = acb_rel_accuracy_bits(z);
         if (t > 0)
-            t -= (slong) fmin(log2(1.0 + zn + num), 1e6);
+            t -= (slong) fmin(lc, 1e6);
         acc = FLINT_MIN(acc, t);
     }
 
@@ -2686,8 +2773,20 @@ _acb_hypgeom_bessel_attainable_accuracy(int kind, const acb_t nu, const acb_t z,
     {
         double lc;
 
-        lc = log2(1.0 + num * (1.0 + fabs(log(2.0 * (num + 1.0))
-                                          - log(fmax(zn, 1e-300)))));
+        /* (|d log F / d nu| ~ log(2 |nu| / |z|) for |z| < |nu| + 1, and
+           asinh(|nu| / |z|) beyond, which is |nu| / |z| for |z| >> |nu|:
+           the logarithm alone, log(|z| / (2 |nu|)), took K_nu(z) at
+           |nu| ~ 1.5 10^6, |z| ~ 7 10^9 to lose 24 bits, against 8) */
+        if ((kind == KIND_I || kind == KIND_K) && zn >= num + 1.0
+                && arb_is_positive(acb_realref(z)))
+            /* (I and K in the right half-plane, which do not oscillate:
+               |nu| asinh(|nu| / |z|) alone, |nu|^2 / |z| for |z| >> |nu|,
+               where the oscillatory J and Y have the phase, ~ |nu|) */
+            lc = log2(1.0 + num * asinh(num / zn));
+        else
+            lc = log2(1.0 + num * (1.0 + ((zn < num + 1.0)
+                ? fabs(log(2.0 * (num + 1.0)) - log(fmax(zn, 1e-300)))
+                : asinh(num / zn))));
 
         if (kind != KIND_K && arf_cmp_si(arb_midref(acb_realref(nu)), 0) < 0)
         {
@@ -3017,7 +3116,7 @@ bessel_slack(acb_t res, int kind, int scaled, const acb_t nu, const acb_t z, slo
         acc_in = FLINT_MIN(acc_in, target);
         acc_in = FLINT_MAX(acc_in, 0);
         goal = FLINT_MIN(prec, acc_in);
-        target = _acb_hypgeom_bessel_attainable_accuracy(kind, nu, z, num, zn, prec);
+        target = _acb_hypgeom_bessel_attainable_accuracy(kind, scaled, nu, z, num, zn, prec);
         target = FLINT_MIN(goal, target);
     }
     else
@@ -3497,10 +3596,16 @@ bessel_slack(acb_t res, int kind, int scaled, const acb_t nu, const acb_t z, slo
             if (_acb_hypgeom_bessel_integration(t, NULL, kind, nu, z, scaled, inexact ? mprec : prec))
             {
                 int_done = 1;
-                /* (this is as good as it gets for inexact input) */
+                /* (this is as good as it gets for inexact input, as a
+                   rule: see AFTER_INTEGRATION_INEXACT) */
                 keep_best(best, &best_acc, t);
-                if (best_acc >= accept || (inexact && acb_rel_accuracy_bits(t) > 0))
+                if (best_acc >= accept)
                     goto done;
+                if (inexact && acb_rel_accuracy_bits(t) > 0)
+                {
+                    AFTER_INTEGRATION_INEXACT();
+                    goto done;
+                }
             }
         }
 
@@ -3520,10 +3625,16 @@ bessel_slack(acb_t res, int kind, int scaled, const acb_t nu, const acb_t z, slo
                 if (_acb_hypgeom_bessel_integration(t, NULL, kind, nu, z, scaled, inexact ? mprec : prec))
                 {
                     int_done = 1;
-                    /* (this is as good as it gets for inexact input) */
+                    /* (this is as good as it gets for inexact input, as
+                       a rule: see AFTER_INTEGRATION_INEXACT) */
                     keep_best(best, &best_acc, t);
-                    if (best_acc >= accept || acb_rel_accuracy_bits(t) > 0)
+                    if (best_acc >= accept)
                         goto done;
+                    if (acb_rel_accuracy_bits(t) > 0)
+                    {
+                        AFTER_INTEGRATION_INEXACT();
+                        goto done;
+                    }
                 }
             }
 
@@ -3717,8 +3828,8 @@ acb_hypgeom_bessel_jy(acb_t res1, acb_t res2, const acb_t nu, const acb_t z,
     acc_in = FLINT_MIN(acc_in, accept);
     acc_in = FLINT_MAX(acc_in, 0);
     goal = FLINT_MIN(prec, acc_in);
-    target = _acb_hypgeom_bessel_attainable_accuracy(KIND_Y, nu, z, num, zn, prec);
-    accept = _acb_hypgeom_bessel_attainable_accuracy(KIND_J, nu, z, num, zn, prec);
+    target = _acb_hypgeom_bessel_attainable_accuracy(KIND_Y, 0, nu, z, num, zn, prec);
+    accept = _acb_hypgeom_bessel_attainable_accuracy(KIND_J, 0, nu, z, num, zn, prec);
     target = FLINT_MIN(target, accept);
     target = FLINT_MIN(target, goal);
     accept = target - ((acb_is_exact(nu) && acb_is_exact(z)) ? 5 : 8);

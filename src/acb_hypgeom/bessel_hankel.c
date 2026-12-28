@@ -84,7 +84,7 @@ hankel(acb_t res, const acb_t nu, const acb_t z, int which, slong prec)
        instead of 8 us) */
     if (!exact && isfinite(nn) && isfinite(zn))
         goal = FLINT_MIN(goal, _acb_hypgeom_bessel_attainable_accuracy(
-            ACB_HYPGEOM_KIND_BESSEL_J, nu, z, nn, zn, prec));
+            ACB_HYPGEOM_KIND_BESSEL_J, 0, nu, z, nn, zn, prec));
     goal = FLINT_MAX(goal, 2);
 
 #define TRY(expr) \
