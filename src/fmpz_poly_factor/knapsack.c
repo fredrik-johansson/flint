@@ -826,6 +826,77 @@ kg_shorten(kg_struct * G, slong i, slong j)
     return 1;
 }
 
+/*
+    Size reduction of row i by the rows h0, h0 - 1, ..., 0, with the row
+    operations combined and applied with double-word accumulation: the
+    intermediate vectors of the sequential operations can exceed the
+    single-word range although the result is small. 0 if the result does
+    not fit.
+*/
+static int
+kg_shorten_wide(kg_struct * G, slong i, slong h0)
+{
+    kn_struct * L = &G->L;
+    const slong n = G->n;
+    double * mi = L->mu[i];
+    slong * tt = flint_malloc((h0 + 1) * sizeof(slong));
+    ulong * bi = L->B[i];
+    slong h, a;
+    ulong mx = 0;
+    int ok = 1;
+
+    for (h = h0; h >= 0; h--)
+    {
+        double z = mi[h], t;
+        const double * mh = L->mu[h];
+
+        tt[h] = 0;
+        if (fabs(z) <= 0.51)
+            continue;
+        if (!(fabs(z) < 0x1p52))
+        {
+            ok = 0;
+            goto cleanup;
+        }
+        t = nearbyint(z);
+        tt[h] = (slong) t;
+        for (a = 0; a < h; a++)
+            mi[a] -= t * mh[a];
+        mi[h] -= t;
+    }
+
+    for (a = 0; a < n; a++)
+    {
+        ulong hi, lo, ph, pl;
+        slong x = (slong) bi[a];
+
+        hi = (x < 0) ? UWORD_MAX : 0;
+        lo = (ulong) x;
+        for (h = h0; h >= 0; h--)
+        {
+            if (tt[h] == 0)
+                continue;
+            smul_ppmm(ph, pl, tt[h], (slong) L->B[h][a]);
+            sub_ddmmss(hi, lo, hi, lo, ph, pl);
+        }
+
+        /* the result must be below KG_LIM / 2 in absolute value */
+        if (!((hi == 0 && lo < (KG_LIM >> 1)) ||
+              (hi == UWORD_MAX && lo > -(KG_LIM >> 1))))
+        {
+            ok = 0;
+            goto cleanup;
+        }
+        bi[a] = lo;
+        mx = FLINT_MAX(mx, ((slong) lo < 0) ? -lo : lo);
+    }
+    G->rmax[i] = mx;
+
+cleanup:
+    flint_free(tt);
+    return ok;
+}
+
 /* LLL on the active rows, starting from valid Gram-Schmidt data */
 static int
 kg_reduce(kg_struct * G, double delta)
@@ -882,8 +953,15 @@ kg_reduce(kg_struct * G, double delta)
         else
         {
             for (h = i - 2; h >= 0; h--)
+            {
                 if (!kg_shorten(G, i, h))
-                    return 0;
+                {
+                    /* (nothing was done for h) */
+                    if (!kg_shorten_wide(G, i, h))
+                        return 0;
+                    break;
+                }
+            }
             i++;
         }
     }
@@ -1364,7 +1442,7 @@ kg_word(slong * cls, const ulong * A, const int * W, slong r, slong K,
            floating-point data inaccurate (entries blow up after a few
            hundred thousand swaps): reduce strongly throughout */
         if (!kg_reduce(&G, last ? FLINT_MAX(delta, 0.9) :
-                           (G.d >= KG_STRONG_DIM) ? 0.99 : FLINT_MIN(delta, 0.75)))
+                           (G.d >= (getenv("FPF_KG_STRONG") ? atol(getenv("FPF_KG_STRONG")) : KG_STRONG_DIM)) ? 0.99 : FLINT_MIN(delta, 0.75)))
         {
             /* too large for double precision: continue in multiprecision */
             if (getenv("FPF_KN_MP"))
