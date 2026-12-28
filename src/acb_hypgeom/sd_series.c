@@ -109,6 +109,10 @@
 #include "acb_hypgeom.h"
 #include "acb_hypgeom/sd.h"
 
+/* (bits of the terms kept by sds_sum beyond which they are kept in a
+   ring and summed forward) */
+#define SDS_SUM_MAXBITS 2e9
+
 /* whether to expand at a rational point (0: no; 1: step by step;
    2: binary splitting), for exact alpha and nu of height h, and real or
    complex data.  (Measured, step by step against the sum with the
@@ -1975,6 +1979,8 @@ sds_step_log2(const double * lr, slong k, double lnu4, double laA4, double laA8)
 static void
 sds_sum(acb_t S, const acb_t A, const acb_t nu, slong K, slong wp)
 {
+#define RH(i) (big ? rho + (((i) + 8) & 7) : rho + (i))
+#define EH(i) (big ? e + (((i) + 8) & 7) : e + (i))
     acb_ptr rho;
     acb_t a4, n4, x, t, u;
     mag_ptr e;
@@ -1982,11 +1988,20 @@ sds_sum(acb_t S, const acb_t A, const acb_t nu, slong K, slong wp)
     double * lm, * smax, * lr;
     slong k, J = K / 2, cur;
     double lx, aA, anu, lnu4, laA4, laA8;
+    int big;
+    acb_t w, xb;
 
-    rho = _acb_vec_init(K + 5);
-    rho += 5;                     /* rho[-5..-1] = 0 */
-    e = _mag_vec_init(K + 5);
-    e += 5;
+    /* (for long sums at high precision, the terms rho_k in a ring of
+       eight and the sum forward, in ball arithmetic: the Horner scheme
+       keeps all K terms, some GB for K ~ 50000 at 332193 bits) */
+    big = (double) (K + 5) * (double) wp > SDS_SUM_MAXBITS;
+    rho = _acb_vec_init(big ? 8 : K + 5);
+    e = _mag_vec_init(big ? 8 : K + 5);
+    if (!big)
+    {
+        rho += 5;                 /* rho[-5..-1] = 0 */
+        e += 5;
+    }
     lm = flint_malloc(sizeof(double) * (K + 1));
     smax = flint_malloc(sizeof(double) * (K + 2));
     lr = flint_malloc(sizeof(double) * (K + 6));
@@ -2039,7 +2054,17 @@ sds_sum(acb_t S, const acb_t A, const acb_t nu, slong K, slong wp)
     for (k = -5; k <= 0; k++)
         lr[k] = -1e300;
     lr[0] = 0.0;
-    acb_one(rho + 0);
+    acb_one(RH(0));
+
+    if (big)
+    {
+        acb_init(w);
+        acb_init(xb);
+        acb_one(w);
+        acb_one(S);               /* rho_0 = 1, exact */
+        acb_set(xb, x);
+        acb_add_error_mag(xb, rx);
+    }
 
     for (k = 0; k + 1 < K - 1; k++)
     {
@@ -2056,41 +2081,61 @@ sds_sum(acb_t S, const acb_t A, const acb_t nu, slong K, slong wp)
 
         /* (k+1) rho_(k+1) = 2k rho_(k-1) + 4nu rho_(k-2) + (1-k) rho_(k-3)
                             + 4A (2 rho_(k-3) - rho_(k-5)), on midpoints */
-        acb_mul_2exp_si(u, rho + k - 3, 1);
-        acb_sub(u, u, rho + k - 5, cur);
-        acb_mul(rho + k + 1, u, a4, cur);
-        acb_addmul(rho + k + 1, rho + k - 2, n4, cur);
-        acb_mul_si(t, rho + k - 1, 2 * k, cur);
-        acb_add(rho + k + 1, rho + k + 1, t, cur);
-        acb_mul_si(t, rho + k - 3, 1 - k, cur);
-        acb_add(rho + k + 1, rho + k + 1, t, cur);
-        acb_div_ui(rho + k + 1, rho + k + 1, k + 1, cur);
+        acb_mul_2exp_si(u, RH(k - 3), 1);
+        acb_sub(u, u, RH(k - 5), cur);
+        acb_mul(RH(k + 1), u, a4, cur);
+        acb_addmul(RH(k + 1), RH(k - 2), n4, cur);
+        acb_mul_si(t, RH(k - 1), 2 * k, cur);
+        acb_add(RH(k + 1), RH(k + 1), t, cur);
+        acb_mul_si(t, RH(k - 3), 1 - k, cur);
+        acb_add(RH(k + 1), RH(k + 1), t, cur);
+        acb_div_ui(RH(k + 1), RH(k + 1), k + 1, cur);
 
         /* the error: rounding of this step ... */
-        mag_hypot(em, arb_radref(acb_realref(rho + k + 1)), arb_radref(acb_imagref(rho + k + 1)));
-        mag_zero(arb_radref(acb_realref(rho + k + 1)));
-        mag_zero(arb_radref(acb_imagref(rho + k + 1)));
+        mag_hypot(em, arb_radref(acb_realref(RH(k + 1))), arb_radref(acb_imagref(RH(k + 1))));
+        mag_zero(arb_radref(acb_realref(RH(k + 1))));
+        mag_zero(arb_radref(acb_imagref(RH(k + 1))));
         mag_mul_ui(em, em, k + 1);
 
         /* ... the radii of A and nu ... */
         acb_get_mag(m, u);
         mag_addmul(em, m, rA);
-        acb_get_mag(m, rho + k - 2);
+        acb_get_mag(m, RH(k - 2));
         mag_addmul(em, m, rnu);
 
         /* ... and the propagated errors */
-        mag_mul_ui(tm, e + k - 1, 2 * k);
+        mag_mul_ui(tm, EH(k - 1), 2 * k);
         mag_add(em, em, tm);
-        mag_addmul(em, e + k - 2, anu4);
-        mag_mul_ui(tm, e + k - 3, FLINT_ABS(1 - k));
+        mag_addmul(em, EH(k - 2), anu4);
+        mag_mul_ui(tm, EH(k - 3), FLINT_ABS(1 - k));
         mag_add(em, em, tm);
-        mag_mul_2exp_si(tm, e + k - 3, 1);
-        mag_add(tm, tm, e + k - 5);
+        mag_mul_2exp_si(tm, EH(k - 3), 1);
+        mag_add(tm, tm, EH(k - 5));
         mag_addmul(em, tm, aA4);
-        mag_div_ui(e + k + 1, em, k + 1);
+        mag_div_ui(EH(k + 1), em, k + 1);
 
-        acb_get_mag(m, rho + k + 1);
+        acb_get_mag(m, RH(k + 1));
         lr[k + 1] = mag_is_zero(m) ? -1e300 : mag_get_d_log2_approx(m);
+
+        /* (forward: S += rho_(2j) (2j-1)!! x^j, the coefficient w at the
+           precision of the largest later term, the term at its own) */
+        if (big && (k + 1) % 2 == 0)
+        {
+            slong j = (k + 1) / 2, p2, pw;
+            double lt = lr[k + 1] + lfac_dfac(j) + j * lx;
+
+            pw = wp + (slong) ceil(FLINT_MIN(smax[k + 1], 0.0)) + 4;
+            pw = FLINT_MIN(FLINT_MAX(pw, 64), wp);
+            p2 = wp + (slong) ceil(FLINT_MIN(lt, 0.0)) + 4;
+            p2 = FLINT_MIN(FLINT_MAX(p2, 64), wp);
+
+            acb_mul(w, w, xb, pw);
+            acb_mul_ui(w, w, 2 * j - 1, pw);
+            acb_set(t, RH(k + 1));
+            acb_add_error_mag(t, EH(k + 1));
+            acb_mul(t, t, w, p2);
+            acb_add(S, S, t, wp);
+        }
     }
 
     /* Horner on midpoints, with the error eS:
@@ -2098,6 +2143,9 @@ sds_sum(acb_t S, const acb_t A, const acb_t nu, slong K, slong wp)
        eS_k <= (eS_(k+1) |x| + |S~_(k+1)| rad(x)) (2k+1) + e_(2k) + rounding;
        the step j at the precision of the size of the term rho_(2j) c_(2j)
        relative to the first (1), or of the largest later term */
+    if (big)
+        goto forward_done;
+
     acb_set(S, rho + 2 * (J - 1));
     mag_set(em, e + 2 * (J - 1));
     {
@@ -2133,15 +2181,28 @@ sds_sum(acb_t S, const acb_t A, const acb_t nu, slong K, slong wp)
 
     acb_add_error_mag(S, em);
 
-    _mag_vec_clear(e - 5, K + 5);
+forward_done:
+    if (big)
+    {
+        acb_clear(w);
+        acb_clear(xb);
+        _mag_vec_clear(e, 8);
+        _acb_vec_clear(rho, 8);
+    }
+    else
+    {
+        _mag_vec_clear(e - 5, K + 5);
+        _acb_vec_clear(rho - 5, K + 5);
+    }
     flint_free(lm);
     flint_free(smax);
     flint_free(lr - 5);
-    _acb_vec_clear(rho - 5, K + 5);
     acb_clear(a4); acb_clear(n4); acb_clear(x); acb_clear(t); acb_clear(u);
     mag_clear(rA); mag_clear(rnu); mag_clear(rx); mag_clear(aA4); mag_clear(anu4);
     mag_clear(ax); mag_clear(m); mag_clear(tm); mag_clear(em);
 }
+#undef RH
+#undef EH
 
 /* The same with real A and nu, in ball arithmetic (which has no
    wrapping effect for real numbers): the radii of the terms carry the
@@ -2149,6 +2210,7 @@ sds_sum(acb_t S, const acb_t A, const acb_t nu, slong K, slong wp)
 static void
 sds_sum_real(arb_t S, const arb_t A, const arb_t nu, slong K, slong wp)
 {
+#define RH(i) (big ? rho + (((i) + 8) & 7) : rho + (i))
     arb_ptr rho;
     arb_t a4, n4, x, t, u;
     slong * wpk;
@@ -2156,9 +2218,14 @@ sds_sum_real(arb_t S, const arb_t A, const arb_t nu, slong K, slong wp)
     slong k, J = K / 2, cur;
     double lx, aA, anu, ltmax, lnu4, laA4, laA8;
     mag_t m;
+    int big;
+    arb_t w;
 
-    rho = _arb_vec_init(K + 5);
-    rho += 5;                     /* rho[-5..-1] = 0 */
+    /* (the ring of terms and the forward sum for long sums, see sds_sum) */
+    big = (double) (K + 5) * (double) wp > SDS_SUM_MAXBITS;
+    rho = _arb_vec_init(big ? 8 : K + 5);
+    if (!big)
+        rho += 5;                 /* rho[-5..-1] = 0 */
     wpk = flint_malloc(sizeof(slong) * (K + 1));
     lm = flint_malloc(sizeof(double) * (K + 1));
     smax = flint_malloc(sizeof(double) * (K + 2));
@@ -2195,8 +2262,15 @@ sds_sum_real(arb_t S, const arb_t A, const arb_t nu, slong K, slong wp)
     for (k = -5; k <= 0; k++)
         lr[k] = -1e300;
     lr[0] = 0.0;
-    arb_one(rho + 0);
+    arb_one(RH(0));
     wpk[0] = wp;
+
+    if (big)
+    {
+        arb_init(w);
+        arb_one(w);
+        arb_one(S);
+    }
 
     for (k = 0; k + 1 < K - 1; k++)
     {
@@ -2210,24 +2284,41 @@ sds_sum_real(arb_t S, const arb_t A, const arb_t nu, slong K, slong wp)
         cur = FLINT_MAX(cur, 64);
         cur = FLINT_MIN(cur, wp);
 
-        arb_mul_2exp_si(u, rho + k - 3, 1);
-        arb_sub(u, u, rho + k - 5, cur);
-        arb_mul(rho + k + 1, u, a4, cur);
-        arb_addmul(rho + k + 1, rho + k - 2, n4, cur);
-        arb_addmul_si(rho + k + 1, rho + k - 1, 2 * k, cur);
-        arb_addmul_si(rho + k + 1, rho + k - 3, 1 - k, cur);
-        arb_div_ui(rho + k + 1, rho + k + 1, k + 1, cur);
+        arb_mul_2exp_si(u, RH(k - 3), 1);
+        arb_sub(u, u, RH(k - 5), cur);
+        arb_mul(RH(k + 1), u, a4, cur);
+        arb_addmul(RH(k + 1), RH(k - 2), n4, cur);
+        arb_addmul_si(RH(k + 1), RH(k - 1), 2 * k, cur);
+        arb_addmul_si(RH(k + 1), RH(k - 3), 1 - k, cur);
+        arb_div_ui(RH(k + 1), RH(k + 1), k + 1, cur);
         wpk[k + 1] = cur;
 
-        lr[k + 1] = arf_is_zero(arb_midref(rho + k + 1)) ? -1e300
-            : (double) arf_abs_bound_lt_2exp_si(arb_midref(rho + k + 1));
+        lr[k + 1] = arf_is_zero(arb_midref(RH(k + 1))) ? -1e300
+            : (double) arf_abs_bound_lt_2exp_si(arb_midref(RH(k + 1)));
+
+        if (big && (k + 1) % 2 == 0)
+        {
+            slong j = (k + 1) / 2, p2, pw;
+            double lt = lr[k + 1] + lfac_dfac(j) + j * lx;
+
+            pw = wp + (slong) ceil(FLINT_MIN(smax[k + 1], 0.0)) + 4;
+            pw = FLINT_MIN(FLINT_MAX(pw, 64), wp);
+            p2 = wp + (slong) ceil(FLINT_MIN(lt, 0.0)) + 4;
+            p2 = FLINT_MIN(FLINT_MAX(p2, 64), wp);
+
+            arb_mul(w, w, x, pw);
+            arb_mul_ui(w, w, 2 * j - 1, pw);
+            arb_mul(t, RH(k + 1), w, p2);
+            arb_add(S, S, t, wp);
+        }
     }
 
     /* Horner, at the precision of the size of the term or of the
        largest later term */
-    arb_set(S, rho + 2 * (J - 1));
     ltmax = -1e300;
-    for (k = J - 2; k >= 0; k--)
+    if (!big)
+        arb_set(S, rho + 2 * (J - 1));
+    for (k = big ? -1 : J - 2; k >= 0; k--)
     {
         slong p2;
         double lt = lr[2 * k + 2] + lfac_dfac(k + 1) + (k + 1) * lx;
@@ -2247,10 +2338,17 @@ sds_sum_real(arb_t S, const arb_t A, const arb_t nu, slong K, slong wp)
     flint_free(lm);
     flint_free(smax);
     flint_free(lr - 5);
-    _arb_vec_clear(rho - 5, K + 5);
+    if (big)
+    {
+        arb_clear(w);
+        _arb_vec_clear(rho, 8);
+    }
+    else
+        _arb_vec_clear(rho - 5, K + 5);
     arb_clear(a4); arb_clear(n4); arb_clear(x); arb_clear(t); arb_clear(u);
     mag_clear(m);
 }
+#undef RH
 
 /* The same at low precision in nfloat arithmetic with P = 64 n bits
    (n words), on midpoints, with the error bounded a priori: the
