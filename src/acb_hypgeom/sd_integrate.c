@@ -113,8 +113,14 @@
    bits, the inner chords by binary splitting */
 #define SDQ_BS_PREC 8192
 #define SDQ_BS_DATA_RATIO 32
-/* the bits of the rounded points e^w of the chords by binary splitting */
-#define SDQ_BS_POINT_BITS 8
+/* the bits of the rounded vertices x = e^w of the chords by binary
+   splitting: enough that the move (about 2^-b in w) changes Re(phi) by
+   about 2^-SDQ_BS_MOVE at most, and at least SDQ_BS_POINT_MIN; the
+   centres (not on the path) with SDQ_BS_CENTRE_BITS */
+#define SDQ_BS_POINT_MIN 6
+#define SDQ_BS_POINT_MAX 50
+#define SDQ_BS_MOVE 0
+#define SDQ_BS_CENTRE_BITS 8
 /* the largest number of Taylor coefficients of the exponent with dfloat */
 #define SDQ_REL_NC 24
 
@@ -1222,7 +1228,7 @@ sdq_bs_chord(acb_t res, const sdq_ctx * ctx, const sd_piece * pc, const fmpq * q
     acb_init(cc);
 
     wm = cd_scale(cd_add(wi, wj), 0.5);
-    z = sdq_round_cd(cd_exp(wm), SDQ_BS_POINT_BITS);
+    z = sdq_round_cd(cd_exp(wm), SDQ_BS_CENTRE_BITS);
     m = sdq_branch(z, wm.im);
     sdq_gq_set_cd(qz, z);
     sdq_get_cc(cc, ctx, pc->c);
@@ -1303,7 +1309,15 @@ sdq_piece_taylor(acb_ptr res, mag_t D, sdq_ctx * ctx, const sd_piece * pc, doubl
             fmpq_init(xq + i);
         for (i = i0 + 1; i < i1; i++)
         {
-            cd x = sdq_round_cd(cd_exp(pts[i]), SDQ_BS_POINT_BITS);
+            /* |phi'| d + |phi''| d^2 / 2 <= 2^-SDQ_BS_MOVE for d = 2^-b */
+            cd e = cd_exp(pts[i]), ei = cd_div(cd_make(1.0, 0.0), e);
+            double d1 = cd_abs(cd_sub(cd_sub(cd_mul(P->al, e), cd_mul(P->be, ei)), P->nu));
+            double d2 = cd_abs(cd_add(cd_mul(P->al, e), cd_mul(P->be, ei)));
+            int bits = SDQ_BS_POINT_MIN;
+            cd x;
+            while (bits < SDQ_BS_POINT_MAX && d1 * ldexp(1.0, -bits) + d2 * ldexp(1.0, -2 * bits - 1) > ldexp(1.0, -SDQ_BS_MOVE))
+                bits++;
+            x = sdq_round_cd(e, bits);
             slong mm = sdq_branch(x, pts[i].im);
             sdq_gq_set_cd(xq + 2 * i, x);
             wd[i] = cd_make(0.5 * log(x.re * x.re + x.im * x.im),
