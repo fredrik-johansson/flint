@@ -2581,6 +2581,20 @@ bessel_model_init(bessel_model * B, int kind, const acb_t nu, const acb_t z,
     asymp_model(B, kind);
 }
 
+/* the cancellation of the series for J_nu(z) (which Y also takes), as
+   estimated for the model B of the kind */
+static double
+bessel_j_cancellation(int kind, const bessel_model * B, const acb_t nu, const acb_t z,
+    int real_case, slong goal)
+{
+    bessel_model BJ;
+
+    if (kind == KIND_J)
+        return B->cancel;
+    bessel_model_init(&BJ, KIND_J, nu, z, real_case, 0, goal);
+    return fmax(B->cancel, BJ.cancel);
+}
+
 /* |phi''| = |sqrt(nu^2 -+ z^2)| at the saddles of the integrals (at the
    midpoints), for the cost of the saddle-point series (sd_series.c; for
    inexact nu and z at the midpoints, with the propagated error) */
@@ -3329,11 +3343,23 @@ bessel_slack(acb_t res, int kind, int scaled, const acb_t nu, const acb_t z, slo
        where the integration would fall back to the quadrature: by the
        recurrence in the order from outside the band, see bessel_bb.c;
        J_nu, Y_nu, nu ~ 5 10^6, z ~ 0.93 nu at 2 10^5 bits: minutes by
-       the quadrature.  For z of few bits, or else for nu of many bits,
-       as the bit-burst algorithm below takes z of many bits and nu of
-       few bits, with its start values from here) */
+       the quadrature.  For z of few bits; for z and nu of many bits
+       (the bit-burst algorithm below takes nu of few bits, with its
+       start values from here) only where the series cancels by more
+       than prec bits and the expansion is not first: the products of
+       the recurrence then have full-length entries, about 8 m
+       multiplications for m ~ 3-4.5 prec, which the series and the
+       expansion beat elsewhere (for Y, the cancellation of J_nu, which
+       its series route computes).  J_nu(z), nu ~ 193244, z ~ 1.085 nu,
+       at 33220 bits: 199 s by the series (cancelling 184000 bits, a
+       division by a full-length number per term), 14 s that way; Y at
+       nu ~ 120000, z ~ 1.085 nu, 20000 bits: 293 against 5 s; nu ~
+       419680, z ~ 0.26 nu and 1.035 nu at 10^5 bits: 1.2 and 14 s by
+       the series (20600 bits) and the expansion, 323 and 136 s that
+       way) */
     if (!inexact && !scaled && (kind == KIND_J || kind == KIND_Y) && prec >= 20000
-        && (acb_bits(z) < 256 || acb_bits(nu) > prec / 256)
+        && (acb_bits(z) < 256 || (acb_bits(nu) > prec / 256 && !asymp_first
+            && bessel_j_cancellation(kind, &B, nu, z, real_case, goal) >= (double) prec))
         && _acb_hypgeom_bessel_jy_band(res, kind, nu, z, prec))
         goto finish;
 
