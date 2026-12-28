@@ -122,8 +122,11 @@
 /* Whether the bit-burst algorithm is expected to be cheaper than the
    other methods, by their estimates (us) for an exact z of full
    precision, which are rough there: measured at 10^5 and 332193 bits,
-   the series took 2.1 and 3.5 times its estimate, the expansion 19 and
-   35 times (K: 21 at 332193 bits), and the integration 0.6 times; the
+   the series took 2.1 and 3.5 times its estimate, the expansion 4.1
+   and 12.4 times (remeasured, J_3 and J_10.25 at z = pi 2^20 and pi
+   2^30; 27 times at 10^6 bits, z = pi 2^26: about 12.4 p^0.8, p = prec /
+   332193; K 14.7 times at 332193 bits, K_10.25(pi 2^20) and
+   K_10.25(pi 2^30)), and the integration 0.6 times; the
    corrections below give 0.9 to 1.3 times the measured costs at 10^6
    bits (the integration 0.34 times), and for the series 1.1 times at
    10^7 bits (J_10.25(~100): 481 s).  The Taylor steps of the
@@ -140,7 +143,8 @@
    values; more for the jets, where the series loses more against the
    bit-burst algorithm).  At 10^6 bits, J_10.25(z): the series 6.6 s at
    z ~ 100 against 9.9 s, but 17.5 s at z ~ 10^4 against 12 s; the
-   expansion 36 s at z ~ 10^8 against 11.4 s. */
+   expansion 36 s at z ~ 10^8 against 11.4 s (14 s against 8.7 s when
+   remeasured, J_10.25(pi 2^26)). */
 static int
 bessel_bb_better(slong prec, double c_first, int asymp_first, double c_int,
     int kind, double rfac, double fother)
@@ -149,8 +153,9 @@ bessel_bb_better(slong prec, double c_first, int asymp_first, double c_int,
     double steps = 4400.0 * pow(p, 1.23) * pow(fmax(p / 3.0, 1.0), 0.09) * rfac;
     double old_first, old_int;
 
-    old_first = fother * c_first * pow(p, 0.45)
-        * (asymp_first ? ((kind == KIND_K) ? 0.021 : 0.035) : 0.0035 * pow(fmax(p, 1.0), 0.25));
+    old_first = fother * c_first
+        * (asymp_first ? ((kind == KIND_K) ? 0.0147 : 0.0124) * pow(p, 0.8)
+                       : 0.0035 * pow(p, 0.45) * pow(fmax(p, 1.0), 0.25));
     old_int = fother * c_int * 0.0006;
 
     if (old_int < old_first)
@@ -3296,7 +3301,7 @@ bessel_slack(acb_t res, int kind, int scaled, const acb_t nu, const acb_t z, slo
     if (int_ok && !inexact && prec >= BESSEL_BB_PREC)
     {
         double pp = (double) prec / 332193.0;
-        double f = asymp_first ? ((kind == KIND_K) ? 21.0 : 35.0) * pow(pp, 0.45)
+        double f = asymp_first ? ((kind == KIND_K) ? 14.7 : 12.4) * pow(pp, 0.8)
                                : 3.5 * pow(pp, 0.45) * pow(fmax(pp, 1.0), 0.25);
         int_first = (0.6 * c_int < f * c_first);
     }
