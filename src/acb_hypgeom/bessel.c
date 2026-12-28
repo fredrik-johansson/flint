@@ -2484,8 +2484,8 @@ asymp_cost(int kind, const bessel_model * B, slong wp)
 
             if (B->aloss > 16.0 && kind != KIND_K)
             {
-                double wpe = (double) wp + fmin(B->aloss, 3.0 * (double) wp + 100.0);
-                c = fmax(c, 30.0 + asymp_terms(B, wp) * (0.3 + 0.001 * wpe));
+                double wpa = (double) wp + fmin(B->aloss, 3.0 * (double) wp + 100.0);
+                c = fmax(c, 30.0 + asymp_terms(B, wp) * (0.3 + 0.001 * wpa));
             }
 
             return c;
