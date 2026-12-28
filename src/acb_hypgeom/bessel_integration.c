@@ -153,20 +153,18 @@ bessel_ctx_clear(bessel_ctx * B)
     acb_clear(B->alpha);
 }
 
-/* the integral from the valley a to the valley b */
+/* the integral from the valley a to the valley b along the planned
+   contour for the problem P (with the work W): 1 on success, 0 on
+   failure, -1 if no contour was found */
 static int
-bessel_integral(acb_t res, bessel_ctx * B, sd_end a, sd_end b)
+bessel_integral_plan(acb_t res, bessel_ctx * B, sd_problem * P, sd_work * W,
+    sd_end a, sd_end b)
 {
     sd_contour C;
     int ok;
 
-    /* by the series along a contour known in advance (real order and
-       real or imaginary zeta), without planning */
-    if (_sd_series_line(res, B->alpha, B->nu, a, b, B->prec))
-        return 1;
-
-    if (!bessel_ctx_prepare(B) || !_sd_plan(&C, &B->W, &B->P, a, b, 1))
-        return 0;
+    if (!_sd_plan(&C, W, P, a, b, 1))
+        return -1;
     /* by the saddle-point series (sd_series.c) if it applies and is
        expected to cost less than the quadrature (with a margin for the
        accuracy of the estimates), and otherwise by quadrature; not up to
@@ -184,12 +182,56 @@ bessel_integral(acb_t res, bessel_ctx * B, sd_end a, sd_end b)
        than a few bits, as the quadrature does not: a safeguard for the planning in double
        precision, which is heuristic) */
     ok = ((B->prec >= BESSEL_SERIES_PREC || bessel_abs_d(B->nu) >= 65536.0)
-            && _sd_series(res, &C, &B->P, B->alpha, 1, B->nu, B->prec, 0.9)
+            && _sd_series(res, &C, P, B->alpha, 1, B->nu, B->prec, 0.9)
             && (!acb_is_exact(B->alpha) || !acb_is_exact(B->nu)
                 || acb_rel_accuracy_bits(res) >= B->prec - 30))
-        || (!_acb_hypgeom_bessel_noquad && _sd_integrate(res, &C, &B->P, B->alpha, 1, B->nu, NULL, B->prec));
+        || (!_acb_hypgeom_bessel_noquad && _sd_integrate(res, &C, P, B->alpha, 1, B->nu, NULL, B->prec));
     _sd_contour_clear(&C);
     return ok;
+}
+
+/* the integral from the valley a to the valley b */
+static int
+bessel_integral(acb_t res, bessel_ctx * B, sd_end a, sd_end b)
+{
+    int ok;
+
+    /* by the series along a contour known in advance (real order and
+       real or imaginary zeta), without planning */
+    if (_sd_series_line(res, B->alpha, B->nu, a, b, B->prec))
+        return 1;
+
+    if (!bessel_ctx_prepare(B))
+        return 0;
+    ok = bessel_integral_plan(res, B, &B->P, &B->W, a, b);
+    if (ok >= 0)
+        return ok;
+
+    /* (if the planning in double precision finds no contour: once more
+       with a pair of saddles treated as one only when much closer than
+       the width, and then with frames, whose saddles are computed in ball
+       arithmetic; with pairs up to 32 widths instead of 8, Y_nu(z), nu =
+       2^32 + 1/4, z = nu - 256 2^(32/3) at 33220 bits gave no contour,
+       and the result was nan) */
+    {
+        sd_problem P2;
+        sd_work W2;
+        double tol = B->prec * SD_LN2 + 12.0;
+        int big;
+
+        ok = 0;
+        for (big = 0; big <= 1 && !ok; big++)
+        {
+            if (_sd_problem_init_frames(&P2, B->alpha, 1, B->nu, NULL, tol, tol, QUAD_MAXDROP, big))
+            {
+                P2.pairw = 0.5;
+                _sd_work_init(&W2, &P2);
+                ok = (bessel_integral_plan(res, B, &P2, &W2, a, b) > 0);
+                _sd_work_clear(&W2);
+            }
+        }
+        return ok;
+    }
 }
 
 /* J, Y, H1 or H2, or J and Y together */

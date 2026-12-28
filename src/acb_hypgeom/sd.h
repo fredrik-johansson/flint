@@ -126,6 +126,10 @@ typedef struct
     double tailtol;          /* ... and until the tails are below e^-tailtol
                                 times the L1 norm of the polygon */
     double maxdrop;          /* the largest drop of Re phi per step */
+    double pairw;            /* a pair of saddles on one descent path
+                                within this many widths is one degenerate
+                                saddle (8; less on a retry, see
+                                bessel_integration.c) */
 }
 sd_problem;
 

@@ -1012,7 +1012,7 @@ sd_pair_threshold(const sd_problem * P, cd L)
     d = cd_mul(P->nu, tl);
 
     if (fabs(d.im) <= 0.3 * fabs(d.re))
-        return 8.0 * c;
+        return P->pairw * c;
     return 0.5 * c;
 }
 
@@ -1998,6 +1998,7 @@ _sd_problem_init_frames(sd_problem * P, const acb_t alpha, int sym, const acb_t 
     P->xzstart = NULL;
     P->sym = sym;
     P->big = big;
+    P->pairw = 8.0;
 
     if (!sd_get_cd(&P->al, &P->ral, alpha, 1000, big) || !sd_get_cd(&P->nu, &P->rnu, nu, 1000, big))
         return 0;
