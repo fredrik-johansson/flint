@@ -78,9 +78,20 @@
     midpoints: the error of a step acts as an error in g_n, which reaches
     the integral times |int y^n E dy| <= L h^n max|E|.  The working
     precision is planned from simulations of the coefficients and of Q in
-    double precision (with exponents).  The coefficients are kept, or, if
-    they would take too much memory, recomputed in blocks from
-    checkpoints.
+    double precision (with exponents); each step then runs at the
+    precision that its own rounding error needs, from the weight with
+    which it reaches the result (r_g^k for the coefficients, h^n for Q
+    and for Horner), so that the precision falls along the series.
+    Horner is in midpoints as well, with its rounding errors
+    accumulated (in balls the radius of a complex product grows by up to
+    sqrt(2) |y| per step).  The number of terms is at least the one that
+    the rigorous bound of the rest needs at the actual ends, and a chord
+    whose radius still exceeds its tolerance is recomputed once with the
+    bits found missing.  The coefficients are kept, or, if they would
+    take too much memory, recomputed in blocks from checkpoints.
+
+    For exact data of few bits, see the binary splitting below
+    (_sd_chord_bs_integral).
 */
 
 #include <math.h>
