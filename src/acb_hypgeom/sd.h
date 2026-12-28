@@ -517,6 +517,28 @@ int _sd_rational_convergent(fmpq_t z1, const arb_t z0, const arb_t xs);
    typical machine). */
 double _sd_quad_cost(double bits);
 
+/* Taylor chords (sd_chord.c): the integral of exp(phi(w) - c) along a
+   straight chord [w_a, w_b] by a power series at its midpoint, with a
+   local Gaussian, exponential or no kernel; planned in double precision
+   (0 if no plan within the precision wpmax), then rigorous in ball
+   arithmetic for the plan (the error of the truncation included). */
+typedef struct
+{
+    int flip;                /* in -w (beta e^(-w) the larger exponential) */
+    int mode;                /* 0: quadratic kernel, 1: linear, 2: none */
+    slong K;                 /* terms */
+    slong wp;                /* working precision */
+    double rho;              /* radius of the Cauchy majorant in y */
+    double lM;               /* estimate of log max |g| on |y| = rho */
+    double cost;             /* estimate */
+}
+sd_chord_plan;
+
+int _sd_chord_plan(sd_chord_plan * pl, cd al, cd be, cd nu, cd c, cd wa, cd wb,
+    double logtol, slong wpmax);
+int _sd_chord_integral(acb_t res, const sd_chord_plan * pl, const acb_t alpha, int sym,
+    const acb_t nu, const acb_t wa, const acb_t wb, const acb_t cc);
+
 #ifdef __cplusplus
 }
 #endif

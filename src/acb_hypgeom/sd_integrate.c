@@ -106,6 +106,8 @@
 #define SDQ_GUARD 4.0
 /* more bits for the points in a frame with rel = 1 */
 #define SDQ_REL_GUARD 16
+/* from this working precision, Taylor chords (sd_chord.c) in place of the rule */
+#define SDQ_TAYLOR_PREC 2048
 /* the largest number of Taylor coefficients of the exponent with dfloat */
 #define SDQ_REL_NC 24
 
@@ -1073,6 +1075,156 @@ sdq_piece_integrate(acb_ptr res, mag_t D, sdq_ctx * ctx, const sd_piece * pc, do
     return ok;
 }
 
+/* The piece by Taylor chords (sd_chord.c) in place of the rule, for
+   values in acb arithmetic at high precision without frames with
+   rel = 1: the ends and the panels below the tolerance bounded as in
+   sdq_piece_integrate, the rest as chords between vertices, extended
+   greedily while the estimated cost of a chord does not exceed that of
+   its parts (by steps of panels doubled after a success), and a panel
+   without a plan halved until each part has one (|y| <= 1/16 at the
+   ends).  Returns 0 if some part has no plan or
+   fails (the caller then takes the rule). */
+static int
+sdq_taylor_chord(acb_t res, sdq_ctx * ctx, const sd_piece * pc, const acb_t a, const acb_t b,
+    cd ad, cd bd, double logtol, int depth)
+{
+    const sd_problem * P = ctx->P;
+    sd_chord_plan pl;
+    acb_t cc, m, t;
+    int ok;
+
+    acb_init(cc);
+    sdq_get_cc(cc, ctx, pc->c);
+
+    if (_sd_chord_plan(&pl, P->al, P->be, P->nu, pc->c, ad, bd, logtol, 4 * ctx->wp + 256))
+    {
+        ok = _sd_chord_integral(res, &pl, ctx->alpha, ctx->sym, ctx->nu, a, b, cc);
+    }
+    else if (depth < 12)
+    {
+        /* halve: the midpoint as an exact double (the integrand is
+           entire, so any point joins the two parts) */
+        cd md = cd_scale(cd_add(ad, bd), 0.5);
+        acb_init(m);
+        acb_init(t);
+        acb_set_d_d(m, md.re, md.im);
+        ok = sdq_taylor_chord(res, ctx, pc, a, m, ad, md, logtol - SD_LN2, depth + 1)
+            && sdq_taylor_chord(t, ctx, pc, m, b, md, bd, logtol - SD_LN2, depth + 1);
+        acb_add(res, res, t, ctx->wp);
+        acb_clear(m);
+        acb_clear(t);
+    }
+    else
+        ok = 0;
+
+    acb_clear(cc);
+    return ok;
+}
+
+static double
+sdq_taylor_cost(const sdq_ctx * ctx, const sd_piece * pc, cd ad, cd bd, double logtol)
+{
+    sd_chord_plan pl;
+    if (_sd_chord_plan(&pl, ctx->P->al, ctx->P->be, ctx->P->nu, pc->c, ad, bd, logtol, 4 * ctx->wp + 256))
+        return pl.cost;
+    return INFINITY;
+}
+
+static int
+sdq_piece_taylor(acb_ptr res, mag_t D, sdq_ctx * ctx, const sd_piece * pc, double logtol)
+{
+    const sd_problem * P = ctx->P;
+    const cd * pts = pc->pts;
+    int npts = pc->npts, i, j, k, s, ok = 1, i0, i1;
+    double * mb, g[2], top = pc->top, sum, ltol;
+    slong bprec = P->bprec;
+    mag_t err;
+    acb_t c, m, t, a, b;
+
+    acb_zero(res);
+    mag_init(err);
+    acb_init(c); acb_init(m); acb_init(t); acb_init(a); acb_init(b);
+
+    _sd_piece_c(c, pc);
+
+    mb = flint_malloc(sizeof(double) * (npts + 1));
+    for (i = 0; i + 1 < npts; i++)
+        mb[i] = _sd_panel(g, P, pc->fr, pts[i], pts[i + 1], top);
+
+    /* the ends, as in sdq_piece_integrate */
+    i0 = 0;
+    i1 = npts - 1;
+    sum = pc->logtail[0];
+    while (i0 + 1 < npts && _sd_logaddexp(sum, mb[i0]) <= logtol)
+        sum = _sd_logaddexp(sum, mb[i0++]);
+    sum = pc->logtail[1];
+    while (i1 > i0 && _sd_logaddexp(sum, mb[i1 - 1]) <= logtol)
+        sum = _sd_logaddexp(sum, mb[--i1]);
+    for (k = 0; k < 2 && ok; k++)
+    {
+        ok = _sd_bound_end(err, ctx->alpha, ctx->sym, ctx->bnu, pc, c, k ? i1 : i0, k, P->lin_dir, P, logtol - 2.0);
+        mag_add(D, D, err);
+    }
+
+    /* (a share of the tolerance for each chord: the error of each is
+       below it, and there are at most npts of them) */
+    ltol = logtol - log(npts + 1.0) - 1.0;
+
+    i = i0;
+    while (i < i1 && ok)
+    {
+        double cij;
+
+        j = i + 1;
+
+        if (mb[i] <= logtol)
+        {
+            sdq_vertex(m, pc, i);
+            sdq_vertex(t, pc, j);
+            _sd_bound_segment(err, 1, ctx->alpha, ctx->sym, ctx->bnu, m, t, c, bprec);
+            mag_add(D, D, err);
+            i = j;
+            continue;
+        }
+
+        /* extend while the chord costs no more than its parts, by steps
+           of s panels (doubled after a success, halved after a failure),
+           over panels that are not negligible */
+        cij = sdq_taylor_cost(ctx, pc, pts[i], pts[j], ltol);
+        s = 1;
+        while (j < i1 && mb[j] > logtol && cij < INFINITY)
+        {
+            double cn, cp;
+            int jn = j, u;
+            for (u = 0; u < s && jn < i1 && mb[jn] > logtol; u++)
+                jn++;
+            cp = sdq_taylor_cost(ctx, pc, pts[j], pts[jn], ltol);
+            cn = (cp < INFINITY) ? sdq_taylor_cost(ctx, pc, pts[i], pts[jn], ltol) : INFINITY;
+            if (cn <= cij + cp)
+            {
+                cij = cn;
+                j = jn;
+                s *= 2;
+            }
+            else if (s > 1)
+                s /= 2;
+            else
+                break;
+        }
+
+        sdq_vertex(a, pc, i);
+        sdq_vertex(b, pc, j);
+        ok = sdq_taylor_chord(t, ctx, pc, a, b, pts[i], pts[j], ltol, 0);
+        acb_add(res, res, t, ctx->wp);
+        i = j;
+    }
+
+    flint_free(mb);
+    mag_clear(err);
+    acb_clear(c); acb_clear(m); acb_clear(t); acb_clear(a); acb_clear(b);
+    return ok;
+}
+
 /* log of the radius of x */
 static double
 sdq_log_rad(const acb_t x)
@@ -1254,7 +1406,17 @@ sdq_integrate(acb_ptr res, slong jm, const mag_t re, const sd_contour * C, const
             ctx.cabs = fabs(pc->top);
 
         mag_zero(Dp);
-        ok = sdq_piece_integrate(t, Dp, &ctx, pc, logtol, cutoff);
+        /* (at high precision, Taylor chords in place of the rule, whose
+           nodes cost more than the whole integral there) */
+        ok = 0;
+        if (jm == 0 && ctx.N == 0 && !pc->fr->rel && ctx.wp >= SDQ_TAYLOR_PREC)
+        {
+            ok = sdq_piece_taylor(t, Dp, &ctx, pc, logtol);
+            if (!ok)
+                mag_zero(Dp);
+        }
+        if (!ok)
+            ok = sdq_piece_integrate(t, Dp, &ctx, pc, logtol, cutoff);
 
         if (ok && i == 0 && start != NULL)
         {

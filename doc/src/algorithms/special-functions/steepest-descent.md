@@ -739,6 +739,50 @@ for $|\nu/A| \approx 1$): $\nu \approx 78246 + 56686i$,
 $z \approx 29967 + 78881i$ at 33220 bits took over two minutes by the
 quadrature and 1.1 s by $K$.
 
+**Taylor chords at high precision.** From 2048 bits of working
+precision, a piece of a contour which no series covers (outside the
+frames for large parameters, and for the function values) is integrated
+by power series on chords in place of the rule, whose nodes cost more
+than the whole integral there. On a chord with centre $w_c$, in $y =
+e^{w - w_c} - 1$ (or $e^{w_c - w} - 1$, whichever makes $\alpha e^w$ or
+$\beta e^{-w}$ the larger exponential at $w_c$),
+$$
+e^{\varphi(w) - \varphi(w_c)} dw = F(y) dy, \quad
+F(y) = \exp\!\left(a y - \frac{b y}{1 + y}\right) (1 + y)^{-\nu - 1},
+$$
+with $a = \alpha e^{w_c}$, $b = \beta e^{-w_c}$, a function on $|y| <
+1$. It is written $F = E g$ with a kernel $E = e^{g_1 y + g_2 y^2}$
+(the first two terms of $\log F$), $e^{g_1 y}$ or 1, so that $g = e^h$
+with $h$ explicit (for the Gaussian kernel, $h = -b y^3/(1 + y) - (\nu +
+1)(\log(1 + y) - y + y^2/2)$) and $(1 + y)^2 g' = P g$ with a polynomial
+$P$ of degree at most 3: the Taylor coefficients of $g$ satisfy a
+recurrence of four terms. The integral is $\int G E\, dy$ along the
+segment from $y_a$ to $y_b$, $G$ the Taylor polynomial of $g$ of $K$
+terms; the rest is bounded by Cauchy's estimates with $|g| \le
+e^{\max \operatorname{Re} h}$ on a circle $|y| = \rho$, a maximum
+bounded rigorously from the values of $h$ at the centres of arcs and
+bounds of $h'$ and $h''$ (estimated in double precision for the plan:
+$\max |h|$ would be hundreds of bits too large). With a kernel, the
+integral is $[Q E]_{y_a}^{y_b} + \kappa \int E\, dy$ for the polynomial
+$Q$ of $Q' + (2 g_2 y + g_1) Q = G - \kappa$ (or $Q' + g_1 Q = G$),
+computed downwards from its top coefficient, with $\int E\, dy$ by
+$\operatorname{erfc}$; the moments $\int y^k E\, dy$ by their upward
+recurrence would be unstable. The coefficients of $G$ and $Q$ are
+computed in midpoints and their residuals are kept instead of radii
+(which would grow faster than the coefficients): an error of $Q$ acts as
+an error of $G$, and the error $e$ of $G$ solves $(1 + y)^2 e' = P e +
+\varepsilon$ with the residuals $\varepsilon$, so that $|e| \le
+e^{\max \operatorname{Re} h - \min \operatorname{Re} h} r (1 - r)^{-2}
+\max |\varepsilon|$ on $|y| = r$. The working precision is planned by
+simulating both recurrences in double precision. Chords reach $|y|
+\le 1/16$ at the ends and are joined over panels for as long as this
+lowers the estimated cost; the pieces take some $4p$ terms in all. For
+the integral of $H^{(1)}_\nu(z)$ with $\nu \approx (2.36 + 1.71i)p$,
+$z \approx (0.90 + 2.37i)p$: 0.16, 0.61, 2.6 and 12 s at 2048, 4096,
+8192 and 16384 bits, against 0.33, 1.4, 8.8 and 61 s by the rule with
+its nodes computed, and 0.067, 0.57, 2.2 and 16 s with the nodes at
+hand.
+
 **Inexact input.** A result within a few bits of the accuracy which the
 input allows is accepted (that accuracy is estimated from condition
 numbers). For input which is as accurate as the precision, up to 1000
@@ -825,7 +869,8 @@ and $I_\nu$ with $\nu$ close to a negative integer.
 - The implementation is in `src/acb_hypgeom/sd_plan.c` (contours and
   estimates, in double precision, and the frames for large
   parameters), `sd_bound.c` (the rigorous bounds),
-  `sd_integrate.c` (quadrature), `sd_series.c` (the saddle-point
+  `sd_integrate.c` (quadrature), `sd_chord.c` (Taylor chords),
+  `sd_series.c` (the saddle-point
   series, on planned pieces and on the contours known in advance),
   `sd_rational.c` (its sums with rational coefficients),
   `bessel_integration.c` and
