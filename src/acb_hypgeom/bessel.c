@@ -2045,12 +2045,27 @@ asymp_model_sum(bessel_model * B, int kind)
         : (kind == KIND_I) ? ((B->zr != 0.0) ? 3.6 : 1.0)
         : ((B->zr < 0.0) ? 1.5707963267948966 : 1.0);
 
-    /* (the exponent of the size of K: -eta for a complex order where
-       it applies, which xi misses by pi |Im(nu)| / 2 (see
+    /* (the exponent of the size of I and K: +-eta for a complex order
+       where it applies, which xi misses by pi |Im(nu)| / 2 (see
        _acb_hypgeom_bessel_debye_eta_re): K at nu ~ (3.3 - 8.8 i) 10^4,
        |z| ~ 9 10^10, a cancellation of 2 10^5 bits by xi, where there is
        none, and the expansion at 664 bits for 128, 4 times the time) */
-    double xk = (kind == KIND_K && B->have_eta) ? B->eta : B->xi;
+    double xk = ((kind == KIND_K || kind == KIND_I) && B->have_eta) ? B->eta : B->xi;
+    /* (and that of the leading exponentials of the expansions: e^(+-z)
+       for I, and for J and Y e^(+-i omega), omega = z - (nu + 1/2) pi / 2,
+       of size e^|Im(z) - pi Im(nu) / 2|: with |Im(z)| alone, the factor
+       e^(pi |Im(nu)| / 2) looked like a cancellation of 3 10^6 bits for
+       J at nu ~ (-0.53 + 1.4 i) 10^6, |z| ~ 5.6 10^9, and the expansion
+       ran at 732 bits for 128 after a first attempt at 141 bits) */
+    double wim = (kind == KIND_I) ? B->zr : B->zi - 1.5707963267948966 * B->ni;
+    /* (and xi for I is that of J at w = iz: I = e^(-+ i pi nu / 2)
+       J(+-iz) for arg(z) <= pi/2 and > pi/2, of size e^(|Re xi| +-
+       pi Im(nu) / 2); I at nu ~ (1.0 + 1.2 i) 10^6, z ~ (0.4 - 1.0 i)
+       10^12 at 53 bits: a cancellation of 2.6 10^6 bits by |xi| alone,
+       and the integration, 0.17 ms against 16 us by the expansion) */
+    double xs = fabs(xk);
+    if (kind == KIND_I && !B->have_eta)
+        xs += ((B->az <= 1.5707963267948966) ? 1.5707963267948966 : -1.5707963267948966) * B->ni;
 
     B->apen = 0.0;
     B->apeak = 0.0;
@@ -2088,7 +2103,7 @@ asymp_model_sum(bessel_model * B, int kind)
             if (kind == KIND_K)
                 lsum = fmin(B->zr - xk, 0.5 * t);
             else
-                lsum = -fabs(fabs(B->xi) - fabs((kind == KIND_I) ? B->zr : B->zi));
+                lsum = -fabs(xs - fabs(wim));
             B->apen = 1.45 * C1 * t;
             B->apeak = 1.45 * 0.5 * t;
             B->aloss = 1.45 * fmax(0.5 * t - lsum, 0.0);
@@ -2125,7 +2140,7 @@ asymp_model_sum(bessel_model * B, int kind)
         if (kind == KIND_K)
             lsum = fmin(B->zr - xk, peak);
         else
-            lsum = -fabs(fabs(B->xi) - fabs((kind == KIND_I) ? B->zr : B->zi));
+            lsum = -fabs(xs - fabs(wim));
 
         B->apeak = 1.45 * peak;
         B->aloss = 1.45 * fmax(peak - lsum, 0.0);
@@ -2142,7 +2157,7 @@ asymp_model_sum(bessel_model * B, int kind)
     if (kind == KIND_K)
         lsum = fmin(B->zr - xk, peak);
     else
-        lsum = -fabs(fabs(B->xi) - fabs((kind == KIND_I) ? B->zr : B->zi));
+        lsum = -fabs(xs - fabs(wim));
 
     B->apeak = 1.45 * peak;
     B->aloss = 1.45 * fmax(peak - lsum, 0.0);
@@ -2335,7 +2350,23 @@ asymp_cost(int kind, const bessel_model * B, slong wp)
                  : (kind == KIND_I) ? 2.0 + 0.23 * (0.4 * (double) wp + 1.4 * t)
                  : 3.0 + 0.33 * (0.4 * (double) wp + 1.4 * t);
 
-        return 30.0 + (0.4 * (double) wp + 1.4 * t) * (0.3 + 0.001 * ((double) wp + 0.72 * t));
+        /* (where the terms grow far beyond the sum, the expansion runs at
+           the precision raised by that and has as many more terms:
+           J_nu(z), nu ~ 5900 (-0.36 + 0.93 i), |z| ~ 8.6 10^4, at 138
+           bits, 1343 terms at 694 bits, 1.37 ms, estimated as 476 units
+           (0.25 ms) by the formula alone against 800 for the
+           integration, which takes 0.2 ms) */
+        {
+            double c = 30.0 + (0.4 * (double) wp + 1.4 * t) * (0.3 + 0.001 * ((double) wp + 0.72 * t));
+
+            if (B->aloss > 16.0 && kind != KIND_K)
+            {
+                double wpe = (double) wp + fmin(B->aloss, 3.0 * (double) wp + 100.0);
+                c = fmax(c, 30.0 + asymp_terms(B, wp) * (0.3 + 0.001 * wpe));
+            }
+
+            return c;
+        }
     }
 
     N = asymp_terms(B, wp);
@@ -3297,9 +3328,15 @@ bessel_slack(acb_t res, int kind, int scaled, const acb_t nu, const acb_t z, slo
                inflates the radii as much: Y_nu(10 nu) with an inexact
                nu = 10^4 + 1/3 at 3333 bits loses 735 bits; with |nu| =
                1000, 82 bits, which costs about ten at 1000 bits and is
-               allowed). */
+               allowed).  At low precision also with exact input where
+               the terms grow beyond the sum by more than a few bits,
+               for which the implementations have no guard bits (J_nu(z), nu ~ (-0.53 + 1.4 i) 10^6, |z| ~ 5.6 10^9,
+               a peak of 287 bits, at 128 bits: the expansion at 141 and
+               then at 717 bits, 2.2 ms). */
             conv = asymp_converges(&B, goal);
-            direct = conv && (kind == KIND_K || (B.hp && asymp_first && !(inexact && B.asumloss >= 16.0 + 0.1 * (double) goal))
+            direct = conv && (kind == KIND_K
+                    || ((B.hp || (!inexact && B.aloss > 16.0))
+                        && asymp_first && !(inexact && B.asumloss >= 16.0 + 0.1 * (double) goal))
                     || (inexact && zn > 1.9 * num + 2.0 && B.asumloss < 16.0 + 0.1 * (double) goal))
                 && !(kind == KIND_Y && !arb_is_positive(acb_realref(z)));
 
