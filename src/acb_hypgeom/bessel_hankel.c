@@ -149,6 +149,41 @@ hankel(acb_t res, const acb_t nu, const acb_t z, int which, slong prec)
         }
     }
 
+    /* (high precision, exact z of many bits, nu of few bits, where the
+       bit-burst algorithm is the choice for J and Y and they do not
+       cancel much: J +- i Y one by one; the expansion and the
+       integration of H do not see it: H_nu(15 nu), nu ~ 5.2 10^6, at
+       50000 bits, 18 s by the expansion) */
+    if (exact && prec >= 20000 && acb_bits(nu) <= prec / 256 && acb_bits(z) >= 256)
+    {
+        double zi = arf_get_d(arb_midref(acb_imagref(z)), ARF_RND_NEAR);
+        double ls = 2.885 * ((which == 1) ? zi : -zi);
+
+        double nn = hypot(arf_get_d(arb_midref(acb_realref(nu)), ARF_RND_NEAR),
+                          arf_get_d(arb_midref(acb_imagref(nu)), ARF_RND_NEAR));
+        double zz = hypot(arf_get_d(arb_midref(acb_realref(z)), ARF_RND_NEAR), zi);
+
+        /* (also where the expansion of H would first grow for some
+           |nu|^2 / (2 |z|) terms) */
+        if (ls < (double) prec / 8 && isfinite(nn) && isfinite(zz) && zz > 0.0
+            && (nn * nn > 0.5 * zz * (double) prec
+                || _acb_hypgeom_bessel_bb_better(ACB_HYPGEOM_KIND_BESSEL_Y, nu, z, prec, 1.0)))
+        {
+            slong wp = prec + 10 + (slong) fmax(ls, 0.0);
+            acb_t u;
+            acb_init(u);
+            acb_hypgeom_bessel_j(t, nu, z, wp);
+            acb_hypgeom_bessel_y(u, nu, z, wp);
+            if (which == 1)
+                acb_mul_onei(u, u);
+            else
+                acb_div_onei(u, u);
+            acb_add(t, t, u, wp);
+            acb_clear(u);
+            TRY((void) 0);
+        }
+    }
+
     /* the asymptotic expansion (which terminates and is exact at
        half-integer orders: H_(1/2)(z) at 2 10^5 bits 0.3 s otherwise) */
     if (arb_is_positive(acb_realref(z)) && (_acb_hypgeom_bessel_asymp_converges(nu, z, prec)

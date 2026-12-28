@@ -3698,6 +3698,22 @@ acb_hypgeom_bessel_jy(acb_t res1, acb_t res2, const acb_t nu, const acb_t z,
         return;
     }
 
+    /* (where the bit-burst algorithm is the choice for J and Y, one by
+       one: the joint methods below do not see it; H_nu(15 nu), nu ~ 5.2
+       10^6, z of full length, at 50000 bits went to the expansion with
+       its 3 10^5 terms) */
+    if (!hopeless && acb_is_exact(nu) && acb_is_exact(z) && prec >= 20000
+        && acb_bits(nu) <= prec / 256 && acb_bits(z) >= 256
+        && _acb_hypgeom_bessel_bb_better(KIND_Y, nu, z, prec, 1.0))
+    {
+        if (res1 != NULL)
+            bessel(res1, KIND_J, 0, nu, z, prec);
+        bessel(res2, KIND_Y, 0, nu, z, prec);
+        acb_clear(t);
+        acb_clear(u);
+        return;
+    }
+
     /* where the series is short or the asymptotic expansion converges,
        computing J and Y together through the series and asymptotic
        expansions shares work; the result is kept if it is accurate */
@@ -3725,8 +3741,14 @@ acb_hypgeom_bessel_jy(acb_t res1, acb_t res2, const acb_t nu, const acb_t z,
 
     /* J and Y together from the two Hankel integrals along the
        steepest-descent contours, when that is expected to be
-       cheaper than the series for Y alone */
-    if (!done && integration_applicable(nu, z))
+       cheaper than the series for Y alone; not where the bit-burst
+       algorithm is the choice for them one by one (H_nu(0.93 nu) for
+       nu ~ 5.2 10^6, z of full length, at 50000 bits: the integral fell
+       back to the quadrature, minutes) */
+    if (!done && integration_applicable(nu, z)
+        && !(acb_is_exact(nu) && acb_is_exact(z) && acb_bits(nu) <= prec / 256 && acb_bits(z) >= 256
+            && (bessel_bb_transition(KIND_Y, nu, z, prec)
+                || _acb_hypgeom_bessel_bb_better(KIND_Y, nu, z, prec, 1.0))))
     {
         double nser = 0.5 * zn * zn / ((num + 1.0) + sqrt((num + 1.0) * (num + 1.0) + zn * zn));
         int intorder = acb_contains_int(nu);

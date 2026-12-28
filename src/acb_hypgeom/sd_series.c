@@ -5546,6 +5546,25 @@ _sd_series(acb_t res, const sd_contour * C, const sd_problem * P,
 
     ok = sd_series_impl(res, C, P, alpha, sym, nu, prec, maxratio, 1);
 
+    /* (a modest shortfall, from the rounding errors of long sums: once
+       more with the missing bits, rather than the quadrature of the
+       caller; J_nu(0.977 nu), nu ~ 5.8 10^6, at 50000 bits: K = 63000
+       terms gave 49853 bits, and the quadrature took minutes) */
+    if (ok && prec >= 4096)
+    {
+        slong acc = acb_rel_accuracy_bits(res);
+
+        if (acc < prec - 30 && acc >= prec - prec / 8)
+        {
+            acb_t t;
+            acb_init(t);
+            if (sd_series_impl(t, C, P, alpha, sym, nu, prec + (prec - acc) + 32, maxratio, 1)
+                && acb_rel_accuracy_bits(t) > acc)
+                acb_set_round(res, t, prec);
+            acb_clear(t);
+        }
+    }
+
     /* (not when the tests force the rational points) */
     if (ok && sym && _sd_series_rational_mode == 0 && acb_is_exact(alpha) && acb_is_exact(nu)
         && acb_rel_accuracy_bits(res) < prec - 30
