@@ -58,6 +58,10 @@
    chords are chosen from the planned polygon) */
 #define QUAD_MAXDROP 16.0
 
+/* from this precision, a series result short of the precision is
+   retried on a deeper contour before the quadrature */
+#define BESSEL_REPLAN_PREC 2048
+
 /* the rotation zeta = z, i z, -i z (rot = 0, 1, -1) for each function */
 static int
 bessel_rot(int kind, const acb_t z)
@@ -133,7 +137,10 @@ bessel_ctx_init(bessel_ctx * B, const acb_t nu, const acb_t z, int rot, slong pr
 static int
 bessel_ctx_prepare(bessel_ctx * B)
 {
-    double tol = B->prec * SD_LN2 + 12.0;
+    /* (at high precision with some margin: the rigorous bound for the
+       rest of the contour beyond the series can exceed the estimate of
+       the plan by some hundred bits, see bessel_integral_deeper) */
+    double tol = (B->prec + ((B->prec >= BESSEL_REPLAN_PREC) ? B->prec / 256 + 32 : 0)) * SD_LN2 + 12.0;
 
     if (B->ready)
         return B->ready > 0;
@@ -151,6 +158,44 @@ bessel_ctx_clear(bessel_ctx * B)
     if (B->ready > 0)
         _sd_work_clear(&B->W);
     acb_clear(B->alpha);
+}
+
+/* (a series result short of the precision by the bound for the rest
+   of the contour, beyond the ends W of the series to the valleys: the
+   contour once more with the tails acc - prec + 64 bits deeper, before
+   the quadrature, whose Gauss-Legendre nodes at such precisions cost
+   minutes; the series again at the same precision.  K_nu(z), nu ~
+   231904 + 349788i, z ~ 246639 + 124957i, at 10^5 bits: the rest
+   164 bits above the tolerance, also at 196 more bits for the sum) */
+static int
+bessel_integral_deeper(acb_t res, bessel_ctx * B, const sd_problem * P,
+    sd_end a, sd_end b, slong acc)
+{
+    sd_problem P2;
+    sd_work W2;
+    sd_contour C2;
+    acb_t t;
+    double tol = (2.0 * B->prec - acc + 64.0) * SD_LN2 + 12.0;
+    int ok = 0;
+
+    if (!_sd_problem_init_frames(&P2, B->alpha, 1, B->nu, NULL, tol, tol, QUAD_MAXDROP, P->big))
+        return 0;
+    P2.pairw = P->pairw;
+    _sd_work_init(&W2, &P2);
+    if (_sd_plan(&C2, &W2, &P2, a, b, 1))
+    {
+        acb_init(t);
+        if (_sd_series(t, &C2, &P2, B->alpha, 1, B->nu, B->prec, 0.9)
+            && acb_rel_accuracy_bits(t) >= B->prec - 30)
+        {
+            acb_swap(res, t);
+            ok = 1;
+        }
+        acb_clear(t);
+        _sd_contour_clear(&C2);
+    }
+    _sd_work_clear(&W2);
+    return ok;
 }
 
 /* the integral from the valley a to the valley b along the planned
@@ -181,11 +226,20 @@ bessel_integral_plan(acb_t res, bessel_ctx * B, sd_problem * P, sd_work * W,
        exact input, if its result falls short of the precision by more
        than a few bits, as the quadrature does not: a safeguard for the planning in double
        precision, which is heuristic) */
-    ok = ((B->prec >= BESSEL_SERIES_PREC || bessel_abs_d(B->nu) >= 65536.0)
-            && _sd_series(res, &C, P, B->alpha, 1, B->nu, B->prec, 0.9)
-            && (!acb_is_exact(B->alpha) || !acb_is_exact(B->nu)
-                || acb_rel_accuracy_bits(res) >= B->prec - 30))
-        || (!_acb_hypgeom_bessel_noquad && _sd_integrate(res, &C, P, B->alpha, 1, B->nu, NULL, B->prec));
+    ok = (B->prec >= BESSEL_SERIES_PREC || bessel_abs_d(B->nu) >= 65536.0)
+            && _sd_series(res, &C, P, B->alpha, 1, B->nu, B->prec, 0.9);
+    if (ok && acb_is_exact(B->alpha) && acb_is_exact(B->nu))
+    {
+        slong acc = acb_rel_accuracy_bits(res);
+
+        if (acc < B->prec - 30)
+        {
+            ok = 0;
+            if (B->prec >= BESSEL_REPLAN_PREC && acc >= B->prec / 2)
+                ok = bessel_integral_deeper(res, B, P, a, b, acc);
+        }
+    }
+    ok = ok || (!_acb_hypgeom_bessel_noquad && _sd_integrate(res, &C, P, B->alpha, 1, B->nu, NULL, B->prec));
     _sd_contour_clear(&C);
     return ok;
 }
