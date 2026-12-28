@@ -193,22 +193,22 @@ TEST_FUNCTION_START(acb_hypgeom_sd_chord, state)
         mag_clear(r);
     }
 
-    /* an integral through the chords (from 2048 bits): H1 with complex
+    /* an integral through the chords (from 4096 bits): H1 with complex
        nu and z about 2p, against -(2i/pi) e^(-pi i nu/2) K(-iz) */
     {
         acb_t nu, z, h, k, t;
-        slong prec = 2048;
+        slong prec = 4096;
 
         acb_init(nu); acb_init(z); acb_init(h); acb_init(k); acb_init(t);
-        acb_set_d_d(nu, 4824.0 + 0.25, 3495.0 + 0.5);
-        acb_set_d_d(z, 1847.0 + 0.75, 4863.0 + 0.125);
+        acb_set_d_d(nu, 9648.0 + 0.25, 6990.0 + 0.5);
+        acb_set_d_d(z, 3694.0 + 0.75, 9726.0 + 0.125);
         acb_hypgeom_bessel_h1_integration(h, nu, z, prec);
         acb_mul_onei(t, z);
         acb_neg(t, t);
         acb_hypgeom_bessel_k(k, nu, t, prec + 64);
         acb_mul_2exp_si(t, nu, -1);
         acb_neg(t, t);
-        acb_exp_pi_i(t, t, prec + 64 + 2 * 3495);
+        acb_exp_pi_i(t, t, prec + 64 + 2 * 6990);
         acb_mul(k, k, t, prec + 64);
         acb_const_pi(t, prec + 64);
         acb_div(k, k, t, prec + 64);

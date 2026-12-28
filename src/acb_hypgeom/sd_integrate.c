@@ -107,7 +107,7 @@
 /* more bits for the points in a frame with rel = 1 */
 #define SDQ_REL_GUARD 16
 /* from this working precision, Taylor chords (sd_chord.c) in place of the rule */
-#define SDQ_TAYLOR_PREC 2048
+#define SDQ_TAYLOR_PREC 4096
 /* the largest number of Taylor coefficients of the exponent with dfloat */
 #define SDQ_REL_NC 24
 

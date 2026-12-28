@@ -739,7 +739,7 @@ for $|\nu/A| \approx 1$): $\nu \approx 78246 + 56686i$,
 $z \approx 29967 + 78881i$ at 33220 bits took over two minutes by the
 quadrature and 1.1 s by $K$.
 
-**Taylor chords at high precision.** From 2048 bits of working
+**Taylor chords at high precision.** From 4096 bits of working
 precision, a piece of a contour which no series covers (outside the
 frames for large parameters, and for the function values) is integrated
 by power series on chords in place of the rule, whose nodes cost more
@@ -781,7 +781,8 @@ the integral of $H^{(1)}_\nu(z)$ with $\nu \approx (2.36 + 1.71i)p$,
 $z \approx (0.90 + 2.37i)p$: 0.16, 0.61, 2.6 and 12 s at 2048, 4096,
 8192 and 16384 bits, against 0.33, 1.4, 8.8 and 61 s by the rule with
 its nodes computed, and 0.067, 0.57, 2.2 and 16 s with the nodes at
-hand.
+hand (hence the threshold at 4096 bits, where the two are about even
+for repeated evaluations).
 
 **Inexact input.** A result within a few bits of the accuracy which the
 input allows is accepted (that accuracy is estimated from condition
