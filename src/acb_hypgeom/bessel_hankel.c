@@ -78,6 +78,15 @@ hankel(acb_t res, const acb_t nu, const acb_t z, int which, slong prec)
     zn = hypot(arf_get_d(arb_midref(acb_realref(z)), ARF_RND_NEAR),
                arf_get_d(arb_midref(acb_imagref(z)), ARF_RND_NEAR));
 
+    /* (and by the conditioning, as estimated for J and Y: otherwise the
+       attempts which cannot reach the goal on the balls all run, the
+       integration included: H_1.3(3.7 (1 +/- 2^-53)) took 0.18 ms
+       instead of 8 us) */
+    if (!exact && isfinite(nn) && isfinite(zn))
+        goal = FLINT_MIN(goal, _acb_hypgeom_bessel_attainable_accuracy(
+            ACB_HYPGEOM_KIND_BESSEL_J, nu, z, nn, zn, prec));
+    goal = FLINT_MAX(goal, 2);
+
 #define TRY(expr) \
     do { \
         expr; \
@@ -214,7 +223,29 @@ hankel(acb_t res, const acb_t nu, const acb_t z, int which, slong prec)
     loss = (which == 1) ? zim : -zim;
     loss = (loss > 0.0) ? 2.885 * loss : 0.0;
     if (loss < (double) prec)
+    {
         TRY(hankel_jy(t, which, nu, z, prec + 10 + (slong) loss));
+
+        /* (for inexact input, J and Y one by one, whose dispatchers
+           treat the input balls better than the joint function, before
+           the integration: H_nu(z) at nu, z ~ 2^-16 (1 +/- 2^-512) took
+           6 ms by the integration, after 504 bits instead of 510 from
+           J +- i Y together) */
+        if (!exact)
+        {
+            acb_t u;
+            acb_init(u);
+            acb_hypgeom_bessel_j(t, nu, z, prec + 10 + (slong) loss);
+            acb_hypgeom_bessel_y(u, nu, z, prec + 10 + (slong) loss);
+            if (which == 1)
+                acb_mul_onei(u, u);
+            else
+                acb_div_onei(u, u);
+            acb_add(t, t, u, prec + 10 + (slong) loss);
+            acb_clear(u);
+            TRY((void) 0);
+        }
+    }
 
     /* the integration */
     if (which == 1)

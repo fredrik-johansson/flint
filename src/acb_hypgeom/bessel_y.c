@@ -129,6 +129,55 @@ acb_hypgeom_bessel_jy_nointegration(acb_t res1, acb_t res2, const acb_t nu, cons
     if (res1 == NULL && !acb_contains_int(nu) && y_by_jneg(res2, nu, z, prec))
         return;
 
+    /* Where the expansion of J converges, Re(z) > 0: J and Y from those
+       of the Hankel functions, J = (H1 + H2) / 2, Y = (H1 - H2) / (2i),
+       for real nu and z > 0 the real and imaginary parts of H1 (one
+       expansion instead of the two of J_nu and J_-nu each, and without
+       the cancellation in (J_nu cos(pi nu) - J_-nu) / sin(pi nu) for nu
+       close to an integer) */
+    if (acb_is_finite(nu) && arb_is_positive(acb_realref(z)))
+    {
+        mag_t zmag;
+        int asymp;
+
+        mag_init(zmag);
+        acb_get_mag(zmag, z);
+        asymp = (mag_cmp_2exp_si(zmag, 64) >= 0 || 2 * mag_get_d(zmag) >= prec)
+                    && _acb_hypgeom_bessel_asymp_converges(nu, z, prec);
+        mag_clear(zmag);
+
+        if (asymp)
+        {
+            acb_init(t);
+            acb_init(u);
+
+            acb_hypgeom_bessel_h1_asymp(t, nu, z, prec);
+
+            if (acb_is_real(nu) && acb_is_real(z))
+            {
+                if (res1 != NULL)
+                    acb_set_arb(res1, acb_realref(t));
+                acb_set_arb(res2, acb_imagref(t));
+            }
+            else
+            {
+                acb_hypgeom_bessel_h2_asymp(u, nu, z, prec);
+                if (res1 != NULL)
+                {
+                    acb_add(res1, t, u, prec);
+                    acb_mul_2exp_si(res1, res1, -1);
+                }
+                acb_sub(res2, t, u, prec);
+                acb_div_onei(res2, res2);
+                acb_mul_2exp_si(res2, res2, -1);
+            }
+
+            acb_clear(t);
+            acb_clear(u);
+            return;
+        }
+    }
+
     acb_init(jnu);
     acb_init(t);
     acb_init(u);

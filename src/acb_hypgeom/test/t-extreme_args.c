@@ -313,6 +313,66 @@ TEST_FUNCTION_START(acb_hypgeom_extreme_args, state)
             }
         }
 
+        /* wide real balls at huge real z, with a radius far beyond 1
+           (where the phase of the oscillation is lost): finite bounds
+           which contain the values at the midpoint, for J and Y of
+           modulus at most 1 */
+        if (huge && real && acb_is_real(nu))
+        {
+            mag_t m;
+            int bad = 0, f;
+
+            mag_init(m);
+            acb_get_mag(m, z);
+            mag_mul_2exp_si(m, m, -10);
+            acb_set(u, z);
+            arb_add_error_mag(acb_realref(u), m);
+
+            for (f = 0; f < 4 && !bad; f++)
+            {
+                if (f == 0)
+                {
+                    acb_hypgeom_bessel_j(t, nu, u, prec);
+                    acb_hypgeom_bessel_j(h, nu, z, prec);
+                }
+                else if (f == 1)
+                {
+                    acb_hypgeom_bessel_y(t, nu, u, prec);
+                    acb_hypgeom_bessel_y(h, nu, z, prec);
+                }
+                else if (f == 2)
+                {
+                    acb_hypgeom_bessel_k(t, nu, u, prec);
+                    acb_hypgeom_bessel_k(h, nu, z, prec);
+                }
+                else if (arb_is_nonnegative(acb_realref(nu)))
+                {
+                    acb_hypgeom_bessel_i(t, nu, u, prec);
+                    acb_hypgeom_bessel_i(h, nu, z, prec);
+                }
+                else
+                    break;
+
+                bad = !acb_is_finite(t) || !acb_overlaps(t, h);
+                if (!bad && f <= 1)
+                {
+                    acb_get_mag(m, t);
+                    bad = mag_cmp_2exp_si(m, 1) > 0;
+                }
+            }
+
+            if (bad)
+            {
+                flint_printf("FAIL: wide ball (%d)\n\n", f - 1);
+                flint_printf("prec = %wd, E = ", prec); fmpz_print(E);
+                flint_printf("\nnu = "); acb_printd(nu, 20);
+                flint_printf("\nz = (%wd + %wd i)/16 * 2^E\n", a, b);
+                flint_printf("t = "); acb_printd(t, 20); flint_printf("\n\n");
+                flint_abort();
+            }
+            mag_clear(m);
+        }
+
         acb_clear(nu); acb_clear(nu1); acb_clear(z);
         acb_clear(j0); acb_clear(j1); acb_clear(y0); acb_clear(y1);
         acb_clear(i0); acb_clear(i1); acb_clear(k0); acb_clear(k1);

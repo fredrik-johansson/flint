@@ -192,7 +192,7 @@ bessel_bb_transition(int kind, const acb_t nu, const acb_t z, slong prec)
 
 /* (the bits by which a first result on rounded input may fall short,
    see bessel_slack) */
-#define LAZY_SLACK 4
+#define LAZY_SLACK 2
 
 static void bessel(acb_t res, int kind, int scaled, const acb_t nu,
     const acb_t z, slong prec);
@@ -244,6 +244,18 @@ static void
 method_asymp(acb_t res, int kind, int scaled, const acb_t nu, const acb_t z, slong wp)
 {
     acb_t h1, h2;
+
+    /* (Y for real nu and z > 0: the imaginary part of H1, one expansion
+       instead of those of H1 and H2) */
+    if (kind == KIND_Y && acb_is_real(nu) && acb_is_real(z)
+        && arb_is_positive(acb_realref(z)))
+    {
+        acb_init(h1);
+        acb_hypgeom_bessel_h1_asymp(h1, nu, z, wp);
+        acb_set_arb(res, acb_imagref(h1));
+        acb_clear(h1);
+        return;
+    }
 
     switch (kind)
     {
@@ -2033,6 +2045,13 @@ asymp_model_sum(bessel_model * B, int kind)
         : (kind == KIND_I) ? ((B->zr != 0.0) ? 3.6 : 1.0)
         : ((B->zr < 0.0) ? 1.5707963267948966 : 1.0);
 
+    /* (the exponent of the size of K: -eta for a complex order where
+       it applies, which xi misses by pi |Im(nu)| / 2 (see
+       _acb_hypgeom_bessel_debye_eta_re): K at nu ~ (3.3 - 8.8 i) 10^4,
+       |z| ~ 9 10^10, a cancellation of 2 10^5 bits by xi, where there is
+       none, and the expansion at 664 bits for 128, 4 times the time) */
+    double xk = (kind == KIND_K && B->have_eta) ? B->eta : B->xi;
+
     B->apen = 0.0;
     B->apeak = 0.0;
 
@@ -2067,7 +2086,7 @@ asymp_model_sum(bessel_model * B, int kind)
             double t = exp(lt);
 
             if (kind == KIND_K)
-                lsum = fmin(B->zr - B->xi, 0.5 * t);
+                lsum = fmin(B->zr - xk, 0.5 * t);
             else
                 lsum = -fabs(fabs(B->xi) - fabs((kind == KIND_I) ? B->zr : B->zi));
             B->apen = 1.45 * C1 * t;
@@ -2104,7 +2123,7 @@ asymp_model_sum(bessel_model * B, int kind)
         low = asymp_log_term_complex(k2, B->nr, B->ni, zn);
 
         if (kind == KIND_K)
-            lsum = fmin(B->zr - B->xi, peak);
+            lsum = fmin(B->zr - xk, peak);
         else
             lsum = -fabs(fabs(B->xi) - fabs((kind == KIND_I) ? B->zr : B->zi));
 
@@ -2121,7 +2140,7 @@ asymp_model_sum(bessel_model * B, int kind)
     low = asymp_log_term(s + zn, num, zn);
 
     if (kind == KIND_K)
-        lsum = fmin(B->zr - B->xi, peak);
+        lsum = fmin(B->zr - xk, peak);
     else
         lsum = -fabs(fabs(B->xi) - fabs((kind == KIND_I) ? B->zr : B->zi));
 
@@ -2293,8 +2312,12 @@ asymp_cost(int kind, const bessel_model * B, slong wp)
         /* (|z| far beyond |nu|^2 and the precision: the terms decrease
            by about 2 |z| / k from the first, and a few of them do; the
            whole evaluation takes a few microseconds, which matters
-           against the estimate of the integration) */
-        if (B->zn >= 16.0 * (B->num * B->num + (double) wp + 1.0))
+           against the estimate of the integration; from twice |nu|^2 +
+           wp: K at 128 bits 4 to 6 us for |nu| = 10 to 3 10^4 and |z| =
+           2 to 64 times |nu|^2 + wp, estimated as 12 to 31 units here and
+           52 by the formula below, against which the integration took
+           over at 22 to 26 us) */
+        if (B->zn >= 2.0 * (B->num * B->num + (double) wp + 1.0))
         {
             double N = 0.6931471805599453 * (double) wp / log(2.0 * B->zn / ((double) wp + B->num * B->num + 1.0)) + 3.0;
             return 3.0 + N * (0.3 + 0.001 * (double) wp);
@@ -2613,8 +2636,8 @@ integration_applicable(const acb_t nu, const acb_t z)
    (2n / (e|z|))^(2n) for n > |z|.  This is only used to decide when to
    stop trying harder; it does not affect the correctness of the
    enclosure. */
-static slong
-attainable_accuracy(int kind, const acb_t nu, const acb_t z, double num,
+slong
+_acb_hypgeom_bessel_attainable_accuracy(int kind, const acb_t nu, const acb_t z, double num,
     double zn, slong prec)
 {
     slong acc = prec, t;
@@ -2962,7 +2985,7 @@ bessel_slack(acb_t res, int kind, int scaled, const acb_t nu, const acb_t z, slo
         acc_in = FLINT_MIN(acc_in, target);
         acc_in = FLINT_MAX(acc_in, 0);
         goal = FLINT_MIN(prec, acc_in);
-        target = attainable_accuracy(kind, nu, z, num, zn, prec);
+        target = _acb_hypgeom_bessel_attainable_accuracy(kind, nu, z, num, zn, prec);
         target = FLINT_MIN(goal, target);
     }
     else
@@ -2975,7 +2998,7 @@ bessel_slack(acb_t res, int kind, int scaled, const acb_t nu, const acb_t z, slo
        target is only a heuristic estimate of what is attainable; a
        result short of it is compared with the integration on the
        input balls. */
-    accept = target - (inexact ? 8 : 5);
+    accept = target - (inexact ? 4 : 5);
     if (slack > 0)
         accept = FLINT_MAX(accept - slack, 1);
 
@@ -3656,8 +3679,8 @@ acb_hypgeom_bessel_jy(acb_t res1, acb_t res2, const acb_t nu, const acb_t z,
     acc_in = FLINT_MIN(acc_in, accept);
     acc_in = FLINT_MAX(acc_in, 0);
     goal = FLINT_MIN(prec, acc_in);
-    target = attainable_accuracy(KIND_Y, nu, z, num, zn, prec);
-    accept = attainable_accuracy(KIND_J, nu, z, num, zn, prec);
+    target = _acb_hypgeom_bessel_attainable_accuracy(KIND_Y, nu, z, num, zn, prec);
+    accept = _acb_hypgeom_bessel_attainable_accuracy(KIND_J, nu, z, num, zn, prec);
     target = FLINT_MIN(target, accept);
     target = FLINT_MIN(target, goal);
     accept = target - ((acb_is_exact(nu) && acb_is_exact(z)) ? 5 : 8);
@@ -3730,7 +3753,28 @@ acb_hypgeom_bessel_jy(acb_t res1, acb_t res2, const acb_t nu, const acb_t z,
 
     if (classic)
     {
-        acb_hypgeom_bessel_jy_nointegration((res1 != NULL) ? t : NULL, u, nu, z, prec);
+        /* (with guard bits for exact input, and those of the
+           cancellation in Y = (J_nu cos(pi nu) - J_-nu) / sin(pi nu) of
+           the series for nu at the distance d from an integer, some
+           log2(1/d): J and Y of order 1.3 at 1.5 had 47 bits of 53, and
+           J and Y one by one followed; the expansions, where they
+           converge, have those of the Hankel functions) */
+        slong wp0 = prec;
+        int asymp = !hopeless && _acb_hypgeom_bessel_asymp_converges(nu, z, prec + 10);
+
+        if (acb_is_exact(nu) && acb_is_exact(z) && !hopeless)
+        {
+            wp0 = prec + 10;
+            if (!asymp && arb_is_zero(acb_imagref(nu)) && !acb_is_int(nu))
+            {
+                double d, x = arf_get_d(arb_midref(acb_realref(nu)), ARF_RND_NEAR);
+                d = fabs(x - floor(x + 0.5));
+                if (d > 0.0 && d < 0.25)
+                    wp0 += (slong) fmin(-log2(d), (double) prec);
+            }
+        }
+
+        acb_hypgeom_bessel_jy_nointegration((res1 != NULL) ? t : NULL, u, nu, z, wp0);
 
         if ((res1 == NULL || bessel_real_case(KIND_J, nu, z)) && acb_is_finite(t))
             arb_zero(acb_imagref(t));
@@ -3739,6 +3783,34 @@ acb_hypgeom_bessel_jy(acb_t res1, acb_t res2, const acb_t nu, const acb_t z,
 
         done = hopeless || (acb_rel_accuracy_bits(u) >= accept
             && (res1 == NULL || acb_rel_accuracy_bits(t) >= accept));
+
+        /* (a near miss with exact input, as from the cancellation in Y
+           for nu close to an integer: once more with the bits missing,
+           which costs less than J and Y one by one: J and Y of order
+           0.0051 at 1.3 10^12 took 27 us instead of 10 at 53 bits) */
+        if (!done && acb_is_exact(nu) && acb_is_exact(z)
+            && acb_is_finite(u) && (res1 == NULL || acb_is_finite(t)))
+        {
+            slong a = acb_rel_accuracy_bits(u);
+
+            if (res1 != NULL)
+                a = FLINT_MIN(a, acb_rel_accuracy_bits(t));
+
+            if (a > 0 && accept - a <= FLINT_MAX(prec / 2, 32))
+            {
+                slong wp = prec + (accept - a) + 10;
+
+                acb_hypgeom_bessel_jy_nointegration((res1 != NULL) ? t : NULL, u, nu, z, wp);
+
+                if ((res1 == NULL || bessel_real_case(KIND_J, nu, z)) && acb_is_finite(t))
+                    arb_zero(acb_imagref(t));
+                if (bessel_real_case(KIND_Y, nu, z) && acb_is_finite(u))
+                    arb_zero(acb_imagref(u));
+
+                done = (acb_rel_accuracy_bits(u) >= accept
+                    && (res1 == NULL || acb_rel_accuracy_bits(t) >= accept));
+            }
+        }
     }
 
     if (!done && res1 == NULL)
@@ -3791,8 +3863,8 @@ acb_hypgeom_bessel_jy(acb_t res1, acb_t res2, const acb_t nu, const acb_t z,
     }
 
     if (res1 != NULL)
-        acb_swap(res1, t);
-    acb_swap(res2, u);
+        acb_set_round(res1, t, prec);
+    acb_set_round(res2, u, prec);
     acb_clear(t);
     acb_clear(u);
 }

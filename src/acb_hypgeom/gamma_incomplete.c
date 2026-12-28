@@ -294,13 +294,41 @@ lower_series(acb_t res, const acb_t s, const acb_t z, slong wp)
    series subtracted from Gamma(s); otherwise the implementation for
    the upper function, which bundles the convergent series with their
    elementary and singular special cases. */
+/* |s| >= 4 |z| + 16 (see method_series) */
+static int
+mag_series_ok(const acb_t s, const acb_t z)
+{
+    mag_t a, b;
+    int ok;
+    mag_init(a);
+    mag_init(b);
+    acb_get_mag_lower(a, s);
+    acb_get_mag(b, z);
+    mag_mul_2exp_si(b, b, 2);
+    mag_add_ui(b, b, 16);
+    ok = mag_cmp(a, b) >= 0;
+    mag_clear(a);
+    mag_clear(b);
+    return ok;
+}
+
 static void
 method_series(acb_t res, const acb_t s, const acb_t z, int upper,
     slong wp)
 {
     acb_t g;
 
-    if (upper && !upper_by_lower_series(s))
+    /* (for Re(s) < 1 and inexact input, the series for the lower
+       function and Gamma(s) as well where |s| >= 4 |z| + 16: the terms
+       of lower_series decrease from the start, and the classical series
+       of the upper function, whose terms grow to e^|z|, can fail on input
+       balls; Gamma(s, z) for s ~ (-1 + 1.3 i) 10^12 and z ~ -62 - 370 i
+       on balls of radius 2^-512 had 48 bits.  Not for exact input, where
+       the classical series costs less: s ~ -131 + 343 i, z ~ 20 - 5 i at
+       128 bits, 70 us against 170) */
+    if (upper && !upper_by_lower_series(s)
+        && !((!acb_is_exact(s) || !acb_is_exact(z))
+            && acb_is_finite(s) && acb_is_finite(z) && mag_series_ok(s, z)))
     {
         acb_hypgeom_gamma_upper_nointegration(res, s, z, 0, wp);
         return;
@@ -383,6 +411,38 @@ static void gamma_incomplete_core(acb_t res, const acb_t s, const acb_t z, int u
         } \
     } while (0)
 
+/* (after the integration on inexact input balls, which as a rule gives
+   the image of the balls about as well as anything: where its result
+   falls far short of the target, which its error bounds can do with
+   exact input as well, the series on the balls and the evaluation at
+   the midpoints (for an inexact s, first with Cauchy's estimates), which
+   cost about as much as an evaluation with exact input; Gamma(s, z) for |s| ~ 2^40 and |z| ~ 2^8 at 512 bits had 212
+   bits instead of 465) */
+#define AFTER_INTEGRATION_INEXACT() \
+    do { \
+        if (best_acc < accept - 8) \
+        { \
+            if (upper && mag_series_ok(s, z)) \
+                method_series(t, s, z, upper, FLINT_MIN(wp, goal + 30)); \
+            else \
+                method_nointegration(t, s, z, upper, 0, FLINT_MIN(wp, goal + 30)); \
+            keep_best(best, &best_acc, t); \
+        } \
+        if (best_acc < accept - 8 && !acb_is_exact(s) && !cheap_tried) \
+        { \
+            cheap_tried = 1; \
+            midpoint_route_cauchy(t, s, z, upper, num, zn, \
+                (acc_in < prec - 30) ? acc_in + 30 : prec); \
+            keep_best(best, &best_acc, t); \
+        } \
+        if (best_acc < accept - 8 && !mid_tried) \
+        { \
+            mid_tried = 1; \
+            gamma_incomplete_midpoint(t, s, z, upper, (acc_in < prec - 30) ? acc_in + 30 : prec); \
+            keep_best(best, &best_acc, t); \
+        } \
+    } while (0)
+
 /* (an attempt at the working precision wp which has fallen short of
    the accuracy to accept by a known number of bits) */
 #define NOTE_ATTEMPT() \
@@ -397,7 +457,7 @@ static void gamma_incomplete_core(acb_t res, const acb_t s, const acb_t z, int u
 
 /* (the bits by which a first result on rounded input may fall short,
    see gamma_incomplete_core) */
-#define LAZY_SLACK 4
+#define LAZY_SLACK 2
 
 static int
 z_meets_cut(const acb_t s, const acb_t z)
@@ -888,9 +948,14 @@ midpoint_route_cauchy(acb_t res, const acb_t s, const acb_t z, int upper,
    precision prec (see bessel.c).  The terms z^k / (s+1)_k of the
    series decrease from k ~ |z| - Re(s), by a factor |z| / |s + k|. */
 static double
-series_terms(double sre, double zn, slong wp)
+series_terms(double sre, double sim, double zn, slong wp)
 {
-    double s1 = fmax(sre, 0.0) + 1.0, k0, k1, b, m, L, f, lb, bits;
+    /* (|s + 1 + k| >= |Im(s)|: for s far off the real axis the terms
+       decrease from the first one where |z| < |Im(s)|; gamma(s, z) for
+       s ~ (-0.56 + 1.47 i) 10^12, |z| ~ 335 looked like 700 terms, and
+       the expansion at the end point took 90 us instead of 16 at 128
+       bits) */
+    double s1 = fmax(fmax(sre, 0.0) + 1.0, fabs(sim)), k0, k1, b, m, L, f, lb, bits;
     int i;
 
     /* (an upper bound: the terms decrease by a factor of two or more
@@ -932,9 +997,9 @@ series_terms(double sre, double zn, slong wp)
 }
 
 static double
-series_cost(double sre, double zn, slong wp, int intpar)
+series_cost(double sre, double sim, double zn, slong wp, int intpar)
 {
-    double terms = series_terms(sre, zn, wp), p = (double) wp, c;
+    double terms = series_terms(sre, sim, zn, wp), p = (double) wp, c;
 
     /* (at higher precision, the powers and the gamma function cost as
        much as some hundred terms, and the terms are cheap, in particular
@@ -1028,6 +1093,25 @@ asymp_terms(double sr, double si, double zn, slong wp, double nterm)
         return INFINITY;
     lz = log(zn);
     target = 0.6931471805599453 * (double) wp;
+
+    /* (the factor of the error bound of the expansion of U(1, 1 + s, z)
+       in acb_hypgeom_u_asymp, with sigma = |b - 2a| / |z| = |s - 1| / |z|,
+       alpha = 1 / (1 - sigma) and rho = |2a^2 - 2ab + b| / 2 + sigma (1 +
+       sigma / 4) alpha^2: 2 alpha exp(2 rho alpha / |z|), no bound for
+       sigma >= 1; the terms alone said that the expansion converges
+       for real s ~ z, where the bound loses everything: Gamma(23.6, 26)
+       had 10 bits at 61, and the quadrature took over at 53 bits, 0.2 ms
+       against 12 us by the series) */
+    {
+        double sig = hypot(sr - 1.0, si) / zn, alpha, rho;
+
+        if (!(sig < 0.98))
+            return INFINITY;
+        alpha = 1.0 / (1.0 - sig);
+        rho = 0.5 * hypot(sr - 1.0, si) + sig * (1.0 + 0.25 * sig) * alpha * alpha;
+        target += log(2.0 * alpha) + 2.0 * rho * alpha / zn;
+    }
+
     K = -ar + sqrt((zn - ai) * (zn + ai));
     if (!(K > 0.0))
         return INFINITY;
@@ -1167,7 +1251,7 @@ static void gamma_incomplete_core_u(acb_t res, const acb_t s, const acb_t z,
 static double
 gamma_upper_other_cost(const acb_t s, const acb_t z, slong prec)
 {
-    double num, zn, sre, sim, zre, c_first, c_int, cancel;
+    double num, zn, sre, sim, ssim, zre, c_first, c_int, cancel;
     int intpar, int_ok;
 
     if (!acb_is_exact(s) || !acb_is_exact(z)
@@ -1184,6 +1268,8 @@ gamma_upper_other_cost(const acb_t s, const acb_t z, slong prec)
     sre = arf_get_d(arb_midref(acb_realref(s)), ARF_RND_NEAR);
     sim = arf_get_d(arb_midref(acb_imagref(s)), ARF_RND_NEAR);
     zre = arf_get_d(arb_midref(acb_realref(z)), ARF_RND_NEAR);
+    /* (Im(s) for the cost of the series where it is lower_series) */
+    ssim = upper_by_lower_series(s) ? sim : 0.0;
 
     int_ok = arf_cmpabs_2exp_si(arb_midref(acb_realref(z)), 860) < 0
         && arf_cmpabs_2exp_si(arb_midref(acb_imagref(z)), 860) < 0
@@ -1201,7 +1287,7 @@ gamma_upper_other_cost(const acb_t s, const acb_t z, slong prec)
 
     cancel = series_cancellation(1, upper_by_lower_series(s), sre, num, zn, zre);
     cancel = FLINT_MIN(cancel, 4.0 * (double) prec);
-    c_first = 1.5 * series_cost(sre, zn, prec + 30 + (slong) cancel, intpar);
+    c_first = 1.5 * series_cost(sre, ssim, zn, prec + 30 + (slong) cancel, intpar);
     if (isfinite(asymp_terms(sre, sim, zn, prec + 8, 0.0)))
         c_first = fmin(c_first, GAMMA_BB_ASYMP * asymp_cost(sre, sim, zn, prec + 8, 0.0));
 
@@ -1282,7 +1368,7 @@ static void
 gamma_incomplete_core_u(acb_t res, const acb_t s, const acb_t z, int upper,
     slong prec, slong uprec)
 {
-    double num, zn, sre, sim = 0.0, c_int, c_first, cancel, nterm = 0.0, aloss = 0.0, afac = 0.0;
+    double num, zn, sre, sim = 0.0, ssim = 0.0, c_int, c_first, cancel, nterm = 0.0, aloss = 0.0, afac = 0.0;
     int asymp_ok, asymp_first, intpar;
     slong wp_next, need_wp, awpl, lsm = 0, amin = 0;
     slong wp, acc_in, goal, target, accept, best_acc = -WORD_MAX;
@@ -1360,7 +1446,7 @@ gamma_incomplete_core_u(acb_t res, const acb_t s, const acb_t z, int upper,
        target is only a heuristic estimate of what is attainable; a
        result short of it is compared with the integration on the
        input balls. */
-    accept = target - (inexact ? 8 : 5);
+    accept = target - (inexact ? 4 : 5);
 
     /* Input which is as accurate as the precision (the result of
        rounding at this precision, as a rule): up to 1000 bits, a first
@@ -1435,6 +1521,10 @@ gamma_incomplete_core_u(acb_t res, const acb_t s, const acb_t z, int upper,
 
         sim = arf_get_d(arb_midref(acb_imagref(s)), ARF_RND_NEAR);
         sre = arf_get_d(arb_midref(acb_realref(s)), ARF_RND_NEAR);
+        /* (Im(s) for the cost of the series where it is lower_series:
+           the classical series of the upper function for Re(s) < 1 has
+           the terms of its own) */
+        ssim = (!upper || upper_by_lower_series(s)) ? sim : 0.0;
 
         if (sre < 0.0 && fabs(sim) < -sre)
             nterms = -sre;
@@ -1561,7 +1651,7 @@ gamma_incomplete_core_u(acb_t res, const acb_t s, const acb_t z, int upper,
                 arf_get_d(arb_midref(acb_realref(z)), ARF_RND_NEAR));
     cancel = FLINT_MIN(cancel, 4.0 * (double) goal);
     /* the cheaper of the expansion, where it converges, and the series */
-    c_first = 1.5 * series_cost(sre, zn, goal + 30 + (slong) cancel, intpar);
+    c_first = 1.5 * series_cost(sre, ssim, zn, goal + 30 + (slong) cancel, intpar);
     asymp_first = 0;
     if (asymp_ok)
     {
@@ -1880,17 +1970,23 @@ gamma_incomplete_core_u(acb_t res, const acb_t s, const acb_t z, int upper,
            the series comes next; the integration with the quadrature at
            high precision costs minutes) */
         if (int_ok && !int_tried
-            && (int_first || c_int <= (series_first ? series_cost(sre, zn, swp, intpar)
-                    : fmin(ACOSTR(awp), series_cost(sre, zn, swp, intpar)))))
+            && (int_first || c_int <= (series_first ? series_cost(sre, ssim, zn, swp, intpar)
+                    : fmin(ACOSTR(awp), series_cost(sre, ssim, zn, swp, intpar)))))
         {
             int_tried = 1;
             if (_acb_hypgeom_gamma_incomplete_integration(t, s, z, upper, prec))
             {
                 int_done = 1;
-                /* (this is as good as it gets for inexact input) */
+                /* (this is as good as it gets for inexact input, as a
+                   rule: see AFTER_INTEGRATION_INEXACT) */
                 keep_best(best, &best_acc, t);
-                if (best_acc >= accept || (inexact && acb_rel_accuracy_bits(t) > 0))
+                if (best_acc >= accept)
                     goto done;
+                if (inexact && acb_rel_accuracy_bits(t) > 0)
+                {
+                    AFTER_INTEGRATION_INEXACT();
+                    goto done;
+                }
             }
         }
 
@@ -1902,7 +1998,7 @@ gamma_incomplete_core_u(acb_t res, const acb_t s, const acb_t z, int upper,
                 {
                     /* (the integration first if the series has become
                        the more expensive of the two) */
-                    TRY_INTEGRATION_IF(series_cost(sre, zn, swp, intpar));
+                    TRY_INTEGRATION_IF(series_cost(sre, ssim, zn, swp, intpar));
                     method_series(t, s, z, upper, swp);
                     keep_best(best, &best_acc, t);
                     NOTE_ATTEMPT();
@@ -1937,10 +2033,16 @@ gamma_incomplete_core_u(acb_t res, const acb_t s, const acb_t z, int upper,
                 if (_acb_hypgeom_gamma_incomplete_integration(t, s, z, upper, prec))
                 {
                     int_done = 1;
-                    /* (this is as good as it gets for inexact input) */
+                    /* (this is as good as it gets for inexact input, as
+                       a rule: see AFTER_INTEGRATION_INEXACT) */
                     keep_best(best, &best_acc, t);
-                    if (best_acc >= accept || acb_rel_accuracy_bits(t) > 0)
+                    if (best_acc >= accept)
                         goto done;
+                    if (acb_rel_accuracy_bits(t) > 0)
+                    {
+                        AFTER_INTEGRATION_INEXACT();
+                        goto done;
+                    }
                 }
             }
 

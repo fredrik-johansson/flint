@@ -503,13 +503,28 @@ acb_hypgeom_bessel_j_asymp(acb_t res, const acb_t nu, const acb_t z, slong prec)
 
         acb_mul_onei(u, z);
         acb_mul_2exp_si(u, u, 1);
-        acb_hypgeom_u_asymp(U2, s, t, u, -1, prec);
-        acb_neg(u, u);
-        acb_hypgeom_u_asymp(U1, s, t, u, -1, prec);
 
-        acb_mul(res, A1, U1, prec);
-        acb_addmul(res, A2, U2, prec);
-        acb_mul(res, res, C, prec);
+        /* (for real nu and z > 0, the two terms are complex conjugates:
+           one expansion) */
+        if (acb_is_real(nu) && acb_is_real(z) && arb_is_positive(acb_realref(z)))
+        {
+            acb_neg(u, u);
+            acb_hypgeom_u_asymp(U1, s, t, u, -1, prec);
+            acb_mul(res, A1, U1, prec);
+            arb_mul_2exp_si(acb_realref(res), acb_realref(res), 1);
+            arb_zero(acb_imagref(res));
+            acb_mul(res, res, C, prec);
+        }
+        else
+        {
+            acb_hypgeom_u_asymp(U2, s, t, u, -1, prec);
+            acb_neg(u, u);
+            acb_hypgeom_u_asymp(U1, s, t, u, -1, prec);
+
+            acb_mul(res, A1, U1, prec);
+            acb_addmul(res, A2, U2, prec);
+            acb_mul(res, res, C, prec);
+        }
 
         if (is_real)
             arb_zero(acb_imagref(res));
