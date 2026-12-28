@@ -245,7 +245,8 @@ static void
 lower_series(acb_t res, const acb_t s, const acb_t z, slong wp)
 {
     acb_t s1, w, t;
-    double zre, zim, zn, sn;
+    double zre, zim, zn, sn, ex;
+    slong pwp;
     int kummer;
 
     zre = arf_get_d(arb_midref(acb_realref(z)), ARF_RND_NEAR);
@@ -254,6 +255,12 @@ lower_series(acb_t res, const acb_t s, const acb_t z, slong wp)
     sn = hypot(arf_get_d(arb_midref(acb_realref(s)), ARF_RND_NEAR),
                arf_get_d(arb_midref(acb_imagref(s)), ARF_RND_NEAR));
     kummer = (zre > 0.0 || zn < sn);
+
+    /* (the prefactors z^s and e^-z with the bits of their exponents:
+       Gamma(s, z) at s ~ 4000 + 4500i, z ~ 1500 - 3900i lost 19 bits
+       there, and took a second attempt) */
+    ex = sn * (fabs(log(zn)) + 3.15) + zn;
+    pwp = wp + ((ex > 1.0 && ex < 1e300) ? (slong) log2(ex) + 2 : 0);
 
     acb_init(s1);
     acb_init(w);
@@ -265,7 +272,7 @@ lower_series(acb_t res, const acb_t s, const acb_t z, slong wp)
         /* sum of z^k / (s+1)_k */
         acb_hypgeom_pfq_direct(t, NULL, 0, s1, 1, z, -1, wp);
         acb_neg(w, z);
-        acb_exp(w, w, wp);
+        acb_exp(w, w, pwp);
         acb_mul(t, t, w, wp);
     }
     else
@@ -280,7 +287,7 @@ lower_series(acb_t res, const acb_t s, const acb_t z, slong wp)
         acb_clear(bb + 1);
     }
 
-    acb_pow(res, z, s, wp);
+    acb_pow(res, z, s, pwp);
     acb_mul(t, t, res, wp);
     acb_div(res, t, s, wp);
     acb_clear(s1);
@@ -1176,8 +1183,26 @@ integration_cost(double num, double zn, int real, int upper, slong prec)
    |Gamma(s,z)| ~ |z|^(Re(s)-1) e^(-Re z) for |z| beyond Re(s).  For the
    implementation of the upper function used otherwise, the terms grow
    to e^|z| while the function is of size e^(-Re z) or more. */
+/* The bits by which Gamma(s) exceeds Gamma(s, z) ~ z^(s-1) e^-z, which
+   the upper function computed as Gamma(s) - gamma(s, z) loses: for
+   real s > 0 in the form tuned there; otherwise with log |Gamma(s)| at
+   the complex s (Gamma(s, z) at s ~ 2^40 (-0.36 + 0.93i), z ~ 21 at 128
+   bits, where Gamma(s) is far smaller: the real form gave 10^12 bits,
+   capped at 4 prec, and the expansion at z was taken, 85 us against
+   15 us by the series) */
 static double
-series_cancellation(int upper, int by_lower, double sre, double sn, double zn, double zre)
+upper_loss(double sre, double sim, double zn, double zre, double zim)
+{
+    if (sim == 0.0 && sre > 0.0)
+        return fmax(0.0, 1.45 * (lgamma(fmax(sre, 1.0)) - (sre - 1.0) * log(zn) + zre));
+
+    return fmax(0.0, 1.45 * (_acb_hypgeom_d_lgamma_re(sre, sim, 0)
+        - ((sre - 1.0) * log(zn) - sim * atan2(zim, zre) - zre)));
+}
+
+static double
+series_cancellation(int upper, int by_lower, double sre, double sim, double sn,
+    double zn, double zre, double zim)
 {
     double c;
 
@@ -1185,7 +1210,7 @@ series_cancellation(int upper, int by_lower, double sre, double sn, double zn, d
     {
         c = 1.45 * (zn - fabs(zre));
         if (zre > 0.0 && zn > sre)
-            c += fmax(0.0, 1.45 * (lgamma(fmax(sre, 1.0)) - (sre - 1.0) * log(zn) + zre));
+            c += upper_loss(sre, sim, zn, zre, zim);
         return c;
     }
 
@@ -1214,7 +1239,7 @@ series_cancellation(int upper, int by_lower, double sre, double sn, double zn, d
         c = 1.45 * (zn + zre);
 
     if (upper && zn > sre)
-        c += fmax(0.0, 1.45 * (lgamma(fmax(sre, 1.0)) - (sre - 1.0) * log(zn) + zre));
+        c += upper_loss(sre, sim, zn, zre, zim);
 
     return c;
 }
@@ -1283,7 +1308,8 @@ gamma_upper_other_cost(const acb_t s, const acb_t z, slong prec)
     if (FLINT_MAX(acb_bits(s), acb_bits(z)) <= FLINT_MIN(prec / 32, 4096))
         intpar |= FLINT_MAX(acb_bits(s), acb_bits(z)) << 8;
 
-    cancel = series_cancellation(1, upper_by_lower_series(s), sre, num, zn, zre);
+    cancel = series_cancellation(1, upper_by_lower_series(s), sre, sim, num, zn, zre,
+        arf_get_d(arb_midref(acb_imagref(z)), ARF_RND_NEAR));
     cancel = FLINT_MIN(cancel, 4.0 * (double) prec);
     c_first = 1.5 * series_cost(sre, ssim, zn, prec + 30 + (slong) cancel, intpar);
     if (isfinite(asymp_terms(sre, sim, zn, prec + 8, 0.0)))
@@ -1645,8 +1671,10 @@ gamma_incomplete_core_u(acb_t res, const acb_t s, const acb_t z, int upper,
             asymp_ok = 0;
     }
 
-    cancel = series_cancellation(upper, upper_by_lower_series(s), sre, num, zn,
-                arf_get_d(arb_midref(acb_realref(z)), ARF_RND_NEAR));
+    cancel = series_cancellation(upper, upper_by_lower_series(s), sre,
+                arf_get_d(arb_midref(acb_imagref(s)), ARF_RND_NEAR), num, zn,
+                arf_get_d(arb_midref(acb_realref(z)), ARF_RND_NEAR),
+                arf_get_d(arb_midref(acb_imagref(z)), ARF_RND_NEAR));
     cancel = FLINT_MIN(cancel, 4.0 * (double) goal);
     /* the cheaper of the expansion, where it converges, and the series */
     c_first = 1.5 * series_cost(sre, ssim, zn, goal + 30 + (slong) cancel, intpar);
