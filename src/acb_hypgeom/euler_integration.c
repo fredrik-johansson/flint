@@ -3944,11 +3944,11 @@ loop_2f1_split_right(acb_t res, const acb_t a1, const acb_t m1, const acb_t nega
     if (arb_is_zero(acb_imagref(z)))
     {
         /* (z on the cut: the limit from below, with p = 1 / z + i0) */
-        arb_t one;
-        arb_init(one);
-        arb_one(one);
-        ok = arb_gt(acb_realref(z), one);
-        arb_clear(one);
+        arb_t one_r;
+        arb_init(one_r);
+        arb_one(one_r);
+        ok = arb_gt(acb_realref(z), one_r);
+        arb_clear(one_r);
         if (!ok)
             return 0;
     }

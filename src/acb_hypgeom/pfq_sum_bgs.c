@@ -454,10 +454,10 @@ _pfq_sum_bgs(acb_t s, acb_t t,
                 if (arf_cmpabs_2exp_si(arb_midref(acb_realref(w)), -2) < 0 &&
                     arf_cmpabs_2exp_si(arb_midref(acb_imagref(w)), -2) < 0)
                 {
-                    slong e = FLINT_MAX(arf_abs_bound_lt_2exp_si(arb_midref(acb_realref(w))),
+                    slong ex = FLINT_MAX(arf_abs_bound_lt_2exp_si(arb_midref(acb_realref(w))),
                         arf_abs_bound_lt_2exp_si(arb_midref(acb_imagref(w))));
-                    if (e != -ARF_PREC_EXACT)
-                        g += FLINT_MIN(-e, prec);
+                    if (ex != -ARF_PREC_EXACT)
+                        g += FLINT_MIN(-ex, prec);
                 }
                 acb_clear(w);
             }

@@ -2319,8 +2319,8 @@ asymp_cost(int kind, const bessel_model * B, slong wp)
            over at 22 to 26 us) */
         if (B->zn >= 2.0 * (B->num * B->num + (double) wp + 1.0))
         {
-            double N = 0.6931471805599453 * (double) wp / log(2.0 * B->zn / ((double) wp + B->num * B->num + 1.0)) + 3.0;
-            return 3.0 + N * (0.3 + 0.001 * (double) wp);
+            double n0 = 0.6931471805599453 * (double) wp / log(2.0 * B->zn / ((double) wp + B->num * B->num + 1.0)) + 3.0;
+            return 3.0 + n0 * (0.3 + 0.001 * (double) wp);
         }
 
         /* (up to 96 bits with the loss to the cancellation, none for K,
@@ -2873,10 +2873,10 @@ bessel_slack(acb_t res, int kind, int scaled, const acb_t nu, const acb_t z, slo
         && arf_cmpabs_2exp_si(arb_midref(acb_realref(nu)), 40) >= 0
         && kind != KIND_K && !acb_contains_zero(z))
     {
-        acb_t mnu, A, B, sn, cs;
-        slong wp = prec + 10, acc, iter;
+        acb_t mnu, A, Bv, sn, cs;
+        slong wq = prec + 10, acc, iter;
 
-        acb_init(mnu); acb_init(A); acb_init(B); acb_init(sn); acb_init(cs);
+        acb_init(mnu); acb_init(A); acb_init(Bv); acb_init(sn); acb_init(cs);
         acb_init(t);
         acb_neg(mnu, nu);
         /* sin and cos of pi mu with mu = -nu > 0 (the formulas above are
@@ -2887,37 +2887,37 @@ bessel_slack(acb_t res, int kind, int scaled, const acb_t nu, const acb_t z, slo
         {
             if (kind == KIND_I)
             {
-                bessel_slack(A, KIND_I, scaled, mnu, z, wp, slack);
-                bessel_slack(B, KIND_K, scaled, mnu, z, wp, slack);
+                bessel_slack(A, KIND_I, scaled, mnu, z, wq, slack);
+                bessel_slack(Bv, KIND_K, scaled, mnu, z, wq, slack);
                 if (scaled)
                 {
                     acb_mul_2exp_si(t, z, 1);
                     acb_neg(t, t);
-                    acb_exp(t, t, wp);
-                    acb_mul(B, B, t, wp);
+                    acb_exp(t, t, wq);
+                    acb_mul(Bv, Bv, t, wq);
                 }
-                acb_mul(B, B, sn, wp);
-                arb_const_pi(acb_realref(t), wp);
+                acb_mul(Bv, Bv, sn, wq);
+                arb_const_pi(acb_realref(t), wq);
                 arb_zero(acb_imagref(t));
-                acb_div(B, B, t, wp);
-                acb_mul_2exp_si(B, B, 1);
-                acb_add(res, A, B, prec);
+                acb_div(Bv, Bv, t, wq);
+                acb_mul_2exp_si(Bv, Bv, 1);
+                acb_add(res, A, Bv, prec);
             }
             else
             {
-                bessel_slack(A, KIND_J, 0, mnu, z, wp, slack);
-                bessel_slack(B, KIND_Y, 0, mnu, z, wp, slack);
+                bessel_slack(A, KIND_J, 0, mnu, z, wq, slack);
+                bessel_slack(Bv, KIND_Y, 0, mnu, z, wq, slack);
                 if (kind == KIND_J)
                 {
-                    acb_mul(A, A, cs, wp);
-                    acb_mul(B, B, sn, wp);
-                    acb_sub(res, A, B, prec);
+                    acb_mul(A, A, cs, wq);
+                    acb_mul(Bv, Bv, sn, wq);
+                    acb_sub(res, A, Bv, prec);
                 }
                 else
                 {
-                    acb_mul(A, A, sn, wp);
-                    acb_mul(B, B, cs, wp);
-                    acb_add(res, A, B, prec);
+                    acb_mul(A, A, sn, wq);
+                    acb_mul(Bv, Bv, cs, wq);
+                    acb_add(res, A, Bv, prec);
                 }
             }
 
@@ -2925,10 +2925,10 @@ bessel_slack(acb_t res, int kind, int scaled, const acb_t nu, const acb_t z, slo
             if (acc >= prec - 5 - slack || !acb_is_exact(nu) || !acb_is_exact(z)
                 || !acb_is_finite(res) || acc < -prec)
                 break;
-            wp += FLINT_MIN(prec - acc, 2 * prec) + 10;
+            wq += FLINT_MIN(prec - acc, 2 * prec) + 10;
         }
 
-        acb_clear(mnu); acb_clear(A); acb_clear(B); acb_clear(sn); acb_clear(cs);
+        acb_clear(mnu); acb_clear(A); acb_clear(Bv); acb_clear(sn); acb_clear(cs);
         acb_clear(t);
         return;
     }

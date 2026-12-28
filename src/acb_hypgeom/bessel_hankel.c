@@ -172,10 +172,7 @@ hankel(acb_t res, const acb_t nu, const acb_t z, int which, slong prec)
     {
         double zi = arf_get_d(arb_midref(acb_imagref(z)), ARF_RND_NEAR);
         double ls = 2.885 * ((which == 1) ? zi : -zi);
-
-        double nn = hypot(arf_get_d(arb_midref(acb_realref(nu)), ARF_RND_NEAR),
-                          arf_get_d(arb_midref(acb_imagref(nu)), ARF_RND_NEAR));
-        double zz = hypot(arf_get_d(arb_midref(acb_realref(z)), ARF_RND_NEAR), zi);
+        double zz = zn;
 
         /* (also where the expansion of H would first grow for some
            |nu|^2 / (2 |z|) terms) */
@@ -183,16 +180,16 @@ hankel(acb_t res, const acb_t nu, const acb_t z, int which, slong prec)
             && (nn * nn > 0.5 * zz * (double) prec
                 || _acb_hypgeom_bessel_bb_better(ACB_HYPGEOM_KIND_BESSEL_Y, nu, z, prec, 1.0)))
         {
-            slong wp = prec + 10 + (slong) fmax(ls, 0.0);
+            slong wp2 = prec + 10 + (slong) fmax(ls, 0.0);
             acb_t u;
             acb_init(u);
-            acb_hypgeom_bessel_j(t, nu, z, wp);
-            acb_hypgeom_bessel_y(u, nu, z, wp);
+            acb_hypgeom_bessel_j(t, nu, z, wp2);
+            acb_hypgeom_bessel_y(u, nu, z, wp2);
             if (which == 1)
                 acb_mul_onei(u, u);
             else
                 acb_div_onei(u, u);
-            acb_add(t, t, u, wp);
+            acb_add(t, t, u, wp2);
             acb_clear(u);
             TRY((void) 0);
         }

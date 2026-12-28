@@ -253,27 +253,27 @@ _acb_hypgeom_lgamma(acb_t y, const acb_t x, slong prec, int near_zero_check)
         acb_t G, L;
         arb_t pi;
         fmpz_t q;
-        slong wp;
+        slong wq;
         int done = 0;
 
         acb_init(G); acb_init(L); arb_init(pi); fmpz_init(q);
 
-        wp = prec + 10;
+        wq = prec + 10;
 
-        if (_acb_hypgeom_gamma_exact_jet(G, x, 1, wp))
+        if (_acb_hypgeom_gamma_exact_jet(G, x, 1, wq))
         {
             _acb_hypgeom_lgamma(L, x, 30, 0);
 
             if (arb_is_negative(acb_realref(G)))
             {
                 acb_neg(G, G);
-                acb_log(G, G, wp);
-                arb_const_pi(pi, wp);
-                arb_add(acb_imagref(G), acb_imagref(G), pi, wp);
+                acb_log(G, G, wq);
+                arb_const_pi(pi, wq);
+                arb_add(acb_imagref(G), acb_imagref(G), pi, wq);
             }
             else
             {
-                acb_log(G, G, wp);
+                acb_log(G, G, wq);
             }
 
             arb_sub(acb_imagref(L), acb_imagref(L), acb_imagref(G), 30);
@@ -285,10 +285,10 @@ _acb_hypgeom_lgamma(acb_t y, const acb_t x, slong prec, int near_zero_check)
             {
                 if (!fmpz_is_zero(q))
                 {
-                    arb_const_pi(pi, wp);
-                    arb_mul_fmpz(pi, pi, q, wp);
+                    arb_const_pi(pi, wq);
+                    arb_mul_fmpz(pi, pi, q, wq);
                     arb_mul_2exp_si(pi, pi, 1);
-                    arb_add(acb_imagref(G), acb_imagref(G), pi, wp);
+                    arb_add(acb_imagref(G), acb_imagref(G), pi, wq);
                 }
                 acb_set_round(y, G, prec);
                 done = 1;

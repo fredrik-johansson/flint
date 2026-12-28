@@ -694,7 +694,7 @@ _acb_hypgeom_gamma_incomplete_endpoint_jet(acb_ptr res, const acb_t s, const acb
     {
         epj_param EP;
         _acb_hypgeom_bbt_rec_jet RJ;
-        acb_ptr X = _acb_vec_init(2 * len);
+        acb_ptr XE = _acb_vec_init(2 * len);
 
         EP.m = len;
         acb_init(EP.u0); acb_init(EP.sig0); acb_init(EP.u02);
@@ -706,12 +706,12 @@ _acb_hypgeom_gamma_incomplete_endpoint_jet(acb_ptr res, const acb_t s, const acb
         RJ.leaf = epj_leaf;
         RJ.param = &EP;
 
-        /* X = (e_1, e_0) = (0, 1) */
-        acb_one(X + len);
-        _acb_hypgeom_bbt_sum_jet(X, S, T, &RJ, N, wp);
+        /* XE = (e_1, e_0) = (0, 1) */
+        acb_one(XE + len);
+        _acb_hypgeom_bbt_sum_jet(XE, S, T, &RJ, N, wp);
 
         acb_clear(EP.u0); acb_clear(EP.sig0); acb_clear(EP.u02);
-        _acb_vec_clear(X, 2 * len);
+        _acb_vec_clear(XE, 2 * len);
         n = N;
     }
     else

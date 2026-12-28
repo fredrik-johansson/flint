@@ -1209,9 +1209,9 @@ gjet_fmpq(acb_ptr res, int upper, int regularized, const acb_t s, const acb_t z,
        against 3.6 ms at 128 bits.  Unless the other methods cancel: the
        lower function as 1 - Q where it is small (z well below s). */
     {
-        double L = log((sd + 1.0) / zd);
+        double Lz = log((sd + 1.0) / zd);
         double c = 2.0 * (prec + 20) * 0.6931471805599453;
-        double nt = c / (sqrt(L * L + c / (sd + 1.0)) + L) + 10.0;
+        double nt = c / (sqrt(Lz * Lz + c / (sd + 1.0)) + Lz) + 10.0;
         double tb = nt * (0.45 + prec / 30000.0) + 300.0;
         int cancels = 0;
 
@@ -1462,23 +1462,23 @@ gjet_s(acb_ptr res, int upper, int regularized, const acb_t s, const acb_t z,
             if (regularized != 0)
             {
                 /* P = gamma / Gamma(s + e); gamma* = z^(-s - e) P */
-                acb_ptr R = _acb_vec_init(len), T = _acb_vec_init(len), hh = _acb_vec_init(2);
+                acb_ptr RG = _acb_vec_init(len), T = _acb_vec_init(len), hh = _acb_vec_init(2);
                 slong xp = prec + 10 + _acb_hypgeom_exp_bits(m, mz);
                 acb_set(hh, m);
                 acb_one(hh + 1);
-                _acb_poly_rgamma_series(R, hh, 2, len, xp);
-                _acb_poly_mullow(T, R, len, res, len, len, prec + 10);
+                _acb_poly_rgamma_series(RG, hh, 2, len, xp);
+                _acb_poly_mullow(T, RG, len, res, len, len, prec + 10);
                 _acb_vec_swap(res, T, len);
                 if (regularized == 2)
                 {
                     acb_neg(hh, m);
-                    gjet_pow_series(R, mz, hh, len, xp);
+                    gjet_pow_series(RG, mz, hh, len, xp);
                     for (k = 1; k < len; k += 2)
-                        acb_neg(R + k, R + k);
-                    _acb_poly_mullow(T, R, len, res, len, len, prec + 10);
+                        acb_neg(RG + k, RG + k);
+                    _acb_poly_mullow(T, RG, len, res, len, len, prec + 10);
                     _acb_vec_swap(res, T, len);
                 }
-                _acb_vec_clear(R, len);
+                _acb_vec_clear(RG, len);
                 _acb_vec_clear(T, len);
                 _acb_vec_clear(hh, 2);
             }

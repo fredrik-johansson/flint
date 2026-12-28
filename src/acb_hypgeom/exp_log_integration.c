@@ -3717,18 +3717,18 @@ cel_integrate(acb_t res, const acb_t dir, const acb_t lambda, acb_srcptr mu,
             if (ok && j == keyj)
             {
                 /* The term of a path from a zero, whose new cut may cross
-                   the contour: gamma at x close to 0 and at y close to 1
+                   the contour: gamma at xa close to 0 and at y close to 1
                    on the contour, where the new cut does not meet the
                    contour between them and the end points; k for the
-                   value at x, and the number of turns of the new cut
-                   along the contour, gamma(y) - gamma(x) = 2 pi i keyk. */
-                acb_t x, y, g2, e;
+                   value at xa, and the number of turns of the new cut
+                   along the contour, gamma(y) - gamma(xa) = 2 pi i keyk. */
+                acb_t xa, y, g2, e;
                 arb_t r;
 
-                acb_init(x); acb_init(y); acb_init(g2); acb_init(e);
+                acb_init(xa); acb_init(y); acb_init(g2); acb_init(e);
                 arb_init(r);
 
-                acb_mul_2exp_si(x, d, -20);
+                acb_mul_2exp_si(xa, d, -20);
                 if (via != NULL)
                 {
                     acb_sub(e, one, via, ARF_PREC_EXACT);
@@ -3740,14 +3740,14 @@ cel_integrate(acb_t res, const acb_t dir, const acb_t lambda, acb_srcptr mu,
                     acb_mul_2exp_si(e, d, -20);
                     acb_sub(y, one, e, ARF_PREC_EXACT);
                 }
-                ok = cel_avoids_cut(bal + j, bbe + j, zero, x, 0, 0, 0, wp)
+                ok = cel_avoids_cut(bal + j, bbe + j, zero, xa, 0, 0, 0, wp)
                     && cel_avoids_cut(bal + j, bbe + j, y, e, 0, 0, 0, wp);
 
-                /* lw = gamma(x), g2 = gamma(y) */
-                acb_mul(w, be + j, x, wp);
+                /* lw = gamma(xa), g2 = gamma(y) */
+                acb_mul(w, be + j, xa, wp);
                 acb_add(w, w, al + j, wp);
                 acb_log(lw, w, wp);
-                acb_mul(w, bbe + j, x, wp);
+                acb_mul(w, bbe + j, xa, wp);
                 acb_add(w, w, bal + j, wp);
                 acb_log(w, w, wp);
                 acb_sub(lw, lw, w, wp);
@@ -3774,7 +3774,7 @@ cel_integrate(acb_t res, const acb_t dir, const acb_t lambda, acb_srcptr mu,
                 }
                 acb_addmul(konst, lw, mu + j, wp);
 
-                acb_clear(x); acb_clear(y); acb_clear(g2); acb_clear(e);
+                acb_clear(xa); acb_clear(y); acb_clear(g2); acb_clear(e);
                 arb_clear(r);
                 continue;
             }

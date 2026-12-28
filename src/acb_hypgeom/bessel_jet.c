@@ -1197,7 +1197,7 @@ bessel_yk_large_order_jet(acb_ptr res, int kind, const acb_t nu, const acb_t z, 
            the jet fell short and went to the DFT, 14 s) */
         {
             acb_t f, l;
-            slong xp = 64 + _acb_hypgeom_exp_bits(nu, z);
+            slong xq = 64 + _acb_hypgeom_exp_bits(nu, z);
             acb_init(f); acb_init(l);
             if (isY)
                 acb_hypgeom_bessel_y(f, nu, z, 64);
@@ -1205,11 +1205,11 @@ bessel_yk_large_order_jet(acb_ptr res, int kind, const acb_t nu, const acb_t z, 
                 acb_hypgeom_bessel_k(f, nu, z, 64);
             if (acb_is_finite(f) && !acb_contains_zero(f))
             {
-                acb_log(f, f, xp);
+                acb_log(f, f, xq);
                 acb_mul_2exp_si(l, z, -1);
-                acb_log(l, l, xp);
-                acb_mul(l, l, nu, xp);
-                acb_add(f, f, l, xp);
+                acb_log(l, l, xq);
+                acb_mul(l, l, nu, xq);
+                acb_add(f, f, l, xq);
                 if (arb_is_finite(acb_realref(f)) && mag_cmp_2exp_si(arb_radref(acb_realref(f)), 4) < 0)
                 {
                     double lP = arf_get_d(arb_midref(acb_realref(f)), ARF_RND_NEAR)
