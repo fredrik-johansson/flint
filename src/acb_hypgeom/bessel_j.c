@@ -620,6 +620,28 @@ acb_hypgeom_bessel_j_0f1(acb_t res, const acb_t nu, const acb_t z, slong prec)
     _acb_hypgeom_bessel_j_0f1(res, nu, z, prec, prec);
 }
 
+/* Re log Gamma(x + iy), approximately (to a few units for |x + iy| >= 10
+   by the leading terms of Stirling's formula, after shifting the
+   argument up for small |x + iy|; for estimates only) */
+static double
+_re_lgamma_approx(double x, double y)
+{
+    double r = 0.0;
+
+    if (y == 0.0 && x > 0.0)
+        return lgamma(x);
+
+    while (hypot(x, y) < 10.0)
+    {
+        r -= 0.5 * log(x * x + y * y);
+        x += 1.0;
+    }
+
+    /* Re((w - 1/2) log w - w) + log(2 pi)/2 */
+    return r + (x - 0.5) * 0.5 * log(x * x + y * y) - y * atan2(y, x) - x
+        + 0.9189385332046727;
+}
+
 static void
 acb_hypgeom_bessel_j_transition(acb_t res, const acb_t nu, const acb_t z, slong prec)
 {
@@ -667,21 +689,42 @@ acb_hypgeom_bessel_j_transition(acb_t res, const acb_t nu, const acb_t z, slong 
         /* the peak: beyond the near-pole of (nu+1)_k for negative Re nu
            (where the terms grow again, to a size that matters only if
            |z| is not small compared to |nu|) */
-        kmax = (slong) (kp + 2.0 + ((nr < 0.0 && zz > -0.5 * nr) ? 2.0 * (-nr) : 0.0));
+        int pole = (nr < 0.0 && zz > -0.5 * nr);
+        double kmaxd = kp + 2.0 + (pole ? 2.0 * (-nr) : 0.0);
 
         /* (also for |nu| or |z| beyond 10^15, and kp < 1, where the
            terms decrease from the first: Y_nu(z) by J_-nu for nu ~ 2^100,
            z ~ 2^40 of full length otherwise ran at 5 prec, 4.2 s at 10^5
-           bits) */
-        if (nn < 1e300 && zz < 1e300 && nn >= 2.0 && kmax < 20000)
+           bits; and from the closed form of the growth for a peak beyond
+           20000 terms: J_nu(z) for nu ~ 2^60, z ~ 2^40 otherwise ran at
+           4 prec + 600 bits, which had taken minutes at 2 10^5 bits) */
+        if (nn < 1e300 && zz < 1e300 && nn >= 2.0
+            && (kmaxd < 20000.0 || (!pole && kmaxd < 1e15)))
         {
             double lnu, anu, first;
 
-            for (k = 0; k < kmax; k++)
+            if (kmaxd < 20000.0)
             {
-                r = log(0.25 * zz * zz) - log((k + 1.0) * hypot(nr + 1.0 + k, ni));
-                sum += r;
-                growth = FLINT_MAX(growth, sum);
+                kmax = (slong) kmaxd;
+                for (k = 0; k < kmax; k++)
+                {
+                    r = log(0.25 * zz * zz) - log((k + 1.0) * hypot(nr + 1.0 + k, ni));
+                    sum += r;
+                    growth = FLINT_MAX(growth, sum);
+                }
+            }
+            else
+            {
+                /* the terms grow up to about kp: log of the term there
+                   relative to the first, sum_(k<K) log(|z|^2/4 /
+                   ((k+1) |nu+1+k|)), at the integers around kp */
+                double K, g;
+                for (K = floor(kp); K <= floor(kp) + 1.0; K += 1.0)
+                {
+                    g = K * log(0.25 * zz * zz) - lgamma(K + 1.0)
+                        - (_re_lgamma_approx(nr + 1.0 + K, ni) - _re_lgamma_approx(nr + 1.0, ni));
+                    growth = FLINT_MAX(growth, g);
+                }
             }
 
             /* the peak term relative to the function: the sum of the
@@ -705,6 +748,14 @@ acb_hypgeom_bessel_j_transition(acb_t res, const acb_t nu, const acb_t z, slong 
             }
             /* (with a margin of one percent: the estimate is of leading order) */
             growth = growth * 1.457 + 10.0;
+
+            /* (real z and real nu with nu + 1 + k < 0 up to beyond the
+               peak: the terms (-z^2/4)^k / (k! (nu+1)_k) are all
+               positive, nothing cancels; J_-nu for nu ~ 2^60, z ~ 2^40
+               in Y otherwise ran at 3.5 prec) */
+            if (b == 0.0 && ni == 0.0 && nr + 1.0 + kmaxd < 0.0)
+                growth = 10.0;
+
             cancellation = FLINT_MIN(cancellation, growth);
         }
     }

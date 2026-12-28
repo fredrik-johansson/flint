@@ -446,9 +446,12 @@ gjet_series(acb_ptr res, int upper, int regularized, const acb_t s, const acb_t 
            bits (ratio 15) 3.9 against 1 ms; but s = 1408.25, z ~ s/16 at
            33220 bits (ratio 5.7) 0.083 against 4.0 s, z ~ 0.8 s at 1024
            bits (ratio 8) 1.9 against 54 ms, and z ~ s 0.11 against 2.8 s
-           at 33220 bits) */
+           at 33220 bits; these ratios are by the estimate of the values
+           before its number of terms of the series was converged, which
+           is up to some times lower: with that, the s = 1408.25 cases have
+           ratios 21 to 29, the threshold 10 was raised to 40) */
         if (acb_bits(z) > 128
-            && nt * (2.8 + 0.0015 * prec) > 10.0 * _acb_hypgeom_gamma_upper_cost(s, z, prec))
+            && nt * (2.8 + 0.0015 * prec) > 40.0 * _acb_hypgeom_gamma_upper_cost(s, z, prec))
             return 0;
         /* (for short z, about (0.8 + h / 200) (1 + prec / 30000) us a term
            for s of h bits, three times that for complex data, against

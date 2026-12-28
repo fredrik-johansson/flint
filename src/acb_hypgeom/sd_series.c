@@ -136,7 +136,11 @@ sdl_rational_choice(const acb_t alpha, const acb_t nu, slong prec, int real)
        by about 10 h bits per step of the series, against a gain of some
        tens of bits: J_{3 2^62}(3 2^98) with h = 102, at 332193 bits, took
        20 s by binary splitting and 9.4 s step by step) */
-    if (prec >= 80000 && prec >= 8000 * h)
+    /* (measured for J at a rational point below the turning point,
+       h = 23 to 63: binary splitting 1.2 to 2.5 times faster from about
+       3000 h bits; J_nu(nu/17), nu ~ 1.5 10^9 at 2 10^5 bits, 1.0 s
+       against 1.9 s) */
+    if (prec >= 80000 && (prec >= 8000 * h || (h <= 64 && prec >= 3000 * h)))
         return 2;
     if (h <= prec / 16)
         return 1;

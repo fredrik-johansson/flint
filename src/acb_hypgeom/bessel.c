@@ -1651,6 +1651,34 @@ series_cancellation(int kind, bessel_model * B)
     if ((kind == KIND_J || kind == KIND_I) && B->nser < 1.0 && B->nr >= 0.0)
         return 0.0;
 
+    /* J of a large real order below the turning point at real z: the
+       growth of the terms to the peak at K = nser and the size of J
+       relative to the first term, in forms without the cancellation of
+       the terms of size nu log nu in double precision (the general
+       estimate below lost the difference: J_nu(z) for nu ~ 2^60, z ~ 2^40
+       got 0 for about 6.4 10^5 bits, and took the series, minutes at 2
+       10^5 bits) */
+    if (kind == KIND_J && B->ni == 0.0 && B->zi == 0.0 && B->nr >= 1e6 && zn < num
+        && num < 1e300 && zn > 1e-300)
+    {
+        double a = num + 1.0, K = floor(B->nser + 0.5), G, L, t, u1;
+
+        /* G = 2 K log|z/2| - lgamma(K + 1) - (lgamma(a + K) - lgamma(a)),
+           the difference by Stirling's formula */
+        G = 2.0 * K * B->lz - d_lgamma(K + 1.0)
+            - ((a + K - 0.5) * log1p(K / a) + K * log(a) - K
+                + 1.0 / (12.0 * (a + K)) - 1.0 / (12.0 * a));
+        G = fmax(G, 0.0);
+
+        /* log(J / first term) ~ nu (sqrt(1 - t^2) - 1 - log((1 + sqrt(1 -
+           t^2)) / 2)), t = |z| / nu, from the Debye approximation */
+        t = zn / num;
+        u1 = -t * t / (1.0 + sqrt(1.0 - t * t));   /* sqrt(1 - t^2) - 1 */
+        L = num * (u1 - log1p(0.5 * u1));
+
+        return fmax(1.465 * (G - L) + 6.0, 0.0);
+    }
+
     /* (these are accurate for small orders; the estimates below are
        for Re(nu) >= 0, and have only been validated for orders close
        to the real axis, and for I and K with complex orders where
@@ -1853,6 +1881,13 @@ static double
 series_term_cost(const bessel_model * B, double wp)
 {
     double c = B->real ? 0.07 * cbrt(wp) : 0.03 * sqrt(wp);
+
+    /* (beyond some 70000 bits, the scalar operations of the rectangular
+       splitting dominate, about 4e-5 wp us per term: Y_nu(z), nu ~
+       1.5 10^9, z ~ nu / 17 of full length, by the series with -nu of
+       1.4 10^6 terms at 10^5 and 2 10^5 bits, 2.6 and 17 s, which were
+       estimated as 1.2 s and taken over the integration) */
+    c = fmax(c, 4e-5 * wp);
 
     /* (not the limit formulas of Y and K at integer orders) */
     if (B->shortin && B->hp && !B->intorder)
@@ -2472,9 +2507,11 @@ integration_cost(int kind, const bessel_model * B, double absA, slong prec, doub
            below the turning point, whose contour has a piece left to the
            quadrature, which the estimate of the series does not see:
            Y_nu(0.81 nu (1 + pi 2^-10)), nu ~ 1.44 10^6, at 10^5 bits, took
-           over 120 s for the start of the bit-burst algorithm) */
+           over 120 s for the start of the bit-burst algorithm; but for
+           |z| < |nu|/2, where the contour has no such piece: Y_nu(nu/17),
+           nu ~ 1.5 10^9, at 2 10^5 bits, 1.2 s, after the series for 2 s) */
         if (!inexact && B->hbits <= prec / 16 && num >= 4.0 * prec
-            && !(kind == KIND_Y && zn < num))
+            && !(kind == KIND_Y && zn < num && zn >= 0.5 * num))
         {
             if (realA && prec >= 2048)
                 inex = pow(prec / 2048.0, -0.43);
@@ -3051,6 +3088,20 @@ bessel_slack(acb_t res, int kind, int scaled, const acb_t nu, const acb_t z, slo
         c_first *= (acb_is_exact(z) ? 2.0 : 4.0) * (real_case ? 1.0 : 3.0);
 
     int_first = int_ok && (c_int < c_first);
+
+    /* (at high precision with exact input, by the measured costs against
+       the estimates, as in bessel_bb_better: the series about 2 to 3.5
+       times its estimate from 10^5 to 332193 bits, the expansion 19 to 35
+       times, the integration 0.6 times; Y_nu(z), nu ~ 2^60, z ~ 2^40 of
+       full length, at 2 10^5 bits by the series 16 s for an estimate of
+       6.2 s, the integration 6.8 s) */
+    if (int_ok && !inexact && prec >= BESSEL_BB_PREC)
+    {
+        double pp = (double) prec / 332193.0;
+        double f = asymp_first ? ((kind == KIND_K) ? 21.0 : 35.0) * pow(pp, 0.45)
+                               : 3.5 * pow(pp, 0.45) * pow(fmax(pp, 1.0), 0.25);
+        int_first = (0.6 * c_int < f * c_first);
+    }
 
     /* (J, Y close to the turning point, for exact data of few bits from
        SD_TURN_PREC bits: the integration first, with the series at the

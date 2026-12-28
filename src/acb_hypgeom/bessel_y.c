@@ -11,8 +11,10 @@
     (at your option) any later version.  See <https://www.gnu.org/licenses/>.
 */
 
+#include <math.h>
 #include "acb.h"
 #include "acb_hypgeom.h"
+#include "acb_hypgeom/impl.h"
 
 static void
 phase(acb_t res, const arb_t re, const arb_t im)
@@ -35,6 +37,81 @@ phase(acb_t res, const arb_t re, const arb_t im)
     }
 }
 
+/* Y at a real noninteger order nu >= -1/2 where J_nu is negligible
+   against J_-nu in Y = (J_nu cos(pi nu) - J_-nu) / sin(pi nu) (large
+   orders below the turning point): J_nu by the bound |J_nu(z)| <=
+   |z/2|^nu e^|Im z| / Gamma(nu + 1) (DLMF 10.14.4), which spares its
+   series, whose terms cancel by about 2.9 |z|^2 / (4 nu) bits (Y_nu(z),
+   nu ~ 2^60, z ~ 2^40 at 2 10^5 bits: 12 s for the two series).
+   Returns 0 if that does not apply. */
+static int
+y_by_jneg(acb_t res, const acb_t nu, const acb_t z, slong prec)
+{
+    acb_t u, t, c;
+    arb_t e;
+    mag_t bj, ul;
+    slong wl;
+    int ok = 0;
+
+    if (!acb_is_real(nu) || !acb_is_finite(nu) || !acb_is_finite(z)
+        || acb_contains_zero(z) || arf_cmp_si(arb_midref(acb_realref(nu)), 4) < 0)
+        return 0;
+
+    /* (only where J_nu is expected to be negligible: |J_nu / J_-nu| is
+       about (e |z| / (2 nu))^(2 nu) e^(2|Im z|) for |z| << nu) */
+    {
+        double n = arf_get_d(arb_midref(acb_realref(nu)), ARF_RND_NEAR);
+        double zr = arf_get_d(arb_midref(acb_realref(z)), ARF_RND_NEAR);
+        double zi = arf_get_d(arb_midref(acb_imagref(z)), ARF_RND_NEAR);
+        double zn = hypot(zr, zi);
+
+        if (!(zn < 0.5 * n && n < 1e300 && zn > 1e-300)
+            || 2.0 * n * log2(2.718281828 * zn / (2.0 * n)) + 2.886 * fabs(zi) > -(double) prec - 30.0)
+            return 0;
+    }
+
+    acb_init(u); acb_init(t); acb_init(c);
+    arb_init(e);
+    mag_init(bj); mag_init(ul);
+
+    /* (the bound to a few bits: the guard bits of the exponent
+       nu log |z/2|) */
+    wl = 64 + _acb_hypgeom_large_order_extra_bits(nu, z);
+    acb_mul_2exp_si(t, z, -1);
+    acb_pow(t, t, nu, wl);
+    acb_add_ui(c, nu, 1, wl);
+    acb_rgamma(c, c, wl);
+    acb_mul(t, t, c, wl);
+    arb_abs(e, acb_imagref(z));
+    arb_exp(e, e, wl);
+    acb_mul_arb(t, t, e, wl);
+    acb_cos_pi(c, nu, wl);
+    acb_mul(t, t, c, wl);
+    acb_get_mag(bj, t);
+
+    if (mag_is_finite(bj))
+    {
+        acb_neg(u, nu);
+        acb_hypgeom_bessel_j_nointegration(u, u, z, prec);
+        acb_get_mag_lower(ul, u);
+        mag_mul_2exp_si(ul, ul, -prec - 8);
+
+        if (acb_is_finite(u) && mag_cmp(bj, ul) < 0)
+        {
+            acb_neg(u, u);
+            acb_add_error_mag(u, bj);
+            acb_sin_pi(t, nu, prec);
+            acb_div(res, u, t, prec);
+            ok = 1;
+        }
+    }
+
+    acb_clear(u); acb_clear(t); acb_clear(c);
+    arb_clear(e);
+    mag_clear(bj); mag_clear(ul);
+    return ok;
+}
+
 void
 acb_hypgeom_bessel_jy_nointegration(acb_t res1, acb_t res2, const acb_t nu, const acb_t z, slong prec)
 {
@@ -48,6 +125,9 @@ acb_hypgeom_bessel_jy_nointegration(acb_t res1, acb_t res2, const acb_t nu, cons
         acb_zero(res2);
         return;
     }
+
+    if (res1 == NULL && !acb_contains_int(nu) && y_by_jneg(res2, nu, z, prec))
+        return;
 
     acb_init(jnu);
     acb_init(t);
