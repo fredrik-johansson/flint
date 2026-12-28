@@ -69,6 +69,18 @@ TEST_FUNCTION_START(fmpqi, state)
             flint_abort();
         }
 
+        /* zero and one */
+        fmpqi_zero(t);
+        fmpqi_one(u);
+        if (!fmpqi_is_canonical(t) || !fmpqi_is_zero(t) || fmpqi_is_one(t)
+            || !fmpqi_is_canonical(u) || !fmpqi_is_one(u) || fmpqi_is_zero(u))
+        {
+            flint_printf("FAIL: zero, one\n\n");
+            flint_printf("t = "); fmpqi_print(t); flint_printf("\n\n");
+            flint_printf("u = "); fmpqi_print(u); flint_printf("\n\n");
+            flint_abort();
+        }
+
         /* canonical form of random values */
         fmpqi_randtest(u, state, 1 + n_randint(state, 100));
         if (!fmpqi_is_canonical(u))
