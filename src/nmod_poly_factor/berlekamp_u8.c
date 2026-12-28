@@ -1172,7 +1172,7 @@ _berlekamp_u8_matrix(nmod_poly_factor_t res, const nmod_poly_t f,
 /*
     The byte DDF first separates the factors of degree <= this (p <= 3) or
     <= 2.5 times this (p > 3), at about a quarter of the cost of the matrix
-    (measured): inputs with many factors of small degree, typical of
+    (measured), three times as far once four factors are found: inputs with many factors of small degree, typical of
     structured polynomials, then need no matrix, and the matrix of the
     cofactor is smaller. If the cofactor is too small for the matrix, the
     byte DDF continues to the end.
@@ -1610,7 +1610,7 @@ _u8d_ddf(nmod_poly_factor_t res, slong * const * degs, const nmod_poly_t f, slon
     const ulong p = f->mod.n;
     u8dctx dc;
     uint8_t * Q, * buf, * g, * h, * u, * v, * d, * w;
-    slong s, cap, i, j, k, lg, num = 0;
+    slong s, cap, i, j, k, lg, num = 0, nfound, kfew, kmany;
     nmod_poly_t t;
 
     res->num = 0;
@@ -1641,11 +1641,18 @@ _u8d_ddf(nmod_poly_factor_t res, slong * const * degs, const nmod_poly_t f, slon
     if (rem != NULL)
         nmod_poly_one(rem);
 
+    /* experimental: four or more factors found suggest more of moderate
+       degree (structured inputs), so peel three times as far (T3 mod 7,
+       7^7 42^56: 76 -> 22 ms) */
+    nfound = 0;
+    kfew = 4;
+    kmany = 3 * kpeel;
+
     for (k = 1; 2 * k <= lg - 1 && k <= kmax; k++)
     {
         slong lu, ld;
 
-        if (rem != NULL && k > kpeel &&
+        if (rem != NULL && k > (nfound >= kfew ? kmany : kpeel) &&
             _nmod_poly_factor_berlekamp_u8_is_fast(p, lg - 1))
         {
             _u8d_get_nmod_poly(rem, g, lg);
@@ -1673,6 +1680,7 @@ _u8d_ddf(nmod_poly_factor_t res, slong * const * degs, const nmod_poly_t f, slon
             _u8d_get_nmod_poly(t, d, ld);
             nmod_poly_factor_insert(res, t, 1);
             (*degs)[num++] = k;
+            nfound += (ld - 1) / k;
             memcpy(v, g, cap);
             lg = _u8d_divexact_monic(g, v, lg, d, ld, cap, &dc);
         }
