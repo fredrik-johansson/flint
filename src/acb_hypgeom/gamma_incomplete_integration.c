@@ -124,7 +124,12 @@ gamma_ctx_init(gamma_ctx * G, const acb_t s, const acb_t z, int side, int upper,
     else
         acb_log(G->start, z, wp);
 
-    if (_sd_problem_init(&G->P, G->alpha, 0, G->nu, G->start, drop, tailtol, maxdrop))
+    /* (frames from |s| ~ 2^34 rather than 2^44: without them the bounds
+       lost some 10 bits at |s| ~ 2^36, 300 at 2^38 and 100 to 4000 at
+       2^40 to 2^42, complex s, |z| ~ 2^4 to 2^10 at 128 bits; the
+       frames cost some 30 percent more there) */
+    if (_sd_problem_init_frames(&G->P, G->alpha, 0, G->nu, G->start, drop, tailtol, maxdrop,
+            acb_bits_size(s) >= 35))
     {
         G->P.xzstart = z;
         _sd_work_init(&G->W, &G->P);
