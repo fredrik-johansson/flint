@@ -786,7 +786,7 @@ for repeated evaluations).
 
 For exact $\alpha$ and $\nu$ of at most $p/32$ bits, from 8192 bits, the
 inner vertices of a piece are moved to points $w = \operatorname{Log} x
-+ 2\pi i m$ with $x$ a Gaussian dyadic of 16 bits, the chords between
++ 2\pi i m$ with $x$ a Gaussian dyadic of 8 bits, the chords between
 them take centres $e^{w_c}$ of the same kind, and the antiderivative
 $I(y) = \sum_j c_j y^j$ of $F$ (no kernel) is summed by binary
 splitting: $(1 + y)^2 I'' = (q_0 + q_1 y + q_2 y^2) I'$ with Gaussian
@@ -798,8 +798,10 @@ saddle-point series with rational data. The cancellation in the sum
 $F$ on the chord) costs only working precision, so these chords reach
 $|y| \le 1/4$, and the radius grows once per chunk rather than once per
 term. The chords at the two ends of the piece remain as above. For the
-same $H^{(1)}$ integrals: 1.5, 4.6 and 13 s at 8192, 16384 and 32768
-bits (2.6, 12 and 50 s step by step).
+same $H^{(1)}$ integrals: 1.1, 3.4 and 10.6 s at 8192, 16384 and 32768
+bits (2.6, 12 and 50 s step by step). The chords step by step take
+enough terms for the rigorous bound of the rest at their actual ends,
+which may differ from those of the plan.
 
 **Inexact input.** A result within a few bits of the accuracy which the
 input allows is accepted (that accuracy is estimated from condition

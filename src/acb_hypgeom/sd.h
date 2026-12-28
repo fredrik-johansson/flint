@@ -530,6 +530,7 @@ typedef struct
     slong wp;                /* working precision */
     double rho;              /* radius of the Cauchy majorant in y */
     double lM;               /* estimate of log max |g| on |y| = rho */
+    double logtol;           /* the tolerance (relative to e^c) */
     double cost;             /* estimate */
 }
 sd_chord_plan;

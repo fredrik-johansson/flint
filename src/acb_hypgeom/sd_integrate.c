@@ -114,7 +114,7 @@
 #define SDQ_BS_PREC 8192
 #define SDQ_BS_DATA_RATIO 32
 /* the bits of the rounded points e^w of the chords by binary splitting */
-#define SDQ_BS_POINT_BITS 16
+#define SDQ_BS_POINT_BITS 8
 /* the largest number of Taylor coefficients of the exponent with dfloat */
 #define SDQ_REL_NC 24
 
@@ -1256,6 +1256,7 @@ sdq_piece_taylor(acb_ptr res, mag_t D, sdq_ctx * ctx, const sd_piece * pc, doubl
     fmpq qa[2], qn[2];
     fmpq * xq = NULL;
     acb_ptr wv = NULL;
+    cd * wd = NULL;
     mag_t err;
     acb_t c, m, t, a, b;
 
@@ -1297,6 +1298,7 @@ sdq_piece_taylor(acb_ptr res, mag_t D, sdq_ctx * ctx, const sd_piece * pc, doubl
         bs = 1;
         xq = flint_malloc(sizeof(fmpq) * 2 * npts);
         wv = _acb_vec_init(npts);
+        wd = flint_malloc(sizeof(cd) * npts);
         for (i = 0; i < 2 * npts; i++)
             fmpq_init(xq + i);
         for (i = i0 + 1; i < i1; i++)
@@ -1304,6 +1306,8 @@ sdq_piece_taylor(acb_ptr res, mag_t D, sdq_ctx * ctx, const sd_piece * pc, doubl
             cd x = sdq_round_cd(cd_exp(pts[i]), SDQ_BS_POINT_BITS);
             slong mm = sdq_branch(x, pts[i].im);
             sdq_gq_set_cd(xq + 2 * i, x);
+            wd[i] = cd_make(0.5 * log(x.re * x.re + x.im * x.im),
+                            atan2(x.im + 0.0, x.re) + 2 * 3.141592653589793 * mm);
             acb_set_d_d(t, x.re, x.im);
             acb_log(wv + i, t, ctx->wp + 32);
             acb_const_pi(t, ctx->wp + 32);
@@ -1314,6 +1318,9 @@ sdq_piece_taylor(acb_ptr res, mag_t D, sdq_ctx * ctx, const sd_piece * pc, doubl
     }
 
 #define VERTEX(z, l) do { if (bs && (l) > i0 && (l) < i1) acb_set(z, wv + (l)); else sdq_vertex(z, pc, l); } while (0)
+#define VD(l) ((bs && (l) > i0 && (l) < i1) ? wd[l] : pts[l])
+#define SAMEPT(l, n) (fmpq_equal(xq + 2 * (l), xq + 2 * (n)) && fmpq_equal(xq + 2 * (l) + 1, xq + 2 * (n) + 1) \
+    && wd[l].im == wd[n].im)
 
     i = i0;
     while (i < i1 && ok)
@@ -1337,7 +1344,14 @@ sdq_piece_taylor(acb_ptr res, mag_t D, sdq_ctx * ctx, const sd_piece * pc, doubl
             /* by binary splitting, between inner vertices */
             sd_chord_plan pl;
 
-            cij = _sd_chord_plan_bs(&pl, P->al, P->be, P->nu, pc->c, pts[i], pts[j], ltol, 4 * ctx->wp + 256) ? pl.cost : INFINITY;
+            /* (vertices rounded to the same point: nothing between them) */
+            if (SAMEPT(i, j))
+            {
+                i = j;
+                continue;
+            }
+
+            cij = _sd_chord_plan_bs(&pl, P->al, P->be, P->nu, pc->c, VD(i), VD(j), ltol, 4 * ctx->wp + 256) ? pl.cost : INFINITY;
             s = 1;
             while (j < i1 - 1 && mb[j] > logtol && cij < INFINITY)
             {
@@ -1345,8 +1359,11 @@ sdq_piece_taylor(acb_ptr res, mag_t D, sdq_ctx * ctx, const sd_piece * pc, doubl
                 int jn = j, u;
                 for (u = 0; u < s && jn < i1 - 1 && mb[jn] > logtol; u++)
                     jn++;
-                cp = _sd_chord_plan_bs(&pl, P->al, P->be, P->nu, pc->c, pts[j], pts[jn], ltol, 4 * ctx->wp + 256) ? pl.cost : INFINITY;
-                cn = (cp < INFINITY && _sd_chord_plan_bs(&pl, P->al, P->be, P->nu, pc->c, pts[i], pts[jn], ltol, 4 * ctx->wp + 256)) ? pl.cost : INFINITY;
+                if (SAMEPT(j, jn))
+                    cp = 0.0;
+                else
+                    cp = _sd_chord_plan_bs(&pl, P->al, P->be, P->nu, pc->c, VD(j), VD(jn), ltol, 4 * ctx->wp + 256) ? pl.cost : INFINITY;
+                cn = (cp < INFINITY && _sd_chord_plan_bs(&pl, P->al, P->be, P->nu, pc->c, VD(i), VD(jn), ltol, 4 * ctx->wp + 256)) ? pl.cost : INFINITY;
                 if (cn < INFINITY && cn <= cij + cp)
                 {
                     cij = cn;
@@ -1359,12 +1376,12 @@ sdq_piece_taylor(acb_ptr res, mag_t D, sdq_ctx * ctx, const sd_piece * pc, doubl
                     break;
             }
 
-            if (!sdq_bs_chord(t, ctx, pc, qa, qn, xq + 2 * i, xq + 2 * j, pts[i], pts[j], ltol))
+            if (!sdq_bs_chord(t, ctx, pc, qa, qn, xq + 2 * i, xq + 2 * j, VD(i), VD(j), ltol))
             {
                 /* (otherwise Taylor chords step by step) */
                 VERTEX(a, i);
                 VERTEX(b, j);
-                ok = sdq_taylor_chord(t, ctx, pc, a, b, pts[i], pts[j], ltol, 0);
+                ok = sdq_taylor_chord(t, ctx, pc, a, b, VD(i), VD(j), ltol, 0);
             }
             acb_add(res, res, t, ctx->wp);
             i = j;
@@ -1375,7 +1392,7 @@ sdq_piece_taylor(acb_ptr res, mag_t D, sdq_ctx * ctx, const sd_piece * pc, doubl
            of s panels (doubled after a success, halved after a failure),
            over panels that are not negligible (with binary splitting,
            only the first and the last panel are chords of this kind) */
-        cij = sdq_taylor_cost(ctx, pc, pts[i], pts[j], ltol);
+        cij = sdq_taylor_cost(ctx, pc, VD(i), VD(j), ltol);
         s = 1;
         while (!bs && j < i1 && mb[j] > logtol && cij < INFINITY)
         {
@@ -1383,8 +1400,8 @@ sdq_piece_taylor(acb_ptr res, mag_t D, sdq_ctx * ctx, const sd_piece * pc, doubl
             int jn = j, u;
             for (u = 0; u < s && jn < i1 && mb[jn] > logtol; u++)
                 jn++;
-            cp = sdq_taylor_cost(ctx, pc, pts[j], pts[jn], ltol);
-            cn = (cp < INFINITY) ? sdq_taylor_cost(ctx, pc, pts[i], pts[jn], ltol) : INFINITY;
+            cp = sdq_taylor_cost(ctx, pc, VD(j), VD(jn), ltol);
+            cn = (cp < INFINITY) ? sdq_taylor_cost(ctx, pc, VD(i), VD(jn), ltol) : INFINITY;
             if (cn < INFINITY && cn <= cij + cp)
             {
                 cij = cn;
@@ -1399,12 +1416,14 @@ sdq_piece_taylor(acb_ptr res, mag_t D, sdq_ctx * ctx, const sd_piece * pc, doubl
 
         VERTEX(a, i);
         VERTEX(b, j);
-        ok = sdq_taylor_chord(t, ctx, pc, a, b, pts[i], pts[j], ltol, 0);
+        ok = sdq_taylor_chord(t, ctx, pc, a, b, VD(i), VD(j), ltol, 0);
         acb_add(res, res, t, ctx->wp);
         i = j;
     }
 
 #undef VERTEX
+#undef VD
+#undef SAMEPT
 
     if (bs)
     {
@@ -1412,6 +1431,7 @@ sdq_piece_taylor(acb_ptr res, mag_t D, sdq_ctx * ctx, const sd_piece * pc, doubl
             fmpq_clear(xq + i);
         flint_free(xq);
         _acb_vec_clear(wv, npts);
+        flint_free(wd);
     }
     flint_free(mb);
     mag_clear(err);

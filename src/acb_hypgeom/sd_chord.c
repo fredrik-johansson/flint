@@ -506,6 +506,7 @@ sdt_plan(sd_chord_plan * pl, cd al, cd be, cd nu, cd c, cd wa, cd wb, double log
     }
 
     pl->cost = best;
+    pl->logtol = logtol;
     return ok;
 }
 
@@ -871,12 +872,31 @@ _sd_chord_integral(acb_t res, const sd_chord_plan * pl, const acb_t alpha, int s
         arb_set_arf(acb_realref(t), xa);
         arb_exp(acb_realref(t), acb_realref(t), MAG_BITS);
         arb_get_mag(Mg, acb_realref(t));
-        /* (more terms if the bound is above the estimate of the plan) */
-        if (arf_cmpabs_2exp_si(xa, 40) < 0 && arf_get_d(xa, ARF_RND_UP) > pl->lM + 2.0)
+        /* K: at least as planned, and enough for the bound of the rest
+           (from the rigorous M_g, h, L, max|E| and |pref|) below
+           e^logtol (the ends may differ from those of the plan) */
+        if (arf_cmpabs_2exp_si(xa, 40) < 0)
         {
-            double lq = -log(mag_get_d(q));
-            if (lq > 0.0)
-                K += (slong) ceil((arf_get_d(xa, ARF_RND_UP) - pl->lM) / lq);
+            double lq = -log(mag_get_d(q)), num, le = 0.0;
+            acb_sub(t, yb, ya, wp);
+            acb_get_mag(m1, t);
+            num = arf_get_d(xa, ARF_RND_UP) + log(mag_get_d(m1)) - log1p(-mag_get_d(q)) - pl->logtol;
+            if (mode != 2)
+            {
+                sdt_re_kernel(xa, mode, g1, g2, ya, wp);
+                sdt_re_kernel(xb, mode, g1, g2, yb, wp);
+                arf_max(xa, xa, xb);
+                le = arf_get_d(xa, ARF_RND_UP);
+                if (mode == 0)
+                {
+                    acb_get_mag(m2, g2);
+                    le += 0.25 * mag_get_d(m2) * mag_get_d(m1) * mag_get_d(m1);
+                }
+            }
+            acb_get_mag(m2, pref);
+            num += le + mag_get_d_log2_approx(m2) * SD_LN2;
+            if (lq > 0.0 && num / lq < 1e7)
+                K = FLINT_MAX(K, (slong) ceil(num / lq));
         }
 
         mag_clear(rho);
