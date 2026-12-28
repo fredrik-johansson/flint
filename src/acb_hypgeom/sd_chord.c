@@ -849,12 +849,57 @@ sdt_next(acb_t c0, acb_t c1, acb_t c2, acb_t c3, acb_t gn, acb_t t, int mode,
     acb_swap(c0, gn);
 }
 
+static cd
+sdt_acb_get_cd(const acb_t x)
+{
+    return cd_make(arf_get_d(arb_midref(acb_realref(x)), ARF_RND_NEAR),
+                   arf_get_d(arb_midref(acb_imagref(x)), ARF_RND_NEAR));
+}
+
+/* log2 |x| (very negative for 0) */
+static double
+sdt_acb_log2(const acb_t x)
+{
+    mag_t m;
+    double r;
+    mag_init(m);
+    acb_get_mag(m, x);
+    r = mag_is_zero(m) ? -1e300 : mag_get_d_log2_approx(m);
+    mag_clear(m);
+    return r;
+}
+
+/* the precision for a quantity of size 2^lx whose rounding error reaches
+   the result with weight 2^lw, the result needing 2^-lc absolute */
+static slong
+sdt_step_prec(double lx, double lw, double lc, slong wp)
+{
+    double p = lx + lw + lc;
+    if (!(p < (double) wp))
+        return wp;
+    return FLINT_MAX((slong) p, 64);
+}
+
+/* the precision of the step k of the coefficients (sdt_next): the
+   summands at most (k + 2) max |c_i| max(1, |p_i|) */
+static slong
+sdt_next_prec(const acb_t c0, const acb_t c1, const acb_t c2, const acb_t c3, double lpp,
+    slong k, double lw, double lc, slong wp)
+{
+    double lx = sdt_acb_log2(c0);
+    lx = FLINT_MAX(lx, sdt_acb_log2(c1));
+    lx = FLINT_MAX(lx, sdt_acb_log2(c2));
+    lx = FLINT_MAX(lx, sdt_acb_log2(c3));
+    return sdt_step_prec(lx + lpp + log2(k + 2.0), lw, lc, wp);
+}
+
 static int
 sdt_chord_integral(acb_t res, const sd_chord_plan * pl, const acb_t alpha, int sym,
     const acb_t nu, const acb_t wa0, const acb_t wb0, const acb_t cc, slong wp)
 {
-    slong K = pl->K, k, xp;
+    slong K = pl->K, k, xp, sp;
     int mode = pl->mode, ok = 0;
+    double lgfac = 0.0, lc = 0.0, lcl = 0.0, lhh = 0.0, lrr = 0.0, lpp = 0.0;
     acb_t A, B, N, wa, wb, wc, t, u, a, b, n1, g1, g2, ya, yb, pref;
     acb_t c0, c1, c2, c3, gn, S, Ea, Eb, PA, PB, M0, inv, pp0, pp1, pp2;
     mag_t Mg, q, err, hm, m1, m2, eacc, egacc, rk, rg;
@@ -1141,6 +1186,41 @@ sdt_chord_integral(acb_t res, const sd_chord_plan * pl, const acb_t alpha, int s
     if (mag_cmp(rg, hm) <= 0 || mag_cmp_2exp_si(rg, 0) >= 0)
         goto cleanup;
 
+    /* The precision of each step, from the weight with which its rounding
+       error reaches the result: lc = the bits below the size of the
+       terms needed for the tolerance (L max|E| |pref| against e^logtol,
+       with guard bits), lg = log2 of the factor of the residuals of the
+       coefficients (on |y| = r_g), lh = log2 h, lr = log2 r_g; the terms
+       of later steps are smaller, so their precision falls (estimates
+       only: the errors themselves are bounded as they arise) */
+    {
+        double lL, lE = 0.0, lp, hi, lo, rgd = mag_get_d(rg), hd = mag_get_d(hm);
+        cd ad = sdt_acb_get_cd(a), bd = sdt_acb_get_cd(b), nd = sdt_acb_get_cd(n1);
+        acb_sub(t, yb, ya, wp);
+        lL = sdt_acb_log2(t);
+        if (mode != 2)
+        {
+            lE = FLINT_MAX(sdt_acb_log2(Ea), sdt_acb_log2(Eb));
+            if (mode == 0)
+            {
+                acb_get_mag(m1, g2);
+                lE += 0.25 * mag_get_d(m1) * ldexp(1.0, 2 * (slong) lL) / SD_LN2;
+            }
+        }
+        lp = sdt_acb_log2(pref);
+        sdt_reh_range_d(&hi, &lo, mode, ad, bd, nd, rgd);
+        lgfac = (hi - lo) / SD_LN2 + log2(rgd) - 2.0 * log2(1.0 - rgd) - log2(1.0 - hd / rgd);
+        lcl = lE + lp - pl->logtol / SD_LN2 + 24.0 + log2(K + 1.0);
+        lc = lcl + lL;
+        lhh = log2(hd);
+        lrr = log2(rgd);
+        lpp = 0.0;
+        lpp = FLINT_MAX(lpp, sdt_acb_log2(pp0));
+        lpp = FLINT_MAX(lpp, sdt_acb_log2(pp1));
+        if (mode == 2)
+            lpp = FLINT_MAX(lpp, sdt_acb_log2(pp2));
+    }
+
     if (mode == 2)
     {
         /* plain: M_k = (y_b^(k+1) - y_a^(k+1)) / (k+1) */
@@ -1148,12 +1228,15 @@ sdt_chord_integral(acb_t res, const sd_chord_plan * pl, const acb_t alpha, int s
         acb_set(PB, yb);
         for (k = 0; k < K; k++)
         {
-            acb_sub(t, PB, PA, wp);
-            acb_div_ui(t, t, k + 1, wp);
+            /* (the terms g_k M_k at most |g_k| L h^k) */
+            sp = sdt_step_prec(sdt_acb_log2(c0) + (k + 1) * lhh, 0.0, lcl, wp);
+            acb_sub(t, PB, PA, sp);
+            acb_div_ui(t, t, k + 1, sp);
             acb_addmul(S, c0, t, wp);
             acb_mul(PA, PA, ya, wp);
             acb_mul(PB, PB, yb, wp);
-            sdt_next(c0, c1, c2, c3, gn, t, mode, pp0, pp1, pp2, k, wp, m1);
+            sp = sdt_next_prec(c0, c1, c2, c3, lpp, k, k * lrr + lgfac, lc, wp);
+            sdt_next(c0, c1, c2, c3, gn, t, mode, pp0, pp1, pp2, k, sp, m1);
             mag_mul(m1, m1, rk);
             mag_add(egacc, egacc, m1);
             mag_mul(rk, rk, rg);
@@ -1168,7 +1251,8 @@ sdt_chord_integral(acb_t res, const sd_chord_plan * pl, const acb_t alpha, int s
            of bs, recomputed from checkpoints of the window */
         slong bs, nck, j, n, lo, hi;
         acb_ptr ck, blk;
-        acb_t Q0, Q1, Q2, Ha, Hb;
+        acb_t Q0, Q1, Q2, Ha, Hb, yam, ybm;
+        mag_t eHa, eHb, dH;
         int store = ((double) K * (double) wp <= SDT_STORE_BITS);
 
         bs = store ? K : FLINT_MAX(16, 2 * (slong) sqrt((double) K));
@@ -1176,6 +1260,10 @@ sdt_chord_integral(acb_t res, const sd_chord_plan * pl, const acb_t alpha, int s
         ck = _acb_vec_init(4 * nck);
         blk = _acb_vec_init(bs);
         acb_init(Q0); acb_init(Q1); acb_init(Q2); acb_init(Ha); acb_init(Hb);
+        acb_init(yam); acb_init(ybm);
+        mag_init(eHa); mag_init(eHb); mag_init(dH);
+        acb_get_mid(yam, ya);
+        acb_get_mid(ybm, yb);
 
         for (k = 0; k < K; k++)
         {
@@ -1190,7 +1278,8 @@ sdt_chord_integral(acb_t res, const sd_chord_plan * pl, const acb_t alpha, int s
             }
             if (k + 1 < K)
             {
-                sdt_next(c0, c1, c2, c3, gn, t, mode, pp0, pp1, pp2, k, wp, m1);
+                sp = sdt_next_prec(c0, c1, c2, c3, lpp, k, k * lrr + lgfac, lc, wp);
+                sdt_next(c0, c1, c2, c3, gn, t, mode, pp0, pp1, pp2, k, sp, m1);
                 mag_mul(m1, m1, rk);
                 mag_add(egacc, egacc, m1);
                 mag_mul(rk, rk, rg);
@@ -1215,7 +1304,10 @@ sdt_chord_integral(acb_t res, const sd_chord_plan * pl, const acb_t alpha, int s
                 {
                     acb_set(blk + (k - lo), c0);
                     if (k + 1 < hi)
-                        sdt_next(c0, c1, c2, c3, gn, t, mode, pp0, pp1, pp2, k, wp, m1);
+                    {
+                        sp = sdt_next_prec(c0, c1, c2, c3, lpp, k, k * lrr + lgfac, lc, wp);
+                        sdt_next(c0, c1, c2, c3, gn, t, mode, pp0, pp1, pp2, k, sp, m1);
+                    }
                 }
             }
 
@@ -1229,24 +1321,55 @@ sdt_chord_integral(acb_t res, const sd_chord_plan * pl, const acb_t alpha, int s
                    midpoint is kept, and its radius eps acts as an error
                    of (2 g2 or g1) eps in g_n, which reaches the sum times
                    M_n, |M_n| <= L h^n max|E| (added below) */
+                /* (the summands at most about the larger of |g_n|,
+                   |g1 Q_n| (n+1) |Q_(n+1)|, weighted by h^n) */
+                {
+                    double lx = sdt_acb_log2(blk + (n - lo));
+                    lx = FLINT_MAX(lx, sdt_acb_log2(Q1) + log2(n + 2.0) + FLINT_MAX(sdt_acb_log2(g1), 0.0));
+                    lx = FLINT_MAX(lx, sdt_acb_log2(Q2) + log2(n + 2.0));
+                    sp = sdt_step_prec(lx, n * lhh, lc, wp);
+                }
                 acb_set(t, blk + (n - lo));
                 if (mode == 0)
                 {
-                    acb_submul(t, g1, Q1, wp);
-                    acb_submul_ui(t, Q2, n + 1, wp);
+                    acb_submul(t, g1, Q1, sp);
+                    acb_submul_ui(t, Q2, n + 1, sp);
                 }
                 else
                 {
-                    acb_submul_ui(t, Q1, n + 1, wp);
+                    acb_submul_ui(t, Q1, n + 1, sp);
                 }
-                acb_mul(Q0, t, inv, wp);
+                acb_mul(Q0, t, inv, sp);
                 mag_hypot(m1, arb_radref(acb_realref(Q0)), arb_radref(acb_imagref(Q0)));
                 mag_pow_ui(m2, hm, n);
                 mag_mul(m1, m1, m2);
                 mag_add(eacc, eacc, m1);
                 acb_get_mid(Q0, Q0);
-                acb_mul(Ha, Ha, ya, wp); acb_add(Ha, Ha, Q0, wp);
-                acb_mul(Hb, Hb, yb, wp); acb_add(Hb, Hb, Q0, wp);
+                /* Horner in midpoints (in balls the radius would grow by
+                   up to sqrt(2) |y| per step, by the rectangles): the
+                   rounding error of step n reaches Q(y) times |y|^n,
+                   eH += rad h^n; the error of y, by
+                   |Q(y) - Q(mid y)| <= rad(y) sum n |Q_n| h^(n-1), dH */
+                acb_get_mag(m1, Q0);
+                mag_mul_ui(m1, m1, n);
+                mag_pow_ui(m2, hm, n > 0 ? n - 1 : 0);
+                mag_mul(m1, m1, m2);
+                mag_add(dH, dH, m1);
+                sp = sdt_step_prec(FLINT_MAX(sdt_acb_log2(Ha) + lhh, sdt_acb_log2(Q0)), n * lhh, lcl, wp);
+                acb_mul(Ha, Ha, yam, sp);
+                acb_add(Ha, Ha, Q0, sp);
+                mag_hypot(m1, arb_radref(acb_realref(Ha)), arb_radref(acb_imagref(Ha)));
+                mag_pow_ui(m2, hm, n);
+                mag_mul(m1, m1, m2);
+                mag_add(eHa, eHa, m1);
+                acb_get_mid(Ha, Ha);
+                sp = sdt_step_prec(FLINT_MAX(sdt_acb_log2(Hb) + lhh, sdt_acb_log2(Q0)), n * lhh, lcl, wp);
+                acb_mul(Hb, Hb, ybm, sp);
+                acb_add(Hb, Hb, Q0, sp);
+                mag_hypot(m1, arb_radref(acb_realref(Hb)), arb_radref(acb_imagref(Hb)));
+                mag_mul(m1, m1, m2);
+                mag_add(eHb, eHb, m1);
+                acb_get_mid(Hb, Hb);
                 if (mode == 0)
                 {
                     acb_swap(Q2, Q1);
@@ -1258,6 +1381,16 @@ sdt_chord_integral(acb_t res, const sd_chord_plan * pl, const acb_t alpha, int s
                 }
             }
         }
+
+        /* Q(y_a), Q(y_b) with their errors */
+        mag_hypot(m1, arb_radref(acb_realref(ya)), arb_radref(acb_imagref(ya)));
+        mag_mul(m1, m1, dH);
+        mag_add(m1, m1, eHa);
+        acb_add_error_mag(Ha, m1);
+        mag_hypot(m1, arb_radref(acb_realref(yb)), arb_radref(acb_imagref(yb)));
+        mag_mul(m1, m1, dH);
+        mag_add(m1, m1, eHb);
+        acb_add_error_mag(Hb, m1);
 
         /* the integral: Q(y_b) E_b - Q(y_a) E_a (+ kappa M_0,
            kappa = g_0 - Q_1 - g1 Q_0 with Q1 = Q_0, Q2 = Q_1 now) */
@@ -1274,6 +1407,8 @@ sdt_chord_integral(acb_t res, const sd_chord_plan * pl, const acb_t alpha, int s
         _acb_vec_clear(ck, 4 * nck);
         _acb_vec_clear(blk, bs);
         acb_clear(Q0); acb_clear(Q1); acb_clear(Q2); acb_clear(Ha); acb_clear(Hb);
+        acb_clear(yam); acb_clear(ybm);
+        mag_clear(eHa); mag_clear(eHb); mag_clear(dH);
     }
 
     /* the rest, M_g q^K / (1 - q) L max|E|; the residuals of the
