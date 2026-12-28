@@ -15,6 +15,7 @@
 #include "acb.h"
 #include "acb_calc.h"
 #include "acb_hypgeom.h"
+#include "fmpq.h"
 #include "acb_hypgeom/sd.h"
 
 /* Taylor chords (sd_chord.c) against the integral of exp(phi(w) - c)
@@ -31,7 +32,7 @@ chord_param_t;
 
 /* exp(alpha e^w + beta e^(-w) - nu w - c) */
 static int
-chord_integrand(acb_ptr res, const acb_t w, void * param, slong order, slong prec)
+chord_integrand(acb_ptr res, const acb_t w, void * param, slong FLINT_UNUSED(order), slong prec)
 {
     const chord_param_t * P = param;
     acb_t t, u;
@@ -74,6 +75,51 @@ static cd
 chord_phi_d(cd al, cd be, cd nu, cd w)
 {
     return cd_sub(cd_add(cd_mul(al, cd_exp(w)), cd_mul(be, cd_exp(cd_neg(w)))), cd_mul(nu, w));
+}
+
+/* x rounded to a Gaussian dyadic of about mbits bits, exactly as doubles */
+static cd
+chord_round(cd x, int mbits)
+{
+    int e;
+    double mx = fmax(fabs(x.re), fabs(x.im));
+    frexp(mx, &e);
+    return cd_make(ldexp(round(ldexp(x.re, mbits - e)), e - mbits), ldexp(round(ldexp(x.im, mbits - e)), e - mbits));
+}
+
+static void
+chord_set_gq(fmpq * q, cd x)
+{
+    arf_t t;
+    arf_init(t);
+    arf_set_d(t, x.re);
+    arf_get_fmpq(q, t);
+    arf_set_d(t, x.im);
+    arf_get_fmpq(q + 1, t);
+    arf_clear(t);
+}
+
+/* Log x + 2 pi i m as a ball, m the branch nearest to the imaginary part y */
+static slong
+chord_branch(cd x, double y)
+{
+    /* (the principal argument of the exact point: +0 for a zero imaginary part) */
+    return (slong) floor((y - atan2(x.im + 0.0, x.re)) / 6.283185307179586 + 0.5);
+}
+
+static void
+chord_log_branch(acb_t w, const fmpq * x, slong m, slong prec)
+{
+    acb_t t;
+    acb_init(t);
+    arb_set_fmpq(acb_realref(t), x, prec);
+    arb_set_fmpq(acb_imagref(t), x + 1, prec);
+    acb_log(w, t, prec);
+    acb_const_pi(t, prec);
+    acb_mul_si(t, t, 2 * m, prec);
+    acb_mul_onei(t, t);
+    acb_add(w, w, t, prec);
+    acb_clear(t);
 }
 
 TEST_FUNCTION_START(acb_hypgeom_sd_chord, state)
@@ -193,22 +239,134 @@ TEST_FUNCTION_START(acb_hypgeom_sd_chord, state)
         mag_clear(r);
     }
 
-    /* an integral through the chords (from 4096 bits): H1 with complex
-       nu and z about 2p, against -(2i/pi) e^(-pi i nu/2) K(-iz) */
+    /* binary splitting, exact data */
+    for (iter = 0; iter < 100 * 0.1 * flint_test_multiplier(); iter++)
+    {
+        fmpq qa[2], qn[2], qz[2], qxa[2], qxb[2];
+        acb_t alpha, nu, c, wa, wb, res, ref;
+        chord_param_t P;
+        cd al, be, nud, wcd, zd, dir, yad, ybd, xad, xbd, wad, wbd, cd0;
+        double hl, logtol, top;
+        sd_chord_plan pl;
+        slong prec, mz, ma, mb;
+        int sym, i, mbits;
+
+        for (i = 0; i < 2; i++)
+        {
+            fmpq_init(qa + i); fmpq_init(qn + i); fmpq_init(qz + i); fmpq_init(qxa + i); fmpq_init(qxb + i);
+        }
+        acb_init(alpha); acb_init(nu); acb_init(c); acb_init(wa); acb_init(wb);
+        acb_init(res); acb_init(ref);
+
+        prec = 32 + n_randint(state, 600);
+        mbits = 4 + n_randint(state, 30);
+        sym = n_randint(state, 2);
+        al = chord_round(chord_rand_cd(state, -2, 10), 1 + n_randint(state, 50));
+        be = sym ? cd_neg(al) : cd_make(0.0, 0.0);
+        nud = n_randint(state, 4) ? chord_round(chord_rand_cd(state, -2, 10), 1 + n_randint(state, 50)) : cd_make(0.0, 0.0);
+
+        /* the centre zeta (rounded e^(w_c)), w_c = Log zeta + 2 pi i m;
+           the ends rounded zeta (1 + y) */
+        wcd = cd_make(3.0 * chord_rnd(state), 8.0 * chord_rnd(state));
+        zd = chord_round(cd_exp(wcd), mbits);
+        mz = chord_branch(zd, wcd.im);
+        wcd = cd_make(log(cd_abs(zd)), atan2(zd.im + 0.0, zd.re) + 6.283185307179586 * mz);
+        dir = cd_expi(3.2 * chord_rnd(state));
+        hl = 0.24 * (0.01 + 0.99 * n_randint(state, 1001) / 1000.0);
+        yad = cd_scale(dir, -hl * (0.5 + 0.5 * n_randint(state, 1001) / 1000.0));
+        ybd = cd_scale(dir, hl);
+        xad = chord_round(cd_mul(zd, cd_add(cd_make(1.0, 0.0), yad)), mbits + 4);
+        xbd = chord_round(cd_mul(zd, cd_add(cd_make(1.0, 0.0), ybd)), mbits + 4);
+        wad = cd_add(wcd, cd_make(log(cd_abs(cd_div(xad, zd))), atan2(cd_div(xad, zd).im, cd_div(xad, zd).re)));
+        wbd = cd_add(wcd, cd_make(log(cd_abs(cd_div(xbd, zd))), atan2(cd_div(xbd, zd).im, cd_div(xbd, zd).re)));
+        ma = chord_branch(xad, wad.im);
+        mb = chord_branch(xbd, wbd.im);
+
+        cd0 = chord_phi_d(al, be, nud, wcd);
+        top = fmax(fmax(chord_phi_d(al, be, nud, wad).re, chord_phi_d(al, be, nud, wbd).re), cd0.re) - cd0.re;
+        logtol = -(prec + 4) * 0.6931471805599453 + top + log(2 * hl);
+
+        chord_set_gq(qa, al);
+        chord_set_gq(qn, nud);
+        chord_set_gq(qz, zd);
+        chord_set_gq(qxa, xad);
+        chord_set_gq(qxb, xbd);
+        acb_set_d_d(alpha, al.re, al.im);
+        acb_set_d_d(nu, nud.re, nud.im);
+        acb_set_d_d(c, cd0.re, cd0.im);
+        chord_log_branch(wa, qxa, ma, prec + 60);
+        chord_log_branch(wb, qxb, mb, prec + 60);
+
+        if (_sd_chord_plan_bs(&pl, al, be, nud, cd0, wad, wbd, logtol, 4 * prec + 256))
+        {
+            int ok;
+
+            ok = _sd_chord_bs_integral(res, &pl, qa, sym, qn, qz, mz, qxa, qxb, c, logtol, prec);
+
+            P.alpha = alpha;
+            P.sym = sym;
+            P.nu = nu;
+            P.c = c;
+            {
+                mag_t tol;
+                mag_init(tol);
+                mag_set_d(tol, exp(logtol - 20.0));
+                acb_calc_integrate(ref, chord_integrand, &P, wa, wb, prec + 30, tol, NULL, prec + 60);
+                mag_clear(tol);
+            }
+
+            if (ok && !acb_overlaps(res, ref))
+            {
+                flint_printf("FAIL (bs overlap)\n\n");
+                flint_printf("al %.17g %.17g nu %.17g %.17g z %.17g %.17g xa %.17g %.17g xb %.17g %.17g mz %wd ma %wd mb %wd mbits %d\n", al.re, al.im, nud.re, nud.im, zd.re, zd.im, xad.re, xad.im, xbd.re, xbd.im, mz, ma, mb, mbits);
+                flint_printf("iter = %wd, prec = %wd, sym = %d, ok = %d, flip = %d, K = %wd, rho = %g\n", iter, prec, sym, ok, pl.flip, pl.K, pl.rho);
+                flint_printf("res = "); acb_printd(res, 30); flint_printf("\n");
+                flint_printf("ref = "); acb_printd(ref, 30); flint_printf("\n");
+                flint_abort();
+            }
+
+            if (ok)
+            {
+                mag_t e;
+                mag_init(e);
+                mag_hypot(e, arb_radref(acb_realref(res)), arb_radref(acb_imagref(res)));
+                if (mag_cmp_2exp_si(e, (slong) floor(logtol / 0.6931471805599453) + 12) > 0)
+                {
+                    flint_printf("FAIL (bs accuracy)\n\n");
+                    flint_printf("iter = %wd, prec = %wd, sym = %d, logtol = %g, flip = %d, K = %wd, rho = %g\n", iter, prec, sym, logtol, pl.flip, pl.K, pl.rho);
+                    flint_printf("res = "); acb_printd(res, 30); flint_printf("\n");
+                    flint_printf("ref = "); acb_printd(ref, 30); flint_printf("\n");
+                    flint_abort();
+                }
+                mag_clear(e);
+            }
+        }
+
+        for (i = 0; i < 2; i++)
+        {
+            fmpq_clear(qa + i); fmpq_clear(qn + i); fmpq_clear(qz + i); fmpq_clear(qxa + i); fmpq_clear(qxb + i);
+        }
+        acb_clear(alpha); acb_clear(nu); acb_clear(c); acb_clear(wa); acb_clear(wb);
+        acb_clear(res); acb_clear(ref);
+    }
+
+    /* an integral through the chords (from 4096 bits; at 8192 bits with
+       exact data, the inner chords by binary splitting): H1 with complex
+       nu and z about p, against -(2i/pi) e^(-pi i nu/2) K(-iz) */
     {
         acb_t nu, z, h, k, t;
-        slong prec = 4096;
+        slong prec = 8192;
 
         acb_init(nu); acb_init(z); acb_init(h); acb_init(k); acb_init(t);
-        acb_set_d_d(nu, 9648.0 + 0.25, 6990.0 + 0.5);
-        acb_set_d_d(z, 3694.0 + 0.75, 9726.0 + 0.125);
+        acb_set_d_d(nu, 4823.75, 3494.75);
+        acb_set_d_d(z, 1847.5, 4863.0);
         acb_hypgeom_bessel_h1_integration(h, nu, z, prec);
         acb_mul_onei(t, z);
         acb_neg(t, t);
         acb_hypgeom_bessel_k(k, nu, t, prec + 64);
         acb_mul_2exp_si(t, nu, -1);
         acb_neg(t, t);
-        acb_exp_pi_i(t, t, prec + 64 + 2 * 6990);
+        acb_exp_pi_i(t, t, prec + 64 + 2 * 3495);
         acb_mul(k, k, t, prec + 64);
         acb_const_pi(t, prec + 64);
         acb_div(k, k, t, prec + 64);

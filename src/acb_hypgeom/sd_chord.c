@@ -86,6 +86,8 @@
 #include <math.h>
 #include "acb.h"
 #include "fmpq.h"
+#include "fmpzi.h"
+#include "thread_support.h"
 #include "acb_hypgeom.h"
 #include "acb_hypgeom/sd.h"
 
@@ -93,6 +95,10 @@
 #define SDT_PLAIN_BOUND 60.0
 /* (the largest |y| at the ends of a chord) */
 #define SDT_HMAX 0.0625
+/* (the largest |y| at the ends of a chord by binary splitting) */
+#define SDT_BS_HMAX 0.25
+/* (the bits per term of binary splitting, for its cost) */
+#define SDT_BS_TERM_BITS 120.0
 /* (the largest rho of the majorants) */
 #define SDT_RHOMAX 0.6
 /* (the largest number of terms planned) */
@@ -261,7 +267,7 @@ sdt_data;
    to the tolerance (from simulations in double precision); the
    estimated cost in *cost; 0 if none. */
 static int
-sdt_plan_mode(sd_chord_plan * pl, double * cost, int mode, const sdt_data * D, slong wpmax)
+sdt_plan_mode(sd_chord_plan * pl, double * cost, int mode, const sdt_data * D, slong wpmax, int bs)
 {
     double hy = D->hy, L = D->L, lL = log(L), ag2 = cd_abs(D->g2);
     double Emax, bestK = INFINITY, bestrho = 0.0, lM = 0.0, wp;
@@ -269,7 +275,7 @@ sdt_plan_mode(sd_chord_plan * pl, double * cost, int mode, const sdt_data * D, s
     sdt_x * g;
     slong K, k;
 
-    if (!(hy <= SDT_HMAX) || !(L > 0.0))
+    if (!(hy <= (bs ? SDT_BS_HMAX : SDT_HMAX)) || !(L > 0.0))
         return 0;
 
     if (mode == 0)
@@ -316,6 +322,29 @@ sdt_plan_mode(sd_chord_plan * pl, double * cost, int mode, const sdt_data * D, s
     if (!(bestK <= SDT_KMAX))
         return 0;
     K = (slong) bestK;
+
+    if (bs)
+    {
+        /* binary splitting: the state at wp, the precision of the terms
+           (at most about max |F| on |y| = h, times h) against the
+           tolerance; chunks of wp / 2 bits of matrices with lb bits per
+           term, each formed in about log2(wp / lb) levels and applied
+           with 9 products, as M(wp) ~ wp^1.6 */
+        double hi, lo, lb;
+        sdt_reh_range_d(&hi, &lo, mode, D->a, D->b, D->n1, hy);
+        wp = (hi + log(hy) - D->tolc) / SD_LN2 + 32.0 + log2(bestK + 1.0);
+        wp = FLINT_MAX(wp, 64.0);
+        if (!(wp <= (double) wpmax))
+            return 0;
+        lb = SDT_BS_TERM_BITS + log2(bestK + 2.0);
+        pl->K = K;
+        pl->rho = bestrho;
+        pl->lM = lM;
+        pl->wp = (slong) wp;
+        pl->mode = mode;
+        *cost = bestK * 2.0 * lb * pow(wp, 0.6) * (log2(fmax(wp / lb, 2.0)) + 9.0);
+        return 1;
+    }
 
     {
         /* the coefficients, simulated in double precision (scaled:
@@ -425,8 +454,8 @@ sdt_plan_mode(sd_chord_plan * pl, double * cost, int mode, const sdt_data * D, s
     return 1;
 }
 
-int
-_sd_chord_plan(sd_chord_plan * pl, cd al, cd be, cd nu, cd c, cd wa, cd wb, double logtol, slong wpmax)
+static int
+sdt_plan(sd_chord_plan * pl, cd al, cd be, cd nu, cd c, cd wa, cd wb, double logtol, slong wpmax, int bs)
 {
     cd wc, a, b, phic;
     double cost, best = INFINITY;
@@ -458,17 +487,17 @@ _sd_chord_plan(sd_chord_plan * pl, cd al, cd be, cd nu, cd c, cd wa, cd wb, doub
     D.L = cd_abs(cd_sub(D.yb, D.ya));
     D.tolc = logtol - (phic.re - c.re);
 
-    for (mode = 0; mode < 3; mode++)
+    for (mode = bs ? 2 : 0; mode < 3; mode++)
     {
         /* (plain only where the kernel is weak on the disk) */
-        if (mode == 2)
+        if (mode == 2 && !bs)
         {
             double r = 2.0 * D.hy;
             if (cd_abs(D.g1) * r + cd_abs(D.g2) * r * r > SDT_PLAIN_BOUND)
                 continue;
         }
         tmp.flip = pl->flip;
-        if (sdt_plan_mode(&tmp, &cost, mode, &D, wpmax) && cost < best)
+        if (sdt_plan_mode(&tmp, &cost, mode, &D, wpmax, bs) && cost < best)
         {
             best = cost;
             *pl = tmp;
@@ -478,6 +507,18 @@ _sd_chord_plan(sd_chord_plan * pl, cd al, cd be, cd nu, cd c, cd wa, cd wb, doub
 
     pl->cost = best;
     return ok;
+}
+
+int
+_sd_chord_plan(sd_chord_plan * pl, cd al, cd be, cd nu, cd c, cd wa, cd wb, double logtol, slong wpmax)
+{
+    return sdt_plan(pl, al, be, nu, c, wa, wb, logtol, wpmax, 0);
+}
+
+int
+_sd_chord_plan_bs(sd_chord_plan * pl, cd al, cd be, cd nu, cd c, cd wa, cd wb, double logtol, slong wpmax)
+{
+    return sdt_plan(pl, al, be, nu, c, wa, wb, logtol, wpmax, 1);
 }
 
 /* ubound of Re(g1 y + g2 y^2) (mode 0) or Re(g1 y) (mode 1) at y */
@@ -1172,5 +1213,612 @@ cleanup:
     acb_clear(pp0); acb_clear(pp1); acb_clear(pp2);
     mag_clear(Mg); mag_clear(q); mag_clear(err); mag_clear(hm); mag_clear(m1); mag_clear(m2); mag_clear(eacc); mag_clear(egacc); mag_clear(rk); mag_clear(rg);
     arf_clear(xa); arf_clear(xb);
+    return ok;
+}
+
+/*
+    Binary splitting for exact data of few bits (alpha, nu, the centre
+    zeta = e^(w_c) and the ends x = e^w as Gaussian rationals): the plain
+    mode, as the series of the antiderivative I(y) = int_0^y F,
+    I = sum_(j >= 1) c_j y^j, c_j = g_(j-1) / j, from
+    (1+y)^2 I'' = (q0 + q1 y + q2 y^2) I':
+
+        (k+2)(k+1) c_(k+2) = (k+1) (q0 - 2k) c_(k+1) + k (q1 - (k-1)) c_k
+                             + (k-1) q2 c_(k-1),
+
+    c_1 = 1, c_0 = c_(-1) = 0.  With q_i = Q_i / D and y = Y / E, the state
+    s_k = (C_(k+1), C_k, C_(k-1)), C_j = c_j y^j, steps by
+    s_(k+1) = M(k) s_k / (D E^3 (k+2)(k+1)) with the integer matrix
+
+        row 0: Y E^2 (k+1) (Q0 - 2kD), Y^2 E k (Q1 - (k-1) D), Y^3 (k-1) Q2,
+
+    and the shift below (D E^3 (k+2)(k+1) on the subdiagonal).  Products
+    of chunks of such matrices are formed by binary splitting, with
+    integers of about half the working precision, and applied to the
+    state in ball arithmetic (as in sd_rational.c): the error of the
+    state grows once per chunk, not once per step.  The sum
+    sum_(j=1)^K C_j = I_K(y) is the first entry of the states.
+*/
+
+#define SDT_BS_PAR_BITS 200000
+#define SDT_BS_CHUNK_MIN 16
+
+typedef struct
+{
+    fmpzi_struct P[9];
+    fmpzi_struct R[3];
+    fmpz q;
+}
+sdt_bs_node;
+
+typedef struct
+{
+    fmpzi_t Q0, Q1, Q2, Y;
+    fmpz_t D, E;
+}
+sdt_bs_ctx;
+
+static void
+sdt_bs_node_init(sdt_bs_node * n)
+{
+    int i;
+    for (i = 0; i < 9; i++)
+        fmpzi_init(n->P + i);
+    for (i = 0; i < 3; i++)
+        fmpzi_init(n->R + i);
+    fmpz_init(&n->q);
+}
+
+static void
+sdt_bs_node_clear(sdt_bs_node * n)
+{
+    int i;
+    for (i = 0; i < 9; i++)
+        fmpzi_clear(n->P + i);
+    for (i = 0; i < 3; i++)
+        fmpzi_clear(n->R + i);
+    fmpz_clear(&n->q);
+}
+
+static void
+sdt_fmpzi_mul_fmpz(fmpzi_t z, const fmpzi_t x, const fmpz_t c)
+{
+    fmpz_mul(fmpzi_realref(z), fmpzi_realref(x), c);
+    fmpz_mul(fmpzi_imagref(z), fmpzi_imagref(x), c);
+}
+
+static void
+sdt_fmpzi_mul_si(fmpzi_t z, const fmpzi_t x, slong c)
+{
+    fmpz_mul_si(fmpzi_realref(z), fmpzi_realref(x), c);
+    fmpz_mul_si(fmpzi_imagref(z), fmpzi_imagref(x), c);
+}
+
+/* the step k: P = M(k), q = D E^3 (k+2)(k+1), R = (q, 0, 0) (the sum
+   over [k, k+1) is the first entry of s_k) */
+static void
+sdt_bs_leaf(sdt_bs_node * n, slong k, const sdt_bs_ctx * ctx)
+{
+    fmpz_t E2;
+    int i;
+
+    fmpz_init(E2);
+    fmpz_mul(E2, ctx->E, ctx->E);
+    for (i = 0; i < 9; i++)
+        fmpzi_zero(n->P + i);
+    for (i = 0; i < 3; i++)
+        fmpzi_zero(n->R + i);
+
+    /* Y E^2 (k+1) (Q0 - 2kD) */
+    fmpzi_set(n->P + 0, ctx->Q0);
+    fmpz_submul_ui(fmpzi_realref(n->P + 0), ctx->D, 2 * k);
+    fmpzi_mul(n->P + 0, n->P + 0, ctx->Y);
+    sdt_fmpzi_mul_fmpz(n->P + 0, n->P + 0, E2);
+    sdt_fmpzi_mul_si(n->P + 0, n->P + 0, k + 1);
+    /* Y^2 E k (Q1 - (k-1) D) */
+    if (k >= 1)
+    {
+        fmpzi_set(n->P + 1, ctx->Q1);
+        fmpz_submul_si(fmpzi_realref(n->P + 1), ctx->D, k - 1);
+        fmpzi_mul(n->P + 1, n->P + 1, ctx->Y);
+        fmpzi_mul(n->P + 1, n->P + 1, ctx->Y);
+        sdt_fmpzi_mul_fmpz(n->P + 1, n->P + 1, ctx->E);
+        sdt_fmpzi_mul_si(n->P + 1, n->P + 1, k);
+    }
+    /* Y^3 (k-1) Q2 */
+    if (k >= 2)
+    {
+        fmpzi_mul(n->P + 2, ctx->Q2, ctx->Y);
+        fmpzi_mul(n->P + 2, n->P + 2, ctx->Y);
+        fmpzi_mul(n->P + 2, n->P + 2, ctx->Y);
+        sdt_fmpzi_mul_si(n->P + 2, n->P + 2, k - 1);
+    }
+    /* q = D E^3 (k+2)(k+1) */
+    fmpz_mul(&n->q, E2, ctx->E);
+    fmpz_mul(&n->q, &n->q, ctx->D);
+    fmpz_mul_ui(&n->q, &n->q, k + 1);
+    fmpz_mul_ui(&n->q, &n->q, k + 2);
+    fmpz_set(fmpzi_realref(n->P + 3), &n->q);
+    fmpz_set(fmpzi_realref(n->P + 7), &n->q);
+    fmpz_set(fmpzi_realref(n->R + 0), &n->q);
+
+    fmpz_clear(E2);
+}
+
+/* n1 = [a, m), n2 = [m, b) -> n1 = [a, b): P = P2 P1, q = q2 q1,
+   R = R1 q2 + R2 P1 */
+static void
+sdt_bs_combine(sdt_bs_node * n1, const sdt_bs_node * n2)
+{
+    fmpzi_struct P[9], R[3];
+    fmpzi_t t;
+    int i, j, l;
+
+    fmpzi_init(t);
+    for (i = 0; i < 9; i++)
+        fmpzi_init(P + i);
+    for (i = 0; i < 3; i++)
+        fmpzi_init(R + i);
+
+    for (i = 0; i < 3; i++)
+        for (j = 0; j < 3; j++)
+            for (l = 0; l < 3; l++)
+            {
+                if (fmpzi_is_zero(n2->P + 3 * i + l) || fmpzi_is_zero(n1->P + 3 * l + j))
+                    continue;
+                fmpzi_mul(t, n2->P + 3 * i + l, n1->P + 3 * l + j);
+                fmpzi_add(P + 3 * i + j, P + 3 * i + j, t);
+            }
+
+    for (j = 0; j < 3; j++)
+    {
+        sdt_fmpzi_mul_fmpz(R + j, n1->R + j, &n2->q);
+        for (l = 0; l < 3; l++)
+        {
+            if (fmpzi_is_zero(n2->R + l) || fmpzi_is_zero(n1->P + 3 * l + j))
+                continue;
+            fmpzi_mul(t, n2->R + l, n1->P + 3 * l + j);
+            fmpzi_add(R + j, R + j, t);
+        }
+    }
+
+    for (i = 0; i < 9; i++)
+        fmpzi_swap(n1->P + i, P + i);
+    for (i = 0; i < 3; i++)
+        fmpzi_swap(n1->R + i, R + i);
+    fmpz_mul(&n1->q, &n1->q, &n2->q);
+
+    for (i = 0; i < 9; i++)
+        fmpzi_clear(P + i);
+    for (i = 0; i < 3; i++)
+        fmpzi_clear(R + i);
+    fmpzi_clear(t);
+}
+
+static void
+sdt_bs_bsplit(sdt_bs_node * n, const sdt_bs_ctx * ctx, slong a, slong b)
+{
+    if (b - a == 1)
+    {
+        sdt_bs_leaf(n, a, ctx);
+    }
+    else
+    {
+        sdt_bs_node n2;
+        slong m = a + (b - a) / 2;
+
+        sdt_bs_node_init(&n2);
+        sdt_bs_bsplit(n, ctx, a, m);
+        sdt_bs_bsplit(&n2, ctx, m, b);
+        sdt_bs_combine(n, &n2);
+        sdt_bs_node_clear(&n2);
+    }
+}
+
+static void
+sdt_bs_par_init(void * x, void * FLINT_UNUSED(args))
+{
+    sdt_bs_node_init(x);
+}
+
+static void
+sdt_bs_par_clear(void * x, void * FLINT_UNUSED(args))
+{
+    sdt_bs_node_clear(x);
+}
+
+static void
+sdt_bs_par_basecase(void * res, slong a, slong b, void * args)
+{
+    sdt_bs_bsplit(res, args, a, b);
+}
+
+static void
+sdt_bs_par_merge(void * res, void * left, void * right, void * FLINT_UNUSED(args))
+{
+    sdt_bs_combine(left, right);
+    if (res != left)
+    {
+        sdt_bs_node * r = res, * l = left;
+        int i;
+        for (i = 0; i < 9; i++)
+            fmpzi_swap(r->P + i, l->P + i);
+        for (i = 0; i < 3; i++)
+            fmpzi_swap(r->R + i, l->R + i);
+        fmpz_swap(&r->q, &l->q);
+    }
+}
+
+static void
+sdt_acb_set_fmpzi(acb_t z, const fmpzi_t x)
+{
+    arb_set_fmpz(acb_realref(z), fmpzi_realref(x));
+    arb_set_fmpz(acb_imagref(z), fmpzi_imagref(x));
+}
+
+static slong
+sdt_bs_leaf_bits(const sdt_bs_ctx * ctx, slong k)
+{
+    sdt_bs_node n;
+    slong b, i;
+
+    sdt_bs_node_init(&n);
+    sdt_bs_leaf(&n, k, ctx);
+    b = fmpz_bits(&n.q);
+    for (i = 0; i < 3; i++)
+        b = FLINT_MAX(b, (slong) fmpzi_bits(n.P + i));
+    sdt_bs_node_clear(&n);
+    return FLINT_MAX(b, 1);
+}
+
+/* S = sum_(j=1)^K C_j, with the state from (y, 0, 0) */
+static void
+sdt_bs_sum(acb_t S, const sdt_bs_ctx * ctx, slong K, slong prec)
+{
+    acb_ptr X, Z;
+    acb_t t;
+    sdt_bs_node C;
+    slong l, len, lb, i, j;
+
+    X = _acb_vec_init(3);
+    Z = _acb_vec_init(3);
+    acb_init(t);
+    sdt_bs_node_init(&C);
+
+    /* y = Y / E */
+    arb_set_fmpz(acb_realref(X), fmpzi_realref(ctx->Y));
+    arb_set_fmpz(acb_imagref(X), fmpzi_imagref(ctx->Y));
+    acb_div_fmpz(X, X, ctx->E, prec);
+    acb_zero(S);
+
+    for (l = 0; l < K; l += len)
+    {
+        lb = sdt_bs_leaf_bits(ctx, l + FLINT_MIN(K - l, 64));
+        len = (prec / 2 + 64) / lb;
+        len = FLINT_MAX(len, SDT_BS_CHUNK_MIN);
+        len = FLINT_MIN(len, K - l);
+
+        if (flint_get_num_threads() > 1 && len > 1)
+        {
+            slong cutoff = SDT_BS_PAR_BITS / lb;
+            flint_parallel_binary_splitting(&C, sdt_bs_par_basecase, sdt_bs_par_merge,
+                sizeof(sdt_bs_node), sdt_bs_par_init, sdt_bs_par_clear,
+                (void *) ctx, l, l + len, FLINT_MAX(cutoff, 1), -1,
+                FLINT_PARALLEL_BSPLIT_LEFT_INPLACE);
+        }
+        else
+        {
+            sdt_bs_bsplit(&C, ctx, l, l + len);
+        }
+
+        /* S += R X / q, X = P X / q */
+        acb_zero(t);
+        for (j = 0; j < 3; j++)
+        {
+            if (fmpzi_is_zero(C.R + j))
+                continue;
+            sdt_acb_set_fmpzi(Z, C.R + j);
+            acb_addmul(t, Z, X + j, prec);
+        }
+        acb_div_fmpz(t, t, &C.q, prec);
+        acb_add(S, S, t, prec);
+
+        for (i = 0; i < 3; i++)
+        {
+            acb_zero(Z + i);
+            for (j = 0; j < 3; j++)
+            {
+                if (fmpzi_is_zero(C.P + 3 * i + j))
+                    continue;
+                sdt_acb_set_fmpzi(t, C.P + 3 * i + j);
+                acb_addmul(Z + i, t, X + j, prec);
+            }
+            acb_div_fmpz(Z + i, Z + i, &C.q, prec);
+        }
+        _acb_vec_swap(X, Z, 3);
+    }
+
+    _acb_vec_clear(X, 3);
+    _acb_vec_clear(Z, 3);
+    acb_clear(t);
+    sdt_bs_node_clear(&C);
+}
+
+/* Gaussian rationals as pairs of fmpq (re, im) */
+static void
+sdt_gq_mul(fmpq * z, const fmpq * x, const fmpq * y)
+{
+    fmpq_t t, u, r;
+    fmpq_init(t); fmpq_init(u); fmpq_init(r);
+    fmpq_mul(t, x, y);
+    fmpq_mul(u, x + 1, y + 1);
+    fmpq_sub(r, t, u);
+    fmpq_mul(t, x, y + 1);
+    fmpq_mul(u, x + 1, y);
+    fmpq_add(z + 1, t, u);
+    fmpq_swap(z, r);
+    fmpq_clear(t); fmpq_clear(u); fmpq_clear(r);
+}
+
+/* z = x / y */
+static void
+sdt_gq_div(fmpq * z, const fmpq * x, const fmpq * y)
+{
+    fmpq_t n;
+    fmpq c[2];
+    fmpq_init(n); fmpq_init(c); fmpq_init(c + 1);
+    fmpq_mul(n, y, y);
+    fmpq_addmul(n, y + 1, y + 1);
+    fmpq_div(c, y, n);
+    fmpq_div(c + 1, y + 1, n);
+    fmpq_neg(c + 1, c + 1);
+    sdt_gq_mul(z, x, c);
+    fmpq_clear(n); fmpq_clear(c); fmpq_clear(c + 1);
+}
+
+static void
+sdt_acb_set_gq(acb_t z, const fmpq * x, slong prec)
+{
+    arb_set_fmpq(acb_realref(z), x, prec);
+    arb_set_fmpq(acb_imagref(z), x + 1, prec);
+}
+
+/* y = Y / E with E > 0 the least common denominator */
+static void
+sdt_gq_get_fmpzi(fmpzi_t Y, fmpz_t E, const fmpq * y)
+{
+    fmpz_lcm(E, fmpq_denref(y), fmpq_denref(y + 1));
+    fmpz_divexact(fmpzi_realref(Y), E, fmpq_denref(y));
+    fmpz_mul(fmpzi_realref(Y), fmpzi_realref(Y), fmpq_numref(y));
+    fmpz_divexact(fmpzi_imagref(Y), E, fmpq_denref(y + 1));
+    fmpz_mul(fmpzi_imagref(Y), fmpzi_imagref(Y), fmpq_numref(y + 1));
+}
+
+int
+_sd_chord_bs_integral(acb_t res, const sd_chord_plan * pl, const fmpq * alpha, int sym,
+    const fmpq * nu, const fmpq * zeta, slong m, const fmpq * xa, const fmpq * xb,
+    const acb_t cc, double logtol, slong prec)
+{
+    fmpq a[2], b[2], n1[2], ya[2], yb[2], q0[2], q1[2], q2[2], t[2];
+    acb_t A, B, N1, Ya, Yb, wc, pref, u, v, Sa, Sb;
+    mag_t hm, q, Mg, err, L, m1, rho, pref_m;
+    arf_t xh, xl;
+    sdt_bs_ctx ctx;
+    slong K = pl->K, wp, xp, i;
+    int ok = 0;
+
+    for (i = 0; i < 2; i++)
+    {
+        fmpq_init(a + i); fmpq_init(b + i); fmpq_init(n1 + i); fmpq_init(ya + i); fmpq_init(yb + i);
+        fmpq_init(q0 + i); fmpq_init(q1 + i); fmpq_init(q2 + i); fmpq_init(t + i);
+    }
+    acb_init(A); acb_init(B); acb_init(N1); acb_init(Ya); acb_init(Yb); acb_init(wc);
+    acb_init(pref); acb_init(u); acb_init(v); acb_init(Sa); acb_init(Sb);
+    mag_init(hm); mag_init(q); mag_init(Mg); mag_init(err); mag_init(L); mag_init(m1); mag_init(rho); mag_init(pref_m);
+    arf_init(xh); arf_init(xl);
+    fmpzi_init(ctx.Q0); fmpzi_init(ctx.Q1); fmpzi_init(ctx.Q2); fmpzi_init(ctx.Y);
+    fmpz_init(ctx.D); fmpz_init(ctx.E);
+
+    /* a = alpha zeta, b = beta / zeta, n1 = nu + 1, y = x / zeta - 1; in
+       -w (flip): a = beta / zeta, b = alpha zeta, n1 = 1 - nu,
+       y = zeta / x - 1 */
+    sdt_gq_mul(a, alpha, zeta);
+    if (sym)
+    {
+        sdt_gq_div(b, alpha, zeta);
+        fmpq_neg(b, b);
+        fmpq_neg(b + 1, b + 1);
+    }
+    if (pl->flip)
+    {
+        fmpq_swap(a, b);
+        fmpq_swap(a + 1, b + 1);
+        fmpq_neg(n1, nu);
+        fmpq_neg(n1 + 1, nu + 1);
+        sdt_gq_div(ya, zeta, xa);
+        sdt_gq_div(yb, zeta, xb);
+    }
+    else
+    {
+        fmpq_set(n1, nu);
+        fmpq_set(n1 + 1, nu + 1);
+        sdt_gq_div(ya, xa, zeta);
+        sdt_gq_div(yb, xb, zeta);
+    }
+    fmpq_add_si(n1, n1, 1);
+    fmpq_sub_si(ya, ya, 1);
+    fmpq_sub_si(yb, yb, 1);
+
+    /* q0 = a - b - n1, q1 = 2a - n1, q2 = a, over D */
+    for (i = 0; i < 2; i++)
+    {
+        fmpq_sub(q0 + i, a + i, b + i);
+        fmpq_sub(q0 + i, q0 + i, n1 + i);
+        fmpq_add(q1 + i, a + i, a + i);
+        fmpq_sub(q1 + i, q1 + i, n1 + i);
+        fmpq_set(q2 + i, a + i);
+    }
+    fmpz_one(ctx.D);
+    for (i = 0; i < 2; i++)
+    {
+        fmpz_lcm(ctx.D, ctx.D, fmpq_denref(q0 + i));
+        fmpz_lcm(ctx.D, ctx.D, fmpq_denref(q1 + i));
+        fmpz_lcm(ctx.D, ctx.D, fmpq_denref(q2 + i));
+    }
+    {
+        fmpz * Z[6] = { fmpzi_realref(ctx.Q0), fmpzi_imagref(ctx.Q0), fmpzi_realref(ctx.Q1),
+                        fmpzi_imagref(ctx.Q1), fmpzi_realref(ctx.Q2), fmpzi_imagref(ctx.Q2) };
+        const fmpq * Qs[6] = { q0, q0 + 1, q1, q1 + 1, q2, q2 + 1 };
+        for (i = 0; i < 6; i++)
+        {
+            fmpz_divexact(Z[i], ctx.D, fmpq_denref(Qs[i]));
+            fmpz_mul(Z[i], Z[i], fmpq_numref(Qs[i]));
+        }
+    }
+
+    /* the balls, at 64 bits for the bounds */
+    sdt_acb_set_gq(A, a, 64);
+    sdt_acb_set_gq(B, b, 64);
+    sdt_acb_set_gq(N1, n1, 64);
+    sdt_acb_set_gq(Ya, ya, 64);
+    sdt_acb_set_gq(Yb, yb, 64);
+
+    /* the rest: M_g (h / rho)^K / (1 - h / rho) L, M_g = e^(max Re h) on
+       |y| = rho (plain: h = log F) */
+    mag_set_d(rho, pl->rho);
+    acb_get_mag(hm, Ya);
+    acb_get_mag(m1, Yb);
+    mag_max(hm, hm, m1);
+    mag_div(q, hm, rho);
+    if (mag_cmp_2exp_si(q, 0) >= 0 || pl->rho >= 1.0)
+        goto cleanup;
+    sdt_reh_range(xh, xl, 2, A, B, N1, rho);
+    arb_set_arf(acb_realref(u), xh);
+    arb_exp(acb_realref(u), acb_realref(u), MAG_BITS);
+    arb_get_mag(Mg, acb_realref(u));
+    acb_sub(u, Yb, Ya, 64);
+    acb_get_mag(L, u);
+
+    /* phi(w_c) - c (in either orientation), w_c = Log zeta + 2 pi i m */
+    sdt_acb_set_gq(u, zeta, 64);
+    {
+        mag_t ma;
+        double lw;
+        mag_init(ma);
+        acb_get_mag(ma, u);
+        lw = mag_get_d_log2_approx(ma);
+        acb_get_mag(ma, A);
+        lw = FLINT_MAX(lw, mag_get_d_log2_approx(ma));
+        acb_get_mag(ma, B);
+        lw = FLINT_MAX(lw, mag_get_d_log2_approx(ma));
+        acb_get_mag(ma, N1);
+        lw = FLINT_MAX(lw, mag_get_d_log2_approx(ma) + FLINT_BIT_COUNT(FLINT_ABS(m) + 2) + 2);
+        acb_get_mag(ma, cc);
+        lw = FLINT_MAX(lw, mag_get_d_log2_approx(ma));
+        xp = prec + 32 + (slong) fmin(fmax(lw, 0.0), 1e6);
+        mag_clear(ma);
+    }
+    sdt_acb_set_gq(u, zeta, xp);
+    acb_log(wc, u, xp);
+    acb_const_pi(v, xp);
+    acb_mul_si(v, v, 2 * m, xp);
+    acb_mul_onei(v, v);
+    acb_add(wc, wc, v, xp);
+    /* alpha zeta + beta / zeta - nu w_c - c */
+    sdt_acb_set_gq(u, alpha, xp);
+    sdt_acb_set_gq(v, zeta, xp);
+    acb_mul(pref, u, v, xp);
+    if (sym)
+    {
+        acb_div(u, u, v, xp);
+        acb_sub(pref, pref, u, xp);
+    }
+    sdt_acb_set_gq(u, nu, xp);
+    acb_submul(pref, u, wc, xp);
+    acb_sub(pref, pref, cc, xp);
+    acb_exp(pref, pref, prec + 32);
+
+    /* K: at least as planned, and enough for the bound of the rest
+       (from the rigorous M_g, h and L) below e^logtol / |pref| */
+    {
+        double lq = -log(mag_get_d(q)), num;
+        acb_get_mag(m1, pref);
+        num = arf_get_d(xh, ARF_RND_UP) + log(mag_get_d(L)) - log1p(-mag_get_d(q))
+            + mag_get_d_log2_approx(m1) * SD_LN2 - logtol;
+        if (lq > 0.0 && num / lq < 1e7)
+            K = FLINT_MAX(K, (slong) ceil(num / lq));
+    }
+    mag_pow_ui(err, q, K);
+    mag_one(m1);
+    mag_sub_lower(m1, m1, q);
+    mag_div(err, err, m1);
+    mag_mul(err, err, Mg);
+    mag_mul(err, err, L);
+
+    /* the working precision of the sums: their terms are at most about
+       e^(max Re log F) on |y| = h (the antiderivative on the disk) times
+       h, against the tolerance e^logtol / |pref| */
+    {
+        double lt, lp;
+        sdt_reh_range(xh, xl, 2, A, B, N1, hm);
+        lt = arf_get_d(xh, ARF_RND_UP) + log(mag_get_d(hm) + 1e-300);
+        acb_get_mag(pref_m, pref);
+        lp = mag_get_d_log2_approx(pref_m) * SD_LN2;
+        wp = (slong) ((lt + lp - logtol) / SD_LN2) + 32 + FLINT_BIT_COUNT(K);
+        wp = FLINT_MAX(wp, 64);
+        /* (the radius grows by a fraction of a bit with each chunk
+           applied to the state: about K lb / (wp / 2) chunks) */
+        {
+            slong lb;
+            sdt_gq_get_fmpzi(ctx.Y, ctx.E, ya);
+            lb = sdt_bs_leaf_bits(&ctx, K / 2);
+            sdt_gq_get_fmpzi(ctx.Y, ctx.E, yb);
+            lb = FLINT_MAX(lb, sdt_bs_leaf_bits(&ctx, K / 2));
+            wp += 16 + (slong) (0.5 * (double) K * lb / (wp / 2 + 64));
+        }
+        if (!(wp <= 4 * prec + 256))
+            goto cleanup;
+    }
+
+    /* (once more with the bits found missing: the matrices of the chunks
+       may cancel on the state beyond the estimate) */
+    for (i = 0; i < 2; i++)
+    {
+        double lr, lt;
+
+        sdt_gq_get_fmpzi(ctx.Y, ctx.E, ya);
+        sdt_bs_sum(Sa, &ctx, K, wp);
+        sdt_gq_get_fmpzi(ctx.Y, ctx.E, yb);
+        sdt_bs_sum(Sb, &ctx, K, wp);
+        acb_sub(Sb, Sb, Sa, wp);
+
+        mag_hypot(m1, arb_radref(acb_realref(Sb)), arb_radref(acb_imagref(Sb)));
+        mag_mul(m1, m1, pref_m);
+        lr = mag_get_d_log2_approx(m1);
+        lt = logtol / SD_LN2;
+        if (i == 1 || !(lr > lt + 4.0) || !(lr < 1e9))
+            break;
+        wp += (slong) (lr - lt) + 32;
+        if (!(wp <= 4 * prec + 256))
+            break;
+    }
+    acb_add_error_mag(Sb, err);
+    acb_mul(res, Sb, pref, prec);
+    if (pl->flip)
+        acb_neg(res, res);
+    ok = acb_is_finite(res);
+
+cleanup:
+    for (i = 0; i < 2; i++)
+    {
+        fmpq_clear(a + i); fmpq_clear(b + i); fmpq_clear(n1 + i); fmpq_clear(ya + i); fmpq_clear(yb + i);
+        fmpq_clear(q0 + i); fmpq_clear(q1 + i); fmpq_clear(q2 + i); fmpq_clear(t + i);
+    }
+    acb_clear(A); acb_clear(B); acb_clear(N1); acb_clear(Ya); acb_clear(Yb); acb_clear(wc);
+    acb_clear(pref); acb_clear(u); acb_clear(v); acb_clear(Sa); acb_clear(Sb);
+    mag_clear(hm); mag_clear(q); mag_clear(Mg); mag_clear(err); mag_clear(L); mag_clear(m1); mag_clear(rho); mag_clear(pref_m);
+    arf_clear(xh); arf_clear(xl);
+    fmpzi_clear(ctx.Q0); fmpzi_clear(ctx.Q1); fmpzi_clear(ctx.Q2); fmpzi_clear(ctx.Y);
+    fmpz_clear(ctx.D); fmpz_clear(ctx.E);
     return ok;
 }

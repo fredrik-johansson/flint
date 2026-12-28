@@ -539,6 +539,17 @@ int _sd_chord_plan(sd_chord_plan * pl, cd al, cd be, cd nu, cd c, cd wa, cd wb,
 int _sd_chord_integral(acb_t res, const sd_chord_plan * pl, const acb_t alpha, int sym,
     const acb_t nu, const acb_t wa, const acb_t wb, const acb_t cc);
 
+/* By binary splitting, for exact data as Gaussian rationals (pairs of
+   fmpq): alpha, nu, the centre zeta = e^(w_c) with w_c = Log zeta + 2 pi i m,
+   and the ends x = e^w (plain mode; the plan from _sd_chord_plan_bs with
+   the doubles of the same points); the error of the truncation below
+   about e^logtol relative to e^c. */
+int _sd_chord_plan_bs(sd_chord_plan * pl, cd al, cd be, cd nu, cd c, cd wa, cd wb,
+    double logtol, slong wpmax);
+int _sd_chord_bs_integral(acb_t res, const sd_chord_plan * pl, const fmpq * alpha, int sym,
+    const fmpq * nu, const fmpq * zeta, slong m, const fmpq * xa, const fmpq * xb,
+    const acb_t cc, double logtol, slong prec);
+
 #ifdef __cplusplus
 }
 #endif

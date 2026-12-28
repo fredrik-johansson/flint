@@ -784,6 +784,23 @@ its nodes computed, and 0.067, 0.57, 2.2 and 16 s with the nodes at
 hand (hence the threshold at 4096 bits, where the two are about even
 for repeated evaluations).
 
+For exact $\alpha$ and $\nu$ of at most $p/32$ bits, from 8192 bits, the
+inner vertices of a piece are moved to points $w = \operatorname{Log} x
++ 2\pi i m$ with $x$ a Gaussian dyadic of 16 bits, the chords between
+them take centres $e^{w_c}$ of the same kind, and the antiderivative
+$I(y) = \sum_j c_j y^j$ of $F$ (no kernel) is summed by binary
+splitting: $(1 + y)^2 I'' = (q_0 + q_1 y + q_2 y^2) I'$ with Gaussian
+rational $q_i$ gives a recurrence of order 3 with integer matrices for
+rational $y$, whose products over chunks of terms (integers of about
+$p/2$ bits) are applied to the state in ball arithmetic, as for the
+saddle-point series with rational data. The cancellation in the sum
+(its terms are bounded by $\max |F|$ on the disk, which may far exceed
+$F$ on the chord) costs only working precision, so these chords reach
+$|y| \le 1/4$, and the radius grows once per chunk rather than once per
+term. The chords at the two ends of the piece remain as above. For the
+same $H^{(1)}$ integrals: 1.5, 4.6 and 13 s at 8192, 16384 and 32768
+bits (2.6, 12 and 50 s step by step).
+
 **Inexact input.** A result within a few bits of the accuracy which the
 input allows is accepted (that accuracy is estimated from condition
 numbers). For input which is as accurate as the precision, up to 1000
