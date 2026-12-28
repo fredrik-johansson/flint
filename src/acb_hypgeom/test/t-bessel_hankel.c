@@ -140,5 +140,64 @@ TEST_FUNCTION_START(acb_hypgeom_bessel_hankel, state)
         acb_clear(j); acb_clear(y); acb_clear(t);
     }
 
+    /* at 2048 bits, where the integration first runs without the
+       quadrature and K(-+iz) follows: |nu| ~ |z| ~ 3 prec, complex (the
+       Gaussian series does not reach the precision), and nu of many
+       bits far beyond z (K first) */
+    {
+        acb_t nu, z, h1, h2, j, y, t;
+        slong i, prec = 2048, wp = 2 * 2048 + 3000;
+
+        acb_init(nu); acb_init(z); acb_init(h1); acb_init(h2);
+        acb_init(j); acb_init(y); acb_init(t);
+
+        for (i = 0; i < 2; i++)
+        {
+            if (i == 0)
+            {
+                acb_set_d_d(nu, 4823.8365653874, 3494.703404687008);
+                acb_set_d_d(z, 1847.4693533950247, 4862.978512960008);
+            }
+            else
+            {
+                acb_set_d_d(nu, 12819.75, 9287.5);
+                acb_set_d_d(z, 153.25, 404.0);
+                acb_const_pi(t, prec + 10);
+                acb_mul_2exp_si(t, t, -10);
+                acb_add(nu, nu, t, prec + 10);
+                acb_add(z, z, t, prec + 10);
+                acb_get_mid(nu, nu);
+                acb_get_mid(z, z);
+            }
+
+            acb_hypgeom_bessel_h1(h1, nu, z, prec);
+            acb_hypgeom_bessel_h2(h2, nu, z, prec);
+            acb_hypgeom_bessel_jy(j, y, nu, z, wp);
+
+            acb_mul_onei(t, y);
+            acb_add(t, j, t, wp);
+            if (!acb_overlaps(h1, t) || acb_rel_accuracy_bits(h1) < prec - 16)
+            {
+                flint_printf("FAIL: H1 at high precision (i = %wd)\n\n", i);
+                flint_printf("h1 = "); acb_printd(h1, 30); flint_printf("\n\n");
+                flint_printf("t = "); acb_printd(t, 30); flint_printf("\n\n");
+                flint_abort();
+            }
+
+            acb_div_onei(t, y);
+            acb_add(t, j, t, wp);
+            if (!acb_overlaps(h2, t) || acb_rel_accuracy_bits(h2) < prec - 16)
+            {
+                flint_printf("FAIL: H2 at high precision (i = %wd)\n\n", i);
+                flint_printf("h2 = "); acb_printd(h2, 30); flint_printf("\n\n");
+                flint_printf("t = "); acb_printd(t, 30); flint_printf("\n\n");
+                flint_abort();
+            }
+        }
+
+        acb_clear(nu); acb_clear(z); acb_clear(h1); acb_clear(h2);
+        acb_clear(j); acb_clear(y); acb_clear(t);
+    }
+
     TEST_FUNCTION_END(state);
 }

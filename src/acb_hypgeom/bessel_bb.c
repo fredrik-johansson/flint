@@ -249,9 +249,15 @@ bbb_base_band(acb_t f, acb_t g, int kind, const acb_t nu, const acb_t z,
     return ok;
 }
 
-/* J or Y at an exact z of few bits in the band of a turning point at
-   high precision, for nu >= 20 prec (see bbb_base), by the recurrence
-   in the order; 0 if not applicable */
+/* J or Y at an exact z in the band of a turning point at high
+   precision, by the recurrence in the order; 0 if not applicable.  For
+   z of few bits, only for nu >= 20 prec (below, the series by binary
+   splitting does as well, see bbb_base); for z of many bits at any nu
+   (the caller leaves nu of few bits to the bit-burst algorithm, whose
+   start values come from here): J_nu(z), nu ~ 386488, z ~ 419374 (z ~
+   1.085 nu), both of 33220 bits, at 33220 bits took 16.6 s, against
+   over 5 minutes by the series (cancelling some 10^6 bits) and 7
+   minutes by the quadrature */
 int
 _acb_hypgeom_bessel_jy_band(acb_t res, int kind, const acb_t nu, const acb_t z, slong prec)
 {
@@ -260,7 +266,7 @@ _acb_hypgeom_bessel_jy_band(acb_t res, int kind, const acb_t nu, const acb_t z, 
     int back, ok = 0;
 
     if (!acb_is_exact(nu) || !acb_is_exact(z)
-        || arf_cmpabs_ui(arb_midref(acb_realref(nu)), 20 * wp) < 0)
+        || (acb_bits(z) < 256 && arf_cmpabs_ui(arb_midref(acb_realref(nu)), 20 * wp) < 0))
         return 0;
 
     m = bbb_band_shift(&back, kind, nu, z, wp);
@@ -304,6 +310,7 @@ bbb_base(acb_t f, acb_t f1, int kind, const acb_t nu, const acb_t z, slong wp)
        failing after 12 and 54 s) */
     if (m > 0 && arf_cmpabs_ui(arb_midref(acb_realref(nu)), 20 * wp) < 0)
     {
+        int noquad = _acb_hypgeom_bessel_noquad;
         _acb_hypgeom_bessel_noquad = 1;
         if (kind == ACB_HYPGEOM_KIND_BESSEL_J)
         {
@@ -315,7 +322,7 @@ bbb_base(acb_t f, acb_t f1, int kind, const acb_t nu, const acb_t z, slong wp)
             acb_hypgeom_bessel_y(f, nu, z, wp);
             acb_hypgeom_bessel_y(g, nu1, z, wp);
         }
-        _acb_hypgeom_bessel_noquad = 0;
+        _acb_hypgeom_bessel_noquad = noquad;
         if (acb_rel_accuracy_bits(f) >= wp - 40 && acb_rel_accuracy_bits(g) >= wp - 40)
             m = -1;
     }

@@ -235,5 +235,56 @@ TEST_FUNCTION_START(acb_hypgeom_bessel_bb, state)
         arb_clear(t);
     }
 
+    /* the same with nu and z of full precision, below 20 prec (no
+       bit-burst algorithm with nu of many bits): nu = 120000.25 +
+       pi / 2^20, z = 1.085 nu + e / 2^20 */
+    if (flint_test_multiplier() >= 10)
+    {
+        acb_t nu, z, r1, r2;
+        arb_t t;
+        slong i, prec1 = 20000, prec2 = 24000;
+
+        acb_init(nu); acb_init(z); acb_init(r1); acb_init(r2);
+        arb_init(t);
+
+        arb_const_pi(t, prec2 + 40);
+        arb_mul_2exp_si(t, t, -20);
+        arb_set_d(acb_realref(nu), 120000.25);
+        arb_add(acb_realref(nu), acb_realref(nu), t, prec2 + 40);
+        acb_get_mid(nu, nu);
+        acb_mul_ui(z, nu, 1085, prec2 + 40);
+        acb_div_ui(z, z, 1000, prec2 + 40);
+        arb_const_e(t, prec2 + 40);
+        arb_mul_2exp_si(t, t, -20);
+        arb_add(acb_realref(z), acb_realref(z), t, prec2 + 40);
+        acb_get_mid(z, z);
+
+        for (i = 0; i < 2; i++)
+        {
+            if (i == 0)
+            {
+                acb_hypgeom_bessel_j(r1, nu, z, prec1);
+                acb_hypgeom_bessel_j(r2, nu, z, prec2);
+            }
+            else
+            {
+                acb_hypgeom_bessel_y(r1, nu, z, prec1);
+                acb_hypgeom_bessel_y(r2, nu, z, prec2);
+            }
+
+            if (!acb_overlaps(r1, r2) || acb_rel_accuracy_bits(r1) < prec1 - 12
+                || acb_rel_accuracy_bits(r2) < prec2 - 12)
+            {
+                flint_printf("FAIL: turning point band, full precision (i = %wd)\n\n", i);
+                flint_printf("r1 = "); acb_printd(r1, 30); flint_printf("\n\n");
+                flint_printf("r2 = "); acb_printd(r2, 30); flint_printf("\n\n");
+                flint_abort();
+            }
+        }
+
+        acb_clear(nu); acb_clear(z); acb_clear(r1); acb_clear(r2);
+        arb_clear(t);
+    }
+
     TEST_FUNCTION_END(state);
 }

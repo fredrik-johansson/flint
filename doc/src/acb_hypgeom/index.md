@@ -1270,7 +1270,15 @@ expansion, $J_\nu(z) \pm i Y_\nu(z)$ with the precision raised by the
 expected cancellation (where $H$ is recessive, as $H^{(1)}$ for
 $\operatorname{Im}(z) > 0$ and large $|z|$, it is smaller than $J$ and $Y$ by
 about $e^{-2 |\operatorname{Im}(z)|}$) and the integration along the Hankel
-contour, which does not cancel.
+contour, which does not cancel. From 2048 bits, where the Gauss-Legendre
+nodes of the quadrature are costly, the integration is first tried
+without the quadrature, and then
+$H^{(1)}_\nu(z) = -(2i/\pi) e^{-\pi i \nu/2} K_\nu(-iz)$
+($-\pi/2 < \arg(z) \le \pi$) or
+$H^{(2)}_\nu(z) = (2i/\pi) e^{\pi i \nu/2} K_\nu(iz)$
+($-\pi < \arg(z) \le \pi/2$), whose dispatcher has the bit-burst
+algorithm; this also goes before $J_\nu(z) \pm i Y_\nu(z)$ where the raised
+precision would exceed $64 + \text{prec}/16$ bits.
 :::
 
 ::: function

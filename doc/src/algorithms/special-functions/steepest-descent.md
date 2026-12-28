@@ -722,7 +722,22 @@ removed, which grows faster ($130000$ of $200000$ bits lost over
 $175000$ steps). The bit-burst algorithm takes its start values the
 same way, and for smaller orders first tries the other methods with
 the quadrature disabled. The case above: $J$ 11 s, $Y$ 57 s at $z$ of
-few bits, 14 and 67 s at $z$ of full precision.
+few bits, 14 and 67 s at $z$ of full precision. When $\nu$ and $z$ both
+have many bits (no bit-burst algorithm, and the series cancels by some
+$2z/\log 2$ bits), the recurrence is used at any order:
+$J_\nu(z)$, $\nu \approx 386488$, $z \approx 1.085\nu$, both of 33220
+bits, at 33220 bits took 16 s, against over five minutes by the series
+and seven by the quadrature.
+
+**Hankel functions at high precision.** In the same way, from 2048 bits
+the integration for $H^{(1,2)}_\nu(z)$ first runs without the quadrature,
+followed by $H^{(1)}_\nu(z) = -(2i/\pi) e^{-\pi i\nu/2} K_\nu(-iz)$ (and
+its mirror image for $H^{(2)}$), whose dispatcher has the bit-burst
+algorithm. With complex $|\nu| \approx |z| \approx 3p$ the Gaussian
+series does not reach the precision (its bound needs $|A| \gtrsim 5p$
+for $|\nu/A| \approx 1$): $\nu \approx 78246 + 56686i$,
+$z \approx 29967 + 78881i$ at 33220 bits took over two minutes by the
+quadrature and 1.1 s by $K$.
 
 **Inexact input.** A result within a few bits of the accuracy which the
 input allows is accepted (that accuracy is estimated from condition

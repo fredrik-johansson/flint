@@ -31,6 +31,9 @@
 #include "acb_hypgeom.h"
 #include "acb_hypgeom/impl.h"
 
+/* from this precision, the integration first without the quadrature */
+#define HANKEL_NOQUAD_PREC 2048
+
 static void
 hankel_jy(acb_t res, int which, const acb_t nu, const acb_t z, slong prec)
 {
@@ -48,13 +51,54 @@ hankel_jy(acb_t res, int which, const acb_t nu, const acb_t z, slong prec)
     acb_clear(Y);
 }
 
+/* H1(z) = -(2i/pi) e^(-i pi nu/2) K(-iz), -pi/2 < arg z <= pi,
+   H2(z) = (2i/pi) e^(i pi nu/2) K(iz), -pi < arg z <= pi/2 */
+static void
+hankel_k(acb_t res, int which, const acb_t nu, const acb_t z, slong prec)
+{
+    acb_t u, t;
+
+    acb_init(u);
+    acb_init(t);
+    if (which == 1)
+        acb_div_onei(u, z);
+    else
+        acb_mul_onei(u, z);
+    acb_hypgeom_bessel_k(t, nu, u, prec);
+    acb_mul_2exp_si(u, nu, -1);
+    if (which == 1)
+        acb_neg(u, u);
+    /* (with the bits of the exponent of e^(pi |Im nu| / 2)) */
+    acb_exp_pi_i(u, u, prec + 4 + FLINT_MAX(0, FLINT_MIN(
+        arf_abs_bound_lt_2exp_si(arb_midref(acb_imagref(nu))), 4 * prec)));
+    acb_mul(t, t, u, prec);
+    acb_const_pi(u, prec);
+    acb_div(t, t, u, prec);
+    acb_mul_2exp_si(t, t, 1);
+    if (which == 1)
+        acb_div_onei(res, t);
+    else
+        acb_mul_onei(res, t);
+    acb_clear(u);
+    acb_clear(t);
+}
+
+static int
+hankel_k_applies(int which, const acb_t z)
+{
+    if (which == 1)
+        return arb_is_positive(acb_imagref(z)) || arb_is_positive(acb_realref(z));
+    else
+        return arb_is_negative(acb_imagref(z)) || arb_is_positive(acb_realref(z));
+}
+
 static void
 hankel(acb_t res, const acb_t nu, const acb_t z, int which, slong prec)
 {
     acb_t t, best;
     slong acc, best_acc, wp, goal;
     double zim, loss, nn, zn;
-    int exact;
+    int exact, kfirst;
 
     if (!acb_is_finite(nu) || !acb_is_finite(z) || acb_contains_zero(z))
     {
@@ -119,27 +163,7 @@ hankel(acb_t res, const acb_t nu, const acb_t z, int which, slong prec)
                 ((which == 1 ? arb_is_positive(acb_imagref(z)) : arb_is_negative(acb_imagref(z)))
                 || (arb_is_zero(acb_imagref(z)) && arb_is_positive(acb_realref(z)))))
             {
-                acb_t u;
-                acb_init(u);
-                if (which == 1)
-                    acb_div_onei(u, z);
-                else
-                    acb_mul_onei(u, z);
-                acb_hypgeom_bessel_k(t, nu, u, prec + 10);
-                acb_mul_2exp_si(u, nu, -1);
-                if (which == 1)
-                    acb_neg(u, u);
-                acb_exp_pi_i(u, u, prec + 10);
-                acb_mul(t, t, u, prec + 10);
-                acb_const_pi(u, prec + 10);
-                acb_div(t, t, u, prec + 10);
-                acb_mul_2exp_si(t, t, 1);
-                if (which == 1)
-                    acb_div_onei(t, t);
-                else
-                    acb_mul_onei(t, t);
-                acb_clear(u);
-                TRY((void) 0);
+                TRY(hankel_k(t, which, nu, z, prec + 10));
             }
 
             TRY(hankel_jy(t, which, nu, z, prec + 10));
@@ -219,6 +243,22 @@ hankel(acb_t res, const acb_t nu, const acb_t z, int which, slong prec)
     zim = arf_get_d(arb_midref(acb_imagref(z)), ARF_RND_NEAR);
     loss = (which == 1) ? zim : -zim;
     loss = (loss > 0.0) ? 2.885 * loss : 0.0;
+
+    /* (at high precision, where that raises the precision by much: first
+       K(-+iz), as below; H_nu(z), nu ~ 625968 + 453492i, z ~ 7492 +
+       19720i, both of 10^5 bits, at 10^5 bits took 141 s as J + i Y at
+       156900 bits (with |nu| beyond |z|, H is not even recessive), 33 s
+       by the integration and 2.1 s by K.  Not beyond: for |z| far
+       beyond |nu| the series of the integration costs less than K, as at
+       2048 bits, |nu| ~ 2^20, |z| ~ 2^32: 1.7 against 5.2 ms) */
+    kfirst = 0;
+    if (prec >= HANKEL_NOQUAD_PREC && loss >= 64.0 + prec / 16 && loss < (double) prec
+        && hankel_k_applies(which, z))
+    {
+        TRY(hankel_k(t, which, nu, z, prec + 10));
+        kfirst = 1;
+    }
+
     if (loss < (double) prec)
     {
         TRY(hankel_jy(t, which, nu, z, prec + 10 + (slong) loss));
@@ -244,7 +284,30 @@ hankel(acb_t res, const acb_t nu, const acb_t z, int which, slong prec)
         }
     }
 
-    /* the integration */
+    /* the integration; at high precision first without the quadrature
+       (whose Gauss-Legendre nodes cost minutes there), then
+       K(-+iz) where that applies, whose dispatcher has the bit-burst
+       algorithm: H_nu(z), nu ~ 78246 + 56686i, z ~ 29967 + 78881i, at
+       33220 bits, where the Gaussian series does not reach the
+       precision (|A| ~ 2.9 prec, |nu / A| ~ 1), took over two minutes
+       by the quadrature and 1.1 s by K) */
+    if (prec >= HANKEL_NOQUAD_PREC)
+    {
+        int noquad = _acb_hypgeom_bessel_noquad;
+
+        /* (the flag restored before TRY, which may leave) */
+        _acb_hypgeom_bessel_noquad = 1;
+        if (which == 1)
+            acb_hypgeom_bessel_h1_integration(t, nu, z, prec);
+        else
+            acb_hypgeom_bessel_h2_integration(t, nu, z, prec);
+        _acb_hypgeom_bessel_noquad = noquad;
+        TRY((void) 0);
+
+        if (!kfirst && hankel_k_applies(which, z))
+            TRY(hankel_k(t, which, nu, z, prec + 10));
+    }
+
     if (which == 1)
         TRY(acb_hypgeom_bessel_h1_integration(t, nu, z, prec));
     else
