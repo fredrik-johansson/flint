@@ -313,6 +313,35 @@ TEST_FUNCTION_START(acb_hypgeom_extreme_args, state)
             }
         }
 
+        /* beyond the cap on the bits of the exponentials (|z| ~ 2^(10^6)
+           at low precision): crude but finite bounds on the real line,
+           computed quickly (the test would time out otherwise) */
+        if (huge && real && acb_is_real(nu) && prec < 128)
+        {
+            mag_t m;
+            int bad;
+
+            mag_init(m);
+            acb_set_si(u, a);
+            acb_mul_2exp_si(u, u, 1000000);
+            acb_hypgeom_bessel_j(t, nu, u, prec);
+            acb_get_mag(m, t);
+            bad = !acb_is_finite(t) || mag_cmp_2exp_si(m, 0) > 0;
+            acb_hypgeom_bessel_k(t, nu, u, prec);
+            acb_get_mag(m, t);
+            bad = bad || !acb_is_finite(t) || mag_cmp_2exp_si(m, 0) > 0;
+            acb_hypgeom_gamma_upper(t, nu, u, 0, prec);
+            bad = bad || !acb_is_finite(t);
+            if (bad)
+            {
+                flint_printf("FAIL: beyond the cap\n\n");
+                flint_printf("prec = %wd, a = %wd\nnu = ", prec, a); acb_printd(nu, 20);
+                flint_printf("\nt = "); acb_printd(t, 20); flint_printf("\n\n");
+                flint_abort();
+            }
+            mag_clear(m);
+        }
+
         /* wide real balls at huge real z, with a radius far beyond 1
            (where the phase of the oscillation is lost): finite bounds
            which contain the values at the midpoint, for J and Y of

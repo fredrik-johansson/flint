@@ -453,6 +453,13 @@ int _acb_hypgeom_gamma_lower_bb(acb_t res, const acb_t s, const acb_t z, slong p
 /* the bits added to the precision of the series and expansions for
    arguments beyond the range of doubles (bessel.c) */
 slong _acb_hypgeom_bessel_extreme_bits(const acb_t nu, const acb_t z, slong prec);
+/* The most bits that the extreme arguments add to the precision for the
+   exponentials e^(+-z), e^(+-iz) at |z| ~ 2^E (E bits): the cap of arb's
+   sin and cos (MP_REAL_TRIG_MAGLIM), so that the cost stays polynomial in
+   the precision and the size of the input; beyond, the results are the
+   crude enclosures of the plain evaluation. */
+#define ACB_HYPGEOM_EXTREME_MAGLIM(prec) FLINT_MAX(65536, 4 * (prec))
+
 slong _acb_hypgeom_exp_prec(const arb_t x, slong prec);
 
 /* the accuracy which inexact input permits, heuristically (bessel.c) */

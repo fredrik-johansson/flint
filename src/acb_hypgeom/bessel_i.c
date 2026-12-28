@@ -36,7 +36,7 @@ bessel_i_scaled_A(acb_t A, const acb_t nu, const acb_t z, int sign, slong prec)
     {
         slong e1 = arf_abs_bound_lt_2exp_si(arb_midref(acb_realref(z)));
         slong e2 = arf_abs_bound_lt_2exp_si(arb_midref(acb_imagref(nu)));
-        slong wp = prec + 8 + FLINT_MAX(0, FLINT_MIN(FLINT_MAX(e1, e2 + 2), 1048576 + 16 * prec));
+        slong wp = prec + 8 + FLINT_MAX(0, FLINT_MIN(FLINT_MAX(e1, e2 + 2), ACB_HYPGEOM_EXTREME_MAGLIM(prec)));
 
         arb_const_pi(m, wp);
         arb_mul(m, m, acb_imagref(nu), wp);

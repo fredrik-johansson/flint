@@ -1087,10 +1087,13 @@ Arguments $z$ outside the range of doubles ($|z| > 10^{300}$ or
 $|z| < 10^{-300}$, with exponents of any size) go to the convergent
 series and the asymptotic expansions, with the working precision
 increased by the bits that the exponentials $e^{\pm z}$ and the powers
-$z^{\nu}$ need. For large $|z|$ this is about $\log_2 |z|$ bits, so
-the time grows with $\log_2 |z|$ (about a second for
-$|z| \approx 2^{10^6}$ at 64 bits); beyond $\log_2 |z| \approx 2^{20} +
-16 \mathit{prec}$ the result is a crude enclosure. The incomplete gamma
+$z^{\nu}$ need. For large $|z|$ this is about $\log_2 |z|$ bits, up
+to $\max(65536, 4 \mathit{prec})$ bits (the cutoff of
+{func}`arb_sin_cos`); beyond it the result is the crude enclosure of
+the plain evaluation, a bound for the magnitude where the function is
+bounded or small and indeterminate where it is astronomically large, so
+that the cost stays polynomial in the precision (see
+[](guide/types/ball-arithmetic#polynomial-time)). The incomplete gamma
 functions handle such $z$ likewise.
 :::
 :::

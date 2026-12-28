@@ -295,7 +295,7 @@ _acb_hypgeom_exp_prec(const arb_t x, slong prec)
 {
     slong e = arf_abs_bound_lt_2exp_si(arb_midref(x));
 
-    if (e >= 2 * prec - 8 && e <= 1048576 + 16 * prec)
+    if (e >= 2 * prec - 8 && e <= ACB_HYPGEOM_EXTREME_MAGLIM(prec))
         return FLINT_MAX(prec, e / 2 + 16);
     return prec;
 }
@@ -306,13 +306,14 @@ _acb_hypgeom_exp_prec(const arb_t x, slong prec)
    2^-prec, that is E more bits (arb_exp gives up beyond 2^(2 prec)); for
    tiny |z| ~ 2^-E, the power z^nu = e^(nu log z) needs log2 |nu E| more
    bits.  Only where it helps: not for wide balls z (absolute radius of
-   the size of 1 for huge z), and not for exponents so large that the
-   arithmetic would not end (beyond about 2^20 bits plus 16 prec, the
-   result is then a crude enclosure). */
+   the size of 1 for huge z), and not for exponents beyond
+   ACB_HYPGEOM_EXTREME_MAGLIM(prec) bits (the cap of arb's sin and cos),
+   where the cost would grow with |log z| rather than the precision: the
+   result is then the crude enclosure of the plain evaluation. */
 slong
 _acb_hypgeom_bessel_extreme_bits(const acb_t nu, const acb_t z, slong prec)
 {
-    slong lim = 1048576 + 16 * prec, extra = 0;
+    slong lim = ACB_HYPGEOM_EXTREME_MAGLIM(prec), extra = 0;
     fmpz_t E, F;
     double num;
 
