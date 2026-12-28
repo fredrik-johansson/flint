@@ -3325,8 +3325,10 @@ bessel_slack(acb_t res, int kind, int scaled, const acb_t nu, const acb_t z, slo
 
     /* A half-integer order: the terminating expansions, if they cost
        less than the other methods with the bits that their terms lose
-       (once more with the missing bits if the estimate was short). */
-    if (!inexact && half_order(nu) && num < 1e7
+       (once more with the missing bits if the estimate was short); also
+       for a ball z, through which the elementary functions propagate
+       the error as they should. */
+    if (half_order(nu) && num < 1e7
         && !(kind == KIND_Y && !arb_is_positive(acb_realref(z))))
     {
         double loss = half_order_loss(&B, kind), ch;

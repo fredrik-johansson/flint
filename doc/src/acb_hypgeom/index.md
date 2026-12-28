@@ -585,8 +585,30 @@ $$
 using the $J$ form in the left half-plane and the $I$ form in the right
 half-plane, so that the square root is never evaluated on its branch
 cut, and the asymptotic expansions of the Bessel functions (through
-`acb_hypgeom_u_asymp`). The automatic version uses the asymptotic
-expansion when $|z|$ is large enough for the target precision.
+`acb_hypgeom_u_asymp`).
+
+The automatic version uses direct summation where the series is short
+and cancels little, and otherwise the same connection formulas with
+`acb_hypgeom_bessel_j` and `acb_hypgeom_bessel_i` (and their choice of
+methods: series, asymptotic expansions, numerical integration or the
+bit-burst algorithm), which give ${}_0F_1$ as the entire function of
+$z$ that it is, the factors being even in the square root. Direct
+summation is used where $|z|$ is small, where the terms decrease from
+the first one ($|z| \le |a|/2$ with $a$ not close to a nonpositive
+integer), and otherwise where an estimate of the cancellation (the
+largest term against the magnitude of the sum, from the uniform
+asymptotic approximation of the Bessel functions) is at most about
+the precision and the series has at most about $2.5$ times as many
+terms as the precision plus the cancellation; it is then summed with
+that many extra bits. For inexact input, direct summation is used
+where it loses fewer bits than the connection formula, whose factors
+vary oppositely with $a$ and $z$ (so that the latter can lose up to
+about $\log_2 |a|$ bits more than the input warrants, for large $|a|$
+where the series is long or cancels). Above 8192 bits, for exact $z$,
+the Bessel function is evaluated at the exact midpoint $w$ of the
+square root (for the bit-burst algorithm), with the error from
+$z - w^2$ bounded by the derivative ${}_0F_1(a+1,z)/a$ at low
+precision. For real $a$ and $z$ the result is real.
 :::
 :::
 
