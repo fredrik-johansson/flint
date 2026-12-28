@@ -803,7 +803,7 @@ $F$ on the chord) costs only working precision, so these chords reach
 $|y| \le 1/4$, and the radius grows once per chunk rather than once per
 term. The chords at the two ends of the piece remain as above. For the
 same $H^{(1)}$ integrals: 1.3, 3.9 and 12 s at 8192, 16384 and 32768
-bits (2.6, 12 and 50 s step by step). The chords step by step take
+bits (2.6, 11 and 48 s step by step). The chords step by step take
 enough terms for the rigorous bound of the rest at their actual ends,
 which may differ from those of the plan.
 

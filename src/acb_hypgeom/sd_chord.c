@@ -101,6 +101,8 @@
 #define SDT_BS_TERM_BITS 120.0
 /* (the largest rho of the majorants) */
 #define SDT_RHOMAX 0.6
+/* (the levels of refinement of the arcs for the extremes of Re h) */
+#define SDT_ARC_DEPTH 6
 /* (the largest number of terms planned) */
 #define SDT_KMAX 10000000
 /* (the coefficients of a chord all kept up to this many bits) */
@@ -436,7 +438,9 @@ sdt_plan_mode(sd_chord_plan * pl, double * cost, int mode, const sdt_data * D, s
 
         flint_free(g);
         best = fmax(best, bestg) + lL + Emax;
-        wp = (best - D->tolc) / SD_LN2 + 32.0 + log2(bestK + 1.0);
+        /* (+ log2 K for the rounding errors of Horner and of y at the ends,
+           which reach the sum with weights up to about K) */
+        wp = (best - D->tolc) / SD_LN2 + 48.0 + 2.0 * log2(bestK + 1.0);
     }
 
     if (!(wp <= (double) wpmax))
@@ -611,21 +615,53 @@ sdt_reh_range(arf_t hi, arf_t lo, int mode, const acb_t a, const acb_t b,
     mag_mul(t1, t1, d2);
     mag_add(M2, M2, t1);
 
-    /* N: M2 (pi/N)^2 / 2 about 2 */
+    /* arcs: N, then those whose bound exceeds the best value found
+       (for the maximum or the minimum) by more than a nat halved, to
+       SDT_ARC_DEPTH levels; the margin on an arc of half-width d around
+       t0 is min(|f'(t0)| d + M2 d^2 / 2, r |h'|max d) */
     M2d = mag_get_d(M2);
     N = (slong) ceil(3.2 * sqrt(M2d / 4.0));
     N = FLINT_MAX(N, 16);
     N = FLINT_MIN(N, 1024);
-    mag_set_ui(dt, 4);
-    mag_div_ui(dt, dt, N);     /* >= pi / N */
 
-    /* marg: r d1 dt, or |f'(t0)| dt + M2 dt^2 / 2 */
     arf_neg_inf(hi);
     arf_pos_inf(lo);
-    for (j = 0; j < N; j++)
     {
-        fmpq_set_si(th, 2 * j + 1, N);
-        arb_sin_cos_pi_fmpq(sn, cs, th, prec);
+        slong * st, nst, alloc, lev, jj;
+        arf_t bmax, bmin, fu, fl;
+        int pass;
+
+        arf_init(bmax); arf_init(bmin); arf_init(fu); arf_init(fl);
+        arf_neg_inf(bmax);
+        arf_pos_inf(bmin);
+        alloc = 2 * N + 64;
+        st = flint_malloc(sizeof(slong) * 2 * alloc);
+
+        /* pass 0: the N arcs (the best values); pass 1: the bounds, with
+           the arcs refined where needed */
+        for (pass = 0; pass < 2; pass++)
+        {
+            nst = 0;
+            for (j = N - 1; j >= 0; j--)
+            {
+                st[2 * nst] = j;
+                st[2 * nst + 1] = 0;
+                nst++;
+            }
+            while (nst > 0)
+            {
+                nst--;
+                jj = st[2 * nst];
+                lev = st[2 * nst + 1];
+
+                /* the arc: centre pi (2 jj + 1) / (N 2^lev), half-width
+                   at most dt = 4 / (N 2^lev) */
+                fmpq_set_si(th, 2 * jj + 1, N);
+                fmpq_div_2exp(th, th, lev);
+                mag_set_ui(dt, 4);
+                mag_div_ui(dt, dt, N);
+                mag_mul_2exp_si(dt, dt, -lev);
+                arb_sin_cos_pi_fmpq(sn, cs, th, prec);
         arf_set_mag(arb_midref(acb_realref(w)), r);
         mag_zero(arb_radref(acb_realref(w)));
         arb_mul(acb_realref(y), cs, acb_realref(w), prec);
@@ -691,29 +727,79 @@ sdt_reh_range(arf_t hi, arf_t lo, int mode, const acb_t a, const acb_t b,
             acb_sub(hd, a, w, prec);
         }
 
-        acb_get_mag(t1, hd);
-        mag_mul(t1, t1, r);
-        mag_mul(t1, t1, dt);
-        mag_mul(t2, M2, dt);
-        mag_mul(t2, t2, dt);
-        mag_mul_2exp_si(t2, t2, -1);
-        mag_add(t1, t1, t2);
-        mag_mul(marg, r, d1);
-        mag_mul(marg, marg, dt);
-        mag_min(marg, marg, t1);
 
-        arb_set(f, acb_realref(hv));
-        arb_add_error_mag(f, marg);
-        if (!arb_is_finite(f))
-        {
-            arf_pos_inf(hi);
-            arf_neg_inf(lo);
-            break;
+                acb_get_mag(t1, hd);
+                mag_mul(t1, t1, r);
+                mag_mul(t1, t1, dt);
+                mag_mul(t2, M2, dt);
+                mag_mul(t2, t2, dt);
+                mag_mul_2exp_si(t2, t2, -1);
+                mag_add(t1, t1, t2);
+                mag_mul(marg, r, d1);
+                mag_mul(marg, marg, dt);
+                mag_min(marg, marg, t1);
+
+                if (!arb_is_finite(acb_realref(hv)) || !mag_is_finite(marg))
+                {
+                    arf_pos_inf(hi);
+                    arf_neg_inf(lo);
+                    nst = 0;
+                    pass = 2;
+                    break;
+                }
+
+                if (pass == 0)
+                {
+                    arb_get_lbound_arf(fl, acb_realref(hv), prec);
+                    arb_get_ubound_arf(fu, acb_realref(hv), prec);
+                    arf_max(bmax, bmax, fl);
+                    arf_min(bmin, bmin, fu);
+                    continue;
+                }
+
+                arb_get_lbound_arf(fl, acb_realref(hv), prec);
+                arb_get_ubound_arf(fu, acb_realref(hv), prec);
+                arf_max(bmax, bmax, fl);
+                arf_min(bmin, bmin, fu);
+                arb_set(f, acb_realref(hv));
+                arb_add_error_mag(f, marg);
+                arb_get_ubound_arf(fu, f, prec);
+                arb_get_lbound_arf(fl, f, prec);
+
+                /* (refine if the bound passes the best value by over 1/2) */
+                {
+                    arf_t e;
+                    int ref;
+                    arf_init(e);
+                    arf_sub(e, fu, bmax, prec, ARF_RND_UP);
+                    ref = (arf_cmp_2exp_si(e, -1) > 0);
+                    arf_sub(e, bmin, fl, prec, ARF_RND_UP);
+                    ref = ref || (arf_cmp_2exp_si(e, -1) > 0);
+                    arf_clear(e);
+                    if (ref && lev < SDT_ARC_DEPTH)
+                    {
+                        if (nst + 2 > alloc)
+                        {
+                            alloc = 2 * alloc;
+                            st = flint_realloc(st, sizeof(slong) * 2 * alloc);
+                        }
+                        st[2 * nst] = 2 * jj + 1;
+                        st[2 * nst + 1] = lev + 1;
+                        nst++;
+                        st[2 * nst] = 2 * jj;
+                        st[2 * nst + 1] = lev + 1;
+                        nst++;
+                        /* (the children's values may improve the best) */
+                        continue;
+                    }
+                }
+                arf_max(hi, hi, fu);
+                arf_min(lo, lo, fl);
+            }
         }
-        arb_get_ubound_arf(arb_midref(acb_realref(w)), f, prec);
-        arf_max(hi, hi, arb_midref(acb_realref(w)));
-        arb_get_lbound_arf(arb_midref(acb_realref(w)), f, prec);
-        arf_min(lo, lo, arb_midref(acb_realref(w)));
+
+        flint_free(st);
+        arf_clear(bmax); arf_clear(bmin); arf_clear(fu); arf_clear(fl);
     }
 
     mag_clear(aa); mag_clear(ab); mag_clear(an); mag_clear(s); mag_clear(s2); mag_clear(s3);
@@ -763,11 +849,11 @@ sdt_next(acb_t c0, acb_t c1, acb_t c2, acb_t c3, acb_t gn, acb_t t, int mode,
     acb_swap(c0, gn);
 }
 
-int
-_sd_chord_integral(acb_t res, const sd_chord_plan * pl, const acb_t alpha, int sym,
-    const acb_t nu, const acb_t wa0, const acb_t wb0, const acb_t cc)
+static int
+sdt_chord_integral(acb_t res, const sd_chord_plan * pl, const acb_t alpha, int sym,
+    const acb_t nu, const acb_t wa0, const acb_t wb0, const acb_t cc, slong wp)
 {
-    slong wp = pl->wp, K = pl->K, k, xp;
+    slong K = pl->K, k, xp;
     int mode = pl->mode, ok = 0;
     acb_t A, B, N, wa, wb, wc, t, u, a, b, n1, g1, g2, ya, yb, pref;
     acb_t c0, c1, c2, c3, gn, S, Ea, Eb, PA, PB, M0, inv, pp0, pp1, pp2;
@@ -846,11 +932,76 @@ _sd_chord_integral(acb_t res, const sd_chord_plan * pl, const acb_t alpha, int s
     acb_sub(t, wb, wc, xp);
     acb_expm1(yb, t, wp);
 
-    acb_add_ui(n1, N, 1, wp);
-    acb_sub(g1, a, b, wp);
-    acb_sub(g1, g1, n1, wp);
-    acb_mul_2exp_si(g2, n1, -1);
-    acb_add(g2, g2, b, wp);
+    /* n1, g1, g2 and the coefficients of P, with the bits of their
+       cancellation (near a saddle, g1 = a - b - n1 is small): their radii
+       relative to their size enter the residuals */
+    {
+        slong cp = xp, cb, i;
+        for (i = 0; i < 2; i++)
+        {
+            if (i == 1)
+            {
+                acb_exp(t, wc, cp);
+                acb_mul(a, A, t, cp);
+                acb_neg(u, wc);
+                acb_exp(u, u, cp);
+                acb_mul(b, B, u, cp);
+            }
+            acb_add_ui(n1, N, 1, cp);
+            acb_sub(g1, a, b, cp);
+            acb_sub(g1, g1, n1, cp);
+            acb_mul_2exp_si(g2, n1, -1);
+            acb_add(g2, g2, b, cp);
+            if (mode == 0)
+            {
+                /* p2 = -3b - n1, p3 = -2b - n1 */
+                acb_mul_ui(pp0, b, 3, cp); acb_add(pp0, pp0, n1, cp); acb_neg(pp0, pp0);
+                acb_mul_2exp_si(pp1, b, 1); acb_add(pp1, pp1, n1, cp); acb_neg(pp1, pp1);
+            }
+            else if (mode == 1)
+            {
+                /* r1 = 2b + n1, r2 = b + n1 */
+                acb_mul_2exp_si(pp0, b, 1); acb_add(pp0, pp0, n1, cp);
+                acb_add(pp1, b, n1, cp);
+            }
+            else
+            {
+                /* q0 = g1, q1 = 2a - n1, q2 = a */
+                acb_set(pp0, g1);
+                acb_mul_2exp_si(pp1, a, 1); acb_sub(pp1, pp1, n1, cp);
+                acb_set(pp2, a);
+            }
+            if (i == 1)
+                break;
+            /* the cancellation: the scale of the terms against the size */
+            {
+                mag_t sc, v;
+                double lsc, lv = 1e300;
+                mag_init(sc); mag_init(v);
+                acb_get_mag(sc, a);
+                acb_get_mag(v, b);
+                mag_add(sc, sc, v);
+                acb_get_mag(v, n1);
+                mag_add(sc, sc, v);
+                lsc = mag_get_d_log2_approx(sc);
+                acb_get_mag_lower(v, g1);
+                lv = FLINT_MIN(lv, mag_get_d_log2_approx(v));
+                acb_get_mag_lower(v, g2);
+                lv = FLINT_MIN(lv, mag_get_d_log2_approx(v));
+                acb_get_mag_lower(v, pp0);
+                lv = FLINT_MIN(lv, mag_get_d_log2_approx(v));
+                acb_get_mag_lower(v, pp1);
+                lv = FLINT_MIN(lv, mag_get_d_log2_approx(v));
+                mag_clear(sc); mag_clear(v);
+                /* (a zero coefficient: nothing to gain) */
+                cb = (lv > -1e6) ? (slong) (lsc - lv) + 8 : 0;
+                cb = FLINT_MIN(cb, wp);
+                if (cb <= 8)
+                    break;
+                cp = xp + cb;
+            }
+        }
+    }
 
     /* the rest: M_g on |y| = rho, h = max |y| at the ends, q = h / rho */
     {
@@ -974,27 +1125,6 @@ _sd_chord_integral(acb_t res, const sd_chord_plan * pl, const acb_t alpha, int s
     else if (mode == 1)
     {
         acb_inv(inv, g1, wp);
-    }
-
-    /* the coefficients of P */
-    if (mode == 0)
-    {
-        /* p2 = -3b - n1, p3 = -2b - n1 */
-        acb_mul_ui(pp0, b, 3, wp); acb_add(pp0, pp0, n1, wp); acb_neg(pp0, pp0);
-        acb_mul_2exp_si(pp1, b, 1); acb_add(pp1, pp1, n1, wp); acb_neg(pp1, pp1);
-    }
-    else if (mode == 1)
-    {
-        /* r1 = 2b + n1, r2 = b + n1 */
-        acb_mul_2exp_si(pp0, b, 1); acb_add(pp0, pp0, n1, wp);
-        acb_add(pp1, b, n1, wp);
-    }
-    else
-    {
-        /* q0 = g1, q1 = 2a - n1, q2 = a */
-        acb_set(pp0, g1);
-        acb_mul_2exp_si(pp1, a, 1); acb_sub(pp1, pp1, n1, wp);
-        acb_set(pp2, a);
     }
 
     acb_one(c0);
@@ -1236,6 +1366,40 @@ cleanup:
     return ok;
 }
 
+
+/* (once more with the bits found missing, if the radius exceeds the
+   tolerance: the precision is planned from estimates) */
+int
+_sd_chord_integral(acb_t res, const sd_chord_plan * pl, const acb_t alpha, int sym,
+    const acb_t nu, const acb_t wa0, const acb_t wb0, const acb_t cc)
+{
+    slong wp = pl->wp;
+    int ok;
+    mag_t r;
+    double lr;
+
+    ok = sdt_chord_integral(res, pl, alpha, sym, nu, wa0, wb0, cc, wp);
+    if (!ok)
+        return 0;
+
+    mag_init(r);
+    mag_hypot(r, arb_radref(acb_realref(res)), arb_radref(acb_imagref(res)));
+    lr = mag_get_d_log2_approx(r);
+    mag_clear(r);
+    if (lr > pl->logtol / SD_LN2 + 4.0 && lr < 1e9)
+    {
+        wp += (slong) (lr - pl->logtol / SD_LN2) + 32;
+        if (wp <= 2 * pl->wp + 256)
+        {
+            acb_t t;
+            acb_init(t);
+            if (sdt_chord_integral(t, pl, alpha, sym, nu, wa0, wb0, cc, wp))
+                acb_swap(res, t);
+            acb_clear(t);
+        }
+    }
+    return ok;
+}
 /*
     Binary splitting for exact data of few bits (alpha, nu, the centre
     zeta = e^(w_c) and the ends x = e^w as Gaussian rationals): the plain
