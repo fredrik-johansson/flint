@@ -1979,17 +1979,16 @@ _lift_recombine(fmpz_poly_factor_t final_fac,
                     /* in one call (its internal Newton chain ends exactly
                        at the target, whereas doubling steps can end with a
                        nearly full step for a few bits) */
-                    slong tb2 = tb;
-                    slong anew;
+                    slong tb2 = tb, a2;
                     /* the final method needs not much more: lift there at
                        once (the certificate works at any higher precision) */
                     if (!zas && target > tb && 5 * tb >= 4 * target)
                         tb2 = target;
-                    anew = (slong) ceil(tb2 / lp);
-                    if (anew <= a)
-                        anew = a + 1;
-                    prev = _fmpz_poly_hensel_continue_lift(lifted, link, v, w, f, prev, a, anew, fp);
-                    a = anew;
+                    a2 = (slong) ceil(tb2 / lp);
+                    if (a2 <= a)
+                        a2 = a + 1;
+                    prev = _fmpz_poly_hensel_continue_lift(lifted, link, v, w, f, prev, a, a2, fp);
+                    a = a2;
                     fmpz_pow_ui(P, fp, a);
                     continue;
                 }
