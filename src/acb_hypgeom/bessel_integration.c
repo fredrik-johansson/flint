@@ -113,6 +113,11 @@ typedef struct
 }
 bessel_ctx;
 
+/* (set by the bit-burst algorithm for its start values at high
+   precision, bessel_bb.c: the integration fails rather than fall back
+   to the quadrature, whose Gauss-Legendre nodes then cost minutes) */
+FLINT_TLS_PREFIX int _acb_hypgeom_bessel_noquad = 0;
+
 static int
 bessel_ctx_init(bessel_ctx * B, const acb_t nu, const acb_t z, int rot, slong prec)
 {
@@ -182,7 +187,7 @@ bessel_integral(acb_t res, bessel_ctx * B, sd_end a, sd_end b)
             && _sd_series(res, &C, &B->P, B->alpha, 1, B->nu, B->prec, 0.9)
             && (!acb_is_exact(B->alpha) || !acb_is_exact(B->nu)
                 || acb_rel_accuracy_bits(res) >= B->prec - 30))
-        || _sd_integrate(res, &C, &B->P, B->alpha, 1, B->nu, NULL, B->prec);
+        || (!_acb_hypgeom_bessel_noquad && _sd_integrate(res, &C, &B->P, B->alpha, 1, B->nu, NULL, B->prec));
     _sd_contour_clear(&C);
     return ok;
 }

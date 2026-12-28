@@ -233,6 +233,8 @@ void _acb_hypgeom_bessel_k_nointegration(acb_t res, const acb_t nu, const acb_t 
    contour is found. */
 int _acb_hypgeom_bessel_integration(acb_t res, acb_t res2, int kind, const acb_t nu, const acb_t z, int scaled, slong prec);
 int _acb_hypgeom_bessel_integration_contour(acb_t res, acb_t res2, int kind, const acb_t nu, const acb_t z, int scaled, slong prec);
+extern FLINT_TLS_PREFIX int _acb_hypgeom_bessel_noquad;
+int _acb_hypgeom_bessel_jy_band(acb_t res, int kind, const acb_t nu, const acb_t z, slong prec);
 int _acb_hypgeom_gamma_incomplete_integration(acb_t res, const acb_t s, const acb_t z, int upper, slong prec);
 
 /* Bounds for sup |F|, sup |dF/dz| and sup |dF/dnu| (F = J, Y, I or K),

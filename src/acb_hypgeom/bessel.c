@@ -3325,6 +3325,15 @@ bessel_slack(acb_t res, int kind, int scaled, const acb_t nu, const acb_t z, slo
             int_first = 1;
     }
 
+    /* (J, Y at real z of few bits in the band of a turning point at
+       high precision, where the integration would fall back to the
+       quadrature: by the recurrence in the order from outside the band,
+       see bessel_bb.c; J_nu, Y_nu, nu ~ 5 10^6, z ~ 0.93 nu at 2 10^5
+       bits: minutes by the quadrature) */
+    if (!inexact && !scaled && (kind == KIND_J || kind == KIND_Y) && prec >= 20000
+        && acb_bits(z) < 256 && _acb_hypgeom_bessel_jy_band(res, kind, nu, z, prec))
+        goto finish;
+
     /* High precision, exact z of many bits, nu of few bits: the
        bit-burst algorithm (bessel_bb.c) from a point of few bits close
        to z, where it is expected to be cheaper than the other methods,

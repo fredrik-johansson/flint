@@ -15,6 +15,7 @@
 #include "acb_poly.h"
 #include "acb_hypgeom.h"
 #include "acb_hypgeom/impl.h"
+#include "acb_hypgeom/sd.h"
 
 /*
     The Bessel functions J, Y, I, K of exact order nu of few bits at an
@@ -36,34 +37,310 @@
     instead of two.)
 */
 
+/*
+    The band of a turning point at high precision.  For real nu > 0 and
+    z_0 > 0, the integration evaluates J and Y by the Gaussian series
+    along the real line where |A| = sqrt(|nu^2 - z_0^2|) >= 0.9 (2.2 +
+    1.9 q + 0.95 q^2) (p + 12), q = nu / |A| (sdl_series_line_real in
+    sd_series.c), and near the turning point z_0 = nu by the series with
+    the cubic kernel; in between, where the other saddle limits the
+    Gaussian series (its bound grows like e^(|nu| r^3)) and the cubic
+    one loses e^(Re phi(w_s) - Re phi(0)), only the quadrature remains,
+    whose Gauss-Legendre nodes at such precisions cost minutes (J_nu,
+    nu ~ 5 10^6, at z ~ 0.93 nu at 2 10^5 bits: over 15 minutes).  At
+    such a z_0 the start values come instead from an order nu + m or
+    nu - m outside the band, and the three-term recurrence
+    F_(mu-1) + F_(mu+1) = (2 mu / z_0) F_mu in the direction in which it
+    is stable: J below the turning point (z_0 < nu) backward from
+    nu + m, further below; otherwise (J above it, Y anywhere) forward
+    from nu - m, further above the turning point (Y grows with the
+    order, and J and Y oscillate alike above the turning point).
+*/
+
+static int
+bbb_line_ok(double n, double x, double wp, double margin)
+{
+    double A = sqrt(fabs(n * n - x * x)), q;
+    if (!(A > 0.0))
+        return 0;
+    q = n / A;
+    return A >= margin * 0.9 * (2.2 + 1.9 * q + 0.95 * q * q) * (wp + 12.0);
+}
+
+/* the shift m of the order (0 if not in the band or too far), and the
+   direction (*back = 1: from nu + m backward) */
+static slong
+bbb_band_shift(int * back, int kind, const acb_t nu, const acb_t z, slong wp)
+{
+    double n, x, A, margin;
+    slong lo, hi, mid, mmax;
+
+    *back = 0;
+    if (kind != ACB_HYPGEOM_KIND_BESSEL_J && kind != ACB_HYPGEOM_KIND_BESSEL_Y)
+        return 0;
+    if (wp < 20000 || !acb_is_real(nu) || !acb_is_real(z)
+        || !arb_is_positive(acb_realref(z)) || !arb_is_positive(acb_realref(nu)))
+        return 0;
+
+    n = arf_get_d(arb_midref(acb_realref(nu)), ARF_RND_NEAR);
+    x = arf_get_d(arb_midref(acb_realref(z)), ARF_RND_NEAR);
+    if (!(n > 0.0 && n < 1e15 && x > 0.0 && x < 1e15))
+        return 0;
+
+    if (bbb_line_ok(n, x, wp, 1.0))
+        return 0;
+    /* (the cubic kernel, if expected to cost less than the quadrature) */
+    A = sqrt(fabs(n * n - x * x));
+    if (_sd_cubic_cost_est(A, n, wp) < _sd_quad_cost(wp + 17.0))
+        return 0;
+
+    *back = (kind == ACB_HYPGEOM_KIND_BESSEL_J && x < n);
+
+    /* the least m with the criterion at nu +- m, with a margin in |A|
+       (monotone in m); not beyond 8 wp + 10^4 steps, nor through zero.
+       (The start values cost less further from the band, the steps of
+       the recurrence little: J_nu(z), nu ~ 5 10^6, z ~ 0.93 nu at
+       2 10^5 bits took 25, 22 and 19 s with the margins 1.1, 1.5 and 2
+       backward, m = 1.7, 3.6 and 6.0 10^5; Y forward 59, 69 and 69 s.) */
+    margin = *back ? 2.0 : 1.1;
+    mmax = 8 * wp + 10000;
+    if (!*back)
+        mmax = FLINT_MIN(mmax, (slong) (n - 1.0));
+    if (mmax < 1 || !bbb_line_ok(*back ? n + mmax : n - mmax, x, wp, margin))
+        return 0;
+    lo = 0;
+    hi = mmax;
+    while (hi - lo > 1)
+    {
+        mid = lo + (hi - lo) / 2;
+        if (bbb_line_ok(*back ? n + mid : n - mid, x, wp, margin))
+            hi = mid;
+        else
+            lo = mid;
+    }
+    return hi;
+}
+
+/* The product of the matrices of the recurrence, scaled by z_0 (exact
+   dyadic entries), M = C_lo C_(lo+1) ... C_(hi-1): back, C_k = [[2 mu_k,
+   -z_0], [z_0, 0]] with mu_k = nu + k; forward, C_k = [[0, z_0], [-z_0,
+   2 mu_k]] with mu_k = nu - k.  By binary splitting: the rounding errors
+   stay relative to the entries of the products, where the steps one by
+   one in ball arithmetic bound the error by the recurrence with |2 mu /
+   z_0| and +1, whose growth per step, mu/z_0 + sqrt((mu/z_0)^2 + 1)
+   instead of mu/z_0 + sqrt((mu/z_0)^2 - 1), lost 130000 of 200000 bits
+   over 175000 steps. */
+static void
+bbb_mat(arb_ptr M, const arb_t nu, const arb_t z, slong lo, slong hi, int back, slong wp)
+{
+    if (hi - lo == 1)
+    {
+        arb_t mu;
+        arb_init(mu);
+        if (back)
+            arb_add_si(mu, nu, lo, ARF_PREC_EXACT);
+        else
+            arb_sub_si(mu, nu, lo, ARF_PREC_EXACT);
+        arb_mul_2exp_si(mu, mu, 1);
+        if (back)
+        {
+            arb_set(M + 0, mu);
+            arb_neg(M + 1, z);
+            arb_set(M + 2, z);
+            arb_zero(M + 3);
+        }
+        else
+        {
+            arb_zero(M + 0);
+            arb_set(M + 1, z);
+            arb_neg(M + 2, z);
+            arb_set(M + 3, mu);
+        }
+        arb_clear(mu);
+    }
+    else
+    {
+        arb_ptr L, R;
+        slong mid = lo + (hi - lo) / 2;
+        L = _arb_vec_init(4);
+        R = _arb_vec_init(4);
+        bbb_mat(L, nu, z, lo, mid, back, wp);
+        bbb_mat(R, nu, z, mid, hi, back, wp);
+        /* M = L R */
+        arb_mul(M + 0, L + 0, R + 0, wp);
+        arb_addmul(M + 0, L + 1, R + 2, wp);
+        arb_mul(M + 1, L + 0, R + 1, wp);
+        arb_addmul(M + 1, L + 1, R + 3, wp);
+        arb_mul(M + 2, L + 2, R + 0, wp);
+        arb_addmul(M + 2, L + 3, R + 2, wp);
+        arb_mul(M + 3, L + 2, R + 1, wp);
+        arb_addmul(M + 3, L + 3, R + 3, wp);
+        _arb_vec_clear(L, 4);
+        _arb_vec_clear(R, 4);
+    }
+}
+
+/* F_nu(z_0) and F_(nu+1)(z_0) from the start values at nu + m, nu + m + 1
+   (back: (F_(mu-1), F_mu) = (A_mu / z_0) (F_mu, F_(mu+1)) for mu = nu + m
+   down to nu + 1, A_mu = [[2 mu, -z_0], [z_0, 0]]) or at nu - m,
+   nu - m + 1 (forward: (F_(mu+1), F_(mu+2)) = (B_mu / z_0) (F_mu,
+   F_(mu+1)) for mu = nu - m up to nu - 1, B_mu = [[0, z_0], [-z_0,
+   2 (mu + 1)]]): the products A_(nu+1) ... A_(nu+m) and B_(nu-1) ...
+   B_(nu-m) by bbb_mat */
+static int
+bbb_base_band(acb_t f, acb_t g, int kind, const acb_t nu, const acb_t z,
+    slong m, int back, slong wp)
+{
+    acb_t mu, mu1, a, b;
+    arb_ptr M;
+    arb_t t, s, zm;
+    slong wp2 = wp + 2 * FLINT_BIT_COUNT(m) + 20;
+    int ok;
+
+    acb_init(mu); acb_init(mu1); acb_init(a); acb_init(b);
+    arb_init(t); arb_init(s); arb_init(zm);
+    M = _arb_vec_init(4);
+
+    /* the start values F_mu, F_(mu+1) */
+    if (back)
+        acb_add_si(mu, nu, m, ARF_PREC_EXACT);
+    else
+        acb_sub_si(mu, nu, m, ARF_PREC_EXACT);
+    acb_add_ui(mu1, mu, 1, ARF_PREC_EXACT);
+    if (kind == ACB_HYPGEOM_KIND_BESSEL_J)
+    {
+        acb_hypgeom_bessel_j(a, mu, z, wp2);
+        acb_hypgeom_bessel_j(b, mu1, z, wp2);
+    }
+    else
+    {
+        acb_hypgeom_bessel_y(a, mu, z, wp2);
+        acb_hypgeom_bessel_y(b, mu1, z, wp2);
+    }
+
+    ok = acb_is_finite(a) && acb_is_finite(b) && acb_is_real(a) && acb_is_real(b);
+
+    if (ok)
+    {
+        if (back)
+        {
+            arb_add_ui(t, acb_realref(nu), 1, ARF_PREC_EXACT);
+            bbb_mat(M, t, acb_realref(z), 0, m, 1, wp2);
+        }
+        else
+            bbb_mat(M, acb_realref(nu), acb_realref(z), 0, m, 0, wp2);
+
+        /* (F_nu, F_(nu+1)) = M (F_mu, F_(mu+1)) / z^m */
+        arb_pow_ui(zm, acb_realref(z), m, wp2);
+        arb_mul(t, M + 0, acb_realref(a), wp2);
+        arb_addmul(t, M + 1, acb_realref(b), wp2);
+        arb_mul(s, M + 2, acb_realref(a), wp2);
+        arb_addmul(s, M + 3, acb_realref(b), wp2);
+        arb_div(t, t, zm, wp);
+        arb_div(s, s, zm, wp);
+        acb_set_arb(f, t);
+        acb_set_arb(g, s);
+        ok = arb_is_finite(t) && arb_is_finite(s);
+    }
+
+    acb_clear(mu); acb_clear(mu1); acb_clear(a); acb_clear(b);
+    arb_clear(t); arb_clear(s); arb_clear(zm);
+    _arb_vec_clear(M, 4);
+    return ok;
+}
+
+/* J or Y at an exact z of few bits in the band of a turning point at
+   high precision, for nu >= 20 prec (see bbb_base), by the recurrence
+   in the order; 0 if not applicable */
+int
+_acb_hypgeom_bessel_jy_band(acb_t res, int kind, const acb_t nu, const acb_t z, slong prec)
+{
+    acb_t f, g;
+    slong m, wp = prec + 30;
+    int back, ok = 0;
+
+    if (!acb_is_exact(nu) || !acb_is_exact(z)
+        || arf_cmpabs_ui(arb_midref(acb_realref(nu)), 20 * wp) < 0)
+        return 0;
+
+    m = bbb_band_shift(&back, kind, nu, z, wp);
+    if (m <= 0)
+        return 0;
+
+    acb_init(f);
+    acb_init(g);
+    if (bbb_base_band(f, g, kind, nu, z, m, back, wp)
+        && acb_rel_accuracy_bits(f) >= prec - 10)
+    {
+        acb_set_round(res, f, prec);
+        ok = 1;
+    }
+    acb_clear(f);
+    acb_clear(g);
+    return ok;
+}
+
 /* f and f' = (nu/z) f - s f_(nu+1) (s = -1 for I, else 1), unscaled */
 static void
 bbb_base(acb_t f, acb_t f1, int kind, const acb_t nu, const acb_t z, slong wp)
 {
     acb_t nu1, g;
+    slong m;
+    int back;
+
     acb_init(nu1);
     acb_init(g);
     acb_add_ui(nu1, nu, 1, wp);
 
-    switch (kind)
+    m = bbb_band_shift(&back, kind, nu, z, wp);
+
+    /* (in the band of a turning point at high precision: for nu < 20 wp
+       the other methods first if they do without the quadrature (the
+       series), as measured: J_nu, Y_nu, nu ~ 10^6, at z ~ 0.8 nu to
+       1.05 nu took 2.7 to 4.2 s, 6.3 to 16 s at 10^5 bits that way,
+       2.4 to 11 and 1.7 to 2.1 times longer by the recurrence; at 33220
+       bits 2.8 and 16 s against 0.8 and 2.0 s by the recurrence, and nu
+       ~ 5 10^6 at 2 10^5 bits 15 and 73 s by the recurrence, the series
+       failing after 12 and 54 s) */
+    if (m > 0 && arf_cmpabs_ui(arb_midref(acb_realref(nu)), 20 * wp) < 0)
     {
-        case ACB_HYPGEOM_KIND_BESSEL_J:
+        _acb_hypgeom_bessel_noquad = 1;
+        if (kind == ACB_HYPGEOM_KIND_BESSEL_J)
+        {
             acb_hypgeom_bessel_j(f, nu, z, wp);
             acb_hypgeom_bessel_j(g, nu1, z, wp);
-            break;
-        case ACB_HYPGEOM_KIND_BESSEL_Y:
+        }
+        else
+        {
             acb_hypgeom_bessel_y(f, nu, z, wp);
             acb_hypgeom_bessel_y(g, nu1, z, wp);
-            break;
-        case ACB_HYPGEOM_KIND_BESSEL_I:
-            acb_hypgeom_bessel_i(f, nu, z, wp);
-            acb_hypgeom_bessel_i(g, nu1, z, wp);
-            acb_neg(g, g);
-            break;
-        default:  /* K */
-            acb_hypgeom_bessel_k(f, nu, z, wp);
-            acb_hypgeom_bessel_k(g, nu1, z, wp);
-            break;
+        }
+        _acb_hypgeom_bessel_noquad = 0;
+        if (acb_rel_accuracy_bits(f) >= wp - 40 && acb_rel_accuracy_bits(g) >= wp - 40)
+            m = -1;
+    }
+    if (m == 0 || (m > 0 && !bbb_base_band(f, g, kind, nu, z, m, back, wp)))
+    {
+        switch (kind)
+        {
+            case ACB_HYPGEOM_KIND_BESSEL_J:
+                acb_hypgeom_bessel_j(f, nu, z, wp);
+                acb_hypgeom_bessel_j(g, nu1, z, wp);
+                break;
+            case ACB_HYPGEOM_KIND_BESSEL_Y:
+                acb_hypgeom_bessel_y(f, nu, z, wp);
+                acb_hypgeom_bessel_y(g, nu1, z, wp);
+                break;
+            case ACB_HYPGEOM_KIND_BESSEL_I:
+                acb_hypgeom_bessel_i(f, nu, z, wp);
+                acb_hypgeom_bessel_i(g, nu1, z, wp);
+                acb_neg(g, g);
+                break;
+            default:  /* K */
+                acb_hypgeom_bessel_k(f, nu, z, wp);
+                acb_hypgeom_bessel_k(g, nu1, z, wp);
+                break;
+        }
     }
 
     acb_div(f1, nu, z, wp);

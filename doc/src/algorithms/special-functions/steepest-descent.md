@@ -698,6 +698,32 @@ from 333 to 30000 bits, the automatic functions take a median of about
 the time of the best single method run with exactly the guard bits it
 needs, and at most about four times.
 
+**The band of a turning point at high precision.** For $J_\nu$ and
+$Y_\nu$ with real $\nu > 0$ and $z > 0$ of few bits, from 20000 bits,
+there is a band on both sides of the turning point $z = \nu$ where
+neither saddle-point series applies: the Gaussian series at the saddle
+is limited by the other saddle (its bound grows like $e^{|\nu| r^3}$),
+and the series with the cubic kernel at the turning point loses
+$e^{\operatorname{Re}(\varphi(w_s) - \varphi(0))}$. The integration
+would fall back to the quadrature, whose Gauss–Legendre nodes then
+cost minutes ($J_\nu$, $\nu \approx 5 \cdot 10^6$, $z \approx 0.93 \nu$,
+at $2 \cdot 10^5$ bits: over a quarter of an hour). For $|\nu| \ge 20$
+times the precision, the function and its neighbour in the order are
+then computed at an order $\nu \pm m$ outside the band (by the
+Gaussian series along the real line) and brought back by the three-term
+recurrence in the direction in which it is stable: $J$ below the
+turning point backward from $\nu + m$, otherwise forward from
+$\nu - m$ above the turning point (where $J$ and $Y$ oscillate alike;
+$Y$ grows with the order). The product of the $m$ matrices of the
+recurrence is formed by binary splitting, so that the rounding errors
+stay relative to its entries; one step after the other in ball
+arithmetic would bound the error by a recurrence with the signs
+removed, which grows faster ($130000$ of $200000$ bits lost over
+$175000$ steps). The bit-burst algorithm takes its start values the
+same way, and for smaller orders first tries the other methods with
+the quadrature disabled. The case above: $J$ 11 s, $Y$ 57 s at $z$ of
+few bits, 14 and 67 s at $z$ of full precision.
+
 **Inexact input.** A result within a few bits of the accuracy which the
 input allows is accepted (that accuracy is estimated from condition
 numbers). For input which is as accurate as the precision, up to 1000
