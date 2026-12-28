@@ -52,8 +52,13 @@ typedef struct
 {
     ulong p;
     nmod_t mod;
-    uint8_t inv[16];
+    int wide;               /* 13 < p <= 127: table arithmetic */
+    uint8_t inv[128];
+    uint8_t lo[128][32];    /* wide: lo[c][k] = c k mod p (k < 16), twice */
+    uint8_t hi[128][32];    /* wide: hi[c][k] = 16 c k mod p */
 } u8ctx;
+
+#define U8_WIDE_MAX_P NMOD_POLY_FACTOR_BERLEKAMP_U8_WIDE_MAX_P
 
 /* x < 16 p  ->  x mod p */
 static inline uint8_t
@@ -67,14 +72,118 @@ _red16(uint8_t x, uint8_t p8, uint8_t p4, uint8_t p2, uint8_t p1)
     return x;
 }
 
+#if defined(__AVX2__)
+#include <immintrin.h>
+#endif
+
+/* c b mod p for 13 < p <= 127 by two nibble tables */
+static inline uint8_t
+_u8w_mul(const u8ctx * ctx, uint8_t c, uint8_t b)
+{
+    uint8_t x = ctx->lo[c][b & 15] + ctx->hi[c][b >> 4];
+    return (x >= ctx->p) ? x - ctx->p : x;
+}
+
+/* dst = dst + c src (add = 1) or dst = c dst (add = 0), mod p, wide */
+static void
+_u8w_op(uint8_t * dst, const uint8_t * src, slong len, uint8_t c, const u8ctx * ctx, int add)
+{
+    slong j = 0;
+    const uint8_t p = ctx->p;
+#if defined(__AVX2__)
+    {
+        __m256i L = _mm256_loadu_si256((const __m256i *) ctx->lo[c]);
+        __m256i H = _mm256_loadu_si256((const __m256i *) ctx->hi[c]);
+        __m256i P = _mm256_set1_epi8(p);
+        __m256i F = _mm256_set1_epi8(15);
+        for ( ; j + 32 <= len; j += 32)
+        {
+            __m256i B = _mm256_loadu_si256((const __m256i *) ((add ? src : dst) + j));
+            __m256i Bl = _mm256_and_si256(B, F);
+            __m256i Bh = _mm256_and_si256(_mm256_srli_epi16(B, 4), F);
+            __m256i X = _mm256_add_epi8(_mm256_shuffle_epi8(L, Bl), _mm256_shuffle_epi8(H, Bh));
+            X = _mm256_min_epu8(X, _mm256_sub_epi8(X, P));
+            if (add)
+            {
+                X = _mm256_add_epi8(X, _mm256_loadu_si256((const __m256i *) (dst + j)));
+                X = _mm256_min_epu8(X, _mm256_sub_epi8(X, P));
+            }
+            _mm256_storeu_si256((__m256i *) (dst + j), X);
+        }
+    }
+#endif
+    for ( ; j < len; j++)
+    {
+        uint8_t x = _u8w_mul(ctx, c, add ? src[j] : dst[j]);
+        if (add)
+        {
+            x += dst[j];
+            x = (x >= p) ? x - p : x;
+        }
+        dst[j] = x;
+    }
+}
+
+/* dst += sum_{t < nt} c[t] src[t] mod p, wide, nt <= 4 (one pass over dst) */
+static void
+_u8w_addmul_multi(uint8_t * dst, const uint8_t * const * src, const uint8_t * c,
+                  slong nt, slong len, const u8ctx * ctx)
+{
+    slong j = 0, t;
+    const uint8_t p = ctx->p;
+#if defined(__AVX2__)
+    {
+        __m256i L[4], H[4];
+        __m256i P = _mm256_set1_epi8(p);
+        __m256i F = _mm256_set1_epi8(15);
+        for (t = 0; t < nt; t++)
+        {
+            L[t] = _mm256_loadu_si256((const __m256i *) ctx->lo[c[t]]);
+            H[t] = _mm256_loadu_si256((const __m256i *) ctx->hi[c[t]]);
+        }
+        for ( ; j + 32 <= len; j += 32)
+        {
+            __m256i X = _mm256_loadu_si256((const __m256i *) (dst + j));
+            for (t = 0; t < nt; t++)
+            {
+                __m256i B = _mm256_loadu_si256((const __m256i *) (src[t] + j));
+                __m256i Bl = _mm256_and_si256(B, F);
+                __m256i Bh = _mm256_and_si256(_mm256_srli_epi16(B, 4), F);
+                __m256i Y = _mm256_add_epi8(_mm256_shuffle_epi8(L[t], Bl), _mm256_shuffle_epi8(H[t], Bh));
+                Y = _mm256_min_epu8(Y, _mm256_sub_epi8(Y, P));
+                X = _mm256_add_epi8(X, Y);
+                X = _mm256_min_epu8(X, _mm256_sub_epi8(X, P));
+            }
+            _mm256_storeu_si256((__m256i *) (dst + j), X);
+        }
+    }
+#endif
+    for ( ; j < len; j++)
+    {
+        uint8_t x = dst[j];
+        for (t = 0; t < nt; t++)
+        {
+            x += _u8w_mul(ctx, c[t], src[t][j]);
+            x = (x >= p) ? x - p : x;
+        }
+        dst[j] = x;
+    }
+}
+
 /* dst += c * src mod p, entries canonical */
 static void
-_u8_addmul(uint8_t * dst, const uint8_t * src, slong len, uint8_t c, uint8_t p)
+_u8_addmul(uint8_t * dst, const uint8_t * src, slong len, uint8_t c, const u8ctx * ctx)
 {
     slong j;
+    const uint8_t p = ctx->p;
     const uint8_t p8 = 8 * p, p4 = 4 * p, p2 = 2 * p, p1 = p;
     if (c == 0)
         return;
+    if (ctx->wide)
+    {
+        _u8w_op(dst, src, len, c, ctx, 1);
+        return;
+    }
     for (j = 0; j < len; j++)
         dst[j] = _red16(dst[j] + c * src[j], p8, p4, p2, p1);
 }
@@ -94,10 +203,16 @@ _u8_sub(uint8_t * dst, const uint8_t * src, slong len, uint8_t p)
 
 /* dst = c * dst mod p */
 static void
-_u8_scale(uint8_t * dst, slong len, uint8_t c, uint8_t p)
+_u8_scale(uint8_t * dst, slong len, uint8_t c, const u8ctx * ctx)
 {
     slong j;
+    const uint8_t p = ctx->p;
     const uint8_t p8 = 8 * p, p4 = 4 * p, p2 = 2 * p, p1 = p;
+    if (ctx->wide)
+    {
+        _u8w_op(dst, NULL, len, c, ctx, 0);
+        return;
+    }
     for (j = 0; j < len; j++)
         dst[j] = _red16(c * dst[j], p8, p4, p2, p1);
 }
@@ -172,13 +287,13 @@ _u8_lu_classical(slong * P, uint8_t * A, slong s, slong m, slong n, const u8ctx 
 
         /* multipliers e_i = a_i,col / pivot for the rows below */
         memcpy(e + row + 1, cc + row + 1, m - row - 1);
-        _u8_scale(e + row + 1, m - row - 1, d, p);
+        _u8_scale(e + row + 1, m - row - 1, d, ctx);
 
         for (c = col + 1; c < n; c++)
         {
             uint8_t u = C[c * m + row];
             if (u != 0)
-                _u8_addmul(C + c * m + row + 1, e + row + 1, m - row - 1, p - u, p);
+                _u8_addmul(C + c * m + row + 1, e + row + 1, m - row - 1, p - u, ctx);
         }
 
         memset(cc + row + 1, 0, m - row - 1);
@@ -252,7 +367,7 @@ _u8_solve_tril_unit(const uint8_t * L, slong Ls, uint8_t * B, slong Bs,
             {
                 uint8_t l = L[i * Ls + j];
                 if (l != 0)
-                    _u8_addmul(B + i * Bs, B + j * Bs, c, ctx->p - l, ctx->p);
+                    _u8_addmul(B + i * Bs, B + j * Bs, c, ctx->p - l, ctx);
             }
     }
     else
@@ -441,6 +556,76 @@ _u8_berlekamp_rows(uint8_t * Q, slong s, const nmod_poly_t f, const u8ctx * ctx,
     if (n < 1 || cnt < 1)
         return;
 
+    if (ctx->wide && p >= n)
+    {
+        /* tiny degrees: x^(p i) mod f by polynomial arithmetic */
+        nmod_poly_t xp, r;
+        nmod_poly_init_mod(xp, ctx->mod);
+        nmod_poly_init_mod(r, ctx->mod);
+        nmod_poly_set_coeff_ui(xp, 1, 1);
+        nmod_poly_powmod_ui_binexp(xp, xp, p, f);
+        nmod_poly_set_coeff_ui(r, 0, 1);
+        for (i = 0; i < i0 - 1; i++)
+            nmod_poly_mulmod(r, r, xp, f);
+        for (i = 0; i < cnt; i++)
+        {
+            nmod_poly_mulmod(r, r, xp, f);
+            cur = Q + i * s;
+            memset(cur, 0, n);
+            for (j = 0; j < r->length; j++)
+                cur[j] = r->coeffs[j];
+        }
+        nmod_poly_clear(xp);
+        nmod_poly_clear(r);
+        return;
+    }
+
+    if (ctx->wide)
+    {
+        /* R_e = x^(n + e) mod f, e < p; row i = x^p row (i - 1), folding
+           the top coefficients by table products (requires p < n) */
+        uint8_t * Rw = flint_calloc(p * n + 1, 1);
+        for (j = 0; j < n; j++)
+            Rw[j] = (f->coeffs[j] == 0) ? 0 : p - f->coeffs[j];
+        for (k = 1; k < p; k++)
+        {
+            uint8_t * a = Rw + (k - 1) * n, * b = Rw + k * n;
+            uint8_t top = a[n - 1];
+            for (j = 1; j < n; j++)
+                b[j] = a[j - 1];
+            _u8_addmul(b, Rw, n, top, ctx);
+        }
+        start = flint_calloc(n, 1);
+        start[p * (i0 - 1)] = 1;
+        for (i = 0; i < cnt; i++)
+        {
+            const uint8_t * prev = (i == 0) ? start : Q + (i - 1) * s;
+            cur = Q + i * s;
+            const uint8_t * srcs[4];
+            uint8_t cs[4];
+            slong nt = 0;
+            memset(cur, 0, p);
+            memcpy(cur + p, prev, n - p);
+            for (k = 0; k < p; k++)
+            {
+                if (prev[n - p + k] == 0)
+                    continue;
+                srcs[nt] = Rw + k * n;
+                cs[nt] = prev[n - p + k];
+                if (++nt == 4)
+                {
+                    _u8w_addmul_multi(cur, srcs, cs, nt, n, ctx);
+                    nt = 0;
+                }
+            }
+            if (nt > 0)
+                _u8w_addmul_multi(cur, srcs, cs, nt, n, ctx);
+        }
+        flint_free(Rw);
+        flint_free(start);
+        return;
+    }
+
     /* R_k = x^(n + k) mod f, k < p; T[k][c] = c R_k */
     R = flint_malloc(p * n);
     T = flint_malloc(p * p * n);
@@ -453,7 +638,7 @@ _u8_berlekamp_rows(uint8_t * Q, slong s, const nmod_poly_t f, const u8ctx * ctx,
         b[0] = 0;
         for (j = 1; j < n; j++)
             b[j] = a[j - 1];
-        _u8_addmul(b, R, n, top, pp);
+        _u8_addmul(b, R, n, top, ctx);
     }
     /* T[k][c] = T[k][c - 1] + R_k, without divisions */
     for (k = 0; k < p; k++)
@@ -584,7 +769,7 @@ _u8_solve_right_tril_unit(uint8_t * X, slong Xs, const uint8_t * L, slong Ls,
             {
                 uint8_t l = L[t * Ls + j];
                 if (l != 0)
-                    _u8_addmul(T + j * r, T + t * r, r, ctx->p - l, ctx->p);
+                    _u8_addmul(T + j * r, T + t * r, r, ctx->p - l, ctx);
             }
         for (i = 0; i < r; i++)
             for (j = 0; j < k; j++)
@@ -660,7 +845,7 @@ _u8_left_kernel(uint8_t ** Kout, uint8_t * A, slong s, slong n, slong nc,
     stride *s_out; f is monic squarefree of degree n >= 2.
 */
 static uint8_t *
-_u8_compressed_system(slong * s_out, slong * low_out, slong * m_out,
+_u8_compressed_system_rows(uint8_t ** rows_out, slong * s_out, slong * low_out, slong * m_out,
                       slong * nc_out, u8ctx * ctx, const nmod_poly_t f)
 {
     const slong n = f->length - 1;
@@ -669,9 +854,25 @@ _u8_compressed_system(slong * s_out, slong * low_out, slong * m_out,
 
     ctx->p = f->mod.n;
     ctx->mod = f->mod;
+    ctx->wide = (ctx->p > 13);
     ctx->inv[0] = 0;
     for (i = 1; i < (slong) ctx->p; i++)
         ctx->inv[i] = n_invmod(i, ctx->p);
+    if (ctx->wide)
+    {
+        slong a, k;
+        for (a = 0; a < (slong) ctx->p; a++)
+        {
+            uint8_t x = 0, y = 0, a16 = (16 * a) % ctx->p;
+            for (k = 0; k < 16; k++)
+            {
+                ctx->lo[a][k] = ctx->lo[a][k + 16] = x;
+                ctx->hi[a][k] = ctx->hi[a][k + 16] = y;
+                x += a; x = (x >= ctx->p) ? x - ctx->p : x;
+                y += a16; y = (y >= ctx->p) ? y - ctx->p : y;
+            }
+        }
+    }
 
     /* row stride: avoid large powers of two (cache aliasing) */
     s = ((n + 63) / 64) * 64;
@@ -684,6 +885,12 @@ _u8_compressed_system(slong * s_out, slong * low_out, slong * m_out,
 
     Q = flint_calloc(m * s + 1, 1);
     _u8_berlekamp_rows(Q, s, f, ctx, low + 1, m);
+    if (rows_out != NULL)
+    {
+        /* a copy of the plain rows for the caller */
+        *rows_out = flint_malloc(m * s + 1);
+        memcpy(*rows_out, Q, m * s + 1);
+    }
 
     {
         uint8_t * tmp = flint_malloc(n);
@@ -717,6 +924,13 @@ _u8_compressed_system(slong * s_out, slong * low_out, slong * m_out,
     return Q;
 }
 
+static uint8_t *
+_u8_compressed_system(slong * s_out, slong * low_out, slong * m_out,
+                      slong * nc_out, u8ctx * ctx, const nmod_poly_t f)
+{
+    return _u8_compressed_system_rows(NULL, s_out, low_out, m_out, nc_out, ctx, f);
+}
+
 /* f monic squarefree of degree >= 2: append its irreducible factors */
 static slong
 _berlekamp_u8_matrix(nmod_poly_factor_t res, const nmod_poly_t f,
@@ -724,12 +938,14 @@ _berlekamp_u8_matrix(nmod_poly_factor_t res, const nmod_poly_t f,
 {
     const slong n = f->length - 1;
     u8ctx ctx;
-    uint8_t * Q, * K, * T;
+    uint8_t * Q, * K, * T, * Q2 = NULL;
     slong i, j, r, s, num, low, m, nc, nk;
     nmod_poly_struct * fac;
     nmod_poly_t * basis;
 
-    Q = _u8_compressed_system(&s, &low, &m, &nc, &ctx, f);
+    /* the rows are needed again below; for larger p they are expensive
+       enough to keep a copy */
+    Q = _u8_compressed_system_rows((f->mod.n > 13) ? &Q2 : NULL, &s, &low, &m, &nc, &ctx, f);
 
     nk = _u8_left_kernel(&K, Q, s, m, nc, &ctx);
     r = nk + 1;
@@ -739,11 +955,19 @@ _berlekamp_u8_matrix(nmod_poly_factor_t res, const nmod_poly_t f,
         nmod_poly_factor_insert(res, f, 1);
         flint_free(K);
         flint_free(Q);
+        flint_free(Q2);
         return 1;
     }
 
     /* g_high^p mod f for every kernel vector: K times the rows again */
-    _u8_berlekamp_rows(Q, s, f, &ctx, low + 1, m);
+    if (Q2 != NULL)
+    {
+        flint_free(Q);
+        Q = Q2;
+        Q2 = NULL;
+    }
+    else
+        _u8_berlekamp_rows(Q, s, f, &ctx, low + 1, m);
     T = flint_malloc(nk * n + 1);
     _nmod_mat_mul_u8(T, n, K, m, Q, s, nk, m, n, ctx.mod);
     flint_free(Q);
@@ -821,7 +1045,7 @@ _berlekamp_u8_matrix(nmod_poly_factor_t res, const nmod_poly_t f,
         /* a random element separates two given factors with probability
            1 - 1/p, so a few dozen rounds always suffice; the cap only
            guards against an inconsistent kernel */
-        while (nfac < r && rounds++ < 64 + 4 * (slong) FLINT_BIT_COUNT(r))
+        while (nfac < r && rounds++ < (ctx.wide ? 128 : 64) + 4 * (slong) FLINT_BIT_COUNT(r))
         {
             nmod_poly_zero(g);
             for (i = 0; i < num; i++)
@@ -833,6 +1057,11 @@ _berlekamp_u8_matrix(nmod_poly_factor_t res, const nmod_poly_t f,
                     nmod_poly_add(g, g, t);
                 }
             }
+            /* the basis omits the constants: without a random constant,
+               g could be (y, -y) on two factors, which g^((p-1)/2) never
+               separates for p = 1 mod 4 */
+            if (ctx.wide)
+                nmod_poly_add_ui(g, g, n_randint(state, ctx.p));
 
             nnew = 0;
             for (i = 0; i < nfac; i++)
@@ -847,7 +1076,30 @@ _berlekamp_u8_matrix(nmod_poly_factor_t res, const nmod_poly_t f,
                 nmod_poly_rem(gm, g, fac + i);
                 nmod_poly_swap(rem, fac + i);
                 nmod_poly_clear(fac + i);
-                for (a = 0; a + 1 < ctx.p && rem->length > 1; a++)
+                if (ctx.wide)
+                {
+                    /* the components of g are in GF(p): g^((p-1)/2) is
+                       0 or +-1 on each, and gcd(rem, g^((p-1)/2) - 1)
+                       separates two factors with probability about 1/2 */
+                    if (gm->length > 1)
+                    {
+                        nmod_poly_powmod_ui_binexp(q, gm, (ctx.p - 1) / 2, rem);
+                        nmod_poly_sub_ui(q, q, 1);
+                        nmod_poly_gcd(d, rem, q);
+                        if (d->length > 1 && d->length < rem->length)
+                        {
+                            nmod_poly_init_mod(nf + nnew, f->mod);
+                            nmod_poly_swap(nf + nnew, d);
+                            nnew++;
+                            nmod_poly_div(q, rem, nf + nnew - 1);
+                            nmod_poly_swap(rem, q);
+                        }
+                    }
+                    a = ctx.p;      /* skip the loop below */
+                }
+                else
+                    a = 0;
+                for ( ; a + 1 < ctx.p && rem->length > 1; a++)
                 {
                     nmod_poly_sub_ui(q, gm, a);
                     nmod_poly_gcd(d, rem, q);
@@ -917,11 +1169,19 @@ _berlekamp_u8_matrix(nmod_poly_factor_t res, const nmod_poly_t f,
     return r;
 }
 
-/* factors of degree <= 2, and of degree <= this if many small factors
-   have been found, are separated by gcds with x^(p^d) - x first (the DDF
-   of an input with many small factors stops early, whereas the random
-   splitting below would need many gcds) */
-#define BERLEKAMP_U8_PEEL 8
+/*
+    The byte DDF first separates the factors of degree <= this (p <= 3) or
+    <= 2.5 times this (p > 3), at about a quarter of the cost of the matrix
+    (measured): inputs with many factors of small degree, typical of
+    structured polynomials, then need no matrix, and the matrix of the
+    cofactor is smaller. If the cofactor is too small for the matrix, the
+    byte DDF continues to the end.
+*/
+#define BERLEKAMP_U8_PEEL 10
+
+static void
+_u8d_ddf(nmod_poly_factor_t res, slong * const * degs, const nmod_poly_t f, slong kmax,
+         nmod_poly_t rem, slong kpeel);
 
 static void
 _emit(nmod_poly_factor_t res, slong ** degs, slong * alloc,
@@ -940,100 +1200,37 @@ slong
 _nmod_poly_factor_berlekamp_u8_ddf(nmod_poly_factor_t res, slong ** degs,
                        const nmod_poly_t f, flint_rand_t state)
 {
-    nmod_poly_t g, h, x, t, finv, rem;
-    slong d, n = f->length - 1, alloc, num = 0;
+    nmod_poly_t rem;
+    slong i, d, n = f->length - 1, alloc, num = 0;
     const ulong p = f->mod.n;
-    int changed = 1;
 
-    if (p > NMOD_POLY_FACTOR_BERLEKAMP_U8_MAX_P || n < 1)
+    if (p > U8_WIDE_MAX_P || n < 1)
         return 0;
 
     res->num = 0;
     alloc = n + 1;
     *degs = flint_realloc(*degs, alloc * sizeof(slong));
 
-    nmod_poly_init_mod(g, f->mod);
-    nmod_poly_init_mod(h, f->mod);
-    nmod_poly_init_mod(x, f->mod);
-    nmod_poly_init_mod(t, f->mod);
-    nmod_poly_init_mod(finv, f->mod);
     nmod_poly_init_mod(rem, f->mod);
-    nmod_poly_set(rem, f);
-    nmod_poly_set_coeff_ui(x, 1, 1);
 
-    /* small degrees: gcd(rem, x^(p^d) - x) */
-    for (d = 1; d <= BERLEKAMP_U8_PEEL; d++)
-    {
-        slong m = rem->length - 1;
+    d = (p <= 3) ? BERLEKAMP_U8_PEEL : (5 * BERLEKAMP_U8_PEEL) / 2;
+    _u8d_ddf(res, degs, f, WORD_MAX, rem, d);
+    for (i = 0; i < res->num; i++)
+        num += (res->p[i].length - 1) / (*degs)[i];
 
-        if (m < 2 * d || (d > 2 && num < 4))
-            break;
-
-        if (changed)
-        {
-            nmod_poly_reverse(finv, rem, rem->length);
-            nmod_poly_inv_series(finv, finv, rem->length);
-            changed = 0;
-        }
-
-        if (d == 1)
-            nmod_poly_powmod_x_ui_preinv(h, p, rem, finv);
-        else
-            nmod_poly_powmod_ui_binexp_preinv(h, h, p, rem, finv);
-
-        nmod_poly_sub(t, h, x);
-        nmod_poly_gcd(g, rem, t);
-
-        if (g->length > 1)
-        {
-            _emit(res, degs, &alloc, g, d);
-            num += (g->length - 1) / d;
-            nmod_poly_div(rem, rem, g);
-            nmod_poly_rem(h, h, rem);
-            changed = 1;
-        }
-    }
-
+    /* the cofactor (no factor of degree <= d) by the matrix */
     if (rem->length > 1)
     {
-        slong m = rem->length - 1;
-
-        if (m < 2 * d)
-        {
-            /* no factor of degree < d left: irreducible */
-            _emit(res, degs, &alloc, rem, m);
-            num++;
-        }
-        else if (_nmod_poly_factor_berlekamp_u8_is_fast(p, m))
-        {
-            nmod_poly_factor_t F;
-            slong i;
-            nmod_poly_factor_init(F);
-            _berlekamp_u8_matrix(F, rem, state);
-            for (i = 0; i < F->num; i++)
-                _emit(res, degs, &alloc, F->p + i, F->p[i].length - 1);
-            num += F->num;
-            nmod_poly_factor_clear(F);
-        }
-        else
-        {
-            nmod_poly_factor_t F;
-            slong i, * dd;
-            nmod_poly_factor_init(F);
-            dd = flint_malloc((m + 1) * sizeof(slong));
-            nmod_poly_factor_distinct_deg(F, rem, &dd);
-            for (i = 0; i < F->num; i++)
-            {
-                _emit(res, degs, &alloc, F->p + i, dd[i]);
-                num += (F->p[i].length - 1) / dd[i];
-            }
-            flint_free(dd);
-            nmod_poly_factor_clear(F);
-        }
+        nmod_poly_factor_t F;
+        nmod_poly_factor_init(F);
+        _berlekamp_u8_matrix(F, rem, state);
+        for (i = 0; i < F->num; i++)
+            _emit(res, degs, &alloc, F->p + i, F->p[i].length - 1);
+        num += F->num;
+        nmod_poly_factor_clear(F);
     }
 
-    nmod_poly_clear(g); nmod_poly_clear(h); nmod_poly_clear(x);
-    nmod_poly_clear(t); nmod_poly_clear(finv); nmod_poly_clear(rem);
+    nmod_poly_clear(rem);
     return num;
 }
 
@@ -1045,7 +1242,7 @@ _nmod_poly_factor_berlekamp_u8(nmod_poly_factor_t res, const nmod_poly_t f,
     slong * degs = NULL;
     slong i, num;
 
-    if (f->mod.n > NMOD_POLY_FACTOR_BERLEKAMP_U8_MAX_P || f->length < 2)
+    if (f->mod.n > U8_WIDE_MAX_P || f->length < 2)
         return 0;
 
     nmod_poly_factor_init(D);
@@ -1057,9 +1254,14 @@ _nmod_poly_factor_berlekamp_u8(nmod_poly_factor_t res, const nmod_poly_t f,
             nmod_poly_factor_insert(res, D->p + i, 1);
         else
         {
+            /* a product of factors of equal degree (from the byte DDF):
+               byte EDF (faster here than the matrix, measured) */
             nmod_poly_factor_t E;
             nmod_poly_factor_init(E);
-            nmod_poly_factor_equal_deg(E, D->p + i, degs[i]);
+            if (D->p[i].length <= 4097)
+                _nmod_poly_factor_equal_deg_u8_small(E, D->p + i, degs[i], state);
+            else
+                nmod_poly_factor_equal_deg(E, D->p + i, degs[i]);
             nmod_poly_factor_concat(res, E);
             nmod_poly_factor_clear(E);
         }
@@ -1083,7 +1285,7 @@ _nmod_poly_is_irreducible_berlekamp_u8(const nmod_poly_t f)
     if (f->length <= 2)
         return 1;
 
-    if (f->mod.n > NMOD_POLY_FACTOR_BERLEKAMP_U8_MAX_P)
+    if (f->mod.n > U8_WIDE_MAX_P)
         flint_throw(FLINT_ERROR, "_nmod_poly_is_irreducible_berlekamp_u8: p too large\n");
 
     nmod_poly_init_mod(v, f->mod);
@@ -1091,7 +1293,7 @@ _nmod_poly_is_irreducible_berlekamp_u8(const nmod_poly_t f)
 
     Q = _u8_compressed_system(&s, &low, &m, &nc, &ctx, v);
     P = flint_malloc(m * sizeof(slong));
-    if (m <= U8_RANK_ROWS_MAX && !getenv("U8_NO_RANK_ROWS"))
+    if (m <= U8_RANK_ROWS_MAX && !ctx.wide && !getenv("U8_NO_RANK_ROWS"))
         rank = _u8_rank_rows(Q, s, m, nc, &ctx);
     else
         rank = _u8_lu(P, Q, s, m, nc, &ctx);
@@ -1121,7 +1323,7 @@ _nmod_poly_factor_berlekamp_u8_count(const nmod_poly_t f)
     nmod_poly_init_mod(v, f->mod);
     nmod_poly_make_monic(v, f);
     Q = _u8_compressed_system(&s, &low, &m, &nc, &ctx, v);
-    if (m <= U8_RANK_ROWS_MAX)
+    if (m <= U8_RANK_ROWS_MAX && !ctx.wide)
         rank = _u8_rank_rows(Q, s, m, nc, &ctx);
     else
     {
@@ -1135,8 +1337,8 @@ _nmod_poly_factor_berlekamp_u8_count(const nmod_poly_t f)
 }
 
 /*
-    Experimental: distinct-degree factorisation for small degrees and
-    p <= 13 in bytes.
+    Experimental: distinct-degree factorisation in bytes, p <= 127, for
+    small degrees, and as the first stage of the Berlekamp DDF above.
 
     The rows x^(p i) mod f (i < n) are the matrix of the Frobenius map on
     F_p[x]/f, so x^(p^(k+1)) = sum_i c_i x^(p i) for x^(p^k) = sum c_i x^i:
@@ -1379,13 +1581,14 @@ _u8d_get_nmod_poly(nmod_poly_t r, const uint8_t * a, slong len)
 }
 
 static void
-_u8d_ddf(nmod_poly_factor_t res, slong * const * degs, const nmod_poly_t f, slong kmax);
+_u8d_ddf(nmod_poly_factor_t res, slong * const * degs, const nmod_poly_t f, slong kmax,
+         nmod_poly_t rem, slong kpeel);
 
 void
 _nmod_poly_factor_distinct_deg_u8_small(nmod_poly_factor_t res, slong * const * degs,
                                          const nmod_poly_t f)
 {
-    _u8d_ddf(res, degs, f, WORD_MAX);
+    _u8d_ddf(res, degs, f, WORD_MAX, NULL, 0);
 }
 
 /* experimental: the factors of degree <= kmax only (products per degree);
@@ -1394,11 +1597,14 @@ void
 _nmod_poly_factor_distinct_deg_u8_partial(nmod_poly_factor_t res, slong * const * degs,
                                          const nmod_poly_t f, slong kmax)
 {
-    _u8d_ddf(res, degs, f, kmax);
+    _u8d_ddf(res, degs, f, kmax, NULL, 0);
 }
 
+/* with rem != NULL: after kpeel degrees, stop if the byte Berlekamp is fast
+   for the cofactor, which is then returned in rem (else rem = 1) */
 static void
-_u8d_ddf(nmod_poly_factor_t res, slong * const * degs, const nmod_poly_t f, slong kmax)
+_u8d_ddf(nmod_poly_factor_t res, slong * const * degs, const nmod_poly_t f, slong kmax,
+         nmod_poly_t rem, slong kpeel)
 {
     const slong n = f->length - 1;
     const ulong p = f->mod.n;
@@ -1432,9 +1638,20 @@ _u8d_ddf(nmod_poly_factor_t res, slong * const * degs, const nmod_poly_t f, slon
     else
         h[0] = (uint8_t) ((p - f->coeffs[0]) % p);
 
+    if (rem != NULL)
+        nmod_poly_one(rem);
+
     for (k = 1; 2 * k <= lg - 1 && k <= kmax; k++)
     {
         slong lu, ld;
+
+        if (rem != NULL && k > kpeel &&
+            _nmod_poly_factor_berlekamp_u8_is_fast(p, lg - 1))
+        {
+            _u8d_get_nmod_poly(rem, g, lg);
+            lg = 1;
+            break;
+        }
 
         /* h <- h(x^p) = sum h_i Q_i */
         memset(w, 0, cap);

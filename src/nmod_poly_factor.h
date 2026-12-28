@@ -96,8 +96,10 @@ void nmod_poly_factor_kaltofen_shoup(nmod_poly_factor_t res,
 
 void nmod_poly_factor_squarefree(nmod_poly_factor_t res, const nmod_poly_t f);
 
-/* Berlekamp with a byte matrix for p <= 13 (f monic squarefree) */
+/* Berlekamp with a byte matrix for p <= 127 (f monic squarefree); the
+   matrix products are about twice as fast for p <= 13 */
 #define NMOD_POLY_FACTOR_BERLEKAMP_U8_MAX_P 13
+#define NMOD_POLY_FACTOR_BERLEKAMP_U8_WIDE_MAX_P 127
 
 slong _nmod_poly_factor_berlekamp_u8(nmod_poly_factor_t res,
     const nmod_poly_t f, flint_rand_t state);
@@ -123,6 +125,8 @@ _nmod_poly_factor_berlekamp_u8_is_fast(ulong p, slong n)
         return n >= 96 && n <= 8192;
     if (p <= NMOD_POLY_FACTOR_BERLEKAMP_U8_MAX_P)
         return n >= 128 && n <= 8192;
+    if (p <= NMOD_POLY_FACTOR_BERLEKAMP_U8_WIDE_MAX_P)
+        return n >= 448 && n <= 2560;
     return 0;
 }
 

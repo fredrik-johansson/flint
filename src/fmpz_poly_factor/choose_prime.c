@@ -94,6 +94,15 @@ _packed_is_fast(ulong p, slong n)
     return 0;
 }
 
+/* experimental: FPF_NO_WIDE disables the byte Berlekamp for 13 < p */
+static int
+_cp_bk_is_fast(ulong p, slong n)
+{
+    if (p > NMOD_POLY_FACTOR_BERLEKAMP_U8_MAX_P && getenv("FPF_NO_WIDE"))
+        return 0;
+    return _nmod_poly_factor_berlekamp_u8_is_fast(p, n);
+}
+
 static int
 _u8_small_ddf_is_fast(ulong p, slong n)
 {
@@ -105,7 +114,7 @@ _u8_small_ddf_is_fast(ulong p, slong n)
         return n <= 192;
     if (p <= 13)
         return n <= 192;
-    return n <= 512;
+    return getenv("FPF_NO_WIDE") ? n <= 512 : n < 448;
 }
 
 static void
@@ -116,20 +125,29 @@ _cp_ddf_dispatch(nmod_poly_factor_t ddf, slong ** degs, const nmod_poly_t t,
         _nmod_poly_factor_distinct_deg_packed(ddf, degs, t);
     else if (use_small && _u8_small_ddf_is_fast(p, n))
         _nmod_poly_factor_distinct_deg_u8_small(ddf, degs, t);
-    else if (_nmod_poly_factor_berlekamp_u8_is_fast(p, n))
+    else if (_cp_bk_is_fast(p, n))
         _nmod_poly_factor_berlekamp_u8_ddf(ddf, degs, t, state);
     else
         nmod_poly_factor_distinct_deg(ddf, t, degs);
 }
 
 static double
+_cp_ddf_scale(void)
+{
+    const char * s = getenv("FPF_DDF_SCALE");
+    return s ? atof(s) : 1.0;
+}
+
+static double
 _cp_ddf_cost(ulong p, slong n, int use_small)
 {
     if (p < 13)
-        return 1.2 * n * (double) n;
+        return _cp_ddf_scale() * 1.2 * n * (double) n;
     if (use_small && _u8_small_ddf_is_fast(p, n))
-        return 1.0 * n * (double) n;
-    return 0.15 * pow((double) n, 2.5);
+        return _cp_ddf_scale() * 1.0 * n * (double) n;
+    if (_cp_bk_is_fast(p, n))
+        return _cp_ddf_scale() * 0.09 * pow((double) n, 2.5);
+    return _cp_ddf_scale() * 0.15 * pow((double) n, 2.5);
 }
 
 /* experimental: examination of several primes in parallel (large degrees) */
@@ -627,7 +645,7 @@ next_prime:
             rec_est = lift_est + 10.0 * best_r * (double) best_r * best_r
                         + ((best_r <= 20) ? rec_nr : 200.0) * n * best_r;
             /* the next prime is the smallest admissible one after p */
-            ddf_est = (p < 13) ? 1.2 * n * (double) n : 0.15 * pow((double) n, 2.5);
+            ddf_est = _cp_ddf_scale() * ((p < 13) ? 1.2 * n * (double) n : 0.15 * pow((double) n, 2.5));
             if (getenv("FPF_TRACE"))
                 flint_printf("    [cap] ngood %wd r %wd ddf_est %.0f rec_est %.0f\n", ngood, best_r, ddf_est, rec_est);
             last_rec_est = rec_est;
@@ -645,7 +663,7 @@ next_prime:
         nmod_poly_factor_init(dd);
         if (use_small && _u8_small_ddf_is_fast(best_p, n))
             _nmod_poly_factor_distinct_deg_u8_small(dd, &degs, best_img);
-        else if (_nmod_poly_factor_berlekamp_u8_is_fast(best_p, n))
+        else if (_cp_bk_is_fast(best_p, n))
             _nmod_poly_factor_berlekamp_u8_ddf(dd, &degs, best_img, state);
         else
             nmod_poly_factor_distinct_deg(dd, best_img, &degs);
