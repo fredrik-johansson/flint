@@ -574,8 +574,6 @@ int fmpz_poly_gcd_heuristic(fmpz_poly_t res,
 void _fmpz_poly_gcd_modular(fmpz * res, const fmpz * poly1, slong len1,
                                               const fmpz * poly2, slong len2);
 
-void fmpz_poly_gcd_cofactors_exp(fmpz_poly_t G, fmpz_poly_t Abar, fmpz_poly_t Bbar, const fmpz_poly_t A, const fmpz_poly_t B);
-
 void fmpz_poly_gcd_modular(fmpz_poly_t res,
                            const fmpz_poly_t poly1, const fmpz_poly_t poly2);
 

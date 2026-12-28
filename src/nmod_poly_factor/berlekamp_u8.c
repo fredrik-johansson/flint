@@ -12,13 +12,15 @@
 */
 
 /*
-    Berlekamp's algorithm over GF(p) for very small p (p <= 13), with the
+    Berlekamp's algorithm over GF(p) for small p (p <= 127), with the
     Berlekamp matrix stored one entry per byte.
 
     The rows x^(p i) mod f are built by shifting the previous row by p
     places and folding in the p top coefficients with tabulated multiples
-    of x^(n + k) mod f (one reduction per row, as p + 1 summands below p
-    fit in a byte for p <= 13).
+    of x^(n + k) mod f. For p <= 13, p + 1 summands below p fit in a byte
+    and one reduction per row suffices; for 13 < p <= 127 the products
+    c b mod p come from two tables indexed by the nibbles of b (pshufb on
+    x86) and every addition is reduced.
 
     The left kernel of Q - I is obtained from an LU decomposition
     P (Q - I) = L U without transposing: y (Q - I) = 0 iff w = y P^T
@@ -29,9 +31,14 @@
     transposition so that every elimination step is a long byte vector
     operation. Only L2 L1^(-1) (nullity x rank) is solved for.
 
-    The factors are separated by gcds with g - a, a in GF(p), for random
-    elements g of the Berlekamp subalgebra, until their number equals the
-    nullity.
+    The factors are separated, for random elements g of the Berlekamp
+    subalgebra, by gcds with g - a, a in GF(p) (p <= 13), or by
+    gcd(g^((p-1)/2) - 1) with a random constant added to g (p > 13), until
+    their number equals the nullity.
+
+    The distinct-degree factorisation (_nmod_poly_factor_berlekamp_u8_ddf)
+    first separates the factors of small degree with the byte DDF below,
+    which applies the Frobenius map by the same row matrix.
 */
 
 #include <stdint.h>
@@ -1172,10 +1179,11 @@ _berlekamp_u8_matrix(nmod_poly_factor_t res, const nmod_poly_t f,
 /*
     The byte DDF first separates the factors of degree <= this (p <= 3) or
     <= 2.5 times this (p > 3), at about a quarter of the cost of the matrix
-    (measured), three times as far once four factors are found: inputs with many factors of small degree, typical of
-    structured polynomials, then need no matrix, and the matrix of the
-    cofactor is smaller. If the cofactor is too small for the matrix, the
-    byte DDF continues to the end.
+    (measured), and three times as far once four factors are found:
+    inputs with many factors of small degree, typical of structured
+    polynomials, then need no matrix, and the matrix of the cofactor is
+    smaller. If the cofactor is too small for the matrix, the byte DDF
+    continues to the end.
 */
 #define BERLEKAMP_U8_PEEL 10
 
@@ -1293,7 +1301,7 @@ _nmod_poly_is_irreducible_berlekamp_u8(const nmod_poly_t f)
 
     Q = _u8_compressed_system(&s, &low, &m, &nc, &ctx, v);
     P = flint_malloc(m * sizeof(slong));
-    if (m <= U8_RANK_ROWS_MAX && !ctx.wide && !getenv("U8_NO_RANK_ROWS"))
+    if (m <= U8_RANK_ROWS_MAX && !ctx.wide)
         rank = _u8_rank_rows(Q, s, m, nc, &ctx);
     else
         rank = _u8_lu(P, Q, s, m, nc, &ctx);
@@ -1307,38 +1315,9 @@ _nmod_poly_is_irreducible_berlekamp_u8(const nmod_poly_t f)
     return res;
 }
 
-/* experimental: the number of irreducible factors of f (squarefree, p <= 13) */
-slong
-_nmod_poly_factor_berlekamp_u8_count(const nmod_poly_t f)
-{
-    nmod_poly_t v;
-    u8ctx ctx;
-    uint8_t * Q;
-    slong * P;
-    slong s, low, m, nc, rank;
-
-    if (f->length <= 2)
-        return 1;
-
-    nmod_poly_init_mod(v, f->mod);
-    nmod_poly_make_monic(v, f);
-    Q = _u8_compressed_system(&s, &low, &m, &nc, &ctx, v);
-    if (m <= U8_RANK_ROWS_MAX && !ctx.wide)
-        rank = _u8_rank_rows(Q, s, m, nc, &ctx);
-    else
-    {
-        P = flint_malloc(m * sizeof(slong));
-        rank = _u8_lu(P, Q, s, m, nc, &ctx);
-        flint_free(P);
-    }
-    flint_free(Q);
-    nmod_poly_clear(v);
-    return 1 + (m - rank);
-}
-
 /*
-    Experimental: distinct-degree factorisation in bytes, p <= 127, for
-    small degrees, and as the first stage of the Berlekamp DDF above.
+    Distinct-degree factorisation in bytes, p <= 127, for small degrees,
+    and as the first stage of the Berlekamp DDF above.
 
     The rows x^(p i) mod f (i < n) are the matrix of the Frobenius map on
     F_p[x]/f, so x^(p^(k+1)) = sum_i c_i x^(p i) for x^(p^k) = sum c_i x^i:
@@ -1351,9 +1330,6 @@ _nmod_poly_factor_berlekamp_u8_count(const nmod_poly_t f)
     never need a tail.
 */
 
-#if defined(__AVX2__)
-#include <immintrin.h>
-#endif
 
 /* p < 128: c b mod p = lo[c][b & 15] + hi[c][b >> 4] mod p (b < 128);
    for p <= 16 the hi table is zero and one lookup suffices */
@@ -1373,6 +1349,8 @@ static void
 u8dctx_init(u8dctx * c, ulong p)
 {
     slong a, k;
+    if (p > U8D_MAX_P)
+        flint_throw(FLINT_ERROR, "byte DDF / EDF: p > %d\n", U8D_MAX_P);
     c->p = p;
     c->one_table = (p <= 16);
     c->inv[0] = 0;
@@ -1580,10 +1558,6 @@ _u8d_get_nmod_poly(nmod_poly_t r, const uint8_t * a, slong len)
     _nmod_poly_normalise(r);
 }
 
-static void
-_u8d_ddf(nmod_poly_factor_t res, slong * const * degs, const nmod_poly_t f, slong kmax,
-         nmod_poly_t rem, slong kpeel);
-
 void
 _nmod_poly_factor_distinct_deg_u8_small(nmod_poly_factor_t res, slong * const * degs,
                                          const nmod_poly_t f)
@@ -1591,7 +1565,7 @@ _nmod_poly_factor_distinct_deg_u8_small(nmod_poly_factor_t res, slong * const * 
     _u8d_ddf(res, degs, f, WORD_MAX, NULL, 0);
 }
 
-/* experimental: the factors of degree <= kmax only (products per degree);
+/* the factors of degree <= kmax only (products per degree);
    the cofactor is not included */
 void
 _nmod_poly_factor_distinct_deg_u8_partial(nmod_poly_factor_t res, slong * const * degs,
@@ -1641,7 +1615,7 @@ _u8d_ddf(nmod_poly_factor_t res, slong * const * degs, const nmod_poly_t f, slon
     if (rem != NULL)
         nmod_poly_one(rem);
 
-    /* experimental: four or more factors found suggest more of moderate
+    /* four or more factors found suggest more of moderate
        degree (structured inputs), so peel three times as far (T3 mod 7,
        7^7 42^56: 76 -> 22 ms) */
     nfound = 0;
@@ -1698,7 +1672,7 @@ _u8d_ddf(nmod_poly_factor_t res, slong * const * degs, const nmod_poly_t f, slon
     flint_free(Q);
 }
 
-/* experimental: squarefree test by a byte gcd(f, f'), p <= 127 */
+/* squarefree test by a byte gcd(f, f'), p <= 127 */
 int
 _nmod_poly_is_squarefree_u8_small(const nmod_poly_t f)
 {
@@ -1708,10 +1682,10 @@ _nmod_poly_is_squarefree_u8_small(const nmod_poly_t f)
     uint8_t * buf, * a, * b, * g;
     slong cap, j, la, lb, lg;
 
+    u8dctx_init(&dc, p);
     if (n < 2)
         return 1;
 
-    u8dctx_init(&dc, p);
     cap = ((n + 1 + 31) / 32) * 32 + 64;
     buf = flint_calloc(3 * cap, 1);
     a = buf; b = a + cap; g = b + cap;
@@ -1732,8 +1706,8 @@ _nmod_poly_is_squarefree_u8_small(const nmod_poly_t f)
 }
 
 /*
-    Experimental: equal-degree splitting for p <= 127 in bytes. For g a
-    product of irreducibles of degree d and random a, the trace
+    Equal-degree splitting for p <= 127 in bytes. For g a product of
+    irreducibles of degree d and random a, the trace
     T = a + a^p + ... + a^(p^(d-1)) mod g is constant modulo each factor
     (the trace from F_(p^d) to F_p), so the gcds of T - c with g, c in F_p,
     split g into up to p groups at once. The powers a^(p^i) are byte
@@ -1753,7 +1727,7 @@ _u8d_edf_rec(nmod_poly_factor_t res, const nmod_poly_t g, slong d,
     const slong m = g->length - 1;
     const uint8_t p = dc->p;
     slong s, cap, i, j, attempt;
-    uint8_t * Q, * buf, * cur, * nxt, * T, * G, * u, * v, * h, * w;
+    uint8_t * Q, * buf, * cur, * nxt, * T, * G, * u, * v, * h;
     nmod_poly_t t;
     nmod_poly_struct * groups;
     slong ngroups = 0;
@@ -1770,7 +1744,7 @@ _u8d_edf_rec(nmod_poly_factor_t res, const nmod_poly_t g, slong d,
     Q = flint_calloc(m * s + 32, 1);
     buf = flint_calloc(8 * cap, 1);
     cur = buf; nxt = cur + cap; T = nxt + cap; G = T + cap; u = G + cap;
-    v = u + cap; h = v + cap; w = h + cap;
+    v = u + cap; h = v + cap;
     groups = flint_malloc(sizeof(nmod_poly_struct) * p);
     nmod_poly_init_mod(t, g->mod);
 

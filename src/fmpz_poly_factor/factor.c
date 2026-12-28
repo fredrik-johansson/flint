@@ -13,9 +13,6 @@
     (at your option) any later version.  See <https://www.gnu.org/licenses/>.
 */
 
-#include "fpf_prof.h"
-#include "thread_support.h"
-#include <stdlib.h>
 #include "fmpz.h"
 #include "fmpz_poly.h"
 #include "fmpz_poly_factor.h"
@@ -28,58 +25,6 @@ static void fmpz_poly_factor_deflation(fmpz_poly_factor_t fac,
 static void _fmpz_poly_factor_inflation(fmpz_poly_factor_t fac,
                                         const fmpz_poly_t T, ulong d,
                                         slong exp);
-
-/* experimental: the inflations of independent factors in parallel */
-typedef struct
-{
-    const fmpz_poly_struct * polys;
-    const slong * exps;
-    slong eslope;
-    ulong d;
-    fmpz_poly_factor_struct * out;
-}
-_infl_par_arg;
-
-static void
-_infl_par_worker(slong i, void * varg)
-{
-    _infl_par_arg * a = varg;
-    _fmpz_poly_factor_inflation(a->out + i, a->polys + i, a->d, a->eslope * a->exps[i]);
-}
-
-static void
-_fmpz_poly_factor_inflation_many(fmpz_poly_factor_t fac, const fmpz_poly_struct * polys,
-                                 const slong * exps, slong num, ulong d, slong eslope)
-{
-    slong i, j;
-
-    if (num >= 2 && flint_get_num_threads() > 1 && !getenv("FPF_NO_PARINFL"))
-    {
-        _infl_par_arg arg;
-        fmpz_poly_factor_struct * out = flint_malloc(num * sizeof(fmpz_poly_factor_struct));
-        for (i = 0; i < num; i++)
-            fmpz_poly_factor_init(out + i);
-        arg.polys = polys;
-        arg.exps = exps;
-        arg.eslope = eslope;
-        arg.d = d;
-        arg.out = out;
-        flint_parallel_do(_infl_par_worker, &arg, num, 0, FLINT_PARALLEL_DYNAMIC);
-        for (i = 0; i < num; i++)
-        {
-            for (j = 0; j < out[i].num; j++)
-                fmpz_poly_factor_insert(fac, out[i].p + j, out[i].exp[j]);
-            fmpz_poly_factor_clear(out + i);
-        }
-        flint_free(out);
-    }
-    else
-    {
-        for (i = 0; i < num; i++)
-            _fmpz_poly_factor_inflation(fac, polys + i, d, eslope * exps[i]);
-    }
-}
-
 
 static ulong
 _smallest_prime_factor(ulong d)
@@ -146,16 +91,7 @@ _fmpz_poly_factor_inflation(fmpz_poly_factor_t fac, const fmpz_poly_t T,
     fmpz_poly_init(U);
     fmpz_poly_inflate(U, T, p);
 
-    int capelli_ok;
-#ifdef FPF_PROF
-    double fpf_c0 = fpf_now();
-#endif
-    capelli_ok = getenv("FPF_NO_CAPELLI") ? 0 : _fmpz_poly_factor_inflation_is_irreducible_capelli(T, p);
-#ifdef FPF_PROF
-    if (getenv("FPF_TRACE"))
-        flint_printf("  [capelli] deg %wd p %wu: %d, %.2f ms\n", fmpz_poly_degree(T), p, capelli_ok, 1e3 * (fpf_now() - fpf_c0));
-#endif
-    if (capelli_ok)
+    if (_fmpz_poly_factor_inflation_is_irreducible_capelli(T, p))
     {
         /* U = T(x^p) is certified irreducible */
         _fmpz_poly_factor_inflation(fac, U, d / p, exp);
@@ -168,7 +104,9 @@ _fmpz_poly_factor_inflation(fmpz_poly_factor_t fac, const fmpz_poly_t T,
         fmpz_poly_factor_init(ufac);
         fmpz_poly_factor_deflation(ufac, U, 0);
 
-        _fmpz_poly_factor_inflation_many(fac, ufac->p, ufac->exp, ufac->num, d / p, exp);
+        for (i = 0; i < ufac->num; i++)
+            _fmpz_poly_factor_inflation(fac, ufac->p + i, d / p,
+                                        exp * ufac->exp[i]);
 
         fmpz_poly_factor_clear(ufac);
     }
@@ -228,11 +166,7 @@ static void fmpz_poly_factor_deflation(fmpz_poly_factor_t fac, const fmpz_poly_t
 
         fmpz_poly_shift_right(g, G, k);
 
-        int rs;
-        FPF_BEGIN(FPF_RADSUM);
-        rs = (fmpz_is_one(fmpz_poly_lead(g)) && _fmpz_poly_factor_is_radical_sum(g));
-        FPF_END(FPF_RADSUM);
-        if (rs)
+        if (fmpz_is_one(fmpz_poly_lead(g)) && _fmpz_poly_factor_is_radical_sum(g))
         {
             /* certified irreducible (translated Swinnerton-Dyer type) */
             fmpz_one(&fac->c);
@@ -250,7 +184,9 @@ static void fmpz_poly_factor_deflation(fmpz_poly_factor_t fac, const fmpz_poly_t
             /* Each gfac->p + i is irreducible; factor its inflation by
                chained Capelli certification instead of refactoring
                (gfac->p + i)(x^d) from scratch. */
-            _fmpz_poly_factor_inflation_many(fac, gfac->p, gfac->exp, gfac->num, (ulong) d, 1);
+            for (i = 0; i < gfac->num; i++)
+                _fmpz_poly_factor_inflation(fac, gfac->p + i, (ulong) d,
+                                            gfac->exp[i]);
 
             fmpz_poly_factor_clear(gfac);
         }
@@ -258,11 +194,7 @@ static void fmpz_poly_factor_deflation(fmpz_poly_factor_t fac, const fmpz_poly_t
         {
             /* Could make other tests for x-1 or simple things
                maybe take advantage of the composition algorithm */
-            int sqf;
-            FPF_BEGIN(FPF_SQFREE);
-            sqf = _fmpz_poly_factor_squarefree_by_prime(g);
-            FPF_END(FPF_SQFREE);
-            if (sqf)
+            if (_fmpz_poly_factor_squarefree_by_prime(g))
             {
                 /* certified squarefree: skip the integer squarefree
                    decomposition, only remove the content */
@@ -298,7 +230,5 @@ static void fmpz_poly_factor_deflation(fmpz_poly_factor_t fac, const fmpz_poly_t
 
 void fmpz_poly_factor(fmpz_poly_factor_t fac, const fmpz_poly_t G)
 {
-    FPF_BEGIN(FPF_TOTAL);
     fmpz_poly_factor_deflation(fac, G, 1);
-    FPF_END(FPF_TOTAL);
 }

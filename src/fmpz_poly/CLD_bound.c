@@ -12,7 +12,6 @@
 */
 
 #include <math.h>
-#include <stdlib.h>
 #include <float.h>
 #include "double_extras.h"
 #include "fmpz.h"
@@ -105,9 +104,9 @@ void fmpz_poly_CLD_bound(fmpz_t res, const fmpz_poly_t f, slong n)
    slong hi_exp = 0, lo_exp = 0;
    slong rbits, max_exp, rexp = 0;
    int too_much = 0;
-   /* experimental: grow the step geometrically until the first reversal
+   /* the step grows geometrically until the first reversal
       (the minimising radius can be 2^hundreds) */
-   int expanding = getenv("FLINT_CLD_LINEAR") ? 0 : 1;
+   int expanding = 1;
    slong moves = 0;
    double * hi_d, * hi_d_m, * lo_d, * lo_d_m;
    slong * hi_d_exp, * lo_d_exp;

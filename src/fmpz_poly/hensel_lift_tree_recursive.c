@@ -557,11 +557,12 @@ _hensel_lift_tree_recursive(slong * link, fmpz_poly_t * v, fmpz_poly_t * w,
                             hensel_ctx_struct * ctx);
 
 /*
-    Experimental: the two subtrees of a node are independent and are lifted
-    in parallel when threads are available and both are large enough.
-    Each job gets its own context (the gr rings are built lazily).
+    The two subtrees of a node are independent and are lifted in parallel
+    when threads are available and both are large enough (length times
+    bits(P) at least HENSEL_PAR_MIN). Each job gets its own context (the gr
+    rings are built lazily).
 */
-#define HENSEL_PAR_MIN_AREA 256
+#define HENSEL_PAR_MIN 16384
 
 typedef struct
 {
@@ -595,18 +596,17 @@ _hensel_lift_tree_recursive(slong * link, fmpz_poly_t * v, fmpz_poly_t * w,
 {
     if (j >= 0)
     {
+        slong bits;
+
         _hensel_lift_node(v[j], v[j + 1], w[j], w[j + 1], f, inv, ctx);
 
-        static slong par_min = -1;
-        if (par_min < 0)
-            par_min = getenv("HENSEL_PAR_MIN") ? atol(getenv("HENSEL_PAR_MIN")) : HENSEL_PAR_MIN_AREA * 64;
+        bits = fmpz_bits(ctx->P);
         if (link[j] >= 0 && link[j + 1] >= 0 &&
-            (v[j]->length) * (slong) fmpz_bits(ctx->P) >= par_min &&
-            (v[j + 1]->length) * (slong) fmpz_bits(ctx->P) >= par_min &&
+            v[j]->length * bits >= HENSEL_PAR_MIN &&
+            v[j + 1]->length * bits >= HENSEL_PAR_MIN &&
             flint_get_num_available_threads() > 0)
         {
             _hensel_job_struct J[2];
-            if (getenv("HENSEL_PAR_DBG")) flint_printf("[par] lenG %wd lenH %wd bits %wd\n", v[j]->length, v[j+1]->length, (slong) fmpz_bits(ctx->P));
 
             J[0].link = link; J[0].v = (fmpz_poly_struct *) v; J[0].w = (fmpz_poly_struct *) w;
             J[0].f = v[j]; J[0].j = link[j]; J[0].inv = inv; J[0].p0 = ctx->p0; J[0].p1 = ctx->p1;

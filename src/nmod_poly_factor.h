@@ -134,17 +134,17 @@ _nmod_poly_factor_berlekamp_u8_is_fast(ulong p, slong n)
    of the compressed byte Berlekamp matrix */
 int _nmod_poly_is_irreducible_berlekamp_u8(const nmod_poly_t f);
 
-/* experimental */
-slong _nmod_poly_factor_berlekamp_u8_count(const nmod_poly_t f);
+/* byte arithmetic for p <= 127 (f monic squarefree unless stated):
+   squarefree test (any f), distinct-degree factorisation (complete, or
+   of the factors of degree <= kmax with the cofactor dropped), and
+   equal-degree factorisation of a product of factors of degree d */
 int _nmod_poly_is_squarefree_u8_small(const nmod_poly_t f);
-void _nmod_poly_factor_distinct_deg_u8_partial(nmod_poly_factor_t res, slong * const * degs, const nmod_poly_t f, slong kmax);
-int _nmod_poly_factor_packed_is_supported(ulong p, slong len);
-void _nmod_poly_factor_distinct_deg_packed(nmod_poly_factor_t res, slong * const * degs, const nmod_poly_t f);
-int _nmod_poly_is_squarefree_packed(const nmod_poly_t f);
-slong _nmod_poly_factor_packed_count(const nmod_poly_t f);
-void _nmod_poly_factor_equal_deg_packed(nmod_poly_factor_t res, const nmod_poly_t g, slong d, flint_rand_t state);
-void _nmod_poly_factor_equal_deg_u8_small(nmod_poly_factor_t res, const nmod_poly_t g, slong d, flint_rand_t state);
-void _nmod_poly_factor_distinct_deg_u8_small(nmod_poly_factor_t res, slong * const * degs, const nmod_poly_t f);
+void _nmod_poly_factor_distinct_deg_u8_small(nmod_poly_factor_t res,
+    slong * const * degs, const nmod_poly_t f);
+void _nmod_poly_factor_distinct_deg_u8_partial(nmod_poly_factor_t res,
+    slong * const * degs, const nmod_poly_t f, slong kmax);
+void _nmod_poly_factor_equal_deg_u8_small(nmod_poly_factor_t res,
+    const nmod_poly_t g, slong d, flint_rand_t state);
 
 /* whether nmod_poly_is_irreducible uses it (after cheap filters) in place
    of Rabin's test; measured on x86-64 */

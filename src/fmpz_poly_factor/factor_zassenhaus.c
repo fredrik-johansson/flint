@@ -11,11 +11,6 @@
     (at your option) any later version.  See <https://www.gnu.org/licenses/>.
 */
 
-#include "fpf_prof.h"
-#ifdef FPF_PROF
-#include <stdio.h>
-#endif
-#include <stdlib.h>
 #include "nmod.h"
 #include "nmod_poly.h"
 #include "nmod_poly_factor.h"
@@ -100,12 +95,12 @@ void fmpz_poly_factor_mignotte(fmpz_t B, const fmpz_poly_t f)
 }
 
 /*
-    Experimental root scaling: if s^k divides a_k for all k (s > 1 built
-    from small primes dividing the leading coefficient), then
-    f(x) = F(s x) with F(y) = sum (a_k / s^k) y^k in Z[y], whose roots are
-    s times those of f (for minimal polynomials of algebraic numbers with
-    a denominator, e.g. cosines, F is typically monic). The factors of f
-    are the G(s x) for the factors G of F (all primitive since f is).
+    Root scaling: if s^k divides a_k for all k (s > 1 built from small
+    primes dividing the leading coefficient), then f(x) = F(s x) with
+    F(y) = sum (a_k / s^k) y^k in Z[y], whose roots are s times those of f
+    (for minimal polynomials of algebraic numbers with a denominator, e.g.
+    cosines, F is typically monic). The factors of f are the primitive
+    parts of the G(s x) for the factors G of F.
 */
 static int
 _fmpz_poly_root_scaling(fmpz_t s, const fmpz_poly_t f)
@@ -160,7 +155,7 @@ void _fmpz_poly_factor_zassenhaus(fmpz_poly_factor_t final_fac,
     fmpz_t s;
 
     fmpz_init(s);
-    if (f->length >= 5 && !getenv("FPF_NO_SCALE") && _fmpz_poly_root_scaling(s, f))
+    if (f->length >= 5 && _fmpz_poly_root_scaling(s, f))
     {
         fmpz_poly_t F, G;
         fmpz_poly_factor_t fac;
@@ -177,10 +172,6 @@ void _fmpz_poly_factor_zassenhaus(fmpz_poly_factor_t final_fac,
             fmpz_mul(sk, sk, s);
         }
         _fmpz_poly_set_length(F, f->length);
-#ifdef FPF_PROF
-        if (getenv("FPF_TRACE"))
-            flint_printf("  [scale] s = %{fmpz}: H %wd -> %wd, lc %wd -> %wd bits\n", s, FLINT_ABS(fmpz_poly_max_bits(f)), FLINT_ABS(fmpz_poly_max_bits(F)), (slong) fmpz_bits(fmpz_poly_lead(f)), (slong) fmpz_bits(fmpz_poly_lead(F)));
-#endif
         fmpz_poly_factor_init(fac);
         _fmpz_poly_factor_zassenhaus_unscaled(fac, 1, F, cutoff, use_van_hoeij);
         for (i = 0; i < fac->num; i++)
@@ -239,19 +230,9 @@ static void _fmpz_poly_factor_zassenhaus_unscaled(fmpz_poly_factor_t final_fac,
         nmod_poly_factor_init(fac);
         zassenhaus_prune_set_degree(Z, lenF - 1);
 
-#ifdef FPF_PROF
-        double fpf_z0 = fpf_now(), fpf_z1;
-#endif
-        {
-        FPF_BEGIN(FPF_CHOOSE);
         irreducible = _fmpz_poly_factor_choose_prime(fac, &p, Z, f,
                                                      use_van_hoeij ? 0 : 3);
-        FPF_END(FPF_CHOOSE);
-        }
         r = fac->num;
-#ifdef FPF_PROF
-        fpf_z1 = fpf_now();
-#endif
 
         if (irreducible)
         {
@@ -313,19 +294,6 @@ static void _fmpz_poly_factor_zassenhaus_unscaled(fmpz_poly_factor_t final_fac,
         }
 
         nmod_poly_factor_clear(fac);
-#ifdef FPF_PROF
-        if (getenv("FPF_DUMP"))
-        {
-            FILE * fd = fopen(getenv("FPF_DUMP"), "a");
-            static int fpf_cnt = 0;
-            fprintf(fd, "sub%d_d%ld_r%ld\t", fpf_cnt++, (long) (lenF - 1), (long) r);
-            fmpz_poly_fprint(fd, f);
-            fprintf(fd, "\n");
-            fclose(fd);
-        }
-        if (getenv("FPF_TRACE"))
-            flint_printf("  [zas] deg %wd bits %wd: p %wu r %wd choose %.2f ms, rest %.2f ms\n", lenF - 1, FLINT_ABS(fmpz_poly_max_bits(f)), p, r, 1e3 * (fpf_z1 - fpf_z0), 1e3 * (fpf_now() - fpf_z1));
-#endif
         zassenhaus_prune_clear(Z);
     }
 }

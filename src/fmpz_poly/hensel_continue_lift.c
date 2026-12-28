@@ -10,8 +10,6 @@
     (at your option) any later version.  See <https://www.gnu.org/licenses/>.
 */
 
-#include <stdlib.h>
-#include "fmpz_poly_factor/fpf_prof.h"
 #include "longlong.h"
 #include "fmpz.h"
 #include "fmpz_poly.h"
@@ -24,7 +22,6 @@ slong _fmpz_poly_hensel_continue_lift(fmpz_poly_factor_t lifted_fac,
     const slong r = lifted_fac->num;
 
     slong i, new_prev;
-    FPF_BEGIN(FPF_CONT_LIFT);
 
     fmpz_t P;
     fmpz_poly_t monic_f;
@@ -35,17 +32,13 @@ slong _fmpz_poly_hensel_continue_lift(fmpz_poly_factor_t lifted_fac,
 
     if (fmpz_is_one(fmpz_poly_lead(f)))
     {
-        /* experimental: only f mod P is needed */
-        if (getenv("FPF_NO_FMOD"))
-            fmpz_poly_set(monic_f, f);
-        else
-            fmpz_poly_scalar_smod_fmpz(monic_f, f, P);
+        /* only f mod P is needed */
+        fmpz_poly_scalar_smod_fmpz(monic_f, f, P);
     }
     else if (fmpz_cmp_si(fmpz_poly_lead(f), -1) == 0)
     {
         fmpz_poly_neg(monic_f, f);
-        if (!getenv("FPF_NO_FMOD"))
-            fmpz_poly_scalar_smod_fmpz(monic_f, monic_f, P);
+        fmpz_poly_scalar_smod_fmpz(monic_f, monic_f, P);
     }
     else
     {
@@ -106,6 +99,5 @@ slong _fmpz_poly_hensel_continue_lift(fmpz_poly_factor_t lifted_fac,
     fmpz_clear(P);
     fmpz_poly_clear(monic_f);
 
-    FPF_END(FPF_CONT_LIFT);
     return new_prev;
 }

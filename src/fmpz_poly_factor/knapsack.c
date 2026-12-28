@@ -12,7 +12,7 @@
 */
 
 /*
-    Knapsack recombination with one lattice reduction in machine words.
+    Knapsack recombination with lattice reduction in machine words.
 
     Let g_1, ..., g_r be the monic p-adic factors of f lifted modulo P. For a
     coefficient index t, the values v_i = [x^t] f g_i'/g_i mod P are additive:
@@ -22,24 +22,25 @@
     floor(|S|/2) in absolute value modulo 2^s whenever P >= 2^(s+2) B_t.
 
     A column of s bits is cut into slices of at most KN_WIDTH = 44 bits:
-    slice j holds round(x / 2^(W j)) mod 2^W. Each slice sum over a true block S is again at
-    most floor(|S|/2) (the extra rounding is absorbed since 2^(W j) > r for
-    j > 0). All lattice entries then fit in a machine word: the basis is
-    reduced with a floating-point Gram-Schmidt system and integer row
-    operations modulo 2^64. Nothing computed in floating point is trusted.
+    slice j holds round(x / 2^(W j)) mod 2^W. Each slice sum over a true
+    block S is again at most floor(|S|/2) (the extra rounding is absorbed
+    since 2^(W j) > r for j > 0). The slicing, the word-size reduction and
+    the idea of the certificate follow the Prism implementation of Ye and
+    Zhang ("Factoring integer polynomials by random projections", 2026).
 
-    The word-size reduction, the slicing and the certificate follow the
-    Prism implementation of Ye and Zhang ("Factoring integer polynomials by
-    random projections", 2026).
-
-    Certificate: every row of the reduced basis Y is checked to lie in the
-    lattice. An approximate inverse
-    Gram-Schmidt transform, rounded to an integral lower triangular matrix T
-    with power-of-two diagonal 2^b_i, gives U = T Y; weighted Gershgorin
-    bounds on the exact Gram matrix U U^t give U U^t >= diag(D_i), so that
-    the i-th Gram-Schmidt length of Y is at least D_i / 2^(2 b_i). Hadamard's
-    inequality shows |det Y| < 2 det(L), so Y is a basis. A lattice vector of
-    squared norm <= bound is then a combination of the rows before "take".
+    The slice columns are added to the lattice one at a time (kg_word).
+    The basis rows are exact integer vectors with entries below 2^60
+    (checked), reduced with a floating-point Gram-Schmidt system; nothing
+    computed in floating point is trusted. After a stage, the trailing rows
+    whose Gram-Schmidt norms provably exceed the bound for the targets are
+    removed (kg_certify): an approximate inverse Gram-Schmidt transform,
+    rounded to an integral lower triangular matrix T with power-of-two
+    diagonal 2^b_i, gives U = T Y; weighted Gershgorin bounds on the exact
+    Gram matrix U U^t give U U^t >= diag(D_i), so that the i-th Gram-Schmidt
+    length of Y is at least D_i / 2^(2 b_i). A lattice vector of squared
+    norm <= bound is then an integer combination of the rows before the
+    first removed one. When the leaves combine into few true factors, the
+    dimension shrinks quickly, and the later stages are cheap.
 
     The indicator vector of every true block with at most r/2 local factors
     has squared norm <= bound. Two leaves in different true blocks lie in
@@ -64,22 +65,10 @@
 #include "fmpz_vec.h"
 #include "fmpz_poly.h"
 #include "fmpz_poly_factor.h"
-#include "fmpz_mat.h"
-#include "fmpz_lll.h"
-#include "fpf_prof.h"
-#include "fpf_prof.h"
-#ifdef FPF_PROF
-#include <stdlib.h>
-#include <stdio.h>
-#define FPF_TR(...) do { if (getenv("FPF_TRACE")) flint_printf(__VA_ARGS__); } while (0)
-#else
-#define FPF_TR(...) do { } while (0)
-#endif
 
 
 #if FLINT_BITS == 64
 
-#define KN_MAX_DIM 256
 #define KG_MAX_DIM 1024    /* gradual reduction */
 
 typedef struct
@@ -155,207 +144,6 @@ kn_clear(kn_struct * L)
     flint_free(L->nrm);
 }
 
-/* size reduce row i by row j; 0 if the coefficient cannot be represented */
-static int
-kn_shorten(kn_struct * L, slong i, slong j)
-{
-    double z = L->mu[i][j], t;
-    double * mi = L->mu[i];
-    const double * mj = L->mu[j];
-    ulong * bi = L->B[i];
-    const ulong * bj = L->B[j];
-    ulong c;
-    slong a, m = L->m;
-
-    if (fabs(z) <= 0.51)
-        return 1;
-
-    if (!(fabs(z) < 0x1p52))
-        return 0;
-
-    t = nearbyint(z);
-    c = (ulong) (slong) t;
-
-    for (a = 0; a < j; a++)
-        mi[a] -= t * mj[a];
-    mi[j] -= t;
-
-    if (c == 1)
-        for (a = 0; a < m; a++)
-            bi[a] -= bj[a];
-    else if (c == UWORD_MAX)
-        for (a = 0; a < m; a++)
-            bi[a] += bj[a];
-    else
-        for (a = 0; a < m; a++)
-            bi[a] -= c * bj[a];
-
-    return 1;
-}
-
-/*
-    LLL with a floating Gram-Schmidt system updated on swaps. On the first
-    call the rows (2^w e_i, a_i) not yet reached only have components in the
-    modulus directions inside the active prefix, so their projections are
-    kept implicitly ("pending") and computed when the row is reached.
-*/
-static int
-kn_reduce(kn_struct * L, double delta)
-{
-    const slong m = L->m, k = L->K;
-    const int lazy = L->fresh;
-    double * pending = NULL;
-    double * row = NULL;
-    slong reached, i, j, h, a;
-    int ok = 1;
-
-    L->fresh = 0;
-    reached = lazy ? k : m;
-
-    if (lazy)
-    {
-        pending = flint_calloc(m * k, sizeof(double));
-        row = flint_malloc(k * sizeof(double));
-        for (j = 0; j < k; j++)
-            pending[j * k + j] = 1.0;
-    }
-
-    i = 1;
-    while (i < m)
-    {
-        double mij, b;
-
-        if (i == reached)
-        {
-            for (a = 0; a < k; a++)
-                row[a] = L->mu[i][a];
-            for (a = 0; a < i; a++)
-            {
-                const double * pa = pending + a * k;
-                double s = 0.0;
-                for (h = 0; h < k; h++)
-                    s += row[h] * pa[h];
-                L->mu[i][a] = s;
-            }
-            reached++;
-        }
-
-        j = i - 1;
-        if (!kn_shorten(L, i, j))
-        {
-            ok = 0;
-            break;
-        }
-
-        mij = L->mu[i][j];
-        b = L->nrm[i] + mij * mij * L->nrm[j];
-        if (!(b > 0 && isfinite(b)))
-        {
-            ok = 0;
-            break;
-        }
-
-        if (b < delta * L->nrm[j])
-        {
-            double c, d;
-            ulong * tb;
-            double * tm;
-
-            if (++L->swaps > 24 * m * m)
-            {
-                ok = 0;
-                break;
-            }
-
-            c = L->nrm[j] / b;
-            d = mij * c;
-            L->nrm[i] *= c;
-            L->nrm[j] = b;
-
-            /* swapping the row pointers swaps mu[.][l] for l < j; the
-               entries beyond are rewritten or unused */
-            tb = L->B[i]; L->B[i] = L->B[j]; L->B[j] = tb;
-            tm = L->mu[i]; L->mu[i] = L->mu[j]; L->mu[j] = tm;
-            L->mu[i][j] = d;
-
-            for (h = i + 1; h < reached; h++)
-            {
-                double * mh = L->mu[h];
-                double e = mh[j] - mij * mh[i];
-                mh[j] = mh[i] + d * e;
-                mh[i] = e;
-            }
-
-            if (reached < m)
-            {
-                double * f = pending + j * k;
-                double * g = pending + i * k;
-                for (h = 0; h < k; h++)
-                {
-                    double e = f[h] - mij * g[h];
-                    f[h] = g[h] + d * e;
-                    g[h] = e;
-                }
-            }
-
-            if (i > 1)
-                i--;
-        }
-        else
-        {
-            for (h = i - 2; h >= 0; h--)
-            {
-                if (!kn_shorten(L, i, h))
-                {
-                    ok = 0;
-                    break;
-                }
-            }
-            if (!ok)
-                break;
-            i++;
-        }
-    }
-
-    flint_free(pending);
-    flint_free(row);
-    return ok;
-}
-
-/* every row is in the lattice (exact, modulo 2^64 arithmetic suffices) */
-static int
-kn_member(const kn_struct * L)
-{
-    const slong m = L->m, r = L->r, K = L->K;
-    const ulong low = (UWORD(1) << L->w) - 1;
-    slong i, j, c;
-
-    for (i = 0; i < m; i++)
-    {
-        const ulong * b = L->B[i];
-
-        for (j = 0; j < r; j++)
-            if (b[j] & low)
-                return 0;
-
-        for (c = 0; c < K; c++)
-        {
-            ulong mask = (UWORD(1) << (L->W[c] + L->w)) - 1;
-            ulong z = 0 - (b[r + c] << L->w);
-
-            for (j = 0; j < r; j++)
-                z += b[j] * L->A[j * K + c];
-
-            if (z & mask)
-                return 0;
-        }
-    }
-
-    return 1;
-}
-
-#define KN_PREC 41
-
 /* two-word unsigned integers (hi, lo) for the certificate */
 
 /* (h, l) <= (H, L) */
@@ -423,263 +211,6 @@ kn_shr_ceil(ulong * rh, ulong * rl, ulong h, ulong l, int s)
 
     add_ssaaaa(qh, ql, qh, ql, 0, (ulong) (rem != 0));
     *rh = qh; *rl = ql;
-}
-
-/*
-    Return the number of leading rows that may contain short vectors (a
-    certified "take"), or a negative value on failure.
-*/
-static slong
-kn_verify(kn_struct * L, ulong bound)
-{
-    const slong m = L->m, K = L->K;
-    double * T, * q;
-    slong * Y, * U, * integral, * v;
-    int * bits;
-    ulong * Dh, * Dl;
-    int * scale;
-    slong i, j, a, take = 0, sumbits = 0, detbits, ybits, tlog;
-    fmpz_t product, diag;
-    slong res = 0;
-
-    if (!kn_member(L))
-        return -1;
-
-    T = flint_calloc(m * m, sizeof(double));
-    q = flint_malloc(m * m * sizeof(double));
-    Y = flint_malloc(m * m * sizeof(slong));
-    U = flint_malloc(m * m * sizeof(slong));
-    integral = flint_calloc(m * m, sizeof(slong));
-    v = flint_malloc(m * sizeof(slong));
-    bits = flint_malloc(m * sizeof(int));
-    scale = flint_malloc(m * sizeof(int));
-    Dh = flint_malloc(m * sizeof(ulong));
-    Dl = flint_malloc(m * sizeof(ulong));
-    fmpz_init(product);
-    fmpz_init(diag);
-
-    /* the entries of Y (at most 2^ybits) and of the integral transformation
-       (at most 2^tlog) are balanced so that each product sum stays below
-       2^61 for m <= 256 */
-    {
-        ulong maxabs = 0;
-        for (i = 0; i < m; i++)
-            for (j = 0; j < m; j++)
-            {
-                slong x = (slong) L->B[i][j];
-                ulong ax = (x < 0) ? -(ulong) x : (ulong) x;
-                maxabs = FLINT_MAX(maxabs, ax);
-            }
-        ybits = FLINT_BIT_COUNT(maxabs);
-        tlog = 61 - 8 - ybits;
-        /* entries too large for a certificate: only refresh the
-           Gram-Schmidt data (for a second reduction) */
-        if (tlog < 16)
-            res = -2;
-        tlog = FLINT_MIN(tlog, 30);
-    }
-
-    /* guess a triangular transformation by orthogonalising over R; this
-       also refreshes the working Gram-Schmidt data */
-    for (i = 0; i < m; i++)
-    {
-        double * qi = q + i * m, * Ti = T + i * m;
-        double peak = 1.0, coeff = 1.0, nr;
-
-        Ti[i] = 1.0;
-        for (j = 0; j < m; j++)
-        {
-            slong x = (slong) L->B[i][j];
-            qi[j] = (double) x;
-            Y[i * m + j] = x;
-        }
-
-        for (j = 0; j < i; j++)
-        {
-            const double * qj = q + j * m, * Tj = T + j * m;
-            double c = 0.0;
-
-            for (a = 0; a < m; a++)
-                c += qi[a] * qj[a];
-            c /= L->nrm[j];
-            L->mu[i][j] = c;
-            for (a = 0; a < m; a++)
-                qi[a] -= c * qj[a];
-            for (a = 0; a <= j; a++)
-                Ti[a] -= c * Tj[a];
-        }
-
-        nr = 0.0;
-        for (a = 0; a < m; a++)
-            nr += qi[a] * qi[a];
-        L->nrm[i] = nr;
-        if (!(nr > 1e-8 && isfinite(nr)))
-        {
-            res = -9;
-            goto cleanup;
-        }
-
-        for (a = 0; a < m; a++)
-            peak = FLINT_MAX(peak, fabs(qi[a]));
-        for (a = 0; a <= i; a++)
-            coeff = FLINT_MAX(coeff, fabs(Ti[a]));
-
-        {
-            int b1 = KN_PREC - 1 - ilogb(peak);
-            int b2 = tlog - 1 - ilogb(coeff);
-            int b = FLINT_MIN(b1, b2);
-            bits[i] = FLINT_MAX(0, FLINT_MIN(b, tlog - 1));
-        }
-    }
-
-    if (res != 0)
-        goto cleanup;
-
-    /* integral U = T Y with |U_ij| < 2^KN_PREC */
-    for (i = 0; i < m; i++)
-    {
-        while (1)
-        {
-            slong Q = WORD(1) << bits[i];
-            int big = 0;
-
-            for (a = 0; a < m; a++)
-                v[a] = 0;
-
-            for (j = 0; j <= i; j++)
-            {
-                double g = nearbyint(T[i * m + j] * (double) Q);
-                slong t;
-                const slong * Yj = Y + j * m;
-
-                if (!(fabs(g) <= ldexp(1.0, tlog)))
-                {
-                    res = -3;
-                    goto cleanup;
-                }
-
-                t = (j == i) ? Q : (slong) g;
-                integral[i * m + j] = t;
-                if (t != 0)
-                    for (a = 0; a < m; a++)
-                        v[a] += t * Yj[a];
-            }
-
-            for (a = 0; a < m; a++)
-                if (v[a] >= (WORD(1) << KN_PREC) || v[a] <= -(WORD(1) << KN_PREC))
-                    big = 1;
-
-            if (big)
-            {
-                if (bits[i] == 0)
-                {
-                    res = -4;
-                    goto cleanup;
-                }
-                bits[i]--;
-                continue;
-            }
-
-            for (a = 0; a < m; a++)
-                U[i * m + a] = v[a];
-            break;
-        }
-    }
-
-    /* U U^t >= diag(D) by weighted Gershgorin; weights 2^(-scale_i) */
-    fmpz_one(product);
-    for (i = 0; i < m; i++)
-    {
-        const slong * Ui = U + i * m;
-        ulong dh = 0, dl = 0, ph, pl;
-
-        for (a = 0; a < m; a++)
-        {
-            smul_ppmm(ph, pl, Ui[a], Ui[a]);
-            add_ssaaaa(dh, dl, dh, dl, ph, pl);
-        }
-
-        Dh[i] = dh;
-        Dl[i] = dl;
-        if ((dh | dl) == 0)
-        {
-            res = -5;
-            goto cleanup;
-        }
-
-        fmpz_set_uiui(diag, dh, dl);
-        scale[i] = (fmpz_bits(diag) - 1) / 2;
-        fmpz_mul(product, product, diag);
-
-        for (j = 0; j < i; j++)
-        {
-            const slong * Uj = U + j * m;
-            ulong bh = 0, bl = 0, xh, xl, yh, yl;
-            int sh;
-
-            for (a = 0; a < m; a++)
-            {
-                smul_ppmm(ph, pl, Ui[a], Uj[a]);
-                add_ssaaaa(bh, bl, bh, bl, ph, pl);
-            }
-
-            /* |b|; the sums are far below 2^127 in absolute value */
-            if ((slong) bh < 0)
-                sub_ddmmss(bh, bl, 0, 0, bh, bl);
-
-            sh = scale[i] - scale[j];
-            /* x = |b| * 2^sh rounded up, y = |b| * 2^-sh rounded up */
-            if (sh >= 0)
-            {
-                kn_shl_sat(&xh, &xl, bh, bl, sh);
-                kn_shr_ceil(&yh, &yl, bh, bl, sh);
-            }
-            else
-            {
-                kn_shl_sat(&yh, &yl, bh, bl, -sh);
-                kn_shr_ceil(&xh, &xl, bh, bl, -sh);
-            }
-
-            if (KN_LE2(Dh[i], Dl[i], xh, xl) || KN_LE2(Dh[j], Dl[j], yh, yl))
-            {
-                res = -6;
-                goto cleanup;
-            }
-
-            sub_ddmmss(Dh[i], Dl[i], Dh[i], Dl[i], xh, xl);
-            sub_ddmmss(Dh[j], Dl[j], Dh[j], Dl[j], yh, yl);
-        }
-    }
-
-    /* index of the row span in the lattice is < 2, hence 1 */
-    for (i = 0; i < m; i++)
-        sumbits += bits[i];
-    detbits = L->r * L->w;
-    for (j = 0; j < K; j++)
-        detbits += L->W[j];
-    if ((slong) fmpz_bits(product) > 2 * (sumbits + detbits) + 2)
-    {
-        res = -7;
-        goto cleanup;
-    }
-
-    for (i = 0; i < m; i++)
-    {
-        ulong th, tl;
-        kn_shl_sat(&th, &tl, 0, bound, 2 * bits[i]);
-        if (KN_LE2(Dh[i], Dl[i], th, tl))
-            take = i + 1;
-    }
-
-    res = take;
-
-cleanup:
-    flint_free(T); flint_free(q); flint_free(Y); flint_free(U);
-    flint_free(integral); flint_free(v); flint_free(bits); flint_free(scale);
-    flint_free(Dh); flint_free(Dl);
-    fmpz_clear(product);
-    fmpz_clear(diag);
-    return res;
 }
 
 /* classes of leaves agreeing on the first take rows; returns their number */
@@ -970,12 +501,11 @@ kg_reduce(kg_struct * G, double delta)
 }
 
 /*
-    Certified prefix of the active rows, as in kn_verify: the rows beyond
-    the returned take have Gram-Schmidt norms whose squares provably exceed
-    the bound. The integral transformation is chosen row by row so that
+    Certified prefix of the active rows: the rows beyond the returned take
+    have Gram-Schmidt norms whose squares provably exceed the bound. The integral transformation is chosen row by row so that
     U = T Y is computed without overflow (the row maxima are known), with
     |U_ij| < 2^KG_PREC, so that the 128-bit inner products cannot overflow
-    for n <= 256. Also refreshes mu and nrm. Negative on failure.
+    for n <= KG_MAX_DIM. Also refreshes mu and nrm. Negative on failure.
 */
 static slong
 kg_certify(kg_struct * G, ulong bound)
@@ -1227,120 +757,6 @@ cleanup:
 }
 
 /*
-    Experimental, off by default (FPF_KN_MP): it works, but on the S_7
-    products (192 leaves) it is about 4 times slower than van Hoeij.
-    Continuation of the gradual reduction with fmpz_lll (which raises the
-    floating-point precision as needed) from stage c, whose column has been
-    added to the active rows of G (exact, possibly not reduced). Each stage
-    is reduced with removal by fmpz_lll_with_removal, whose result is
-    certified: the removed rows have squared Gram-Schmidt norms at least
-    the given bound. Returns the number of classes, 0 on failure.
-*/
-static slong
-kg_word_mp(slong * cls, kg_struct * G, const ulong * A, const int * W,
-           slong r, slong K, slong K0, int w, slong c)
-{
-    kn_struct * L = &G->L;
-    const slong len = r / 2;
-    slong d = G->d, newd = -1, i, j, nc = 0;
-    fmpz_mat_t M, M2;
-    fmpz_lll_t fl;
-    fmpz_t gs, sum, x, mod, half;
-
-    fmpz_lll_context_init_default(fl);
-    fmpz_init(gs); fmpz_init(sum); fmpz_init(x); fmpz_init(mod); fmpz_init(half);
-
-    fmpz_mat_init(M, d, r + K);
-    for (i = 0; i < d; i++)
-        for (j = 0; j <= r + c; j++)
-            fmpz_set_si(fmpz_mat_entry(M, i, j), (slong) L->B[i][j]);
-
-    while (1)
-    {
-        ulong bound = ((ulong) len << (2 * w)) + (ulong) (c + 1) * (ulong) (len / 2) * (ulong) (len / 2);
-
-        fmpz_set_ui(gs, bound);
-        fmpz_add_ui(gs, gs, 1);
-        newd = fmpz_lll_with_removal(M, NULL, gs, fl);
-        FPF_TR("      [kgmp] stage %wd d %wd -> %wd\n", c, M->r, newd);
-
-        if (newd < 0 || c == K - 1 || (c == K0 - 1 && newd < r / 2))
-            break;
-
-        /* next stage: the columns up to the requested information, then
-           the others, all at once (each call of fmpz_lll has a high fixed
-           cost); the modulus rows first, then the kept rows with the new
-           columns (x A[t] mod 2^W[t], symmetric) */
-        {
-            slong c0 = c + 1, ce = (c0 < K0) ? K0 - 1 : K - 1, k = ce - c0 + 1, t;
-
-            if (getenv("FPF_KGMP_STEP"))
-                ce = FLINT_MIN(ce, c0 + atol(getenv("FPF_KGMP_STEP")) - 1), k = ce - c0 + 1;
-
-            fmpz_mat_init(M2, newd + k, r + K);
-            for (t = 0; t < k; t++)
-            {
-                fmpz_one(fmpz_mat_entry(M2, t, r + c0 + t));
-                fmpz_mul_2exp(fmpz_mat_entry(M2, t, r + c0 + t), fmpz_mat_entry(M2, t, r + c0 + t), W[c0 + t]);
-            }
-            for (i = 0; i < newd; i++)
-            {
-                for (j = 0; j < r + c0; j++)
-                    fmpz_set(fmpz_mat_entry(M2, i + k, j), fmpz_mat_entry(M, i, j));
-                for (t = c0; t <= ce; t++)
-                {
-                    fmpz_zero(sum);
-                    for (j = 0; j < r; j++)
-                    {
-                        fmpz_tdiv_q_2exp(x, fmpz_mat_entry(M, i, j), w);
-                        fmpz_addmul_ui(sum, x, A[j * K + t]);
-                    }
-                    fmpz_one(mod);
-                    fmpz_mul_2exp(mod, mod, W[t]);
-                    fmpz_fdiv_q_2exp(half, mod, 1);
-                    fmpz_fdiv_r_2exp(sum, sum, W[t]);
-                    if (fmpz_cmp(sum, half) >= 0)
-                        fmpz_sub(sum, sum, mod);
-                    fmpz_set(fmpz_mat_entry(M2, i + k, r + t), sum);
-                }
-            }
-            c = ce;
-        }
-        fmpz_mat_swap(M, M2);
-        fmpz_mat_clear(M2);
-    }
-
-    if (newd >= 0)
-    {
-        /* classes of leaves agreeing on the first newd rows */
-        slong * rep = flint_malloc(r * sizeof(slong));
-        slong k;
-
-        for (j = 0; j < r; j++)
-        {
-            for (k = 0; k < nc; k++)
-            {
-                slong q = rep[k];
-                for (i = 0; i < newd; i++)
-                    if (!fmpz_equal(fmpz_mat_entry(M, i, q), fmpz_mat_entry(M, i, j)))
-                        break;
-                if (i == newd)
-                    break;
-            }
-            if (k == nc)
-                rep[nc++] = j;
-            cls[j] = k;
-        }
-
-        flint_free(rep);
-    }
-
-    fmpz_mat_clear(M);
-    fmpz_clear(gs); fmpz_clear(sum); fmpz_clear(x); fmpz_clear(mod); fmpz_clear(half);
-    return nc;
-}
-
-/*
     Gradual version of _fmpz_poly_factor_knapsack_word; 0 on failure. The
     first K0 slices carry the requested information; the others are only
     used (in order) when these do not separate the leaves, which is cheap
@@ -1442,13 +858,8 @@ kg_word(slong * cls, const ulong * A, const int * W, slong r, slong K,
            floating-point data inaccurate (entries blow up after a few
            hundred thousand swaps): reduce strongly throughout */
         if (!kg_reduce(&G, last ? FLINT_MAX(delta, 0.9) :
-                           (G.d >= (getenv("FPF_KG_STRONG") ? atol(getenv("FPF_KG_STRONG")) : KG_STRONG_DIM)) ? 0.99 : FLINT_MIN(delta, 0.75)))
-        {
-            /* too large for double precision: continue in multiprecision */
-            if (getenv("FPF_KN_MP"))
-                nc = kg_word_mp(cls, &G, A, W, r, K, K0, w, c);
-            goto cleanup;
-        }
+                           (G.d >= KG_STRONG_DIM) ? 0.99 : FLINT_MIN(delta, 0.75)))
+            goto cleanup;   /* too large for double precision */
 
         /* certify the removal of the trailing rows which look long enough
            when there are enough of them or when they are much longer than
@@ -1486,47 +897,8 @@ kg_word(slong * cls, const ulong * A, const int * W, slong r, slong K,
         nc = kn_classes(cls, L, take);
 
 cleanup:
-    FPF_TR("    [kgrad] r %wd K %wd/%wd (used %wd) w %d swaps %wd take %wd nc %wd\n", r, K0, K, FLINT_MIN(c + 1, K), w, L->swaps, take, nc);
     kn_clear(L);
     flint_free(G.rmax);
-    return nc;
-}
-
-/* one-shot reduction (as in Prism) */
-static slong
-kn_word_oneshot(slong * cls, const ulong * A, const int * W, slong r,
-                slong K, int w, double delta)
-{
-    kn_struct L;
-    slong len = r / 2, take = -8, nc = 0;
-    ulong bound;
-    int ok, pass;
-
-    if (r < 2 || r + K > KN_MAX_DIM || K < 1)
-        return 0;
-
-    bound = ((ulong) len << (2 * w)) + (ulong) K * (ulong) (len / 2) * (ulong) (len / 2);
-
-    kn_init(&L, A, W, r, K, w);
-
-    ok = kn_reduce(&L, delta);
-    for (pass = 0; ok && pass < 2; pass++)
-    {
-        take = kn_verify(&L, bound);
-        if (pass || (take >= 0 && take < r / 2) || take == -1 || take == -9)
-            break;
-        /* the verification refreshed the Gram-Schmidt data: reduce again
-           more strongly before a second (independent) verification */
-        ok = kn_reduce(&L, FLINT_MAX(0.96, delta));
-        if (!ok)
-            take = -8;
-    }
-
-    if (take >= 0)
-        nc = kn_classes(cls, &L, take);
-
-    FPF_TR("    [kword] r %wd K %wd w %d swaps %wd take %wd nc %wd\n", r, K, w, L.swaps, take, nc);
-    kn_clear(&L);
     return nc;
 }
 
@@ -1540,61 +912,16 @@ static slong
 kn_word(slong * cls, const ulong * A, const int * W, slong r, slong K,
         slong K0, int w, double delta)
 {
-    slong nc = 0;
-
     if (r < 2 || r + K > KG_MAX_DIM || K < 1 || K0 < 1 || K0 > K)
         return 0;
 
-#ifdef FPF_PROF
-    if (getenv("FPF_KN_DUMP"))
-    {
-        FILE * fp = fopen(getenv("FPF_KN_DUMP"), "a");
-        slong ii;
-        fprintf(fp, "%ld %ld %d %.17g %ld\n", (long) r, (long) K, w, delta, (long) K0);
-        for (ii = 0; ii < K; ii++)
-            fprintf(fp, "%d ", W[ii]);
-        fprintf(fp, "\n");
-        for (ii = 0; ii < r * K; ii++)
-            fprintf(fp, "%lu ", (unsigned long) A[ii]);
-        fprintf(fp, "\n");
-        fclose(fp);
-    }
-#endif
-
-    if (!getenv("FPF_KN_ORIG"))
-    {
-        nc = kg_word(cls, A, W, r, K, K0, w, delta);
-        if (nc > 0)
-            return nc;
-    }
-
-    /* fallback: one-shot reduction with the requested slices */
-    if (r + K0 > KN_MAX_DIM)
-        return 0;
-
-    if (K0 < K)
-    {
-        /* the first K0 columns of A, with row stride K0 */
-        ulong * A0 = flint_malloc(r * K0 * sizeof(ulong));
-        slong i, c;
-        for (i = 0; i < r; i++)
-            for (c = 0; c < K0; c++)
-                A0[i * K0 + c] = A[i * K + c];
-        nc = kn_word_oneshot(cls, A0, W, r, K0, w, delta);
-        flint_free(A0);
-    }
-    else
-        nc = kn_word_oneshot(cls, A, W, r, K, w, delta);
-
-    return nc;
+    return kg_word(cls, A, W, r, K, K0, w, delta);
 }
 
 slong
 _fmpz_poly_factor_knapsack_word(slong * cls, const ulong * A, const int * W,
                                 slong r, slong K, int w, double delta)
 {
-    if (r + K > KN_MAX_DIM)
-        return 0;
     return kn_word(cls, A, W, r, K, K, w, delta);
 }
 
@@ -1654,12 +981,6 @@ kn_params(slong * want, int * w, double * delta, slong r)
 
     *want = r * FLINT_BIT_COUNT(r - 1) + (r * r + 63) / 64 + off;
 
-    if (getenv("FPF_KN_WANT"))
-        *want = (slong) (*want * atof(getenv("FPF_KN_WANT")));
-    if (getenv("FPF_KN_DELTA"))
-        *delta = atof(getenv("FPF_KN_DELTA"));
-    if (getenv("FPF_KN_W"))
-        *w = atoi(getenv("FPF_KN_W"));
 }
 
 typedef struct
@@ -2030,11 +1351,7 @@ kn_slice_reduce(slong * cls, const fmpz * vals, slong stride, slong ncol,
         }
     }
 
-    {
-    FPF_BEGIN(FPF_KN_WORD);
     nc = kn_word(cls, A, W, r, K, K0, kw, kdelta);
-    FPF_END(FPF_KN_WORD);
-    }
 
     flint_free(A);
     flint_free(W);
@@ -2122,7 +1439,6 @@ _knapsack_classes(slong * cls, kn_cands_struct * S,
     /* optional further columns at the current precision (as much
        information again), used by the gradual reduction only if needed */
     k2 = k;
-    if (!getenv("FPF_KN_NO_EXTRA"))
     {
         int * sel2 = flint_calloc(num + 1, sizeof(int));
         slong got = 0;
@@ -2328,38 +1644,11 @@ _fmpz_poly_factor_knapsack_classes(slong * cls, const fmpz_poly_t f,
     return nc;
 }
 
-/* experimental: mixed columns only (for classes that fail the check) */
-slong
-_fmpz_poly_factor_knapsack_classes_mixed(slong * cls, const fmpz_poly_t f,
-                    const fmpz_poly_struct * g, slong r, const fmpz_t P)
-{
-    kn_cands_struct S;
-    slong nc, want;
-    int w;
-    double delta;
-
-    if (fmpz_poly_degree(f) < 3 || r < 2 || fmpz_is_zero(f->coeffs + 0))
-        return 0;
-
-    kn_params(&want, &w, &delta, r);
-    kn_cands_init(&S, f);
-    nc = _knapsack_classes_mixed(cls, &S, g, r, P, want, w, delta);
-    kn_cands_clear(&S);
-    return nc;
-}
-
 #else
 
 slong
 _fmpz_poly_factor_knapsack_word(slong * cls, const ulong * A, const int * W,
                                 slong r, slong K, int w, double delta)
-{
-    return 0;
-}
-
-slong
-_fmpz_poly_factor_knapsack_classes_mixed(slong * cls, const fmpz_poly_t f,
-                    const fmpz_poly_struct * g, slong r, const fmpz_t P)
 {
     return 0;
 }
