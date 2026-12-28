@@ -3126,7 +3126,11 @@ bessel_slack(acb_t res, int kind, int scaled, const acb_t nu, const acb_t z, slo
        bit-burst algorithm (bessel_bb.c) from a point of few bits close
        to z, where it is expected to be cheaper than the other methods,
        see bessel_bb_better. */
+    /* (not at small half-integer orders, where the terminating
+       expansions below are exact and short: K_(1/2)(z) at 2 10^5 bits
+       took 0.49 s that way against 3.6 ms at 10^5 bits) */
     if (!inexact && acb_bits(nu) <= prec / 256 && acb_bits(z) >= 256
+        && !(half_order(nu) && num < 1000.0 && half_order_loss(&B, kind) <= (double) goal)
         && ((prec >= BESSEL_BB_PREC
                 && bessel_bb_better(prec, c_first, asymp_first, int_ok ? c_int : INFINITY,
                     kind, bessel_bb_rfac(kind, nu, z), 1.0))

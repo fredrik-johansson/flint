@@ -149,8 +149,13 @@ hankel(acb_t res, const acb_t nu, const acb_t z, int which, slong prec)
         }
     }
 
-    /* the asymptotic expansion */
-    if (arb_is_positive(acb_realref(z)) && _acb_hypgeom_bessel_asymp_converges(nu, z, prec))
+    /* the asymptotic expansion (which terminates and is exact at
+       half-integer orders: H_(1/2)(z) at 2 10^5 bits 0.3 s otherwise) */
+    if (arb_is_positive(acb_realref(z)) && (_acb_hypgeom_bessel_asymp_converges(nu, z, prec)
+            || (acb_is_exact(nu) && arb_is_zero(acb_imagref(nu))
+                && arf_is_int_2exp_si(arb_midref(acb_realref(nu)), -1)
+                && !arf_is_int(arb_midref(acb_realref(nu)))
+                && arf_cmpabs_2exp_si(arb_midref(acb_realref(nu)), 10) < 0)))
     {
         if (which == 1)
             TRY(acb_hypgeom_bessel_h1_asymp(t, nu, z, prec + 10));
