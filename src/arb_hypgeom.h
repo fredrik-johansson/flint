@@ -162,6 +162,8 @@ void arb_hypgeom_bessel_j_jet(arb_ptr res, const arb_t nu, const arb_t z, slong 
 void arb_hypgeom_bessel_y_jet(arb_ptr res, const arb_t nu, const arb_t z, slong nu_len, slong z_len, slong prec);
 void arb_hypgeom_bessel_i_jet(arb_ptr res, const arb_t nu, const arb_t z, slong nu_len, slong z_len, slong prec);
 void arb_hypgeom_bessel_k_jet(arb_ptr res, const arb_t nu, const arb_t z, slong nu_len, slong z_len, slong prec);
+void arb_hypgeom_bessel_i_scaled_jet(arb_ptr res, const arb_t nu, const arb_t z, slong nu_len, slong z_len, slong prec);
+void arb_hypgeom_bessel_k_scaled_jet(arb_ptr res, const arb_t nu, const arb_t z, slong nu_len, slong z_len, slong prec);
 
 void arb_hypgeom_bessel_i_scaled(arb_t res, const arb_t nu, const arb_t z, slong prec);
 void arb_hypgeom_bessel_k_scaled(arb_t res, const arb_t nu, const arb_t z, slong prec);

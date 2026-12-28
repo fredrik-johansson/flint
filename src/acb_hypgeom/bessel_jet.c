@@ -2337,6 +2337,66 @@ acb_hypgeom_bessel_k_jet(acb_ptr res, const acb_t nu, const acb_t z, slong nu_le
     bessel_jet(res, ACB_HYPGEOM_KIND_BESSEL_K, nu, z, nu_len, z_len, prec);
 }
 
+/* The jets of e^(-z) I and e^z K: those of I and K times e^(-+z) and,
+   in z, the series e^(-+t); the coefficients of the jet of I or K have
+   their relative accuracy, which the product keeps (for |z| below the
+   cap on the bits of the exponentials, see ACB_HYPGEOM_EXTREME_MAGLIM) */
+static void
+bessel_scaled_jet(acb_ptr res, int kind, const acb_t nu, const acb_t z,
+    slong nu_len, slong z_len, slong prec)
+{
+    acb_ptr E, T;
+    acb_t e;
+    slong j, k, wp = prec + 10;
+    int sign = (kind == ACB_HYPGEOM_KIND_BESSEL_I) ? -1 : 1;
+
+    if (nu_len <= 0 || z_len <= 0)
+        return;
+
+    bessel_jet(res, kind, nu, z, nu_len, z_len, wp);
+
+    acb_init(e);
+    E = _acb_vec_init(z_len);
+    T = _acb_vec_init(z_len);
+
+    if (sign < 0)
+        acb_neg(e, z);
+    else
+        acb_set(e, z);
+    acb_exp(e, e, _acb_hypgeom_exp_prec(acb_realref(e), wp));
+
+    /* E = e^(-+z) e^(-+t) */
+    acb_set(E, e);
+    for (k = 1; k < z_len; k++)
+    {
+        acb_div_ui(E + k, E + k - 1, k, wp);
+        if (sign < 0)
+            acb_neg(E + k, E + k);
+    }
+
+    for (j = 0; j < nu_len; j++)
+    {
+        _acb_poly_mullow(T, res + j * z_len, z_len, E, z_len, z_len, wp);
+        _acb_vec_set_round(res + j * z_len, T, z_len, prec);
+    }
+
+    acb_clear(e);
+    _acb_vec_clear(E, z_len);
+    _acb_vec_clear(T, z_len);
+}
+
+void
+acb_hypgeom_bessel_i_scaled_jet(acb_ptr res, const acb_t nu, const acb_t z, slong nu_len, slong z_len, slong prec)
+{
+    bessel_scaled_jet(res, ACB_HYPGEOM_KIND_BESSEL_I, nu, z, nu_len, z_len, prec);
+}
+
+void
+acb_hypgeom_bessel_k_scaled_jet(acb_ptr res, const acb_t nu, const acb_t z, slong nu_len, slong z_len, slong prec)
+{
+    bessel_scaled_jet(res, ACB_HYPGEOM_KIND_BESSEL_K, nu, z, nu_len, z_len, prec);
+}
+
 /*
     F(nu(x), z(x)) mod x^len for power series nu and z: the Cartesian jet
     at (nu(0), z(0)) composed with dnu = nu - nu(0) and dz = z - z(0),

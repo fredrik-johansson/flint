@@ -66,8 +66,12 @@ bessel_jet(arb_ptr res, int kind, const arb_t nu, const arb_t z, slong nu_len, s
         acb_hypgeom_bessel_y_jet(r, a, b, nu_len, z_len, prec);
     else if (kind == 2)
         acb_hypgeom_bessel_i_jet(r, a, b, nu_len, z_len, prec);
-    else
+    else if (kind == 3)
         acb_hypgeom_bessel_k_jet(r, a, b, nu_len, z_len, prec);
+    else if (kind == 4)
+        acb_hypgeom_bessel_i_scaled_jet(r, a, b, nu_len, z_len, prec);
+    else
+        acb_hypgeom_bessel_k_scaled_jet(r, a, b, nu_len, z_len, prec);
     real_parts(res, r, n);
     _acb_vec_clear(r, n);
     acb_clear(a);
@@ -96,6 +100,18 @@ void
 arb_hypgeom_bessel_k_jet(arb_ptr res, const arb_t nu, const arb_t z, slong nu_len, slong z_len, slong prec)
 {
     bessel_jet(res, 3, nu, z, nu_len, z_len, prec);
+}
+
+void
+arb_hypgeom_bessel_i_scaled_jet(arb_ptr res, const arb_t nu, const arb_t z, slong nu_len, slong z_len, slong prec)
+{
+    bessel_jet(res, 4, nu, z, nu_len, z_len, prec);
+}
+
+void
+arb_hypgeom_bessel_k_scaled_jet(arb_ptr res, const arb_t nu, const arb_t z, slong nu_len, slong z_len, slong prec)
+{
+    bessel_jet(res, 5, nu, z, nu_len, z_len, prec);
 }
 
 /* F(nu(x), z(x)) mod x^len for real power series nu, z with z(0) > 0 */

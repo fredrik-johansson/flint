@@ -1174,6 +1174,19 @@ output is indeterminate, unless `z_len` = 1).
 :::
 
 ::: function
+void acb_hypgeom_bessel_i_scaled_jet(acb_ptr res, const acb_t nu, const acb_t z, slong nu_len, slong z_len, slong prec)
+void acb_hypgeom_bessel_k_scaled_jet(acb_ptr res, const acb_t nu, const acb_t z, slong nu_len, slong z_len, slong prec)
+
+Sets `res` to the jet of the scaled functions $e^{-z} I_\nu(z)$ and
+$e^{z} K_\nu(z)$ in the same form as `acb_hypgeom_bessel_j_jet`. They
+are currently computed from the jets of $I$ and $K$, multiplied by
+$e^{\mp z}$ and, in the argument, by the power series of $e^{\mp t}$;
+the relative accuracy of the coefficients is preserved, but $|z|$ is
+limited as for the unscaled jets (beyond the cutoff on the bits of the
+exponentials the output is a crude enclosure).
+:::
+
+::: function
 void acb_hypgeom_bessel_h1_jet(acb_ptr res, const acb_t nu, const acb_t z, slong nu_len, slong z_len, slong prec)
 void acb_hypgeom_bessel_h2_jet(acb_ptr res, const acb_t nu, const acb_t z, slong nu_len, slong z_len, slong prec)
 

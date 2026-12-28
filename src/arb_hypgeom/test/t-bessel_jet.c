@@ -40,7 +40,7 @@ TEST_FUNCTION_START(arb_hypgeom_bessel_jet, state)
         prec = 32 + n_randint(state, 150);
         nl = 1 + n_randint(state, 3);
         zl = 1 + n_randint(state, 3);
-        kind = n_randint(state, 4);
+        kind = n_randint(state, 6);
         negative = (n_randint(state, 8) == 0);
 
         arb_set_si(nu, (slong) n_randint(state, 200) - 50);
@@ -70,10 +70,20 @@ TEST_FUNCTION_START(arb_hypgeom_bessel_jet, state)
             arb_hypgeom_bessel_i_jet(r, nu, z, nl, zl, prec);
             acb_hypgeom_bessel_i_jet(c, a, b, nl, zl, prec);
         }
-        else
+        else if (kind == 3)
         {
             arb_hypgeom_bessel_k_jet(r, nu, z, nl, zl, prec);
             acb_hypgeom_bessel_k_jet(c, a, b, nl, zl, prec);
+        }
+        else if (kind == 4)
+        {
+            arb_hypgeom_bessel_i_scaled_jet(r, nu, z, nl, zl, prec);
+            acb_hypgeom_bessel_i_scaled_jet(c, a, b, nl, zl, prec);
+        }
+        else
+        {
+            arb_hypgeom_bessel_k_scaled_jet(r, nu, z, nl, zl, prec);
+            acb_hypgeom_bessel_k_scaled_jet(c, a, b, nl, zl, prec);
         }
         for (k = 0; k < nl * zl; k++)
         {

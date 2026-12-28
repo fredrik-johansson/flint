@@ -1046,11 +1046,15 @@ void arb_hypgeom_bessel_j_jet(arb_ptr res, const arb_t nu, const arb_t z, slong 
 void arb_hypgeom_bessel_y_jet(arb_ptr res, const arb_t nu, const arb_t z, slong nu_len, slong z_len, slong prec)
 void arb_hypgeom_bessel_i_jet(arb_ptr res, const arb_t nu, const arb_t z, slong nu_len, slong z_len, slong prec)
 void arb_hypgeom_bessel_k_jet(arb_ptr res, const arb_t nu, const arb_t z, slong nu_len, slong z_len, slong prec)
+void arb_hypgeom_bessel_i_scaled_jet(arb_ptr res, const arb_t nu, const arb_t z, slong nu_len, slong z_len, slong prec)
+void arb_hypgeom_bessel_k_scaled_jet(arb_ptr res, const arb_t nu, const arb_t z, slong nu_len, slong z_len, slong prec)
 
 Sets `res[j z_len + k]` to the Taylor coefficient of
 $\varepsilon^j h^k$ of $F_{\nu + \varepsilon}(z + h)$ with $F = J, Y, I$
-or $K$, for $j < nu\_len$ and $k < z\_len$ (see
-`acb_hypgeom_bessel_j_jet`); the result is indeterminate unless $z > 0$.
+or $K$, or the scaled functions $e^{-z} I$ and $e^{z} K$, for
+$j < nu\_len$ and $k < z\_len$ (see `acb_hypgeom_bessel_j_jet` and
+`acb_hypgeom_bessel_i_scaled_jet`); the result is indeterminate unless
+$z > 0$.
 :::
 
 ## Airy functions {#airy}
