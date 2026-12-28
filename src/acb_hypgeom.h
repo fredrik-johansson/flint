@@ -199,6 +199,8 @@ void acb_hypgeom_bessel_j_jet(acb_ptr res, const acb_t nu, const acb_t z, slong 
 void acb_hypgeom_bessel_y_jet(acb_ptr res, const acb_t nu, const acb_t z, slong nu_len, slong z_len, slong prec);
 void acb_hypgeom_bessel_i_jet(acb_ptr res, const acb_t nu, const acb_t z, slong nu_len, slong z_len, slong prec);
 void acb_hypgeom_bessel_k_jet(acb_ptr res, const acb_t nu, const acb_t z, slong nu_len, slong z_len, slong prec);
+void acb_hypgeom_bessel_h1_jet(acb_ptr res, const acb_t nu, const acb_t z, slong nu_len, slong z_len, slong prec);
+void acb_hypgeom_bessel_h2_jet(acb_ptr res, const acb_t nu, const acb_t z, slong nu_len, slong z_len, slong prec);
 
 void acb_hypgeom_bessel_i_0f1(acb_t res, const acb_t nu, const acb_t z, int scaled, slong prec);
 void acb_hypgeom_bessel_i_asymp(acb_t res, const acb_t nu, const acb_t z, int scaled, slong prec);

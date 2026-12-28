@@ -1171,6 +1171,19 @@ output is indeterminate, unless `z_len` = 1).
 :::
 
 ::: function
+void acb_hypgeom_bessel_h1_jet(acb_ptr res, const acb_t nu, const acb_t z, slong nu_len, slong z_len, slong prec)
+void acb_hypgeom_bessel_h2_jet(acb_ptr res, const acb_t nu, const acb_t z, slong nu_len, slong z_len, slong prec)
+
+Sets `res` to the jet of the Hankel function $H^{(1)}_\nu(z)$ or
+$H^{(2)}_\nu(z)$ in the same form as `acb_hypgeom_bessel_j_jet`. Where
+$H$ may be recessive ($-\pi/2 < \arg z \le \pi$ for $H^{(1)}$,
+$-\pi < \arg z < \pi/2$ for $H^{(2)}$) it is computed from the jet of $K$ by
+$H^{(1)}_\nu(z) = \frac{2}{\pi i} e^{-\pi i \nu/2} K_\nu(-iz)$ and
+$H^{(2)}_\nu(z) = \frac{2i}{\pi} e^{\pi i \nu/2} K_\nu(iz)$, which do not
+cancel; elsewhere from the jets of $J$ and $Y$.
+:::
+
+::: function
 void acb_hypgeom_bessel_y_nointegration(acb_t res, const acb_t nu, const acb_t z, slong prec)
 void acb_hypgeom_bessel_y(acb_t res, const acb_t nu, const acb_t z, slong prec)
 
