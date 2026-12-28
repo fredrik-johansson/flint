@@ -14,6 +14,7 @@
 #include <math.h>
 #include "acb.h"
 #include "acb_hypgeom.h"
+#include "acb_hypgeom/impl.h"
 
 void
 acb_hypgeom_0f1_asymp(acb_t res, const acb_t a, const acb_t z, int regularized, slong prec)
@@ -273,66 +274,16 @@ acb_hypgeom_0f1_use_direct(const acb_t a, const acb_t z, slong prec)
     return 2.0 * zn <= an && 2.0 * zn <= fmax(d, 1.0) * an;
 }
 
-/* Complex doubles, for the estimates below. */
-typedef struct { double re, im; } cd_t;
+/* Complex doubles, for the estimates below (estimates.c). */
+typedef _acb_hypgeom_cd cd_t;
 
 static cd_t cd(double re, double im) { cd_t r; r.re = re; r.im = im; return r; }
 static cd_t cd_add(cd_t x, cd_t y) { return cd(x.re + y.re, x.im + y.im); }
-static cd_t cd_mul(cd_t x, cd_t y) { return cd(x.re * y.re - x.im * y.im, x.re * y.im + x.im * y.re); }
 static double cd_abs(cd_t x) { return hypot(x.re, x.im); }
-static cd_t cd_log(cd_t x) { return cd(log(cd_abs(x)), atan2(x.im, x.re)); }
-
-static cd_t
-cd_div(cd_t x, cd_t y)
-{
-    double t = y.re * y.re + y.im * y.im;
-    return cd((x.re * y.re + x.im * y.im) / t, (x.im * y.re - x.re * y.im) / t);
-}
-
-static cd_t
-cd_sqrt(cd_t x)
-{
-    double r = cd_abs(x), u, v;
-    if (r == 0.0)
-        return cd(0.0, 0.0);
-    u = sqrt(0.5 * (r + fabs(x.re)));
-    v = x.im / (2.0 * u);
-    if (x.re >= 0.0)
-        return cd(u, v);
-    return (x.im >= 0.0) ? cd(fabs(v), u) : cd(fabs(v), -u);
-}
-
-/* log |Gamma(a)| */
-static double
-re_lgamma(cd_t a)
-{
-    double r = 0.0, s;
-    cd_t l, ia;
-
-    if (a.re < 0.5)
-    {
-        /* |sin(pi a)|^2 = sin^2(pi x) + sinh^2(pi y) */
-        if (fabs(a.im) > 20.0)
-            s = 3.141592653589793 * fabs(a.im) - 0.6931471805599453;
-        else
-        {
-            s = sin(3.141592653589793 * a.re);
-            s = 0.5 * log(s * s + pow(sinh(3.141592653589793 * a.im), 2) + 1e-300);
-        }
-        return 1.1447298858494002 - s - re_lgamma(cd(1.0 - a.re, -a.im));
-    }
-
-    while (cd_abs(a) < 12.0)
-    {
-        r -= log(cd_abs(a));
-        a.re += 1.0;
-    }
-
-    l = cd_log(a);
-    ia = cd_div(cd(1.0, 0.0), a);
-    return r + ((a.re - 0.5) * l.re - a.im * l.im) - a.re + 0.9189385332046728
-        + ia.re / 12.0;
-}
+#define cd_mul _acb_hypgeom_cd_mul
+#define cd_div _acb_hypgeom_cd_div
+#define cd_sqrt _acb_hypgeom_cd_sqrt
+#define cd_log _acb_hypgeom_cd_log
 
 /* Re log of the uniform (Debye) approximation of w^(-nu) I_nu(2w),
    z = w^2, in the form s + nu log(2/(nu + s)) - log(2 pi s)/2 with
@@ -392,7 +343,7 @@ acb_hypgeom_0f1_direct_loss(slong * n, double ar, double ai, double zr, double z
         l2 = re_debye(nu, cd(-s.re, -s.im));
         lsum = FLINT_MAX(lsum, l2);
     }
-    lsum += re_lgamma(a);
+    lsum += _acb_hypgeom_d_lgamma_re(a.re, a.im, 0);
 
     *n = k;
     return FLINT_MAX(0.0, (lmax - lsum) * 1.4426950408889634);
