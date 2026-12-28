@@ -2524,9 +2524,12 @@ integration_cost(int kind, const bessel_model * B, double absA, slong prec, doub
            estimate where the contour is known) */
         if (known)
             cq = fmin(cq, npaths * 0.5 * (plan + inex * _sd_series_cost_quick(absA, num / fmax(absA, 1e-300), realA, prec)));
-        /* (the planned series is not used below 192 bits, see
-           bessel_integral) */
-        else if (prec < 192)
+        /* (the planned series is not used up to 128 bits, see
+           bessel_integral; and below 192 bits not counted for Y below the
+           turning point, whose contour has a piece left to the quadrature:
+           Y_nu(z), nu ~ 2^40, z ~ 2^24, at 140 bits would take 0.26 ms
+           against 0.04 ms by the series in z) */
+        else if (prec < 129 || (prec < 192 && kind == KIND_Y && zn < num))
             ;
         else if (absA > 0.0
             && npaths * 0.5 * (plan + fmin(inex, 1.0) * _sd_series_cost_lower(absA, realA, prec))
@@ -3718,7 +3721,12 @@ acb_hypgeom_bessel_jy(acb_t res1, acb_t res2, const acb_t nu, const acb_t z,
        computing J and Y together through the series and asymptotic
        expansions shares work; the result is kept if it is accurate */
     classic = hopeless || (zn < 24.0 && num < 64.0)
-        || _acb_hypgeom_bessel_asymp_converges(nu, z, prec + 10);
+        || (_acb_hypgeom_bessel_asymp_converges(nu, z, prec + 10)
+            /* (not where the terms of the expansion first grow for some
+               |nu|^2 / (2|z|) terms, where J and Y one by one have cheaper
+               methods: |z| ~ |nu|^1.5, nu ~ 10^5, at 512 bits 7 ms
+               against 0.6 ms) */
+            && !(num * num > zn * (16.0 + 0.25 * (double) prec)));
 
     if (classic)
     {

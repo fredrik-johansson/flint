@@ -38,6 +38,8 @@
 #include "acb.h"
 #include "acb_poly.h"
 #include "acb_hypgeom.h"
+
+#define BESSEL_SERIES_PREC 129
 #include "acb_hypgeom/impl.h"
 #include "acb_hypgeom/sd.h"
 
@@ -162,19 +164,21 @@ bessel_integral(acb_t res, bessel_ctx * B, sd_end a, sd_end b)
         return 0;
     /* by the saddle-point series (sd_series.c) if it applies and is
        expected to cost less than the quadrature (with a margin for the
-       accuracy of the estimates), and otherwise by quadrature; not below
-       192 bits, where it seldom wins against the quadrature in double
+       accuracy of the estimates), and otherwise by quadrature; not up to
+       128 bits, where it seldom wins against the quadrature in double
        arithmetic and its plan (the search for the number of terms, some
        20 us per saddle) costs as much as a quarter to a half of it (J and
        Y of order 100 to 1000 at |z| = 1.1 to 2 |nu|, 30 to 128 bits: 1.2
-       to 1.8 times slower); but for |nu| >= 2^16, where the series needs
-       few terms (Y_nu(0.4 nu) below the turning point, nu ~ 2^70, 128
-       bits: 0.9 -> 0.36 ms) */
+       to 1.8 times slower); from 129 bits (it was 192, but from 129 to 191
+       bits the quadrature costs some ten times more: H and J, Y of order
+       ~5000 at z ~ 10^5, 2 ms against 0.1 ms); and for |nu| >= 2^16, where
+       the series needs few terms (Y_nu(0.4 nu) below the turning point,
+       nu ~ 2^70, 128 bits: 0.9 -> 0.36 ms) */
     /* (the series, falling back to the quadrature if it fails or, for
        exact input, if its result falls short of the precision by more
        than a few bits, as the quadrature does not: a safeguard for the planning in double
        precision, which is heuristic) */
-    ok = ((B->prec >= 192 || bessel_abs_d(B->nu) >= 65536.0)
+    ok = ((B->prec >= BESSEL_SERIES_PREC || bessel_abs_d(B->nu) >= 65536.0)
             && _sd_series(res, &C, &B->P, B->alpha, 1, B->nu, B->prec, 0.9)
             && (!acb_is_exact(B->alpha) || !acb_is_exact(B->nu)
                 || acb_rel_accuracy_bits(res) >= B->prec - 30))

@@ -53,7 +53,7 @@ hankel(acb_t res, const acb_t nu, const acb_t z, int which, slong prec)
 {
     acb_t t, best;
     slong acc, best_acc, wp, goal;
-    double zim, loss;
+    double zim, loss, nn, zn;
     int exact;
 
     if (!acb_is_finite(nu) || !acb_is_finite(z) || acb_contains_zero(z))
@@ -72,6 +72,11 @@ hankel(acb_t res, const acb_t nu, const acb_t z, int which, slong prec)
        attempts below then run in turn and the best is kept) */
     goal = exact ? prec : FLINT_MIN(prec, FLINT_MIN(acb_rel_one_accuracy_bits(nu), acb_rel_accuracy_bits(z)));
     goal = FLINT_MAX(goal, 2);
+
+    nn = hypot(arf_get_d(arb_midref(acb_realref(nu)), ARF_RND_NEAR),
+               arf_get_d(arb_midref(acb_imagref(nu)), ARF_RND_NEAR));
+    zn = hypot(arf_get_d(arb_midref(acb_realref(z)), ARF_RND_NEAR),
+               arf_get_d(arb_midref(acb_imagref(z)), ARF_RND_NEAR));
 
 #define TRY(expr) \
     do { \
@@ -93,15 +98,15 @@ hankel(acb_t res, const acb_t nu, const acb_t z, int which, slong prec)
     {
         double zr = arf_get_d(arb_midref(acb_realref(z)), ARF_RND_NEAR);
         double zi = arf_get_d(arb_midref(acb_imagref(z)), ARF_RND_NEAR);
-        double zn = hypot(zr, zi);
+        double zm = hypot(zr, zi);
 
-        if (!isfinite(zn) || zn > 1e300 || zn < 1e-300)
+        if (!isfinite(zm) || zm > 1e300 || zm < 1e-300)
         {
 
             /* where H is recessive (and on the positive real line):
                H1(z) = -(2i/pi) e^(-i pi nu/2) K(-iz), -pi/2 < arg z <= pi,
                H2(z) = (2i/pi) e^(i pi nu/2) K(iz), -pi < arg z <= pi/2 */
-            if (zn > 1.0 &&
+            if (zm > 1.0 &&
                 ((which == 1 ? arb_is_positive(acb_imagref(z)) : arb_is_negative(acb_imagref(z)))
                 || (arb_is_zero(acb_imagref(z)) && arb_is_positive(acb_realref(z)))))
             {
@@ -185,8 +190,13 @@ hankel(acb_t res, const acb_t nu, const acb_t z, int which, slong prec)
     }
 
     /* the asymptotic expansion (which terminates and is exact at
-       half-integer orders: H_(1/2)(z) at 2 10^5 bits 0.3 s otherwise) */
-    if (arb_is_positive(acb_realref(z)) && (_acb_hypgeom_bessel_asymp_converges(nu, z, prec)
+       half-integer orders: H_(1/2)(z) at 2 10^5 bits 0.3 s otherwise);
+       not where its terms first grow for some |nu|^2 / (2|z|) terms, a
+       long sum where J and Y have cheaper methods (|z| ~ |nu|^1.5 for
+       |nu| from 2^8 to 2^24: up to 16 times J and Y together) */
+    if (arb_is_positive(acb_realref(z))
+        && !(nn * nn > zn * (16.0 + 0.25 * (double) prec))
+        && (_acb_hypgeom_bessel_asymp_converges(nu, z, prec)
             || (acb_is_exact(nu) && arb_is_zero(acb_imagref(nu))
                 && arf_is_int_2exp_si(arb_midref(acb_realref(nu)), -1)
                 && !arf_is_int(arb_midref(acb_realref(nu)))
