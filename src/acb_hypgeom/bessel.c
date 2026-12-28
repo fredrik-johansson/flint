@@ -1789,7 +1789,18 @@ series_cancellation(int kind, bessel_model * B)
         {
             double growth = 2.0 * B->nser * B->lz - d_lgamma(B->nser + 1.0)
                 - (d_lgamma(B->nser + num + 1.0) - d_lgamma(num + 1.0));
-            cancel = fmin(cancel, 1.45 * growth + 10.0);
+            /* (at a complex order with negative real part, in place of
+               the classical estimate, which does not apply there: the
+               terms of size e^growth can cancel to about e^-growth
+               relative to the first one; I_nu(x), nu ~ -96893 - 68432i,
+               x ~ 11492, lost 720 bits for a growth of 397 bits, the
+               classical estimate being 0, and took 2.3 ms against 0.9;
+               nu ~ -1.4 10^8 + 3.6 10^8 i, z ~ 85700 e^(-0.24i): 17
+               bits for a growth of 4, the classical estimate 3500) */
+            if (B->nr < 0.0 && B->ni != 0.0)
+                cancel = 2.9 * growth + 10.0;
+            else
+                cancel = fmin(cancel, 1.45 * growth + 10.0);
         }
 
         /* (and J below the turning point, where the sum is small
