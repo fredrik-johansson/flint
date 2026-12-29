@@ -1780,6 +1780,14 @@ series_cancellation(int kind, bessel_model * B)
     if (num <= 2.0 || B->nr < 0.0 || (fabs(B->ni) > 0.05 * num && !B->have_eta)
         || !(num < 1e100 && zn < 1e100 && zn > 1e-100))
     {
+        /* (Y at noninteger order: from J_nu and J_{-nu}, each series
+           with its own cancellation, as below; with the classical
+           estimate, Y_nu(13 nu / 16), nu = 2^17 (11 + 3i) / 8 + 1/4, at
+           33220 bits took the series at 166000 bits, 4.3 s, against
+           0.9 s at 33245 bits, which lose 20) */
+        if (kind == KIND_Y && !B->intorder)
+            return 0.0;
+
         /* (K with |z| < |nu| / 2, Re(nu) >= 0: the terms of both series
            decrease from the first ones, and K ~ Gamma(nu) (z/2)^(-nu) / 2
            is the size of the first term of the series with -nu, up to
