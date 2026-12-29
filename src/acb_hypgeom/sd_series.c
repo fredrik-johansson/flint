@@ -4480,14 +4480,17 @@ sds_sum_start_bs(acb_t S, const acb_t A, const acb_t nu, const fmpq_t s0q,
     return ok;
 }
 
+#define SDS_START_BLOCK 256
+
 /* sum_(k<K) rho_k m_k (ball arithmetic) */
 static void
 sds_sum_start(acb_t S, const acb_t A, const acb_t nu, const acb_t s0, const fmpq * s0q,
     const acb_t kappa, slong K, slong prec)
 {
     acb_ptr r, m, cf;
-    acb_t E0, a4, p, t, u;
-    slong k;
+    acb_t E0, a4, p, t, u, am;
+    acb_struct m0v[1];
+    slong k, i, base, len;
 
     /* (by binary splitting, at high precision for rational data; with
        four products of matrices per merge for s_0 != 0, one for s_0 = 0:
@@ -4518,10 +4521,15 @@ sds_sum_start(acb_t S, const acb_t A, const acb_t nu, const acb_t s0, const fmpq
             return;
     }
 
-    r = _acb_vec_init(K + 5);         /* r[j + 5] = rho_j */
-    m = _acb_vec_init(K);
+    /* (in blocks of SDS_START_BLOCK terms, with the last values of the
+       two recurrences carried over: all K terms at full precision took
+       1.6 GB for Gamma(s, z), s ~ 2^30 (11 + 3i) / 8, z ~ s + 2 s^(1/3), at
+       10^5 bits) */
+    r = _acb_vec_init(SDS_START_BLOCK + 6);   /* r[i + 6] = rho_(base + i) */
+    m = _acb_vec_init(SDS_START_BLOCK + 2);   /* m[i + 2] = m_(base + i) */
     cf = _acb_vec_init(5);
     acb_init(E0); acb_init(a4); acb_init(p); acb_init(t); acb_init(u);
+    acb_init(am); acb_init(m0v);
 
     /* (k+1) rho_(k+1) = 2k rho_(k-1) + 4 nu rho_(k-2) + (1 - k + 8A) rho_(k-3) - 4A rho_(k-5):
        coefficients of rho_(k-5), ..., rho_(k-1) */
@@ -4530,53 +4538,78 @@ sds_sum_start(acb_t S, const acb_t A, const acb_t nu, const acb_t s0, const fmpq
     acb_zero(cf + 1);
     acb_mul_2exp_si(cf + 3, nu, 2);
     acb_mul_2exp_si(a4, A, 3);
-    acb_one(r + 5);
-    for (k = 0; k + 1 < K; k++)
-    {
-        acb_set_si(cf + 2, 1 - k);
-        acb_add(cf + 2, cf + 2, a4, prec);
-        acb_set_si(cf + 4, 2 * k);
-        acb_dot(r + k + 6, NULL, 0, cf, 1, r + k, 1, 5, prec);
-        acb_div_ui(r + k + 6, r + k + 6, k + 1, prec);
-    }
 
     /* m_0 = sqrt(pi) / (2 kappa) erfc(kappa s_0); E0 = e^(2 A s_0^2);
        m_k = -((k - 1) m_(k-2) + s_0^(k-1) E0) / (4A) */
     acb_mul(t, kappa, s0, prec);
-    acb_hypgeom_erfc(m + 0, t, prec);
+    acb_hypgeom_erfc(m0v, t, prec);
     acb_const_pi(u, prec);
     acb_sqrt(u, u, prec);
     acb_div(u, u, kappa, prec);
     acb_mul_2exp_si(u, u, -1);
-    acb_mul(m + 0, m + 0, u, prec);
+    acb_mul(m0v, m0v, u, prec);
 
     acb_mul(E0, s0, s0, prec);
     acb_mul(E0, E0, A, prec);
     acb_mul_2exp_si(E0, E0, 1);
     acb_exp(E0, E0, prec);
-    acb_mul_2exp_si(a4, A, 2);
-    acb_inv(a4, a4, prec);
-    acb_neg(a4, a4);                      /* -1/(4A) */
+    acb_mul_2exp_si(am, A, 2);
+    acb_inv(am, am, prec);
+    acb_neg(am, am);                      /* -1/(4A) */
     acb_set(p, E0);                       /* s_0^(k-1) E0 */
-    for (k = 1; k < K; k++)
+
+    acb_zero(S);
+    for (base = 0; base < K; base += len)
     {
-        if (k >= 2)
+        len = FLINT_MIN(SDS_START_BLOCK, K - base);
+
+        for (i = 0; i < len; i++)
         {
-            acb_mul(p, p, s0, prec);
-            acb_mul_ui(t, m + k - 2, k - 1, prec);
-            acb_add(t, t, p, prec);
+            k = base + i;
+
+            /* rho_k */
+            if (k == 0)
+                acb_one(r + 6);
+            else
+            {
+                acb_set_si(cf + 2, 2 - k);
+                acb_add(cf + 2, cf + 2, a4, prec);
+                acb_set_si(cf + 4, 2 * (k - 1));
+                acb_dot(r + i + 6, NULL, 0, cf, 1, r + i, 1, 5, prec);
+                acb_div_ui(r + i + 6, r + i + 6, k, prec);
+            }
+
+            /* m_k */
+            if (k == 0)
+                acb_set(m + 2, m0v);
+            else
+            {
+                if (k >= 2)
+                {
+                    acb_mul(p, p, s0, prec);
+                    acb_mul_ui(t, m + i, k - 1, prec);
+                    acb_add(t, t, p, prec);
+                }
+                else
+                    acb_set(t, p);
+                acb_mul(m + i + 2, t, am, prec);
+            }
         }
-        else
-            acb_set(t, p);
-        acb_mul(m + k, t, a4, prec);
+
+        acb_dot(S, S, 0, r + 6, 1, m + 2, 1, len, prec);
+
+        /* carry the last six rho and two m */
+        for (i = 0; i < 6; i++)
+            acb_swap(r + i, r + len + i);
+        for (i = 0; i < 2; i++)
+            acb_swap(m + i, m + len + i);
     }
 
-    acb_dot(S, NULL, 0, r + 5, 1, m, 1, K, prec);
-
-    _acb_vec_clear(r, K + 5);
-    _acb_vec_clear(m, K);
+    _acb_vec_clear(r, SDS_START_BLOCK + 6);
+    _acb_vec_clear(m, SDS_START_BLOCK + 2);
     _acb_vec_clear(cf, 5);
     acb_clear(E0); acb_clear(a4); acb_clear(p); acb_clear(t); acb_clear(u);
+    acb_clear(am); acb_clear(m0v);
 }
 
 /* The integral over the piece from the starting point: res = e^c (2 (S +- E) +- R) */
