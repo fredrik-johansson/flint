@@ -2403,6 +2403,24 @@ asymp_prec(const bessel_model * B, slong wp)
     return (slong) p;
 }
 
+/* whether an attempt t of the expansion at the precision ap with exact
+   input fell short of acc by more than its own cancellation explains:
+   then the expansion stops at its smallest term (the estimate of its
+   reach is optimistic for some complex data: J_nu(z), nu ~ 2^17 (11 +
+   3i) / 8, z ~ 1.6 nu, reaches 85000 bits, estimated 302000; 11264 +
+   3072i at z = 15000 + 9000i nothing, estimated 14000), and another
+   attempt at a higher precision gets no further (Y there at 10^5 bits
+   tried it twice, 25 of 49 s) */
+static int
+asymp_truncated(const acb_t t, const bessel_model * B, int inexact, slong acc, slong ap)
+{
+    slong ta;
+    if (inexact)
+        return 0;
+    ta = acb_rel_accuracy_bits(t);
+    return ta < acc && (double) ap - fmin(B->aloss, 1e9) - (double) ta > 60.0;
+}
+
 /* The cost of a term of the expansion at wpe bits (measured up to 30000
    bits: it grows linearly with the precision up to some hundred bits,
    like its square root up to some thousand, and slowly from there). */
@@ -3512,7 +3530,7 @@ bessel_slack(acb_t res, int kind, int scaled, const acb_t nu, const acb_t z, slo
     for (wp = wp + 30, round = 0; wp <= 16 * goal + 480;
             wp = wp_next, round++)
     {
-        int m, series_first, series_done = 0, asymp_done = 0;
+        int m, series_first, series_done = 0, asymp_done = 0, asymp_bad = 0;
         slong iter_start_acc = best_acc, swp;
 
         need_wp = WORD_MAX;
@@ -3608,6 +3626,7 @@ bessel_slack(acb_t res, int kind, int scaled, const acb_t nu, const acb_t z, slo
                         inexact ? FLINT_MIN(wp, goal + 20) + (slong) FLINT_MIN(B.aloss, (double) goal + 100.0)
                                 : asymp_prec(&B, p0));
                     asymp_done = 1;
+                    asymp_bad = asymp_truncated(t, &B, inexact, accept, asymp_prec(&B, p0));
                 }
                 else if (series0)
                 {
@@ -3647,7 +3666,8 @@ bessel_slack(acb_t res, int kind, int scaled, const acb_t nu, const acb_t z, slo
                 if (!inexact && best_acc > 0)
                 {
                     wp += (accept - best_acc) + 20;
-                    asymp_done = series_done = 0;
+                    asymp_done = asymp_bad;
+                    series_done = 0;
                     swp = wp;
                     if (asymp_first && goal >= prec)
                         swp += (slong) FLINT_MIN(cancel, 4.0 * (double) goal);
@@ -3801,7 +3821,7 @@ bessel_slack(acb_t res, int kind, int scaled, const acb_t nu, const acb_t z, slo
                     NOTE_ATTEMPT();
                 }
             }
-            else if (!asymp_done && (inexact || round >= 2 || asymp_converges(&B, accept)))
+            else if (!asymp_done && !asymp_bad && (inexact || round >= 2 || asymp_converges(&B, accept)))
             {
                 /* (with exact input, not where the expansion is not
                    expected to get there, unless nothing else has) */
@@ -3810,6 +3830,8 @@ bessel_slack(acb_t res, int kind, int scaled, const acb_t nu, const acb_t z, slo
                 method_asymp(t, kind, scaled, nu, z,
                     inexact ? wp + (slong) FLINT_MIN(B.aloss, (double) wp + 100.0) : asymp_prec(&B, wp));
                 keep_best(best, &best_acc, t);
+                asymp_bad = asymp_bad || asymp_truncated(t, &B, inexact, accept, asymp_prec(&B, wp));
+                asymp_done = asymp_bad;
                 NOTE_ATTEMPT();
             }
             if (best_acc >= accept)
