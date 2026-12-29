@@ -181,7 +181,11 @@ gr_ctx_init_random_finite_field(gr_ctx_t ctx, flint_rand_t state)
                 /* Split state-mutating calls so consumption order is architecture-independent. */
                 ulong p = n_randtest_prime(state, 0);
                 slong d = 1 + n_randint(state, 4);
-                gr_ctx_init_fq_nmod(ctx, p, d, NULL);
+                /* no further random draw, to keep the sequence */
+                if ((p >> 1) & 1)
+                    gr_ctx_init_fq_nmod_packed(ctx, p, d, NULL);
+                else
+                    gr_ctx_init_fq_nmod(ctx, p, d, NULL);
             }
             break;
 

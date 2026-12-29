@@ -196,8 +196,10 @@ gr_mpoly_set_shallow(gr_mpoly_t res, const gr_mpoly_t poly, gr_mpoly_ctx_t FLINT
 
 /* Conversion to and from the layout of fmpz_mpoly_struct and
    fq_zech_mpoly_struct, which keep one allocation count for coefficients
-   and exponents. nmod_mpoly_struct, fmpz_mod_mpoly_struct and
-   fq_nmod_mpoly_struct have the gr_mpoly layout and are cast directly.
+   and exponents. nmod_mpoly_struct and fmpz_mod_mpoly_struct have the
+   gr_mpoly layout and are cast directly. So does fq_nmod_mpoly_struct over
+   the packed fq_nmod ring, except that its coeffs_alloc counts words: it is
+   d times that of the gr_mpoly view.
 
    The swap exchanges the contents of A and B, converting each to the other
    layout without copying any data; B must point to an fmpz_mpoly_struct,

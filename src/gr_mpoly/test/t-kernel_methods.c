@@ -199,7 +199,7 @@ _km_ring_init(gr_ctx_t cctx, flint_rand_t state)
 {
     fmpz_t n;
 
-    switch (n_randint(state, 6))
+    switch (n_randint(state, 7))
     {
         case 0:
             gr_ctx_init_nmod(cctx, n_randtest_prime(state, 0));
@@ -220,12 +220,18 @@ _km_ring_init(gr_ctx_t cctx, flint_rand_t state)
             gr_ctx_init_fmpz_mod(cctx, n);
             fmpz_clear(n);
             break;
+        case 5:
+            gr_ctx_init_fq_nmod_packed(cctx, n_randtest_prime(state, 0), 1 + n_randint(state, 4), "a");
+            break;
         case 4:
             /* the generic defaults */
             gr_ctx_init_nmod8(cctx, n_randint(state, 255) + 1);
             break;
         default:
-            gr_ctx_init_fmpq(cctx);
+            if (n_randint(state, 2))
+                gr_ctx_init_fq_nmod(cctx, n_randtest_prime(state, 0), 1 + n_randint(state, 4), "a");
+            else
+                gr_ctx_init_fmpq(cctx);
             break;
     }
 }

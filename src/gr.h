@@ -776,7 +776,7 @@ typedef enum
     GR_CTX_FMPZ_MOD, GR_CTX_NMOD, GR_CTX_NMOD8, GR_CTX_NMOD32,
     GR_CTX_NMOD_REDC, GR_CTX_NMOD_REDC_FAST,
     GR_CTX_MPN_MOD,
-    GR_CTX_FQ, GR_CTX_FQ_NMOD, GR_CTX_FQ_ZECH,
+    GR_CTX_FQ, GR_CTX_FQ_NMOD, GR_CTX_FQ_ZECH, GR_CTX_FQ_NMOD_PACKED,
     GR_CTX_NF,
     GR_CTX_PADIC_RADIX,
     GR_CTX_REAL_ALGEBRAIC_QQBAR, GR_CTX_COMPLEX_ALGEBRAIC_QQBAR,
@@ -1727,10 +1727,12 @@ slong gr_ctx_ca_get_option(gr_ctx_t ctx, slong option);
 void gr_ctx_init_fq(gr_ctx_t ctx, const fmpz_t p, slong d, const char * var);
 void gr_ctx_init_fq_nmod(gr_ctx_t ctx, ulong p, slong d, const char * var);
 void gr_ctx_init_fq_zech(gr_ctx_t ctx, ulong p, slong d, const char * var);
+void gr_ctx_init_fq_nmod_packed(gr_ctx_t ctx, ulong p, slong d, const char * var);
 
 void _gr_ctx_init_fq_from_ref(gr_ctx_t ctx, const void * fq_ctx);
 void _gr_ctx_init_fq_nmod_from_ref(gr_ctx_t ctx, const void * fq_nmod_ctx);
 void _gr_ctx_init_fq_zech_from_ref(gr_ctx_t ctx, const void * fq_zech_ctx);
+void _gr_ctx_init_fq_nmod_packed_from_ref(gr_ctx_t ctx, const void * fq_nmod_ctx);
 
 void gr_ctx_init_fmpz_poly(gr_ctx_t ctx);
 void gr_ctx_init_fmpq_poly(gr_ctx_t ctx);

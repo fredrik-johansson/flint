@@ -144,6 +144,26 @@ must outlive `ctx`. The constructors with a given modulus
 the finite field modules.
 :::
 
+::: function
+void gr_ctx_init_fq_nmod_packed(gr_ctx_t ctx, ulong p, slong d, const char * var)
+void _gr_ctx_init_fq_nmod_packed_from_ref(gr_ctx_t ctx, const void * fq_nmod_ctx)
+
+The field $\mathbb{F}_q$ of `gr_ctx_init_fq_nmod`, with each element
+stored as $d$ words: the coefficients of its representative polynomial,
+reduced mod $p$ and padded with zeros. This is the representation used
+inside [`fq_nmod_mpoly`](fq_nmod_mpoly) and `n_fq_poly`. Vectors are then
+contiguous, so additions run as single `nmod` vector operations, dot
+products accumulate without intermediate reductions, and polynomial and
+matrix products go through one `nmod_poly` or `fmpz_mat` product by
+Kronecker substitution. The kernel methods for multivariate polynomials
+call [`fq_nmod_mpoly`](fq_nmod_mpoly) (see [](gr_mpoly#kernels)); an
+`fq_nmod_mpoly_struct` is a `gr_mpoly_struct` over this ring, except that
+its `coeffs_alloc` counts words. The second constructor borrows an
+existing `fq_nmod_ctx_t`, as `_gr_ctx_init_fq_nmod_from_ref` does, and
+elements convert to and from the `fq_nmod` ring of the same field with
+`gr_set_other`.
+:::
+
 ## Number fields and algebraic numbers {#algebraic}
 
 ::: function
