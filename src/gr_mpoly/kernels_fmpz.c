@@ -59,3 +59,24 @@ _gr_fmpz_mpoly_mul(gr_mpoly_t A, const gr_mpoly_t B, const gr_mpoly_t C, gr_mpol
     _fmpz_binary(A, B, C, ctx, fmpz_mpoly_mul, NULL);
     return GR_SUCCESS;
 }
+
+int
+_gr_fmpz_mpoly_pow_ui(gr_mpoly_t A, const gr_mpoly_t B, ulong k, gr_mpoly_ctx_t ctx)
+{
+    fmpz_mpoly_t T, Bv;
+    int res;
+
+    /* the FPS algorithm needs three or more terms to pay off */
+    if (B->length <= 2 || k <= 2)
+        return gr_mpoly_pow_ui_generic(A, B, k, ctx);
+
+    _gr_mpoly_shallow_to_fmpz_mpoly(Bv, B, ctx);
+    fmpz_mpoly_init(T, FCTX(ctx));
+    if (A != B)
+        _gr_mpoly_swap_fmpz_mpoly(A, T, ctx);
+    res = fmpz_mpoly_pow_ui(T, Bv, k, FCTX(ctx));
+    _gr_mpoly_swap_fmpz_mpoly(A, T, ctx);
+    fmpz_mpoly_clear(T, FCTX(ctx));
+
+    return res ? GR_SUCCESS : GR_UNABLE;
+}

@@ -704,10 +704,11 @@ int nmod_mpoly_pow_fmpz(nmod_mpoly_t A, const nmod_mpoly_t B, const fmpz_t k, co
 
 Set `A` to $B^k$, with $B^0 = 1$ (zero if $n = 1$). `nmod_mpoly_pow_fmpz`
 throws if $k < 0$, and returns 0 (failure) if $k$ does not fit an `slong`
-and `B` has more than one term; otherwise both return 1. For a prime
-modulus $p \le 99999$, `nmod_mpoly_pow_ui` writes $k = \sum_j k_j p^j$ and
-uses $B^{p^j} = B(x_0^{p^j}, \ldots)$, so that only the powers $B^{k_j}$
-with $k_j < p$ are computed by repeated multiplication.
+and `B` has more than one term; otherwise both return 1. These wrap
+`gr_mpoly_pow_ui` and `gr_mpoly_pow_fmpz`: for a prime modulus $p \le k$
+they write $k = \sum_j k_j p^j$ and use $B^{p^j} = B(x_0^{p^j}, \ldots)$,
+so that only the powers $B^{k_j}$ with $k_j < p$ are computed by
+repeated multiplication, which uses `nmod_mpoly_mul`.
 :::
 
 ## Division {#division}
@@ -1100,11 +1101,9 @@ reduced modulo $n$ when a chunk is complete.
 :::
 
 ::: function
-void _nmod_mpoly_pow_rmul(nmod_mpoly_t A, const ulong * Bcoeffs, const ulong * Bexps, slong Blen, ulong k, slong N, const ulong * cmpmask, nmod_t mod, nmod_mpoly_t T)
 void nmod_mpoly_pow_rmul(nmod_mpoly_t A, const nmod_mpoly_t B, ulong k, const nmod_mpoly_ctx_t ctx)
 
-Set `A` to $B^k$ by repeated multiplication; the underscore version works
-on a term array and uses `T` as scratch space.
+Set `A` to $B^k$ by repeated multiplication (`gr_mpoly_pow_rmul`).
 :::
 
 ::: function

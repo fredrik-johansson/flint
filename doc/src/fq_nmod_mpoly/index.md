@@ -547,13 +547,15 @@ int fq_nmod_mpoly_pow_fmpz(fq_nmod_mpoly_t A, const fq_nmod_mpoly_t B, const fmp
 
 Set `A` to $B^k$. `fq_nmod_mpoly_pow_fmpz` throws if $k < 0$ and
 returns 0 if $k$ does not fit an `slong` and `B` has more than one term;
-otherwise both return 1.
+otherwise both return 1. These wrap `gr_mpoly_pow_ui` and `gr_mpoly_pow_fmpz`, which for
+$k \ge p$, $p$ the characteristic (when it is a known prime), split $k$
+into powers of $p$ and raise only the digits by repeated multiplication.
 :::
 
 ::: function
 void fq_nmod_mpoly_pow_rmul(fq_nmod_mpoly_t A, const fq_nmod_mpoly_t B, ulong k, const fq_nmod_mpoly_ctx_t ctx)
 
-Sets `A` to $B^k$ by repeated multiplication.
+Sets `A` to $B^k$ by repeated multiplication (`gr_mpoly_pow_rmul`).
 :::
 
 ## Division {#division}

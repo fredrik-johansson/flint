@@ -506,6 +506,17 @@ WARN_UNUSED_RESULT int gr_mpoly_sqr_monomial(gr_mpoly_t poly1, const gr_mpoly_t 
 WARN_UNUSED_RESULT int gr_mpoly_sqr_commutative_heap(gr_mpoly_t poly1, const gr_mpoly_t poly2, gr_mpoly_ctx_t ctx);
 WARN_UNUSED_RESULT int gr_mpoly_sqr_commutative_heap_threaded(gr_mpoly_t poly1, const gr_mpoly_t poly2, gr_mpoly_ctx_t ctx);
 
+WARN_UNUSED_RESULT int gr_mpoly_pow_ui_generic(gr_mpoly_t A, const gr_mpoly_t B, ulong k, gr_mpoly_ctx_t ctx);
+
+GR_MPOLY_INLINE WARN_UNUSED_RESULT int
+gr_mpoly_pow_ui(gr_mpoly_t A, const gr_mpoly_t B, ulong k, gr_mpoly_ctx_t ctx)
+{
+    return GR_MPOLY_POW_UI_OP(GR_MPOLY_CCTX(ctx), MPOLY_POW_UI)(A, B, k, ctx);
+}
+
+WARN_UNUSED_RESULT int gr_mpoly_pow_fmpz(gr_mpoly_t A, const gr_mpoly_t B, const fmpz_t k, gr_mpoly_ctx_t ctx);
+WARN_UNUSED_RESULT int gr_mpoly_pow_rmul(gr_mpoly_t A, const gr_mpoly_t B, ulong k, gr_mpoly_ctx_t ctx);
+
 GR_MPOLY_INLINE WARN_UNUSED_RESULT int
 gr_mpoly_divides(gr_mpoly_t Q, const gr_mpoly_t A, const gr_mpoly_t B, gr_mpoly_ctx_t ctx)
 {
@@ -652,6 +663,7 @@ WARN_UNUSED_RESULT int _gr_fmpz_mod_mpoly_divides(gr_mpoly_t Q, const gr_mpoly_t
 WARN_UNUSED_RESULT int _gr_fmpz_mod_mpoly_divrem(gr_mpoly_t Q, gr_mpoly_t R, const gr_mpoly_t A, const gr_mpoly_t B, gr_mpoly_ctx_t ctx);
 
 WARN_UNUSED_RESULT int _gr_fmpz_mpoly_mul(gr_mpoly_t A, const gr_mpoly_t B, const gr_mpoly_t C, gr_mpoly_ctx_t ctx);
+WARN_UNUSED_RESULT int _gr_fmpz_mpoly_pow_ui(gr_mpoly_t A, const gr_mpoly_t B, ulong k, gr_mpoly_ctx_t ctx);
 
 #ifdef __cplusplus
 }

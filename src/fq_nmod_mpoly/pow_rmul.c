@@ -1,5 +1,6 @@
 /*
     Copyright (C) 2019 Daniel Schultz
+    Copyright (C) 2026 Fredrik Johansson
 
     This file is part of FLINT.
 
@@ -9,29 +10,25 @@
     (at your option) any later version.  See <https://www.gnu.org/licenses/>.
 */
 
+#include "fq_nmod.h"
 #include "fq_nmod_mpoly.h"
+#include "gr_mpoly.h"
 
-void fq_nmod_mpoly_pow_rmul(fq_nmod_mpoly_t A, const fq_nmod_mpoly_t B,
-                                        ulong k, const fq_nmod_mpoly_ctx_t ctx)
+void fq_nmod_mpoly_pow_rmul(fq_nmod_mpoly_t A, const fq_nmod_mpoly_t B, ulong k, const fq_nmod_mpoly_ctx_t ctx)
 {
-    fq_nmod_mpoly_t T;
-    fq_nmod_mpoly_init(T, ctx);
+    int status;
+    gr_ctx_t cctx;
+    gr_mpoly_ctx_t gctx;
+    slong d = fq_nmod_ctx_degree(ctx->fqctx);
+    int aliased = ((const void *) A == (const void *) B);
 
-    if (A == B)
-    {
-        fq_nmod_mpoly_pow_rmul(T, A, k, ctx);
-        fq_nmod_mpoly_swap(T, A, ctx);
-        goto cleanup;
-    }
-
-    fq_nmod_mpoly_set_ui(A, 1, ctx);
-    while (k >= 1)
-    {
-        fq_nmod_mpoly_mul_johnson(T, A, B, ctx);
-        fq_nmod_mpoly_swap(A, T, ctx);
-        k -= 1;
-    }
-
-cleanup:
-    fq_nmod_mpoly_clear(T, ctx);
+    _gr_mpoly_ctx_view_fq_nmod_mpoly(gctx, cctx, ctx);
+    _gr_mpoly_from_fq_nmod_mpoly_inplace(A, 1, d);
+    if (!aliased)
+        _gr_mpoly_from_fq_nmod_mpoly_inplace((void *) B, 1, d);
+    status = gr_mpoly_pow_rmul((gr_mpoly_struct *) A, (const gr_mpoly_struct *) B, k, gctx);
+    if (!aliased)
+        _gr_mpoly_to_fq_nmod_mpoly_inplace((void *) B, 1, d);
+    _gr_mpoly_to_fq_nmod_mpoly_inplace(A, 1, d);
+    GR_MUST_SUCCEED(status);
 }

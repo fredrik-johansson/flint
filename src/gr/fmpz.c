@@ -1438,6 +1438,7 @@ gr_method_tab_input _fmpz_methods_input[] =
     {GR_METHOD_POLY_ROOTS_OTHER,(gr_funcptr) _gr_fmpz_roots_gr_poly_other},
     {GR_METHOD_MAT_MUL,         (gr_funcptr) _gr_fmpz_mat_mul},
     {GR_METHOD_MPOLY_MUL,       (gr_funcptr) _gr_fmpz_mpoly_mul},
+    {GR_METHOD_MPOLY_POW_UI,    (gr_funcptr) _gr_fmpz_mpoly_pow_ui},
     {GR_METHOD_MAT_DET,         (gr_funcptr) _gr_fmpz_mat_det},
     {GR_METHOD_MAT_CHARPOLY,    (gr_funcptr) _gr_fmpz_mat_charpoly},
     {GR_METHOD_MAT_PERMANENT,   (gr_funcptr) _gr_fmpz_mat_permanent},

@@ -17,6 +17,7 @@
 #include "t-get_term.c"
 #include "t-integral.c"
 #include "t-kernel_methods.c"
+#include "t-pow.c"
 #include "t-views.c"
 #include "t-deflate.c"
 #include "t-divexact.c"
@@ -49,6 +50,7 @@ test_struct tests[] =
     TEST_FUNCTION(gr_mpoly_get_term),
     TEST_FUNCTION(gr_mpoly_integral),
     TEST_FUNCTION(gr_mpoly_kernel_methods),
+    TEST_FUNCTION(gr_mpoly_pow),
     TEST_FUNCTION(gr_mpoly_views),
     TEST_FUNCTION(gr_mpoly_deflate),
     TEST_FUNCTION(gr_mpoly_divexact),

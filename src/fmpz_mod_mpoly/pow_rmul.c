@@ -1,5 +1,6 @@
 /*
     Copyright (C) 2019 Daniel Schultz
+    Copyright (C) 2026 Fredrik Johansson
 
     This file is part of FLINT.
 
@@ -10,28 +11,15 @@
 */
 
 #include "fmpz_mod_mpoly.h"
+#include "gr_mpoly.h"
 
-void fmpz_mod_mpoly_pow_rmul(fmpz_mod_mpoly_t A, const fmpz_mod_mpoly_t B,
-                                        ulong k, const fmpz_mod_mpoly_ctx_t ctx)
+void fmpz_mod_mpoly_pow_rmul(fmpz_mod_mpoly_t A, const fmpz_mod_mpoly_t B, ulong k, const fmpz_mod_mpoly_ctx_t ctx)
 {
-    fmpz_mod_mpoly_t T;
-    fmpz_mod_mpoly_init(T, ctx);
+    int status;
+    gr_ctx_t cctx;
+    gr_mpoly_ctx_t gctx;
 
-    if (A == B)
-    {
-        fmpz_mod_mpoly_pow_rmul(T, A, k, ctx);
-        fmpz_mod_mpoly_swap(T, A, ctx);
-        goto cleanup;
-    }
-
-    fmpz_mod_mpoly_one(A, ctx);
-    while (k >= 1)
-    {
-        fmpz_mod_mpoly_mul(T, A, B, ctx);
-        fmpz_mod_mpoly_swap(A, T, ctx);
-        k -= 1;
-    }
-
-cleanup:
-    fmpz_mod_mpoly_clear(T, ctx);
+    _gr_mpoly_ctx_view_fmpz_mod_mpoly(gctx, cctx, ctx);
+    status = gr_mpoly_pow_rmul((gr_mpoly_struct *) A, (const gr_mpoly_struct *) B, k, gctx);
+    GR_MUST_SUCCEED(status);
 }

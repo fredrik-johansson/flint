@@ -3569,6 +3569,7 @@ const gr_method_tab_input _gr_generic_methods[] =
     {GR_METHOD_MPOLY_SQR,               (gr_funcptr) gr_mpoly_sqr_generic},
     {GR_METHOD_MPOLY_DIVIDES,           (gr_funcptr) gr_mpoly_divides_generic},
     {GR_METHOD_MPOLY_DIVREM,            (gr_funcptr) gr_mpoly_divrem_generic},
+    {GR_METHOD_MPOLY_POW_UI,            (gr_funcptr) gr_mpoly_pow_ui_generic},
     {GR_METHOD_MAT_NONSINGULAR_SOLVE_TRIL,                 (gr_funcptr) gr_mat_nonsingular_solve_tril_generic},
     {GR_METHOD_MAT_NONSINGULAR_SOLVE_TRIU,                 (gr_funcptr) gr_mat_nonsingular_solve_triu_generic},
     {GR_METHOD_MAT_LU,                  (gr_funcptr) gr_mat_lu_generic},

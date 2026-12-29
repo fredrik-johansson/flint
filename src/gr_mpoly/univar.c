@@ -237,6 +237,47 @@ _tree_data_clear_mp(gr_mpoly_univar_t A, mpoly_rbtree_fmpz_t tree, slong idx, gr
     _tree_data_clear_mp(A, tree, nodes[idx].left, ctx);
 }
 
+/* Copies one coefficient: shallow is 1 for elements of one word, 2 for
+   whole words, 3 for other shallow data and 0 for a call to set (or
+   fmpz_set over fmpz). */
+static inline int
+_copy_coeff(gr_ptr dst, gr_srcptr src, slong sz, int shallow, int is_fmpz,
+                                    gr_method_unary_op set, gr_ctx_t cctx)
+{
+    if (shallow == 1)
+    {
+        *(ulong *) dst = *(const ulong *) src;
+    }
+    else if (shallow == 2)
+    {
+        slong w;
+        for (w = 0; w < sz / (slong) sizeof(ulong); w++)
+            ((ulong *) dst)[w] = ((const ulong *) src)[w];
+    }
+    else if (shallow == 3)
+    {
+        memcpy(dst, src, sz);
+    }
+    else if (is_fmpz)
+    {
+        fmpz_set((fmpz *) dst, (const fmpz *) src);
+    }
+    else
+    {
+        return set(dst, src, cctx);
+    }
+
+    return GR_SUCCESS;
+}
+
+static int
+_shallow_kind(gr_ctx_t cctx)
+{
+    slong sz = cctx->sizeof_elem;
+    return !_gr_ctx_has_shallow_elements(cctx) ? 0 :
+                (sz == sizeof(ulong)) ? 1 : (sz % sizeof(ulong) == 0) ? 2 : 3;
+}
+
 /* For shallow elements, which need no initialisation, the new storage is
    left as it is: it is written before it is read. */
 static void
@@ -250,14 +291,14 @@ _fit_length_shallow(gr_mpoly_t A, slong len, slong N, int shallow, gr_mpoly_ctx_
 
     if (len > A->coeffs_alloc)
     {
-        slong new_alloc = FLINT_MAX(len, 2 * A->coeffs_alloc);
+        slong new_alloc = FLINT_MAX(FLINT_MAX(len, 2 * A->coeffs_alloc), 4);
         A->coeffs = flint_realloc(A->coeffs, new_alloc * GR_MPOLY_CCTX(ctx)->sizeof_elem);
         A->coeffs_alloc = new_alloc;
     }
 
     if (N * len > A->exps_alloc)
     {
-        A->exps_alloc = FLINT_MAX(N * len, 2 * A->exps_alloc);
+        A->exps_alloc = FLINT_MAX(FLINT_MAX(N * len, 2 * A->exps_alloc), 4 * N);
         A->exps = flint_realloc(A->exps, A->exps_alloc * sizeof(ulong));
     }
 }
@@ -278,9 +319,7 @@ gr_mpoly_to_univar(gr_mpoly_univar_t A, const gr_mpoly_t B, slong var, gr_mpoly_
     slong i;
     int its_new;
     int status = GR_SUCCESS;
-    /* 1: one word, 2: whole words, 3: other shallow data, 0: by calls */
-    int shallow = !_gr_ctx_has_shallow_elements(cctx) ? 0 :
-                (sz == sizeof(ulong)) ? 1 : (sz % sizeof(ulong) == 0) ? 2 : 3;
+    int shallow = _shallow_kind(cctx);
     /* fmpz coefficients are copied without going through the method table */
     int is_fmpz = (cctx->which_ring == GR_CTX_FMPZ);
     ulong * one;
@@ -306,8 +345,9 @@ gr_mpoly_to_univar(gr_mpoly_univar_t A, const gr_mpoly_t B, slong var, gr_mpoly_
 
         mpoly_gen_monomial_offset_shift_sp(one, &off, &shift, var, bits, mctx);
 
+        /* allocated when used */
         for (i = 0; i < LUT_limit; i++)
-            gr_mpoly_init3(LUT + i, 4, bits, ctx);
+            gr_mpoly_init3(LUT + i, 0, bits, ctx);
 
         /* fill in tree/LUT from B */
         for (i = 0; i < Blen; i++)
@@ -327,23 +367,8 @@ gr_mpoly_to_univar(gr_mpoly_univar_t A, const gr_mpoly_t B, slong var, gr_mpoly_
 
             if (d->length >= d->coeffs_alloc || N * (d->length + 1) > d->exps_alloc)
                 _fit_length_shallow(d, d->length + 1, N, shallow, ctx);
-            if (shallow == 1)
-                ((ulong *) d->coeffs)[d->length] = ((const ulong *) B->coeffs)[i];
-            else if (shallow == 2)
-            {
-                /* whole words, as small elements are */
-                ulong * dst = GR_ENTRY(d->coeffs, d->length, sz);
-                const ulong * src = GR_ENTRY(B->coeffs, i, sz);
-                slong w;
-                for (w = 0; w < sz / (slong) sizeof(ulong); w++)
-                    dst[w] = src[w];
-            }
-            else if (shallow == 3)
-                memcpy(GR_ENTRY(d->coeffs, d->length, sz), GR_ENTRY(B->coeffs, i, sz), sz);
-            else if (is_fmpz)
-                fmpz_set(((fmpz *) d->coeffs) + d->length, ((const fmpz *) B->coeffs) + i);
-            else
-                status |= set(GR_ENTRY(d->coeffs, d->length, sz), GR_ENTRY(B->coeffs, i, sz), cctx);
+            status |= _copy_coeff(GR_ENTRY(d->coeffs, d->length, sz),
+                        GR_ENTRY(B->coeffs, i, sz), sz, shallow, is_fmpz, set, cctx);
             mpoly_monomial_msub(d->exps + N * d->length, Bexp + N * i, k, one, N);
             d->length++;
         }
@@ -394,7 +419,8 @@ gr_mpoly_to_univar(gr_mpoly_univar_t A, const gr_mpoly_t B, slong var, gr_mpoly_
                 gr_mpoly_init3(d, 4, bits, ctx);
 
             gr_mpoly_fit_length(d, d->length + 1, ctx);
-            status |= set(GR_ENTRY(d->coeffs, d->length, sz), GR_ENTRY(B->coeffs, i, sz), cctx);
+            status |= _copy_coeff(GR_ENTRY(d->coeffs, d->length, sz),
+                        GR_ENTRY(B->coeffs, i, sz), sz, shallow, is_fmpz, set, cctx);
             mpoly_monomial_msub_ui_array(d->exps + N * d->length, Bexp + N * i,
                                     Bexp + N * i + off, bits / FLINT_BITS, one, N);
             d->length++;
@@ -439,6 +465,8 @@ _gr_mpoly_from_univar(gr_mpoly_t A, flint_bitcnt_t Abits,
     ulong * exp;
     ulong * one;
     mpoly_heap_t * chain, * x;
+    int shallow = _shallow_kind(cctx);
+    int is_fmpz = (cctx->which_ring == GR_CTX_FMPZ);
     int status = GR_SUCCESS;
     TMP_INIT;
 
@@ -472,7 +500,16 @@ _gr_mpoly_from_univar(gr_mpoly_t A, flint_bitcnt_t Abits,
         }
     }
 
-    gr_mpoly_fit_length_reset_bits(A, total_len, Abits, ctx);
+    if (shallow)
+    {
+        /* the coefficients are all written below */
+        A->bits = Abits;
+        _fit_length_shallow(A, total_len, N, shallow, ctx);
+    }
+    else
+    {
+        gr_mpoly_fit_length_reset_bits(A, total_len, Abits, ctx);
+    }
 
     next_loc = B->length + 2;
     heap = (mpoly_heap_s *) TMP_ALLOC((B->length + 1) * sizeof(mpoly_heap_s));
@@ -503,7 +540,8 @@ _gr_mpoly_from_univar(gr_mpoly_t A, flint_bitcnt_t Abits,
             FLINT_ASSERT(Alen < A->coeffs_alloc);
             mpoly_monomial_set(A->exps + N * Alen, heap[1].exp, N);
             x = _mpoly_heap_pop(heap, &heap_len, N, cmpmask);
-            status |= set(GR_ENTRY(A->coeffs, Alen, sz), GR_ENTRY((B->coeffs + x->i)->coeffs, x->j, sz), cctx);
+            status |= _copy_coeff(GR_ENTRY(A->coeffs, Alen, sz),
+                    GR_ENTRY((B->coeffs + x->i)->coeffs, x->j, sz), sz, shallow, is_fmpz, set, cctx);
             Alen++;
 
             FLINT_ASSERT(x->next == NULL);
@@ -538,7 +576,8 @@ _gr_mpoly_from_univar(gr_mpoly_t A, flint_bitcnt_t Abits,
             FLINT_ASSERT(Alen < A->coeffs_alloc);
             mpoly_monomial_set(A->exps + N * Alen, heap[1].exp, N);
             x = _mpoly_heap_pop(heap, &heap_len, N, cmpmask);
-            status |= set(GR_ENTRY(A->coeffs, Alen, sz), GR_ENTRY((B->coeffs + x->i)->coeffs, x->j, sz), cctx);
+            status |= _copy_coeff(GR_ENTRY(A->coeffs, Alen, sz),
+                    GR_ENTRY((B->coeffs + x->i)->coeffs, x->j, sz), sz, shallow, is_fmpz, set, cctx);
             Alen++;
 
             FLINT_ASSERT(x->next == NULL);

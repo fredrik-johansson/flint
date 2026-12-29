@@ -570,6 +570,33 @@ off-diagonal ones; the generic multiplication uses them (threaded above
 `gr_mpoly_sqr_generic` calls `gr_mpoly_mul` with the operand repeated.
 :::
 
+## Powers {#powers}
+
+::: function
+int gr_mpoly_pow_ui(gr_mpoly_t A, const gr_mpoly_t B, ulong k, gr_mpoly_ctx_t ctx)
+int gr_mpoly_pow_ui_generic(gr_mpoly_t A, const gr_mpoly_t B, ulong k, gr_mpoly_ctx_t ctx)
+int gr_mpoly_pow_fmpz(gr_mpoly_t A, const gr_mpoly_t B, const fmpz_t k, gr_mpoly_ctx_t ctx)
+int gr_mpoly_pow_rmul(gr_mpoly_t A, const gr_mpoly_t B, ulong k, gr_mpoly_ctx_t ctx)
+
+Set `A` to $B^k$, with $B^0 = 1$. `gr_mpoly_pow_ui` calls the powering
+method of the coefficient ring (see [](#kernels)), by default
+`gr_mpoly_pow_ui_generic`, which powers a monomial directly and otherwise
+uses `gr_mpoly_pow_rmul`: $B^2$ by squaring, then repeated multiplication
+by $B$, which beats repeated squaring for sparse $B$. In a commutative
+ring of known prime characteristic $p$ (`nmod` or `fmpz_mod` with a
+prime modulus, or a finite field), for $k \ge p$ it writes
+$k = \sum_i k_i p^i$ and uses $(\sum c x^e)^{p^i} = \sum c^{p^i}
+x^{p^i e}$, so that only the powers $B^{k_i}$ with $k_i < p$ are computed
+by multiplication; the coefficients are raised to the power $p^i$ with
+`gr_fq_frobenius`, or not at all over $\mathbb{Z}/p\mathbb{Z}$.
+
+`gr_mpoly_pow_fmpz` returns `GR_DOMAIN` if $k < 0$. For $k$ that does not
+fit a `ulong` it handles monomials, and polynomials in prime
+characteristic as above, and returns `GR_UNABLE` otherwise or if the
+result would have more terms than the size limit of the context (or than
+$10^{18}$).
+:::
+
 ## Division {#division}
 
 ::: function
@@ -841,13 +868,14 @@ whose array is freed by `_gr_mpoly_univar_shallow_clear`.
 
 A coefficient ring can supply its own multivariate arithmetic through
 the method table entries `GR_METHOD_MPOLY_ADD`, `GR_METHOD_MPOLY_SUB`,
-`GR_METHOD_MPOLY_MUL`, `GR_METHOD_MPOLY_SQR`, `GR_METHOD_MPOLY_DIVIDES`
-and `GR_METHOD_MPOLY_DIVREM`. They are looked up in the coefficient ring
-(`GR_MPOLY_BINARY_OP(cctx, MPOLY_MUL)` and so on) but take `gr_mpoly`
-arguments and the `gr_mpoly` context, with the signatures of
-`gr_mpoly_mul`, `gr_mpoly_sqr` and `gr_mpoly_divrem`. They do no size
-checks. `gr_mpoly_add`, `gr_mpoly_sub`, `gr_mpoly_mul`, `gr_mpoly_sqr`,
-`gr_mpoly_divides` and `gr_mpoly_divrem` call them; the defaults are
+`GR_METHOD_MPOLY_MUL`, `GR_METHOD_MPOLY_SQR`, `GR_METHOD_MPOLY_DIVIDES`,
+`GR_METHOD_MPOLY_DIVREM` and `GR_METHOD_MPOLY_POW_UI`. They are looked up
+in the coefficient ring (`GR_MPOLY_BINARY_OP(cctx, MPOLY_MUL)` and so on)
+but take `gr_mpoly` arguments and the `gr_mpoly` context, with the
+signatures of `gr_mpoly_mul`, `gr_mpoly_sqr`, `gr_mpoly_divrem` and
+`gr_mpoly_pow_ui`. They do no size checks. `gr_mpoly_add`,
+`gr_mpoly_sub`, `gr_mpoly_mul`, `gr_mpoly_sqr`, `gr_mpoly_divides`,
+`gr_mpoly_divrem` and `gr_mpoly_pow_ui` call them; the defaults are
 `gr_mpoly_add_generic` and so on, and `gr_mpoly_sqr_generic` calls the
 multiplication method with a repeated operand. A kernel calls the generic
 function, never the dispatching one, where it does not apply.
@@ -862,6 +890,7 @@ int _gr_fmpz_mod_mpoly_mul(gr_mpoly_t A, const gr_mpoly_t B, const gr_mpoly_t C,
 int _gr_fmpz_mod_mpoly_divides(gr_mpoly_t Q, const gr_mpoly_t A, const gr_mpoly_t B, gr_mpoly_ctx_t ctx)
 int _gr_fmpz_mod_mpoly_divrem(gr_mpoly_t Q, gr_mpoly_t R, const gr_mpoly_t A, const gr_mpoly_t B, gr_mpoly_ctx_t ctx)
 int _gr_fmpz_mpoly_mul(gr_mpoly_t A, const gr_mpoly_t B, const gr_mpoly_t C, gr_mpoly_ctx_t ctx)
+int _gr_fmpz_mpoly_pow_ui(gr_mpoly_t A, const gr_mpoly_t B, ulong k, gr_mpoly_ctx_t ctx)
 
 The kernel methods of the `nmod`, `fmpz_mod` and `fmpz` rings, which call
 the typed modules. They return what the generic function returns and fall
@@ -875,5 +904,7 @@ over `nmod`. For a modulus not
 known to be prime, division uses the heap algorithm only, since the dense
 algorithm of the typed modules also needs the leading coefficient in lex
 order to be invertible. Division with remainder over `fmpz` has different
-semantics in `fmpz_mpoly` and keeps the default.
+semantics in `fmpz_mpoly` and keeps the default. Powers over `fmpz` of
+polynomials of three or more terms use the FPS algorithm of
+`fmpz_mpoly_pow_fps`.
 :::
