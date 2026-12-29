@@ -80,12 +80,18 @@
 #include "acb_hypgeom/impl.h"
 #include "acb_calc/impl.h"
 #include "dfloat.h"
+#include "acb_hypgeom/exp_log_chord.h"
+#include "acb_hypgeom/chord_impl.h"
 
 #define CEL_MAXTERMS 4
 #define CEL_LN2 0.69314718055994530942
 /* the disk around an ellipse stays away from the singularities and the
    cuts by this factor (estimates) */
 #define CEL_MARGIN 1.02
+/* from this precision, Taylor chords (exp_log_chord.c) in place of the rule */
+#define CEL_CHORD_PREC 4096
+/* (the estimates of the costs are rough: chords where clearly cheaper) */
+#define CEL_CHORD_GAIN 0.5
 
 #define N 1
 #define DB(name) d1b_##name
@@ -1241,17 +1247,240 @@ cel_below_tol(const mag_t M, double logtol)
     return r;
 }
 
+/* The cost of an evaluation of the integrand at a node of the rule, in
+   multiplications at the precision prec: a logarithm per term and an
+   exponential (about ten multiplications each at a few thousand bits,
+   more beyond). */
+static double
+cel_node_cost(const cel_kernel * K, slong prec)
+{
+    double e = 5.0 + 2.0 * fmax(0.0, log2(prec / 8192.0));
+    int j, nx = 0;
+
+    for (j = 0; j < K->m; j++)
+        if (!acb_is_zero(K->mu + j))
+            nx++;
+    return (nx + 1) * e + 4.0;
+}
+
+/* The scale R of a chord about m (see cel_chord), in doubles; 0 if
+   there is none, and infinity without singular terms. */
+static double
+cel_chord_scale(const cel_kernel * K, cel_cd md)
+{
+    double r = INFINITY;
+    int j;
+
+    for (j = 0; j < K->m; j++)
+    {
+        cel_cd w;
+        if (acb_is_zero(K->mu + j) || acb_is_zero(K->be + j))
+            continue;
+        w = cel_add(K->dal[j], cel_mul(K->dbe[j], md));
+        r = fmin(r, ((w.re > 0.0) ? cel_abs(w) : fabs(w.im)) / cel_abs(K->dbe[j]));
+    }
+    if (r == INFINITY)
+        return r;
+    r *= 0.99;
+    return (r > 0.0 && r < 1e300) ? ldexp(1.0, (int) floor(log2(r))) : 0.0;
+}
+
+/* The estimated cost of the cell [m - h, m + h] by Taylor chords, in
+   multiplications at the precision prec: one chord, or (too long for
+   one) np chords for its parts, as np chords about m of their length
+   (np a power of two, at most maxparts). */
+static double
+cel_chord_est(const cel_ctx * ctx, cel_cd md, cel_cd hd, double logtol, double maxparts)
+{
+    const cel_kernel * K = ctx->K;
+    cd mud[CEL_MAXTERMS], ddd[CEL_MAXTERMS];
+    cel_cd p0, p1, p2;
+    elc_plan pl;
+    double R = cel_chord_scale(K, md), np = 1.0;
+    int j, nt = 0;
+
+    if (!(R > 0.0))
+        return INFINITY;
+    if (R == INFINITY)
+        R = ldexp(1.0, (int) ceil(log2(16.0 * cel_abs(hd) + 1e-300)));
+
+    if (cel_abs(hd) > 0.0625 * R)
+    {
+        np = ldexp(1.0, (int) ceil(log2(cel_abs(hd) / (0.0625 * R))));
+        if (np > maxparts)
+            return INFINITY;
+        hd = cel_scale(hd, 1.0 / np);
+    }
+
+    cel_phi(&p0, &p1, &p2, K, md, -1);
+    for (j = 0; j < K->m; j++)
+    {
+        cel_cd w;
+        if (acb_is_zero(K->mu + j) || acb_is_zero(K->be + j))
+            continue;
+        w = cel_div(cel_add(K->dal[j], cel_mul(K->dbe[j], md)), K->dbe[j]);
+        mud[nt] = cd_make(K->dmu[j].re, K->dmu[j].im);
+        ddd[nt] = cd_make(w.re, w.im);
+        nt++;
+    }
+    if (!_acb_hypgeom_exp_log_chord_plan(&pl, nt, mud, ddd, cd_make(p1.re, p1.im),
+            cd_make(0.5 * p2.re, 0.5 * p2.im), cd_make(-hd.re, -hd.im), cd_make(hd.re, hd.im),
+            R, p0.re - ctx->cd.re, logtol, 4 * ctx->prec + 256))
+        return INFINITY;
+    return np * pl.cost / pow((double) ctx->prec, 1.6);
+}
+
+/* The cell [m - h, m + h] by a Taylor chord (exp_log_chord.c): 1 if
+   done (the value with its error added to the sum), 0 if the cell is too
+   long for a chord there (to be bisected), -1 if it has no plan (the
+   rule).  The disk of the chord avoids the singular points and the cuts:
+   R is a power of two below the distance from m to each cut (|w_j| /
+   |be_j| if Re w_j > 0 and |Im w_j| / |be_j| otherwise, w_j = al_j +
+   be_j m). */
+static int
+cel_chord(cel_ctx * ctx, const acb_t m, const acb_t h, cel_cd md, cel_cd hd)
+{
+    const cel_kernel * K = ctx->K;
+    acb_ptr mu, d;
+    acb_t w, phi, d1, d2, pref, sa, sb, val;
+    cd mud[CEL_MAXTERMS], ddd[CEL_MAXTERMS];
+    mag_t Rm, t, b;
+    double R;
+    slong xp, cb;
+    int j, nt = 0, idx[CEL_MAXTERMS], res = -1, i, first;
+    slong extra;
+    elc_plan pl;
+
+    mu = _acb_vec_init(CEL_MAXTERMS);
+    d = _acb_vec_init(CEL_MAXTERMS);
+    acb_init(w); acb_init(phi); acb_init(d1); acb_init(d2); acb_init(pref);
+    acb_init(sa); acb_init(sb); acb_init(val);
+    mag_init(Rm); mag_init(t); mag_init(b);
+
+    xp = ctx->prec + 64 + (slong) log2(ctx->magd);
+
+    /* the singular terms, and R */
+    mag_inf(Rm);
+    for (j = 0; j < K->m; j++)
+    {
+        if (acb_is_zero(K->mu + j) || acb_is_zero(K->be + j))
+            continue;
+        idx[nt++] = j;
+        acb_mul(w, K->be + j, m, 128);
+        acb_add(w, w, K->al + j, 128);
+        if (arb_is_positive(acb_realref(w)))
+            acb_get_mag_lower(t, w);
+        else
+            arb_get_mag_lower(t, acb_imagref(w));
+        acb_get_mag(b, K->be + j);
+        mag_div_lower(t, t, b);
+        mag_min(Rm, Rm, t);
+    }
+    if (nt == 0)
+    {
+        /* (no singular term: any scale) */
+        R = ldexp(1.0, (int) ceil(log2(16.0 * cel_abs(hd) + 1e-300)));
+    }
+    else
+    {
+        double r = mag_get_d(Rm) * 0.999;
+        if (!(r > 0.0) || !(r < 1e300))
+            goto cleanup;
+        R = ldexp(1.0, (int) floor(log2(r)));
+    }
+
+    /* (too long for a chord here: bisected) */
+    if (nt != 0 && cel_abs(hd) > 0.0625 * R)
+    {
+        res = 0;
+        goto cleanup;
+    }
+
+    /* phi(m) - c, phi'(m), phi''(m), d_j, at the precision of the
+       cancellation in phi' (small near a saddle point) */
+    extra = 0;
+    first = 1;
+again:
+    for (i = 0; i < 2; i++)
+    {
+        cel_phi_acb(phi, d1, d2, K, m, -1, xp);
+        for (j = 0; j < nt; j++)
+        {
+            acb_mul(w, K->be + idx[j], m, xp);
+            acb_add(w, w, K->al + idx[j], xp);
+            acb_div(d + j, w, K->be + idx[j], xp);
+            acb_set(mu + j, K->mu + idx[j]);
+        }
+        if (i == 1)
+            break;
+        {
+            double sc = log2(cel_abs(K->dlam) + 1e-300), lv;
+            for (j = 0; j < nt; j++)
+                sc = fmax(sc, log2(cel_abs(K->dmu[idx[j]]) + 1e-300) - log2(cel_abs(cel_get(d + j)) + 1e-300));
+            acb_get_mag_lower(t, d1);
+            lv = mag_is_zero(t) ? -1e300 : mag_get_d_log2_approx(t);
+            cb = (lv > -1e6) ? (slong) (sc - lv) + 8 : 0;
+            cb = FLINT_MIN(cb, ctx->prec);
+            if (cb <= 8 || !first)
+                break;
+            xp += cb;
+        }
+    }
+    acb_sub(pref, phi, ctx->c, xp);
+    {
+        double phimc = arf_get_d(arb_midref(acb_realref(pref)), ARF_RND_NEAR);
+        cd g1 = sdt_acb_get_cd(d1), g2 = cd_scale(sdt_acb_get_cd(d2), 0.5);
+        for (j = 0; j < nt; j++)
+        {
+            mud[j] = sdt_acb_get_cd(mu + j);
+            ddd[j] = sdt_acb_get_cd(d + j);
+        }
+        if (!_acb_hypgeom_exp_log_chord_plan(&pl, nt, mud, ddd, g1, g2,
+                cd_make(-hd.re, -hd.im), cd_make(hd.re, hd.im), R, phimc, ctx->logtol, 4 * ctx->prec + 256))
+            goto cleanup;
+    }
+    first = 0;
+    pl.wp += extra;
+    acb_exp(pref, pref, ctx->prec + 32);
+    acb_mul_2exp_si(d2, d2, -1);
+    acb_neg(sa, h);
+    acb_set(sb, h);
+    if (_acb_hypgeom_exp_log_chord(val, &pl, nt, mu, d, d1, d2, sa, sb, pref))
+    {
+        /* (once more with the missing bits if the radius exceeds the
+           tolerance: more cancellation than planned) */
+        double miss;
+        mag_hypot(t, arb_radref(acb_realref(val)), arb_radref(acb_imagref(val)));
+        miss = mag_get_d_log2_approx(t) - ctx->logtol / CEL_LN2;
+        if (miss > 2.0 && extra == 0 && miss < 4.0 * ctx->prec)
+        {
+            extra = (slong) miss + 16;
+            goto again;
+        }
+        acb_add(ctx->sum, ctx->sum, val, ctx->prec + 30);
+        res = 1;
+    }
+
+cleanup:
+    _acb_vec_clear(mu, CEL_MAXTERMS);
+    _acb_vec_clear(d, CEL_MAXTERMS);
+    acb_clear(w); acb_clear(phi); acb_clear(d1); acb_clear(d2); acb_clear(pref);
+    acb_clear(sa); acb_clear(sb); acb_clear(val);
+    mag_clear(Rm); mag_clear(t); mag_clear(b);
+    return res;
+}
+
 /* The cell [u, v] (exact numbers): bounded, integrated or bisected.
    Returns 0 on failure. */
 static int
-cel_cell(cel_ctx * ctx, const acb_t u, const acb_t v, int depth)
+cel_cell(cel_ctx * ctx, const acb_t u, const acb_t v, int depth, int chord)
 {
     const cel_kernel * K = ctx->K;
     cel_cd ud = cel_get(u), vd = cel_get(v), md, hd, phi, d1, d2;
     double sup, ah;
     int s0 = (K->end0 >= 0 && acb_equal(u, K->E0) && !acb_is_zero(K->mu + K->end0));
     int s1 = (K->end1 >= 0 && acb_equal(v, K->E1) && !acb_is_zero(K->mu + K->end1));
-    int i, ok = 1, done = 0, negl = 1;
+    int i, ok = 1, done = 0, negl = 1, split = 0;
     acb_t m, h;
     mag_t R, M;
 
@@ -1432,12 +1661,12 @@ cel_cell(cel_ctx * ctx, const acb_t u, const acb_t v, int depth)
             }
         }
 
+        /* the cell as a whole if this does not take more nodes than its
+           two halves (which are not taken for negligible if the bound
+           for the cell has just failed where the estimate did not: wide
+           parameters) */
         if (!done)
         {
-            /* the cell as a whole if this does not take more nodes than
-               its two halves (which are not taken for negligible if the
-               bound for the cell has just failed where the estimate did
-               not: wide parameters) */
             cw = cel_cell_plan(&gi, &bestX, ctx, md, hd, 0);
             if (cw < INFINITY)
             {
@@ -1446,7 +1675,37 @@ cel_cell(cel_ctx * ctx, const acb_t u, const acb_t v, int depth)
             }
             else
                 cl = cr = 0.0;
+        }
 
+        /* at high precision, Taylor chords in place of the rule where
+           their estimated cost is lower (then also for the parts of the
+           cell, if it is too long for one), but not against a cell for
+           which the cost of the rule is not known (too long for the
+           largest rule, at both levels) */
+        if (!done && !chord && ctx->prec >= CEL_CHORD_PREC)
+        {
+            double G = fmin(cw, (cw < INFINITY) ? cl + cr : INFINITY) * cel_node_cost(K, ctx->prec);
+
+            /* (a chord takes some prec / 3 terms at least, of about
+               (the number of terms of phi + 5) products each) */
+            if (G < INFINITY && G > ctx->prec / 3.0 * (K->m + 5.0)
+                && cel_chord_est(ctx, md, hd, ctx->logtol, 64.0) < CEL_CHORD_GAIN * G)
+            {
+                chord = 1;
+            }
+        }
+
+        if (!done && chord)
+        {
+            int r = cel_chord(ctx, m, h, md, hd);
+            if (r == 1)
+                done = 1;
+            else if (r == 0)
+                split = 1;
+        }
+
+        if (!done && !split)
+        {
             if (cw <= cl + cr)
             {
                 acb_t val;
@@ -1476,7 +1735,7 @@ cel_cell(cel_ctx * ctx, const acb_t u, const acb_t v, int depth)
 
     if (!done)
     {
-        ok = cel_cell(ctx, u, m, depth + 1) && cel_cell(ctx, m, v, depth + 1);
+        ok = cel_cell(ctx, u, m, depth + 1, chord) && cel_cell(ctx, m, v, depth + 1, chord);
     }
 
     acb_clear(m);
@@ -1620,7 +1879,7 @@ _acb_hypgeom_exp_log_path(acb_t res, const acb_t lambda, acb_srcptr mu, acb_srcp
     {
         if (acb_equal(pts + k, pts + k + 1))
             continue;
-        ok = cel_cell(&ctx, pts + k, pts + k + 1, 0);
+        ok = cel_cell(&ctx, pts + k, pts + k + 1, 0, 0);
     }
 
     if (ok)
