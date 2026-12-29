@@ -3326,16 +3326,20 @@ bessel_slack(acb_t res, int kind, int scaled, const acb_t nu, const acb_t z, slo
        sd_cubic.c, which the estimates do not see; at 33220 bits, nu ~
        2^20 (11/8 + 3i/8), z = nu +- 2 nu^(1/3): 3.6 and 1.9 s against 23
        and 3.5 s by the series; real nu: 0.5 against 1.0 s; 10^5 bits,
-       nu ~ 2^20: 0.28 against 6.7 s.  Only where the curvature |A| ~
-       2 nu^(2/3) is at least about 11 prec^(2/3) (measured at 20500,
-       33220, 60000 and 10^5 bits): below, the integration costs more, and
-       further down it falls back to quadrature, nu = 1400 at 20500 bits
-       86 s against 0.02 s by the series) */
+       nu ~ 2^20: 0.28 against 6.7 s; from 2048 bits: 2.5-4 times
+       faster at 2048-16384 bits for nu ~ 2^17 ... 2^40, real and complex.
+       Only where the curvature |A| ~ 2 nu^(2/3) is at least about
+       11 prec^(2/3), 13 prec^(2/3) for J with real data (measured at
+       4096 ... 10^5 bits; J_nu(nu - 2 nu^(1/3)), nu ~ 2^17 11/8, at 12288
+       bits 0.19 s by the series against 0.43 s): below, the integration
+       costs more, nu = 1400 at 20500 bits 6.7 s against 0.02 s by the
+       series) */
     if (int_ok && !int_first && !inexact && (kind == KIND_J || kind == KIND_Y)
         && prec >= SD_TURN_PREC && acb_bits(nu) <= prec / 64 && acb_bits(z) <= prec / 64)
     {
         double absA = saddle_curvature(kind, nu, z);
-        if (absA * absA < 0.05 * num * (double) prec && absA >= 11.0 * pow((double) prec, 2.0 / 3.0))
+        if (absA * absA < 0.05 * num * (double) prec
+            && absA >= ((kind == KIND_J && acb_is_real(nu) && acb_is_real(z)) ? 13.0 : 11.0) * pow((double) prec, 2.0 / 3.0))
             int_first = 1;
     }
 

@@ -481,7 +481,7 @@ sdc_plan;
    and rational coefficients, applies (by binary splitting, from
    SD_TURN_PREC bits, for exact real alpha, nu and phi'(w_0) of at most
    prec / 64 bits; sd_series.c). */
-#define SD_TURN_PREC 20000
+#define SD_TURN_PREC 2048
 int _sd_turning_ok(const sd_problem * P, slong prec);
 
 double _sd_cubic_cost_est(double absA, double anu, slong prec);

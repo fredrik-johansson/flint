@@ -5163,8 +5163,10 @@ sdl_series_line_real(arb_t res, mag_t imerr, int * m, int * imag, const acb_t al
            approaches V; at high precision the planned contour, with the
            series at the turning point, then costs less: J_nu(nu - 2048
            nu^(1/3)), nu ~ 2^32, 10^5 bits: K = 3.4 prec, 3.3 -> 2.1 s;
-           at K = 1.6 to 2.6 prec the two are within 25%) */
-        if (prec >= SD_TURN_PREC && K > 3 * prec)
+           at K = 1.6 to 2.6 prec the two are within 25%; from 20000
+           bits, as measured: from SD_TURN_PREC, J_nu, nu ~ 2^14 11/8, at
+           4096 bits 1.7 times slower) */
+        if (prec >= 20000 && K > 3 * prec)
             goto cleanup;
 
         /* (the absolute error of c = A - nu log|z|, of size up to mag, is
