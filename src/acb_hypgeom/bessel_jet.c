@@ -1971,7 +1971,7 @@ bessel_jet_nu(acb_ptr res, int kind, const acb_t nu, const acb_t z, slong len, s
     bessel_jet_param p;
     acb_t m, mz, b;
     mag_t R, d, rho, M, Dz, Dnu, t, u, Rd;
-    int ok, i, small_z, vroute;
+    int ok, i, small_z, vroute, intrec;
     slong k;
 
     if (len == 1)
@@ -2128,7 +2128,24 @@ bessel_jet_nu(acb_ptr res, int kind, const acb_t nu, const acb_t z, slong len, s
        with the costs of the other methods weighted by 1.5 (their jets lose
        more against it than the values): at 10^6 bits, len 2, J_10.25(~10^4)
        31 s against 98 s by the series, but J_10.25(~100) 30 s against 21 s.) */
-    if ((prec >= 20000 && acb_bits(m) <= FLINT_MAX(64, prec / 256) && acb_bits(mz) >= 256
+    /* (Y and K at a large integer order from about the turning point
+       down: the recurrence forward from the orders 0 and 1 with the order
+       as a series, as for the values (bessel.c): Y_n(0.8 n), n = 180224,
+       len 2, 33220 bits, over 120 s against 0.5 s) */
+    {
+        double an = fabs(arf_get_d(arb_midref(acb_realref(m)), ARF_RND_NEAR));
+        double az = hypot(arf_get_d(arb_midref(acb_realref(mz)), ARF_RND_NEAR),
+                          arf_get_d(arb_midref(acb_imagref(mz)), ARF_RND_NEAR));
+        intrec = (kind == ACB_HYPGEOM_KIND_BESSEL_Y || kind == ACB_HYPGEOM_KIND_BESSEL_K)
+            && prec >= 256 && acb_is_real(m) && acb_is_int(m) && acb_bits(mz) <= 256
+            && an >= FLINT_MIN(0.5 * prec, (kind == ACB_HYPGEOM_KIND_BESSEL_Y) ? 4000.0 : 2000.0)
+            && an <= ((kind == ACB_HYPGEOM_KIND_BESSEL_Y) ? 8.0 : 3.0) * prec
+            && az <= 2.0 * an
+            && az >= ((kind == ACB_HYPGEOM_KIND_BESSEL_Y) ? 0.25 : 0.0) * an;
+    }
+
+    if ((intrec && _acb_hypgeom_bessel_yk_int_rec_jet(res, kind, m, mz, len, prec))
+        || (prec >= 20000 && acb_bits(m) <= FLINT_MAX(64, prec / 256) && acb_bits(mz) >= 256
             && (bessel_bb_jet_pays(m, mz, prec)
                 || _acb_hypgeom_bessel_bb_better(kind, m, mz, prec, 1.5))
             && _acb_hypgeom_bessel_bb_jet(res, kind, m, mz, len, prec))
@@ -2144,6 +2161,13 @@ bessel_jet_nu(acb_ptr res, int kind, const acb_t nu, const acb_t z, slong len, s
         || _acb_hypgeom_bessel_integration_jet_quad(res, kind, m, mz, len, prec, 1))
     {
         slong k2;
+        /* (K is even in the order: at the order 0 the odd coefficients
+           vanish, and a ball around zero would fail the accuracy check
+           and leave the jet to the DFT: K_e(1000), len 3, at 33300 bits
+           11.7 s, against 0.3 s for K_(1+e)) */
+        if (kind == ACB_HYPGEOM_KIND_BESSEL_K && acb_is_zero(m))
+            for (k2 = 1; k2 < len; k2 += 2)
+                acb_zero(res + k2);
         ok = 1;
         for (k2 = 0; k2 < len && ok; k2++)
             ok = acb_rel_accuracy_bits(res + k2) >= prec - 20;

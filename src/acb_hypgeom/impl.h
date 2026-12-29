@@ -457,6 +457,8 @@ int _acb_hypgeom_bessel_bb(acb_t res, int kind, int scaled, const acb_t nu, cons
    of the other methods multiplied by fother (bessel.c) */
 int _acb_hypgeom_bessel_bb_better(int kind, const acb_t nu, const acb_t z, slong prec, double fother);
 int _acb_hypgeom_bessel_yk_int_rec(acb_t res, int kind, const acb_t nu, const acb_t z, slong prec);
+int _acb_hypgeom_bessel_yk_int_rec_jet(acb_ptr res, int kind, const acb_t nu, const acb_t z,
+    slong len, slong prec);
 int _acb_hypgeom_bessel_costs(double * c_first, int * asymp_first, double * c_int,
     int kind, const acb_t nu, const acb_t z, slong prec);
 

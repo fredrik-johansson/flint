@@ -839,6 +839,151 @@ _acb_hypgeom_bessel_yk_int_rec(acb_t res, int kind, const acb_t nu, const acb_t 
     return ok;
 }
 
+/* bbb_mat_s with the order nu + e as a series in e (length len): the
+   entries of M as M + i len, i < 4 */
+static void
+bbb_mat_s_jet(acb_ptr M, const acb_t nu, const acb_t z, slong lo, slong hi, int k,
+    slong len, slong wp)
+{
+    if (hi - lo == 1)
+    {
+        _acb_vec_zero(M, 4 * len);
+        acb_set(M + len, z);
+        if (k)
+            acb_set(M + 2 * len, z);
+        else
+            acb_neg(M + 2 * len, z);
+        acb_sub_si(M + 3 * len, nu, lo, ARF_PREC_EXACT);
+        acb_mul_2exp_si(M + 3 * len, M + 3 * len, 1);
+        if (len > 1)
+            acb_set_si(M + 3 * len + 1, 2);
+    }
+    else
+    {
+        acb_ptr L, R, T;
+        slong mid = lo + (hi - lo) / 2, i, j;
+        L = _acb_vec_init(4 * len);
+        R = _acb_vec_init(4 * len);
+        T = _acb_vec_init(len);
+        bbb_mat_s_jet(L, nu, z, lo, mid, k, len, wp);
+        bbb_mat_s_jet(R, nu, z, mid, hi, k, len, wp);
+        /* M_ij = L_i0 R_0j + L_i1 R_1j */
+        for (i = 0; i < 2; i++)
+            for (j = 0; j < 2; j++)
+            {
+                _acb_poly_mullow(M + (2 * i + j) * len, L + (2 * i) * len, len, R + j * len, len, len, wp);
+                _acb_poly_mullow(T, L + (2 * i + 1) * len, len, R + (2 + j) * len, len, len, wp);
+                _acb_vec_add(M + (2 * i + j) * len, M + (2 * i + j) * len, T, len, wp);
+            }
+        _acb_vec_clear(L, 4 * len);
+        _acb_vec_clear(R, 4 * len);
+        _acb_vec_clear(T, len);
+    }
+}
+
+/* The jets in the order of Y_(n+e)(z), K_(n+e)(z) at a large integer n
+   (length len), as _acb_hypgeom_bessel_yk_int_rec with the order as a
+   series: from the jets at the orders 1 + e and 2 + e by the recurrence
+   forward, whose matrices are polynomials in e.  Returns 0 if not
+   applicable or short of the precision for some coefficient. */
+int
+_acb_hypgeom_bessel_yk_int_rec_jet(acb_ptr res, int kind, const acb_t nu, const acb_t z,
+    slong len, slong prec)
+{
+    acb_ptr M, a, b, f, t, j;
+    acb_t n, zm;
+    slong wp, m, i;
+    int ok = 0, neg, h2, real;
+
+    if ((kind != ACB_HYPGEOM_KIND_BESSEL_Y && kind != ACB_HYPGEOM_KIND_BESSEL_K)
+        || !acb_is_exact(nu) || !acb_is_exact(z) || !acb_is_real(nu)
+        || !acb_is_int(nu) || !arb_is_positive(acb_realref(z)) || len < 1)
+        return 0;
+    if (arf_cmpabs_2exp_si(arb_midref(acb_realref(nu)), 40) >= 0)
+        return 0;
+    m = arf_get_si(arb_midref(acb_realref(nu)), ARF_RND_DOWN);
+    neg = (m < 0);
+    m = FLINT_ABS(m);
+    /* (for negative orders, Y_(-n-e) and K_(-n-e) are not the reflections
+       of the jets at n: not here) */
+    if (m < 3 || neg)
+        return 0;
+    real = acb_is_real(z);
+    h2 = arf_sgn(arb_midref(acb_imagref(z))) < 0;
+
+    wp = prec + 30 + 2 * FLINT_BIT_COUNT(m) + 4 * len;
+    M = _acb_vec_init(4 * len);
+    a = _acb_vec_init(len);
+    b = _acb_vec_init(len);
+    f = _acb_vec_init(len);
+    t = _acb_vec_init(len);
+    j = _acb_vec_init(len);
+    acb_init(n); acb_init(zm);
+
+    /* the start jets at the orders 1 and 2 (for complex z of the Hankel
+       function that grows forward, Y = i (H2 - J) or -i (H1 - J); not at
+       the order 0, where the jet of K by the series of the limit formula
+       costs much: K_e(11264), len 3, 33300 bits 31 s, K_(1+e) 0.8 s) */
+    for (i = 0; i < 2; i++)
+    {
+        acb_set_si(n, i + 1);
+        if (kind == ACB_HYPGEOM_KIND_BESSEL_K)
+            acb_hypgeom_bessel_k_jet(i ? b : a, n, z, len, 1, wp);
+        else if (real)
+            acb_hypgeom_bessel_y_jet(i ? b : a, n, z, len, 1, wp);
+        else if (h2)
+            acb_hypgeom_bessel_h2_jet(i ? b : a, n, z, len, 1, wp);
+        else
+            acb_hypgeom_bessel_h1_jet(i ? b : a, n, z, len, 1, wp);
+    }
+
+    if (_acb_vec_is_finite(a, len) && _acb_vec_is_finite(b, len))
+    {
+        acb_set_si(n, m);
+        bbb_mat_s_jet(M, n, z, 0, m - 1, kind == ACB_HYPGEOM_KIND_BESSEL_K, len, wp);
+        _acb_poly_mullow(f, M, len, a, len, len, wp);
+        _acb_poly_mullow(t, M + len, len, b, len, len, wp);
+        _acb_vec_add(f, f, t, len, wp);
+        acb_pow_ui(zm, z, m - 1, wp);
+        acb_inv(zm, zm, wp);
+        _acb_vec_scalar_mul(f, f, len, zm, wp);
+
+        if (kind == ACB_HYPGEOM_KIND_BESSEL_Y && !real)
+        {
+            acb_hypgeom_bessel_j_jet(j, n, z, len, 1, wp);
+            _acb_vec_sub(f, f, j, len, wp);
+            for (i = 0; i < len; i++)
+            {
+                if (h2)
+                    acb_mul_onei(f + i, f + i);
+                else
+                    acb_div_onei(f + i, f + i);
+            }
+        }
+
+        ok = 1;
+        for (i = 0; i < len && ok; i++)
+            ok = acb_rel_accuracy_bits(f + i) >= prec;
+        if (ok)
+        {
+            if (real)
+                for (i = 0; i < len; i++)
+                    arb_zero(acb_imagref(f + i));
+            for (i = 0; i < len; i++)
+                acb_set_round(res + i, f + i, prec);
+        }
+    }
+
+    _acb_vec_clear(M, 4 * len);
+    _acb_vec_clear(a, len);
+    _acb_vec_clear(b, len);
+    _acb_vec_clear(f, len);
+    _acb_vec_clear(t, len);
+    _acb_vec_clear(j, len);
+    acb_clear(n); acb_clear(zm);
+    return ok;
+}
+
 /* J or Y at an exact z in the band of a turning point at high
    precision, by the recurrence in the order; 0 if not applicable.  For
    real z of few bits, only for nu >= 20 prec (below, the series by binary
