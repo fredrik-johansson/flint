@@ -95,12 +95,14 @@ bbb_line_ok_c(double nr, double ni, double zr, double zi, double wp, double marg
    turning point (forward, as for real data, J_nu(z), nu ~ 2^17 (11 +
    3i) / 8, z ~ nu + 700 lost 15700 of 33250 bits over 68691 steps: the
    Hankel components of J grow apart for complex data); the accuracy is
-   checked.  Not for Y, whose recurrence forward loses as much and whose
-   start values above the turning point cost more than the other methods
-   (Y_nu(z), nu ~ 2^16 (11 + 3i) / 8, z ~ nu + 350 at 20000 bits: 82 s
-   against 38 s; at the start nu - m, the expansion at 4 wp bits)) */
+   checked.  Not for Y by itself, whose recurrence forward loses as much
+   and whose start values above the turning point cost more than the
+   other methods (Y_nu(z), nu ~ 2^16 (11 + 3i) / 8, z ~ nu + 350 at 20000
+   bits: 82 s against 38 s; at the start nu - m, the expansion at 4 wp
+   bits); forward = 1 gives the shift for the Hankel function that grows
+   forward, see bbb_y_band_c) */
 static slong
-bbb_band_shift_c(int * back, int kind, const acb_t nu, const acb_t z, slong wp)
+bbb_band_shift_c(int * back, int kind, const acb_t nu, const acb_t z, slong wp, int forward, int base)
 {
     double nr, ni, zr, zi, n, x, A, margin;
     slong lo, hi, mid, mmax;
@@ -116,11 +118,17 @@ bbb_band_shift_c(int * back, int kind, const acb_t nu, const acb_t z, slong wp)
 
     if (bbb_line_ok_c(nr, ni, zr, zi, wp, 1.0))
         return 0;
+    /* (called by the dispatcher, not where the integration with the
+       cubic kernel costs less; for the start values of the bit-burst
+       algorithm (base = 1) the estimate does not decide: there the
+       dispatcher took the series, J_nu(z), nu ~ 2^20 (11 + 3i) / 8, z ~
+       nu + 4800 of 10^5 bits at 10^5 bits took 353 s against 31 s this
+       way, and 17.5 against 2.6 s at 33220 bits) */
     A = bbb_absA_c(nr, ni, zr, zi);
-    if (_sd_cubic_cost_est(A, n, wp) < _sd_quad_cost(wp + 17.0))
+    if (!base && _sd_cubic_cost_est(A, n, wp) < _sd_quad_cost(wp + 17.0))
         return 0;
 
-    *back = (kind == ACB_HYPGEOM_KIND_BESSEL_J);
+    *back = (kind == ACB_HYPGEOM_KIND_BESSEL_J) && !forward;
     margin = *back ? 2.0 : 1.1;
     mmax = 8 * wp + 10000;
     if (!*back)
@@ -143,7 +151,7 @@ bbb_band_shift_c(int * back, int kind, const acb_t nu, const acb_t z, slong wp)
 /* the shift m of the order (0 if not in the band or too far), and the
    direction (*back = 1: from nu + m backward) */
 static slong
-bbb_band_shift(int * back, int kind, const acb_t nu, const acb_t z, slong wp)
+bbb_band_shift(int * back, int kind, const acb_t nu, const acb_t z, slong wp, int base)
 {
     double n, x, A, margin;
     slong lo, hi, mid, mmax;
@@ -152,7 +160,7 @@ bbb_band_shift(int * back, int kind, const acb_t nu, const acb_t z, slong wp)
     if (kind != ACB_HYPGEOM_KIND_BESSEL_J && kind != ACB_HYPGEOM_KIND_BESSEL_Y)
         return 0;
     if (wp >= 20000 && !(acb_is_real(nu) && acb_is_real(z)))
-        return (kind == ACB_HYPGEOM_KIND_BESSEL_J) ? bbb_band_shift_c(back, kind, nu, z, wp) : 0;
+        return (kind == ACB_HYPGEOM_KIND_BESSEL_J) ? bbb_band_shift_c(back, kind, nu, z, wp, 0, base) : 0;
     if (wp < 20000 || !acb_is_real(nu) || !acb_is_real(z)
         || !arb_is_positive(acb_realref(z)) || !arb_is_positive(acb_realref(nu)))
         return 0;
@@ -305,13 +313,58 @@ bbb_mat_c(acb_ptr M, const acb_t nu, const acb_t z, slong lo, slong hi, int back
     }
 }
 
-/* bbb_base_band for complex nu, z_0: the same with complex entries.  The
+#define BBB_SRC_J 0
+#define BBB_SRC_Y 1
+#define BBB_SRC_H1 2
+#define BBB_SRC_H2 3
+
+static void
+bbb_src_eval(acb_t r, int src, const acb_t mu, const acb_t z, slong wp)
+{
+    if (src == BBB_SRC_J)
+        acb_hypgeom_bessel_j(r, mu, z, wp);
+    else if (src == BBB_SRC_Y)
+        acb_hypgeom_bessel_y(r, mu, z, wp);
+    else
+    {
+        /* the Hankel functions: by their asymptotic expansion where it
+           converges with a moderate loss, |mu|^2 / (2 |z|) / log 2 bits
+           for the growth of its terms (Re z > 0), else by the integration */
+        double am = hypot(arf_get_d(arb_midref(acb_realref(mu)), ARF_RND_NEAR),
+                          arf_get_d(arb_midref(acb_imagref(mu)), ARF_RND_NEAR));
+        double az = hypot(arf_get_d(arb_midref(acb_realref(z)), ARF_RND_NEAR),
+                          arf_get_d(arb_midref(acb_imagref(z)), ARF_RND_NEAR));
+        double loss = 1.45 * am * am / (2.0 * az) + 64.0;
+
+        if (arb_is_positive(acb_realref(z)) && loss <= (double) wp
+            && 2.885 * az >= (double) wp + 2.0 * loss)
+        {
+            if (src == BBB_SRC_H1)
+                acb_hypgeom_bessel_h1_asymp(r, mu, z, wp + (slong) loss);
+            else
+                acb_hypgeom_bessel_h2_asymp(r, mu, z, wp + (slong) loss);
+            if (acb_rel_accuracy_bits(r) >= wp - 30)
+            {
+                acb_set_round(r, r, wp);
+                return;
+            }
+        }
+
+        if (src == BBB_SRC_H1)
+            acb_hypgeom_bessel_h1_integration(r, mu, z, wp);
+        else
+            acb_hypgeom_bessel_h2_integration(r, mu, z, wp);
+    }
+}
+
+/* bbb_base_band for complex nu, z_0: the same with complex entries, for
+   J, Y or a Hankel function (src).  The
    accuracy is checked, and the recurrence repeated once with the start
    values and the products at the precision raised by the bits lost
    (Y_nu(z), nu ~ 2^17 (11 + 3i) / 8, z ~ nu + 700, forward over 68691
    steps: 15700 of 33250 bits; the loss does not depend on the precision) */
 static int
-bbb_base_band_c(acb_t f, acb_t g, int kind, const acb_t nu, const acb_t z,
+bbb_base_band_c(acb_t f, acb_t g, int src, const acb_t nu, const acb_t z,
     slong m, int back, slong wp)
 {
     acb_ptr M;
@@ -331,16 +384,8 @@ bbb_base_band_c(acb_t f, acb_t g, int kind, const acb_t nu, const acb_t z,
 
     for (attempt = 0; attempt < 2; attempt++)
     {
-        if (kind == ACB_HYPGEOM_KIND_BESSEL_J)
-        {
-            acb_hypgeom_bessel_j(a, mu, z, wq);
-            acb_hypgeom_bessel_j(b, mu1, z, wq);
-        }
-        else
-        {
-            acb_hypgeom_bessel_y(a, mu, z, wq);
-            acb_hypgeom_bessel_y(b, mu1, z, wq);
-        }
+        bbb_src_eval(a, src, mu, z, wq);
+        bbb_src_eval(b, src, mu1, z, wq);
         if (!acb_is_finite(a) || !acb_is_finite(b)
             || acb_rel_accuracy_bits(a) < wq - 30 || acb_rel_accuracy_bits(b) < wq - 30)
             break;
@@ -396,7 +441,8 @@ bbb_base_band(acb_t f, acb_t g, int kind, const acb_t nu, const acb_t z,
     int ok;
 
     if (!(acb_is_real(nu) && acb_is_real(z)))
-        return bbb_base_band_c(f, g, kind, nu, z, m, back, wp);
+        return bbb_base_band_c(f, g, (kind == ACB_HYPGEOM_KIND_BESSEL_J) ? BBB_SRC_J : BBB_SRC_Y,
+            nu, z, m, back, wp);
 
     acb_init(mu); acb_init(mu1); acb_init(a); acb_init(b);
     arb_init(t); arb_init(s); arb_init(zm);
@@ -451,6 +497,117 @@ bbb_base_band(acb_t f, acb_t g, int kind, const acb_t nu, const acb_t z,
     return ok;
 }
 
+/* Im arccos(w) for complex w = (wr, wi), principal branch: -log |w + i
+   sqrt(1 - w^2)| */
+static double
+bbb_im_acos(double wr, double wi)
+{
+    double sr = 1.0 - (wr * wr - wi * wi), si = -2.0 * wr * wi, ar, ai, r;
+
+    /* principal square root of s */
+    r = hypot(sr, si);
+    ar = sqrt(0.5 * (r + sr));
+    ai = (si >= 0.0 ? 1.0 : -1.0) * sqrt(0.5 * (r - sr));
+    /* w + i sqrt(1 - w^2) */
+    return -log(hypot(wr - ai, wi + ar));
+}
+
+/* Y_nu(z_0), Y_(nu+1)(z_0) for complex data in the band of a turning
+   point: Y = -i (H1 - J) or i (H2 - J), with J by the recurrence backward
+   from nu + m (bbb_band_shift_c), and the Hankel function by the
+   recurrence forward from nu - m' that is stable that way: H1 and H2 are
+   multiplied by about e^(-+i arccos(mu / z_0)) per step, so that H2 grows
+   with the order where Im arccos(mu / z_0) < 0 along the path, H1 where
+   it is > 0, while J, Y and the other Hankel function lose that much (Y
+   forward lost 15700 of 33250 bits over 68691 steps at nu ~ 2^17 (11 + 3i)
+   / 8, z ~ nu + 700; at nu ~ 2^12 (11 + 3i) / 8 over 2000 steps J, Y, H1
+   lost 450 bits, H2 14).  The start values of the Hankel function, which
+   is small there, by the integration on its thimble: the dispatcher took
+   31 s against 1.0 s at 33250 bits. */
+static int
+bbb_y_band_c(acb_t f, acb_t g, const acb_t nu, const acb_t z, slong wp, int base)
+{
+    acb_t jf, jg, hf, hg;
+    slong m1, m2, i;
+    int back, ok = 0, h2;
+    double nr, ni, zr, zi, zz, sum = 0.0;
+
+    /* (only close to the turning point, |A| < |nu| / 4: further away
+       the other methods cost less, Y_nu(13 nu / 16), nu ~ 2^18 (11 + 3i) /
+       8, at 33220 bits 1.5 against 4.3 s this way; at nu + 2 nu^(1/3),
+       22 against 4.7 s) */
+    {
+        double nr0 = arf_get_d(arb_midref(acb_realref(nu)), ARF_RND_NEAR);
+        double ni0 = arf_get_d(arb_midref(acb_imagref(nu)), ARF_RND_NEAR);
+        if (!(bbb_absA_c(nr0, ni0, arf_get_d(arb_midref(acb_realref(z)), ARF_RND_NEAR),
+                arf_get_d(arb_midref(acb_imagref(z)), ARF_RND_NEAR)) < 0.25 * hypot(nr0, ni0)))
+            return 0;
+    }
+
+    m1 = bbb_band_shift_c(&back, ACB_HYPGEOM_KIND_BESSEL_J, nu, z, wp, 0, base);
+    if (m1 <= 0 || !back)
+        return 0;
+    m2 = bbb_band_shift_c(&back, ACB_HYPGEOM_KIND_BESSEL_Y, nu, z, wp, 1, base);
+    if (m2 <= 0 || back)
+        return 0;
+
+    /* (the start of the Hankel function as far as Re(mu) ~ 1, where its
+       expansion converges best if |Im(nu)| is moderate: at nu ~ 2^18 (11 +
+       3i) / 8, z ~ nu + 142, 10^5 bits, 0.8 s against 14-24 s by the
+       integration at nu - m' of the shift above; the recurrence forward
+       from there loses as little: 15 bits over 5631 steps at nu ~ 2^12
+       (11 + 3i) / 8) */
+    {
+        double r0 = arf_get_d(arb_midref(acb_realref(nu)), ARF_RND_FLOOR) - 1.0;
+        double ii = arf_get_d(arb_midref(acb_imagref(nu)), ARF_RND_NEAR);
+        double fr = arf_get_d(arb_midref(acb_realref(nu)), ARF_RND_NEAR) - r0;
+        double az = hypot(arf_get_d(arb_midref(acb_realref(z)), ARF_RND_NEAR),
+                          arf_get_d(arb_midref(acb_imagref(z)), ARF_RND_NEAR));
+        double loss = 1.45 * (fr * fr + ii * ii) / (2.0 * az) + 64.0;
+        if (r0 > (double) m2 && r0 < 1e15 && loss <= (double) wp
+            && 2.885 * az >= (double) wp + 2.0 * loss && arb_is_positive(acb_realref(z)))
+            m2 = (slong) r0;
+    }
+
+    /* the direction of growth of H1 along the path nu - m2 ... nu */
+    nr = arf_get_d(arb_midref(acb_realref(nu)), ARF_RND_NEAR);
+    ni = arf_get_d(arb_midref(acb_imagref(nu)), ARF_RND_NEAR);
+    zr = arf_get_d(arb_midref(acb_realref(z)), ARF_RND_NEAR);
+    zi = arf_get_d(arb_midref(acb_imagref(z)), ARF_RND_NEAR);
+    zz = zr * zr + zi * zi;
+    for (i = 0; i < 16; i++)
+    {
+        double mr = nr - m2 * (i + 0.5) / 16.0;
+        sum += bbb_im_acos((mr * zr + ni * zi) / zz, (ni * zr - mr * zi) / zz);
+    }
+    if (!(sum == sum))
+        return 0;
+    h2 = (sum < 0.0);
+
+    acb_init(jf); acb_init(jg); acb_init(hf); acb_init(hg);
+
+    if (bbb_base_band_c(jf, jg, BBB_SRC_J, nu, z, m1, 1, wp)
+        && bbb_base_band_c(hf, hg, h2 ? BBB_SRC_H2 : BBB_SRC_H1, nu, z, m2, 0, wp))
+    {
+        acb_sub(f, hf, jf, wp);
+        acb_sub(g, hg, jg, wp);
+        if (h2)
+        {
+            acb_mul_onei(f, f);
+            acb_mul_onei(g, g);
+        }
+        else
+        {
+            acb_div_onei(f, f);
+            acb_div_onei(g, g);
+        }
+        ok = acb_rel_accuracy_bits(f) >= wp - 40 && acb_rel_accuracy_bits(g) >= wp - 40;
+    }
+
+    acb_clear(jf); acb_clear(jg); acb_clear(hf); acb_clear(hg);
+    return ok;
+}
+
 /* J or Y at an exact z in the band of a turning point at high
    precision, by the recurrence in the order; 0 if not applicable.  For
    real z of few bits, only for nu >= 20 prec (below, the series by binary
@@ -477,12 +634,29 @@ _acb_hypgeom_bessel_jy_band(acb_t res, int kind, const acb_t nu, const acb_t z, 
             && (acb_is_real(nu) && acb_is_real(z))))
         return 0;
 
-    m = bbb_band_shift(&back, kind, nu, z, wp);
-    if (m <= 0)
-        return 0;
-
     acb_init(f);
     acb_init(g);
+
+    if (kind == ACB_HYPGEOM_KIND_BESSEL_Y && wp >= 20000 && !(acb_is_real(nu) && acb_is_real(z)))
+    {
+        if (bbb_y_band_c(f, g, nu, z, wp, 0) && acb_rel_accuracy_bits(f) >= prec - 10)
+        {
+            acb_set_round(res, f, prec);
+            ok = 1;
+        }
+        acb_clear(f);
+        acb_clear(g);
+        return ok;
+    }
+
+    m = bbb_band_shift(&back, kind, nu, z, wp, 0);
+    if (m <= 0)
+    {
+        acb_clear(f);
+        acb_clear(g);
+        return 0;
+    }
+
     if (bbb_base_band(f, g, kind, nu, z, m, back, wp)
         && acb_rel_accuracy_bits(f) >= prec - 10)
     {
@@ -506,7 +680,12 @@ bbb_base(acb_t f, acb_t f1, int kind, const acb_t nu, const acb_t z, slong wp)
     acb_init(g);
     acb_add_ui(nu1, nu, 1, wp);
 
-    m = bbb_band_shift(&back, kind, nu, z, wp);
+    m = bbb_band_shift(&back, kind, nu, z, wp, 1);
+
+    /* (complex Y: by the Hankel function and J, see bbb_y_band_c) */
+    if (kind == ACB_HYPGEOM_KIND_BESSEL_Y && wp >= 20000 && !(acb_is_real(nu) && acb_is_real(z))
+        && bbb_y_band_c(f, g, nu, z, wp, 1))
+        m = -1;
 
     /* (in the band of a turning point at high precision: for nu < 20 wp
        the other methods first if they do without the quadrature (the
