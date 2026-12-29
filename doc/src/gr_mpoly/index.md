@@ -631,22 +631,30 @@ computed.
 These call the GCD method of the coefficient ring (see [](#kernels)), by
 default `gr_mpoly_gcd_cofactors_generic`, which requires an exact field or
 unique factorization domain. It is `_gr_mpoly_gcd_cofactors_reduce` with a
-generic core: after the reductions below, the GCD is the GCD of the
-contents with respect to one variable (computed recursively) times the
-primitive part of the subresultant pseudo-GCD of the primitive parts
-(Ducos's algorithm, see `gr_mpoly_univar_pseudo_gcd`), the variable
-minimising its degree times the number of terms of the leading
-coefficients. The reductions make the generic version about as fast as
-the typed algorithms on inputs that they cover (see
-`src/gr_mpoly/profile/p-gcd.c`), but the pseudo-GCD is erratic beyond
-two variables: on random inputs in three and four variables of some 40
-terms it ranges from faster than the typed algorithms (over the packed
-`fq_nmod` ring) to 300 times slower, and its time varies by orders of
-magnitude between instances of the same size. Over `nmod` and `fmpz_mod`
-with prime moduli, `fmpz`, `fmpq` (by clearing denominators) and the
-packed `fq_nmod` ring, the methods call the typed modules
-(`nmod_mpoly_gcd` and so on), which use the same reductions with cores of
-Brown's, Zippel's and Hensel algorithms.
+generic core. Over a field this is Brown's dense interpolation algorithm:
+the inputs are taken as polynomials in the other variables over
+$K[x_v]$, for the variable $x_v$ needing the fewest evaluation points;
+the GCDs of their images at $x_v = a$ (computed by the same dispatch with
+one variable fewer) are scaled by the GCD of the leading coefficients
+and interpolated, unlucky points being recognised by their leading
+monomials, until the interpolant is stable and its primitive part divides
+both inputs. The points are $1, 2, 3, \ldots$ and then, in small
+characteristic, random elements. Over a field with too few elements, and
+over other unique factorization domains, the core takes the GCD of the
+contents with respect to one variable (recursively) times the primitive
+part of the subresultant pseudo-GCD of the primitive parts (Ducos's
+algorithm, see `gr_mpoly_univar_pseudo_gcd`), the variable minimising its
+degree times the number of terms of the leading coefficients.
+
+On random inputs in two to four variables of some 40 terms (see
+`src/gr_mpoly/profile/p-gcd.c`) the generic version takes 0.2 to 0.6 times
+the time of the typed algorithms in two and three variables over `nmod`,
+`fmpz_mod` and the packed `fq_nmod` ring, and 1.8 to 6 times in four
+variables, where the typed modules choose sparse algorithms (Zippel,
+Hensel lifting). Over `nmod` and `fmpz_mod` with prime moduli, `fmpz`,
+`fmpq` (by clearing denominators) and the packed `fq_nmod` ring, the
+methods call the typed modules (`nmod_mpoly_gcd` and so on), which use the
+same reductions with cores of Brown's, Zippel's and Hensel algorithms.
 :::
 
 ::: function

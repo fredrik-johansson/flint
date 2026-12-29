@@ -45,10 +45,11 @@ nmod32_ctx_write(gr_stream_t out, gr_ctx_t ctx)
 static truth_t
 nmod32_ctx_is_field(const gr_ctx_t ctx)
 {
-    if (NMOD32_IS_PRIME(ctx) != T_UNKNOWN)
-        return NMOD32_IS_PRIME(ctx);
+    /* cached (the field of the context is a cache) */
+    if (NMOD32_IS_PRIME(ctx) == T_UNKNOWN)
+        NMOD32_IS_PRIME((gr_ctx_struct *) ctx) = n_is_prime(NMOD32_CTX(ctx).n) ? T_TRUE : T_FALSE;
 
-    return n_is_prime(NMOD32_CTX(ctx).n) ? T_TRUE : T_FALSE;
+    return NMOD32_IS_PRIME(ctx);
 }
 
 static int

@@ -38,10 +38,11 @@ _gr_nmod_ctx_write(gr_stream_t out, gr_ctx_t ctx)
 static truth_t
 _gr_nmod_ctx_is_field(const gr_ctx_t ctx)
 {
-    if (NMOD_IS_PRIME(ctx) != T_UNKNOWN)
-        return NMOD_IS_PRIME(ctx);
+    /* cached: algorithms such as the mpoly gcd ask many times */
+    if (NMOD_IS_PRIME(ctx) == T_UNKNOWN)
+        NMOD_IS_PRIME(ctx) = n_is_prime(NMOD_CTX(ctx).n) ? T_TRUE : T_FALSE;
 
-    return n_is_prime(NMOD_CTX(ctx).n) ? T_TRUE : T_FALSE;
+    return NMOD_IS_PRIME(ctx);
 }
 
 static int

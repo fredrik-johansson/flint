@@ -1031,6 +1031,847 @@ cleanup:
 }
 
 
+/*
+    Brown's dense interpolation GCD over a field, generically. A and B (in
+    the form a core receives them) are viewed as polynomials in the other
+    variables with coefficients in K[x_v], for the variable x_v needing
+    the fewest evaluation points. With c = gcd of their contents in K[x_v]
+    and gamma = gcd of their leading coefficients (both made monic), the
+    images gcd(A(x_v = a), B(x_v = a)), computed by the same dispatch with
+    one variable fewer and scaled to leading coefficient gamma(a), are
+    interpolated in x_v; an image whose leading monomial is larger than the
+    others' comes from an unlucky point and is skipped, a smaller one
+    restarts the interpolation. When the interpolant agrees with a new
+    image, or has enough points for the degree bound, its primitive part is
+    tried as a divisor of both. The evaluation points are 1, 2, 3, ... and
+    then (in small characteristic) random elements; GR_UNABLE where the
+    field has too few.
+*/
+
+/* the terms of A grouped by their exponents in the variables other than
+   x_v: group i is perm[starts[i] .. starts[i + 1]) */
+typedef struct
+{
+    ulong * keys;
+    slong * perm;
+    slong * starts;
+    slong ngroups;
+    slong N;
+    slong off;
+    slong sh;
+    ulong mask;
+}
+_vsplit_struct;
+
+static void
+_vsplit_init(_vsplit_struct * S, const gr_mpoly_t A, slong v, gr_mpoly_ctx_t ctx)
+{
+    mpoly_ctx_struct * mctx = GR_MPOLY_MCTX(ctx);
+    slong i, len = A->length, N = mpoly_words_per_exp_sp(A->bits, mctx);
+    ulong * oneexp;
+    slong * scratch;
+
+    FLINT_ASSERT(A->bits <= FLINT_BITS);
+
+    S->N = N;
+    S->mask = (-UWORD(1)) >> (FLINT_BITS - A->bits);
+    mpoly_gen_offset_shift_sp(&S->off, &S->sh, v, A->bits, mctx);
+
+    S->keys = flint_malloc((N * len + N) * sizeof(ulong));
+    oneexp = S->keys + N * len;
+    mpoly_gen_monomial_sp(oneexp, v, A->bits, mctx);
+    S->perm = flint_malloc((2 * len + 1) * sizeof(slong));
+    S->starts = S->perm + len;
+    scratch = flint_malloc(len * sizeof(slong));
+
+    for (i = 0; i < len; i++)
+    {
+        ulong e = (A->exps[N * i + S->off] >> S->sh) & S->mask;
+        mpoly_monomial_msub(S->keys + N * i, A->exps + N * i, e, oneexp, N);
+        S->perm[i] = i;
+    }
+
+    _sort_by_key(S->perm, scratch, len, S->keys, N);
+    flint_free(scratch);
+
+    S->ngroups = 0;
+    for (i = 0; i < len; i++)
+        if (i == 0 || !mpoly_monomial_equal(S->keys + N * S->perm[i - 1],
+                                            S->keys + N * S->perm[i], N))
+            S->starts[S->ngroups++] = i;
+    S->starts[S->ngroups] = len;
+}
+
+static void
+_vsplit_clear(_vsplit_struct * S)
+{
+    flint_free(S->keys);
+    flint_free(S->perm);
+}
+
+/* c = the coefficient of group i, a polynomial in x_v */
+static int
+_vsplit_coeff(gr_poly_t c, const gr_mpoly_t A, const _vsplit_struct * S, slong i, gr_ctx_t cctx)
+{
+    return _group_poly(c, A, S->perm, S->starts[i], S->starts[i + 1],
+                            S->N, S->off, S->sh, S->mask, 0, 1, cctx);
+}
+
+/* c = the monic gcd of the coefficients in x_v */
+static int
+_vsplit_content(gr_poly_t c, const gr_mpoly_t A, const _vsplit_struct * S, gr_ctx_t cctx)
+{
+    gr_poly_t t, u;
+    slong i;
+    int status;
+
+    gr_poly_init(t, cctx);
+    gr_poly_init(u, cctx);
+
+    status = _vsplit_coeff(c, A, S, 0, cctx);
+    for (i = 1; i < S->ngroups && status == GR_SUCCESS && !_poly_is_unit(c, cctx); i++)
+    {
+        status |= _vsplit_coeff(u, A, S, i, cctx);
+        status |= _poly_gcd_inplace(c, t, u, cctx);
+    }
+
+    if (status == GR_SUCCESS)
+        status |= gr_poly_make_monic(c, c, cctx);
+
+    gr_poly_clear(t, cctx);
+    gr_poly_clear(u, cctx);
+
+    return status;
+}
+
+/* c = the coefficient in x_v of the leading monomial in the others */
+static int
+_vsplit_lc(gr_poly_t c, const gr_mpoly_t A, const _vsplit_struct * S, gr_mpoly_ctx_t ctx)
+{
+    slong i, best = 0, N = S->N;
+    ulong * cmpmask;
+    TMP_INIT;
+
+    TMP_START;
+    cmpmask = TMP_ALLOC(N * sizeof(ulong));
+    mpoly_get_cmpmask(cmpmask, N, A->bits, GR_MPOLY_MCTX(ctx));
+
+    for (i = 1; i < S->ngroups; i++)
+        if (mpoly_monomial_gt(S->keys + N * S->perm[S->starts[i]],
+                    S->keys + N * S->perm[S->starts[best]], N, cmpmask))
+            best = i;
+
+    TMP_END;
+
+    return _vsplit_coeff(c, A, S, best, GR_MPOLY_CCTX(ctx));
+}
+
+/* A = A / c(x_v) (exact) */
+static int
+_div_by_poly_v(gr_mpoly_t A, const gr_poly_t c, slong v, gr_mpoly_ctx_t ctx)
+{
+    gr_mpoly_t C;
+    ulong * e;
+    int status;
+
+    if (c->length == 1 && gr_is_one(c->coeffs, GR_MPOLY_CCTX(ctx)) == T_TRUE)
+        return GR_SUCCESS;
+
+    e = flint_calloc(GR_MPOLY_NVARS(ctx), sizeof(ulong));
+    gr_mpoly_init(C, ctx);
+    status = _from_poly(C, c, v, e, 1, A->bits, ctx);
+    status |= gr_mpoly_divides(A, A, C, ctx);
+    gr_mpoly_clear(C, ctx);
+    flint_free(e);
+
+    return status;
+}
+
+/* A = A * c(x_v) */
+static int
+_mul_by_poly_v(gr_mpoly_t A, const gr_poly_t c, slong v, gr_mpoly_ctx_t ctx)
+{
+    gr_mpoly_t C;
+    ulong * e;
+    int status;
+
+    if (c->length == 1 && gr_is_one(c->coeffs, GR_MPOLY_CCTX(ctx)) == T_TRUE)
+        return GR_SUCCESS;
+
+    e = flint_calloc(GR_MPOLY_NVARS(ctx), sizeof(ulong));
+    gr_mpoly_init(C, ctx);
+    status = _from_poly(C, c, v, e, 1, A->bits, ctx);
+    status |= gr_mpoly_mul(A, A, C, ctx);
+    gr_mpoly_clear(C, ctx);
+    flint_free(e);
+
+    return status;
+}
+
+/* compare the monomials a and b (unpacked) in the order of ctx */
+static int
+_cmp_monomials_ui(const ulong * a, const ulong * b, gr_mpoly_ctx_t ctx)
+{
+    mpoly_ctx_struct * mctx = GR_MPOLY_MCTX(ctx);
+    flint_bitcnt_t bits;
+    slong N;
+    ulong * pa, * pb, * cmpmask;
+    int r;
+    TMP_INIT;
+
+    bits = FLINT_MAX(mpoly_exp_bits_required_ui(a, mctx), mpoly_exp_bits_required_ui(b, mctx));
+    bits = mpoly_fix_bits(bits, mctx);
+    N = mpoly_words_per_exp(bits, mctx);
+
+    TMP_START;
+    pa = TMP_ALLOC(3 * N * sizeof(ulong));
+    pb = pa + N;
+    cmpmask = pb + N;
+    mpoly_set_monomial_ui(pa, a, bits, mctx);
+    mpoly_set_monomial_ui(pb, b, bits, mctx);
+    mpoly_get_cmpmask(cmpmask, N, bits, mctx);
+    r = mpoly_monomial_cmp(pa, pb, N, cmpmask);
+    TMP_END;
+
+    return r;
+}
+
+/* the evaluation points: 1, 2, 3, ... while distinct, then random */
+typedef struct
+{
+    gr_vec_t used;
+    slong next;
+    int random;
+    flint_rand_t state;
+}
+_points_struct;
+
+static int
+_next_point(gr_ptr a, _points_struct * P, gr_ctx_t cctx)
+{
+    slong i, tries;
+    int status = GR_SUCCESS;
+
+    for (tries = 0; tries < 100; tries++)
+    {
+        if (!P->random)
+            status = gr_set_si(a, P->next++, cctx);
+        else
+            status = gr_randtest(a, P->state, cctx);
+
+        if (status != GR_SUCCESS)
+            return GR_UNABLE;
+
+        for (i = 0; i < P->used->length; i++)
+            if (gr_equal(a, gr_vec_entry_srcptr(P->used, i, cctx), cctx) == T_TRUE)
+                break;
+
+        if (i == P->used->length)
+            return gr_vec_append(P->used, a, cctx);
+
+        /* the integers repeat: small characteristic */
+        if (!P->random)
+        {
+            if (gr_ctx_is_finite(cctx) != T_TRUE)
+                return GR_UNABLE;
+            P->random = 1;
+        }
+    }
+
+    return GR_UNABLE;
+}
+
+/* A in K[x_v][other variables]: monomials keys (packed in bits, the
+   exponent of x_v zero) in decreasing order, with coefficients in K[x_v] */
+typedef struct
+{
+    slong length;
+    slong alloc;
+    slong N;
+    flint_bitcnt_t bits;
+    ulong * keys;
+    gr_poly_struct * coeffs;
+}
+_vpoly_struct;
+
+static void
+_vpoly_init(_vpoly_struct * V, flint_bitcnt_t bits, gr_mpoly_ctx_t ctx)
+{
+    V->length = V->alloc = 0;
+    V->bits = bits;
+    V->N = mpoly_words_per_exp(bits, GR_MPOLY_MCTX(ctx));
+    V->keys = NULL;
+    V->coeffs = NULL;
+}
+
+static void
+_vpoly_fit_length(_vpoly_struct * V, slong len, gr_ctx_t cctx)
+{
+    slong i;
+
+    if (len > V->alloc)
+    {
+        slong new_alloc = FLINT_MAX(len, 2 * V->alloc);
+        V->keys = flint_realloc(V->keys, new_alloc * V->N * sizeof(ulong));
+        V->coeffs = flint_realloc(V->coeffs, new_alloc * sizeof(gr_poly_struct));
+        for (i = V->alloc; i < new_alloc; i++)
+            gr_poly_init(V->coeffs + i, cctx);
+        V->alloc = new_alloc;
+    }
+}
+
+static void
+_vpoly_clear(_vpoly_struct * V, gr_ctx_t cctx)
+{
+    slong i;
+    for (i = 0; i < V->alloc; i++)
+        gr_poly_clear(V->coeffs + i, cctx);
+    flint_free(V->keys);
+    flint_free(V->coeffs);
+}
+
+/* sort perm (of the keys) in decreasing order */
+static void
+_sort_keys_desc(slong * perm, slong * tmp, slong len, const ulong * keys,
+                                        slong N, const ulong * cmpmask)
+{
+    slong width, i;
+
+    for (width = 1; width < len; width *= 2)
+    {
+        for (i = 0; i < len; i += 2 * width)
+        {
+            slong a = i;
+            slong b = FLINT_MIN(i + width, len);
+            slong mid = b, right = FLINT_MIN(i + 2 * width, len);
+            slong k = i;
+
+            while (a < mid && b < right)
+                tmp[k++] = mpoly_monomial_gt(keys + N * perm[b],
+                            keys + N * perm[a], N, cmpmask) ? perm[b++] : perm[a++];
+            while (a < mid)
+                tmp[k++] = perm[a++];
+            while (b < right)
+                tmp[k++] = perm[b++];
+        }
+
+        for (i = 0; i < len; i++)
+            perm[i] = tmp[i];
+    }
+}
+
+/* V = A in K[x_v][others], keys in V->bits (enough for A) */
+static int
+_vpoly_set_mpoly(_vpoly_struct * V, const gr_mpoly_t A, slong v, gr_mpoly_ctx_t ctx)
+{
+    mpoly_ctx_struct * mctx = GR_MPOLY_MCTX(ctx);
+    gr_ctx_struct * cctx = GR_MPOLY_CCTX(ctx);
+    slong i, j, k, len = A->length, nvars = mctx->nvars;
+    slong N = V->N, NA = mpoly_words_per_exp(A->bits, mctx), sz = cctx->sizeof_elem;
+    ulong * keys, * cmpmask, * e, * ev;
+    slong * perm, * tmp;
+    int status = GR_SUCCESS;
+    TMP_INIT;
+
+    TMP_START;
+    keys = flint_malloc(N * len * sizeof(ulong));
+    perm = flint_malloc(2 * len * sizeof(slong));
+    tmp = perm + len;
+    cmpmask = TMP_ALLOC(N * sizeof(ulong));
+    e = TMP_ALLOC(len * sizeof(ulong));
+    ev = TMP_ALLOC(nvars * sizeof(ulong));
+    mpoly_get_cmpmask(cmpmask, N, V->bits, mctx);
+
+    for (i = 0; i < len; i++)
+    {
+        mpoly_get_monomial_ui(ev, A->exps + NA * i, A->bits, mctx);
+        e[i] = ev[v];
+        ev[v] = 0;
+        mpoly_set_monomial_ui(keys + N * i, ev, V->bits, mctx);
+        perm[i] = i;
+    }
+
+    _sort_keys_desc(perm, tmp, len, keys, N, cmpmask);
+
+    V->length = 0;
+    for (i = 0; i < len; i = j)
+    {
+        gr_poly_struct * c;
+        slong deg = 0;
+
+        for (j = i + 1; j < len && mpoly_monomial_equal(keys + N * perm[i], keys + N * perm[j], N); j++)
+            ;
+        for (k = i; k < j; k++)
+            deg = FLINT_MAX(deg, (slong) e[perm[k]]);
+
+        _vpoly_fit_length(V, V->length + 1, cctx);
+        mpoly_monomial_set(V->keys + N * V->length, keys + N * perm[i], N);
+        c = V->coeffs + V->length;
+        gr_poly_fit_length(c, deg + 1, cctx);
+        status |= _gr_vec_zero(c->coeffs, deg + 1, cctx);
+        for (k = i; k < j; k++)
+            status |= gr_set(GR_ENTRY(c->coeffs, e[perm[k]], sz),
+                                    GR_ENTRY(A->coeffs, perm[k], sz), cctx);
+        _gr_poly_set_length(c, deg + 1, cctx);
+        V->length++;
+    }
+
+    flint_free(keys);
+    flint_free(perm);
+    TMP_END;
+
+    return status;
+}
+
+/* Aa = V(x_v = a), with exponents in V->bits */
+static int
+_vpoly_eval(gr_mpoly_t Aa, const _vpoly_struct * V, gr_srcptr a, gr_mpoly_ctx_t ctx)
+{
+    gr_ctx_struct * cctx = GR_MPOLY_CCTX(ctx);
+    slong i, k, N = V->N, sz = cctx->sizeof_elem;
+    int status = GR_SUCCESS;
+
+    gr_mpoly_fit_length_reset_bits(Aa, V->length, V->bits, ctx);
+    k = 0;
+    for (i = 0; i < V->length; i++)
+    {
+        status |= _gr_poly_evaluate(GR_ENTRY(Aa->coeffs, k, sz),
+                    V->coeffs[i].coeffs, V->coeffs[i].length, a, cctx);
+        if (gr_is_zero(GR_ENTRY(Aa->coeffs, k, sz), cctx) != T_TRUE)
+        {
+            mpoly_monomial_set(Aa->exps + N * k, V->keys + N * i, N);
+            k++;
+        }
+    }
+    _gr_mpoly_set_length(Aa, k, ctx);
+
+    return status;
+}
+
+/* H = the constant-coefficient form of G (exponents in H->bits, x_v absent) */
+static int
+_vpoly_set_image(_vpoly_struct * H, const gr_mpoly_t G, gr_mpoly_ctx_t ctx)
+{
+    gr_ctx_struct * cctx = GR_MPOLY_CCTX(ctx);
+    slong i, N = H->N, sz = cctx->sizeof_elem;
+    int status = GR_SUCCESS;
+
+    FLINT_ASSERT(G->bits == H->bits);
+
+    _vpoly_fit_length(H, G->length, cctx);
+    for (i = 0; i < G->length; i++)
+    {
+        mpoly_monomial_set(H->keys + N * i, G->exps + N * i, N);
+        status |= gr_poly_set_scalar(H->coeffs + i, GR_ENTRY(G->coeffs, i, sz), cctx);
+    }
+    H->length = G->length;
+
+    return status;
+}
+
+/*
+    H += (G - H(a)) M / M(a), merging the keys, with minv = 1/M(a).
+    Sets *changed to whether G differs from H(a).
+*/
+static int
+_vpoly_interp(_vpoly_struct * H, int * changed, const gr_mpoly_t G, gr_srcptr a,
+                const gr_poly_t M, gr_srcptr minv, gr_mpoly_ctx_t ctx)
+{
+    mpoly_ctx_struct * mctx = GR_MPOLY_MCTX(ctx);
+    gr_ctx_struct * cctx = GR_MPOLY_CCTX(ctx);
+    slong i, j, k, N = H->N, sz = cctx->sizeof_elem;
+    _vpoly_struct T;
+    ulong * cmpmask;
+    gr_ptr ha, d;
+    int status = GR_SUCCESS, cmp;
+    TMP_INIT;
+
+    FLINT_ASSERT(G->bits == H->bits);
+
+    TMP_START;
+    cmpmask = TMP_ALLOC(N * sizeof(ulong));
+    mpoly_get_cmpmask(cmpmask, N, H->bits, mctx);
+    GR_TMP_INIT2(ha, d, cctx);
+
+    *changed = 0;
+    T.length = T.alloc = 0;
+    T.N = N;
+    T.bits = H->bits;
+    T.keys = NULL;
+    T.coeffs = NULL;
+    _vpoly_fit_length(&T, H->length + G->length, cctx);
+
+    i = j = k = 0;
+    while (i < H->length || j < G->length)
+    {
+        if (i >= H->length)
+            cmp = -1;
+        else if (j >= G->length)
+            cmp = 1;
+        else
+            cmp = mpoly_monomial_cmp(H->keys + N * i, G->exps + N * j, N, cmpmask);
+
+        /* d = G's coefficient - H's value at a */
+        if (cmp >= 0)
+            status |= _gr_poly_evaluate(ha, H->coeffs[i].coeffs, H->coeffs[i].length, a, cctx);
+        else
+            status |= gr_zero(ha, cctx);
+        if (cmp <= 0)
+            status |= gr_sub(d, GR_ENTRY(G->coeffs, j, sz), ha, cctx);
+        else
+            status |= gr_neg(d, ha, cctx);
+
+        mpoly_monomial_set(T.keys + N * k, (cmp >= 0) ? H->keys + N * i : G->exps + N * j, N);
+        if (cmp >= 0)
+            gr_poly_swap(T.coeffs + k, H->coeffs + i, cctx);
+        else
+            status |= gr_poly_zero(T.coeffs + k, cctx);
+
+        if (gr_is_zero(d, cctx) != T_TRUE)
+        {
+            gr_poly_t t;
+            *changed = 1;
+            status |= gr_mul(d, d, minv, cctx);
+            gr_poly_init(t, cctx);
+            status |= gr_poly_mul_scalar(t, M, d, cctx);
+            status |= gr_poly_add(T.coeffs + k, T.coeffs + k, t, cctx);
+            gr_poly_clear(t, cctx);
+        }
+
+        if (!(T.coeffs[k].length == 0))
+            k++;
+
+        if (cmp >= 0) i++;
+        if (cmp <= 0) j++;
+    }
+    T.length = k;
+
+    /* swap T into H */
+    {
+        _vpoly_struct U = *H;
+        *H = T;
+        _vpoly_clear(&U, cctx);
+    }
+
+    GR_TMP_CLEAR2(ha, d, cctx);
+    TMP_END;
+
+    return status;
+}
+
+/* A = H as a polynomial in all variables */
+static int
+_vpoly_get_mpoly(gr_mpoly_t A, const _vpoly_struct * H, slong v, gr_mpoly_ctx_t ctx)
+{
+    mpoly_ctx_struct * mctx = GR_MPOLY_MCTX(ctx);
+    gr_ctx_struct * cctx = GR_MPOLY_CCTX(ctx);
+    slong i, j, k, len = 0, N = H->N, sz = cctx->sizeof_elem;
+    ulong * oneexp;
+    int status = GR_SUCCESS;
+    TMP_INIT;
+
+    TMP_START;
+    oneexp = TMP_ALLOC(N * sizeof(ulong));
+    mpoly_gen_monomial_sp(oneexp, v, H->bits, mctx);
+
+    for (i = 0; i < H->length; i++)
+        len += H->coeffs[i].length;
+
+    gr_mpoly_fit_length_reset_bits(A, len, H->bits, ctx);
+    k = 0;
+    for (i = 0; i < H->length; i++)
+    {
+        for (j = H->coeffs[i].length - 1; j >= 0; j--)
+        {
+            if (gr_is_zero(GR_ENTRY(H->coeffs[i].coeffs, j, sz), cctx) == T_TRUE)
+                continue;
+            mpoly_monomial_madd(A->exps + N * k, H->keys + N * i, j, oneexp, N);
+            status |= gr_set(GR_ENTRY(A->coeffs, k, sz), GR_ENTRY(H->coeffs[i].coeffs, j, sz), cctx);
+            k++;
+        }
+    }
+    _gr_mpoly_set_length(A, k, ctx);
+    gr_mpoly_sort_terms(A, ctx);
+
+    TMP_END;
+
+    return status;
+}
+
+/* A = A repacked into bits, if it is not already */
+static int
+_repack_to(gr_mpoly_t A, flint_bitcnt_t bits, gr_mpoly_ctx_t ctx)
+{
+    mpoly_ctx_struct * mctx = GR_MPOLY_MCTX(ctx);
+    slong N = mpoly_words_per_exp(bits, mctx);
+    ulong * exps;
+
+    if (A->bits == bits)
+        return GR_SUCCESS;
+
+    exps = flint_malloc(N * FLINT_MAX(A->length, 1) * sizeof(ulong));
+    if (!mpoly_repack_monomials(exps, bits, A->exps, A->bits, A->length, mctx))
+    {
+        flint_free(exps);
+        return GR_UNABLE;
+    }
+    flint_free(A->exps);
+    A->exps = exps;
+    A->exps_alloc = N * FLINT_MAX(A->length, 1);
+    A->bits = bits;
+    return GR_SUCCESS;
+}
+
+/* if the primitive part (in x_v) of H divides A1 and B1, G = c H */
+static int
+_brown_try(gr_mpoly_t G, int * done, const gr_mpoly_t H, const gr_mpoly_t A1,
+        const gr_mpoly_t B1, const gr_poly_t c, slong v, gr_mpoly_ctx_t ctx)
+{
+    gr_ctx_struct * cctx = GR_MPOLY_CCTX(ctx);
+    _vsplit_struct S;
+    gr_poly_t h;
+    gr_mpoly_t Hp, Q;
+    int status;
+
+    *done = 0;
+
+    gr_poly_init(h, cctx);
+    gr_mpoly_init(Hp, ctx);
+    gr_mpoly_init(Q, ctx);
+
+    _vsplit_init(&S, H, v, ctx);
+    status = _vsplit_content(h, H, &S, cctx);
+    _vsplit_clear(&S);
+    status |= gr_mpoly_set(Hp, H, ctx);
+    status |= _div_by_poly_v(Hp, h, v, ctx);
+
+    if (status == GR_SUCCESS &&
+        gr_mpoly_divides(Q, A1, Hp, ctx) == GR_SUCCESS &&
+        gr_mpoly_divides(Q, B1, Hp, ctx) == GR_SUCCESS)
+    {
+        status |= _mul_by_poly_v(Hp, c, v, ctx);
+        gr_mpoly_swap(G, Hp, ctx);
+        *done = (status == GR_SUCCESS);
+    }
+
+    gr_poly_clear(h, cctx);
+    gr_mpoly_clear(Hp, ctx);
+    gr_mpoly_clear(Q, ctx);
+
+    return status;
+}
+
+/* G = the canonical gcd of A and B, nonzero with every variable in both */
+static int
+_gcd_brown(gr_mpoly_t G, const gr_mpoly_t A, const gr_mpoly_t B,
+        const gr_mpoly_gcd_limits_struct * L, gr_mpoly_ctx_t ctx)
+{
+    mpoly_ctx_struct * mctx = GR_MPOLY_MCTX(ctx);
+    gr_ctx_struct * cctx = GR_MPOLY_CCTX(ctx);
+    slong j, v, nvars = mctx->nvars, npoints, bound, maxpoints;
+    flint_bitcnt_t bits;
+    _vsplit_struct SA, SB;
+    _vpoly_struct VA, VB, H;
+    gr_poly_t cA, cB, c, lcA, lcB, gamma, M, t;
+    gr_mpoly_t A1, B1, Aa, Ba, Ga, Hm;
+    gr_ptr a, ga, la, lb, ma;
+    ulong * lm, * lmH, * zero, * dmax;
+    _points_struct P;
+    int have_H = 0, status = GR_SUCCESS, cmp, changed;
+
+    /* the variable of smallest degree, for the fewest points */
+    v = -1;
+    for (j = 0; j < nvars; j++)
+        if (L->Amax[j] > 0 && (v < 0 || FLINT_MIN(L->Amax[j], L->Bmax[j]) <
+                                        FLINT_MIN(L->Amax[v], L->Bmax[v])))
+            v = j;
+    FLINT_ASSERT(v >= 0);
+
+    gr_poly_init(cA, cctx); gr_poly_init(cB, cctx); gr_poly_init(c, cctx);
+    gr_poly_init(lcA, cctx); gr_poly_init(lcB, cctx); gr_poly_init(gamma, cctx);
+    gr_poly_init(M, cctx); gr_poly_init(t, cctx);
+    gr_mpoly_init(A1, ctx); gr_mpoly_init(B1, ctx); gr_mpoly_init(Aa, ctx);
+    gr_mpoly_init(Ba, ctx); gr_mpoly_init(Ga, ctx); gr_mpoly_init(Hm, ctx);
+    GR_TMP_INIT5(a, ga, la, lb, ma, cctx);
+    lm = flint_malloc(4 * nvars * sizeof(ulong));
+    lmH = lm + nvars;
+    zero = lmH + nvars;
+    dmax = zero + nvars;
+    for (j = 0; j < nvars; j++)
+        zero[j] = 0;
+    gr_vec_init(P.used, 0, cctx);
+    P.next = 1;
+    P.random = 0;
+    flint_rand_init(P.state);
+
+    /* contents and primitive parts in x_v */
+    _vsplit_init(&SA, A, v, ctx);
+    _vsplit_init(&SB, B, v, ctx);
+    status |= _vsplit_content(cA, A, &SA, cctx);
+    status |= _vsplit_content(cB, B, &SB, cctx);
+    _vsplit_clear(&SA);
+    _vsplit_clear(&SB);
+    if (status != GR_SUCCESS)
+        goto cleanup0;
+
+    status |= gr_poly_gcd(c, cA, cB, cctx);
+    status |= gr_mpoly_set(A1, A, ctx);
+    status |= gr_mpoly_set(B1, B, ctx);
+    status |= _div_by_poly_v(A1, cA, v, ctx);
+    status |= _div_by_poly_v(B1, cB, v, ctx);
+    if (status != GR_SUCCESS)
+        goto cleanup0;
+
+    /* gamma = gcd of the leading coefficients in K[x_v] */
+    _vsplit_init(&SA, A1, v, ctx);
+    _vsplit_init(&SB, B1, v, ctx);
+    status |= _vsplit_lc(lcA, A1, &SA, ctx);
+    status |= _vsplit_lc(lcB, B1, &SB, ctx);
+    _vsplit_clear(&SA);
+    _vsplit_clear(&SB);
+    status |= gr_poly_gcd(gamma, lcA, lcB, cctx);
+    if (status != GR_SUCCESS)
+        goto cleanup0;
+
+    /* the interpolant has degree at most deg(gamma) + min(deg_v A1, deg_v B1) */
+    bound = (gamma->length - 1) + FLINT_MIN(gr_mpoly_degree_si(A1, v, ctx),
+                                             gr_mpoly_degree_si(B1, v, ctx));
+    maxpoints = 4 * bound + 100;
+
+    /* bits for the interpolant (and the images and keys) */
+    for (j = 0; j < nvars; j++)
+        dmax[j] = FLINT_MAX(L->Amax[j], L->Bmax[j]);
+    dmax[v] = FLINT_MAX(dmax[v], (ulong) bound);
+    bits = FLINT_MAX(A->bits, B->bits);
+    bits = FLINT_MAX(bits, mpoly_exp_bits_required_ui(dmax, mctx));
+    bits = mpoly_fix_bits(bits, mctx);
+
+    _vpoly_init(&VA, bits, ctx);
+    _vpoly_init(&VB, bits, ctx);
+    _vpoly_init(&H, bits, ctx);
+    status |= _vpoly_set_mpoly(&VA, A1, v, ctx);
+    status |= _vpoly_set_mpoly(&VB, B1, v, ctx);
+    status |= gr_poly_one(M, cctx);
+
+    for (npoints = 0; npoints < maxpoints && status == GR_SUCCESS; npoints++)
+    {
+        status = _next_point(a, &P, cctx);
+        if (status != GR_SUCCESS)
+            goto cleanup;
+
+        status |= gr_poly_evaluate(la, lcA, a, cctx);
+        status |= gr_poly_evaluate(lb, lcB, a, cctx);
+        if (status != GR_SUCCESS)
+            goto cleanup;
+        if (gr_is_zero(la, cctx) != T_FALSE || gr_is_zero(lb, cctx) != T_FALSE)
+            continue;
+
+        /* the image, by the dispatch in one variable fewer */
+        status |= _vpoly_eval(Aa, &VA, a, ctx);
+        status |= _vpoly_eval(Ba, &VB, a, ctx);
+        status |= _gr_mpoly_gcd_cofactors_reduce(Ga, NULL, NULL, Aa, Ba, ctx,
+                                                    _gcd_core_generic, NULL);
+        if (status != GR_SUCCESS)
+            goto cleanup;
+
+        FLINT_ASSERT(Ga->length > 0);
+        mpoly_get_monomial_ui(lm, Ga->exps, Ga->bits, mctx);
+
+        /* coprime primitive parts */
+        if (_cmp_monomials_ui(lm, zero, ctx) == 0)
+        {
+            status |= gr_mpoly_one(G, ctx);
+            status |= _mul_by_poly_v(G, c, v, ctx);
+            goto cleanup;
+        }
+
+        if (have_H)
+        {
+            cmp = _cmp_monomials_ui(lm, lmH, ctx);
+            if (cmp > 0)
+                continue;                   /* an unlucky point */
+            if (cmp < 0)
+            {
+                have_H = 0;                 /* the earlier ones were */
+                status |= gr_poly_one(M, cctx);
+            }
+        }
+
+        /* the image scaled to leading coefficient gamma(a) (Ga is monic) */
+        status |= gr_poly_evaluate(ga, gamma, a, cctx);
+        status |= gr_mpoly_mul_scalar(Ga, Ga, ga, ctx);
+        status |= _repack_to(Ga, bits, ctx);
+        if (status != GR_SUCCESS)
+            goto cleanup;
+
+        if (!have_H)
+        {
+            status |= _vpoly_set_image(&H, Ga, ctx);
+            for (j = 0; j < nvars; j++)
+                lmH[j] = lm[j];
+            have_H = 1;
+        }
+        else
+        {
+            status |= gr_poly_evaluate(ma, M, a, cctx);
+            status |= gr_inv(ma, ma, cctx);
+            status |= _vpoly_interp(&H, &changed, Ga, a, M, ma, ctx);
+
+            /* stable: try the primitive part */
+            if (status == GR_SUCCESS && !changed)
+            {
+                int done;
+                status |= _vpoly_get_mpoly(Hm, &H, v, ctx);
+                status |= _brown_try(G, &done, Hm, A1, B1, c, v, ctx);
+                if (status != GR_SUCCESS || done)
+                    goto cleanup;
+            }
+        }
+
+        /* M *= x_v - a */
+        status |= gr_poly_mul_scalar(t, M, a, cctx);
+        status |= gr_poly_shift_left(M, M, 1, cctx);
+        status |= gr_poly_sub(M, M, t, cctx);
+        if (status != GR_SUCCESS)
+            goto cleanup;
+
+        if (M->length - 1 > bound)
+        {
+            int done;
+            status |= _vpoly_get_mpoly(Hm, &H, v, ctx);
+            status |= _brown_try(G, &done, Hm, A1, B1, c, v, ctx);
+            if (status != GR_SUCCESS || done)
+                goto cleanup;
+            have_H = 0;
+            status |= gr_poly_one(M, cctx);
+        }
+    }
+
+    if (status == GR_SUCCESS)
+        status = GR_UNABLE;
+
+cleanup:
+    _vpoly_clear(&VA, cctx);
+    _vpoly_clear(&VB, cctx);
+    _vpoly_clear(&H, cctx);
+
+cleanup0:
+    gr_poly_clear(cA, cctx); gr_poly_clear(cB, cctx); gr_poly_clear(c, cctx);
+    gr_poly_clear(lcA, cctx); gr_poly_clear(lcB, cctx); gr_poly_clear(gamma, cctx);
+    gr_poly_clear(M, cctx); gr_poly_clear(t, cctx);
+    gr_mpoly_clear(A1, ctx); gr_mpoly_clear(B1, ctx); gr_mpoly_clear(Aa, ctx);
+    gr_mpoly_clear(Ba, ctx); gr_mpoly_clear(Ga, ctx); gr_mpoly_clear(Hm, ctx);
+    GR_TMP_CLEAR5(a, ga, la, lb, ma, cctx);
+    flint_free(lm);
+    gr_vec_clear(P.used, cctx);
+    flint_rand_clear(P.state);
+
+    if (status == GR_SUCCESS)
+        status = gr_mpoly_canonical_associate(G, NULL, G, ctx);
+
+    return status;
+}
+
 /* the generic core, with the cofactors by division */
 static int
 _gcd_core_generic(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
@@ -1041,7 +1882,13 @@ _gcd_core_generic(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
 
     (void) data;
 
-    status = _gcd_core_gcd(G, A, B, L->Alead, L->Blead, ctx);
+    /* Brown's algorithm over fields (unless they have too few points),
+       else the subresultants */
+    status = GR_UNABLE;
+    if (_is_field(ctx))
+        status = _gcd_brown(G, A, B, L, ctx);
+    if (status == GR_UNABLE)
+        status = _gcd_core_gcd(G, A, B, L->Alead, L->Blead, ctx);
     if (status == GR_SUCCESS)
         status = _cofactors_by_division(Abar, Bbar, A, B, G, ctx);
 
