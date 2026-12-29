@@ -451,13 +451,13 @@ WARN_UNUSED_RESULT int gr_mpoly_derivative(gr_mpoly_t A, const gr_mpoly_t B, slo
 
 WARN_UNUSED_RESULT int gr_mpoly_integral(gr_mpoly_t A, const gr_mpoly_t B, slong var, gr_mpoly_ctx_t ctx);
 
-/* Whether elements of cctx are plain data: copied by memcpy, needing no
-   initialisation or clearing, so that unused storage may hold anything,
-   and zero exactly when all bytes are zero.
+/* Whether elements of cctx are shallow: they own no memory, so they are
+   copied by memcpy and need no initialisation or clearing (unused storage
+   may hold anything), and they are zero exactly when all bytes are zero.
    Algorithms that move many coefficients use this to avoid a call per
    coefficient and the initialisation of storage they fill anyway. */
 GR_MPOLY_INLINE int
-_gr_ctx_has_plain_elements(gr_ctx_t cctx)
+_gr_ctx_has_shallow_elements(gr_ctx_t cctx)
 {
     return cctx->which_ring == GR_CTX_NMOD ||
            cctx->which_ring == GR_CTX_NMOD8 ||

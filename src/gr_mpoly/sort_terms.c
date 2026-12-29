@@ -13,16 +13,17 @@
 #include "mpoly.h"
 #include "gr_mpoly.h"
 
-/* Swap two coefficients: plain is 1 for one-word plain elements, 2 for
-   plain elements of several words, 0 otherwise. */
+/* Swap two coefficients: shallow is 1 for elements swapped as one word
+   (shallow ones, and fmpz), 2 for shallow elements of several words, 0 for
+   a call to the swap method. */
 static inline void
-_swap_coeffs(gr_ptr a, gr_ptr b, slong sz, int plain, gr_method_swap_op swap, gr_ctx_t cctx)
+_swap_coeffs(gr_ptr a, gr_ptr b, slong sz, int shallow, gr_method_swap_op swap, gr_ctx_t cctx)
 {
-    if (plain == 1)
+    if (shallow == 1)
     {
         FLINT_SWAP(ulong, *(ulong *) a, *(ulong *) b);
     }
-    else if (plain == 2)
+    else if (shallow == 2)
     {
         slong i;
         for (i = 0; i < sz / (slong) sizeof(ulong); i++)
@@ -42,7 +43,7 @@ _swap_kind(gr_ctx_t cctx)
     slong sz = cctx->sizeof_elem;
     if (cctx->which_ring == GR_CTX_FMPZ || cctx->which_ring == GR_CTX_FMPZ_MOD)
         return 1;
-    if (!_gr_ctx_has_plain_elements(cctx) || sz % sizeof(ulong) != 0)
+    if (!_gr_ctx_has_shallow_elements(cctx) || sz % sizeof(ulong) != 0)
         return 0;
     return (sz == sizeof(ulong)) ? 1 : 2;
 }
@@ -66,7 +67,7 @@ static void _gr_mpoly_radix_sort1(
     slong mid, cur;
     slong sz = cctx->sizeof_elem;
     gr_method_swap_op swap = GR_SWAP_OP(cctx, SWAP);
-    int plain = _swap_kind(cctx);
+    int shallow = _swap_kind(cctx);
 
     while (pos > 0)
     {
@@ -88,7 +89,7 @@ static void _gr_mpoly_radix_sort1(
                 for (j = i; j > left && mpoly_monomial_gt1(Aexps[j],
                                                    Aexps[j - 1], cmpmask); j--)
                 {
-                    _swap_coeffs(GR_ENTRY(Acoeffs, j, sz), GR_ENTRY(Acoeffs, j - 1, sz), sz, plain, swap, cctx);
+                    _swap_coeffs(GR_ENTRY(Acoeffs, j, sz), GR_ENTRY(Acoeffs, j - 1, sz), sz, shallow, swap, cctx);
                     FLINT_SWAP(ulong, Aexps[j], Aexps[j - 1]);
                 }
             }
@@ -112,7 +113,7 @@ static void _gr_mpoly_radix_sort1(
         {
             if ((Aexps[cur] & mask) != cmp)
             {
-                _swap_coeffs(GR_ENTRY(Acoeffs, cur, sz), GR_ENTRY(Acoeffs, mid, sz), sz, plain, swap, cctx);
+                _swap_coeffs(GR_ENTRY(Acoeffs, cur, sz), GR_ENTRY(Acoeffs, mid, sz), sz, shallow, swap, cctx);
                 FLINT_SWAP(ulong, Aexps[cur], Aexps[mid]);
                 mid++;
             }
@@ -151,7 +152,7 @@ static void _gr_mpoly_radix_sort(
     slong mid, check;
     slong sz = cctx->sizeof_elem;
     gr_method_swap_op swap = GR_SWAP_OP(cctx, SWAP);
-    int plain = _swap_kind(cctx);
+    int shallow = _swap_kind(cctx);
 
     while (pos > 0)
     {
@@ -175,7 +176,7 @@ static void _gr_mpoly_radix_sort(
                 for (j = i; j > left && mpoly_monomial_gt(Aexps + N*j,
                                          Aexps + N*(j - 1), N, cmpmask); j--)
                 {
-                    _swap_coeffs(GR_ENTRY(Acoeffs, j, sz), GR_ENTRY(Acoeffs, j - 1, sz), sz, plain, swap, cctx);
+                    _swap_coeffs(GR_ENTRY(Acoeffs, j, sz), GR_ENTRY(Acoeffs, j - 1, sz), sz, shallow, swap, cctx);
                     mpoly_monomial_swap(Aexps + N*j, Aexps + N*(j - 1), N);
                 }
             }
@@ -195,7 +196,7 @@ static void _gr_mpoly_radix_sort(
         {
             if (((Aexps + N*check)[off] & mask) != cmp)
             {
-                _swap_coeffs(GR_ENTRY(Acoeffs, check, sz), GR_ENTRY(Acoeffs, mid, sz), sz, plain, swap, cctx);
+                _swap_coeffs(GR_ENTRY(Acoeffs, check, sz), GR_ENTRY(Acoeffs, mid, sz), sz, shallow, swap, cctx);
                 mpoly_monomial_swap(Aexps + N*check, Aexps + N*mid, N);
                 mid++;
             }

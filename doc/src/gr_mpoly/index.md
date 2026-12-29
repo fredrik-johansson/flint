@@ -260,11 +260,12 @@ the `fq_nmod_mpoly` count to the `gr_mpoly` one and back.
 :::
 
 ::: function
-int _gr_ctx_has_plain_elements(gr_ctx_t cctx)
+int _gr_ctx_has_shallow_elements(gr_ctx_t cctx)
 
-Whether the elements of `cctx` are plain data: copied with `memcpy`,
-needing no initialisation or clearing, so that unused storage may hold
-anything. This holds for the `nmod`, `nmod8`, `nmod32` and packed
+Whether the elements of `cctx` are shallow: they own no memory, so they
+are copied with `memcpy` and need no initialisation or clearing (unused
+storage may hold anything), and they are zero exactly when all their
+bytes are zero. This holds for the `nmod`, `nmod8`, `nmod32` and packed
 `fq_nmod` rings. Code that moves many coefficients uses it to avoid a
 call per coefficient and the initialisation of storage it fills anyway.
 :::

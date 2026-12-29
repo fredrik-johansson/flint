@@ -207,10 +207,10 @@ _gr_mpoly_evaluate_one(gr_mpoly_t A, const gr_mpoly_t B, slong var,
 
     mpoly_get_cmpmask(cmpmask, N, bits, mctx);
 
-    /* Plain elements: the powers are gathered into a vector, and one
+    /* Shallow elements: the powers are gathered into a vector, and one
        vector product makes the coefficients before the exponents are
        compacted; zero is the element with all words zero. */
-    if (sp && _gr_ctx_has_plain_elements(cctx) && sz % sizeof(ulong) == 0)
+    if (sp && _gr_ctx_has_shallow_elements(cctx) && sz % sizeof(ulong) == 0)
     {
         slong w = sz / sizeof(ulong), j;
         ulong e, maxe = 0;

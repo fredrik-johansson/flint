@@ -237,12 +237,12 @@ _tree_data_clear_mp(gr_mpoly_univar_t A, mpoly_rbtree_fmpz_t tree, slong idx, gr
     _tree_data_clear_mp(A, tree, nodes[idx].left, ctx);
 }
 
-/* For plain elements, which need no initialisation, the new storage is
+/* For shallow elements, which need no initialisation, the new storage is
    left as it is: it is written before it is read. */
 static void
-_fit_length_plain(gr_mpoly_t A, slong len, slong N, int plain, gr_mpoly_ctx_t ctx)
+_fit_length_shallow(gr_mpoly_t A, slong len, slong N, int shallow, gr_mpoly_ctx_t ctx)
 {
-    if (!plain)
+    if (!shallow)
     {
         gr_mpoly_fit_length(A, len, ctx);
         return;
@@ -278,8 +278,8 @@ gr_mpoly_to_univar(gr_mpoly_univar_t A, const gr_mpoly_t B, slong var, gr_mpoly_
     slong i;
     int its_new;
     int status = GR_SUCCESS;
-    /* 1: one word, 2: whole words, 3: other plain data, 0: by calls */
-    int plain = !_gr_ctx_has_plain_elements(cctx) ? 0 :
+    /* 1: one word, 2: whole words, 3: other shallow data, 0: by calls */
+    int shallow = !_gr_ctx_has_shallow_elements(cctx) ? 0 :
                 (sz == sizeof(ulong)) ? 1 : (sz % sizeof(ulong) == 0) ? 2 : 3;
     /* fmpz coefficients are copied without going through the method table */
     int is_fmpz = (cctx->which_ring == GR_CTX_FMPZ);
@@ -326,10 +326,10 @@ gr_mpoly_to_univar(gr_mpoly_univar_t A, const gr_mpoly_t B, slong var, gr_mpoly_
             }
 
             if (d->length >= d->coeffs_alloc || N * (d->length + 1) > d->exps_alloc)
-                _fit_length_plain(d, d->length + 1, N, plain, ctx);
-            if (plain == 1)
+                _fit_length_shallow(d, d->length + 1, N, shallow, ctx);
+            if (shallow == 1)
                 ((ulong *) d->coeffs)[d->length] = ((const ulong *) B->coeffs)[i];
-            else if (plain == 2)
+            else if (shallow == 2)
             {
                 /* whole words, as small elements are */
                 ulong * dst = GR_ENTRY(d->coeffs, d->length, sz);
@@ -338,7 +338,7 @@ gr_mpoly_to_univar(gr_mpoly_univar_t A, const gr_mpoly_t B, slong var, gr_mpoly_
                 for (w = 0; w < sz / (slong) sizeof(ulong); w++)
                     dst[w] = src[w];
             }
-            else if (plain == 3)
+            else if (shallow == 3)
                 memcpy(GR_ENTRY(d->coeffs, d->length, sz), GR_ENTRY(B->coeffs, i, sz), sz);
             else if (is_fmpz)
                 fmpz_set(((fmpz *) d->coeffs) + d->length, ((const fmpz *) B->coeffs) + i);
