@@ -206,7 +206,7 @@ TEST_FUNCTION_START(acb_hypgeom_exp_log_chord, state)
         logtol = -(prec + 4) * 0.6931471805599453 + top + log(2.0 * cd_abs(yd)) + e * 0.6931471805599453;
         acb_one(pref);
 
-        ok = _acb_hypgeom_exp_log_chord_bs(res, &cost, nt, qmu, qw, qbe, qlam, e, qy, pref, logtol, INFINITY, prec);
+        ok = _acb_hypgeom_exp_log_chord_bs(res, &cost, nt, qmu, qw, qbe, qlam, e, qy, pref, 0.0, logtol, INFINITY, prec);
         if (ok == 1)
         {
             planned++;

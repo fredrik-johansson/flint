@@ -628,7 +628,7 @@ elc_gq_poly_mul_lin(fmpq * P, slong len, const fmpq * c)
 int
 _acb_hypgeom_exp_log_chord_bs(acb_t res, double * cost, int nt, const fmpq * mu,
     const fmpq * w, const fmpq * be, const fmpq * lam, slong e, const fmpq * y,
-    const acb_t pref, double logtol, double maxcost, slong prec)
+    const acb_t pref, double lpref0, double logtol, double maxcost, slong prec)
 {
     fmpq d[2 * ELC_MAXTERMS], g1[2], Dc[2 * ELC_BS_R], Pc[2 * ELC_BS_R], Tc[2 * ELC_BS_R], t[2];
     fmpzi_t Y, D0c;
@@ -768,13 +768,19 @@ _acb_hypgeom_exp_log_chord_bs(acb_t res, double * cost, int nt, const fmpq * mu,
     sdt_acb_set_gq(Ym, y, 64);
     acb_get_mag(ym, Ym);
     yd = mag_get_d(ym);
-    acb_get_mag(pref_m, pref);
-    lpref = (mag_get_d_log2_approx(pref_m) + e) * SD_LN2;   /* log |pref R| */
+    /* log |pref R| */
+    if (pref != NULL)
+    {
+        acb_get_mag(pref_m, pref);
+        lpref = (mag_get_d_log2_approx(pref_m) + e) * SD_LN2;
+    }
+    else
+        lpref = lpref0 + e * SD_LN2;
 
     /* rho and K (estimates), the rest 2 rho M_g q^(K+1) / (1 - q) of the
        sum, M_g = e^(max Re h) on |sigma| = rho, |I| <= rho M_g there */
     {
-        double r0 = 1.02 * yd, r1 = fmin(0.95, 0.9 * dmin), rho, hi, lo, num, Kt;
+        double r0 = 1.02 * yd, r1 = fmin(0.95, 0.9 * dmin), rho, hi, lo, num, Kt, r_ = r + 2;
         int jj;
         if (!(r0 < r1))
             goto cleanup;
@@ -792,6 +798,20 @@ _acb_hypgeom_exp_log_chord_bs(acb_t res, double * cost, int nt, const fmpq * mu,
         }
         if (!(bestK <= ELC_KMAX))
             goto cleanup;
+
+        /* (the cost estimate in doubles, before the rigorous bounds; see
+           below) */
+        elc_reh_range_d(&hi, &lo, nt, mud, dd, g1d, yd);
+        wp = (slong) ((hi + log(yd) + lpref - logtol) / SD_LN2) + 48 + FLINT_BIT_COUNT((slong) bestK);
+        wp = FLINT_MAX(wp, 64);
+        lb = elc_bs_leaf_bits(&ctx, (slong) bestK / 2);
+        wp += 16 + (slong) (0.5 * bestK * lb / (wp / 2 + 64));
+        *cost = 10.0 * (bestK * lb / (wp / 2 + 64.0) + 1.0) * r_ * pow(wp / (double) prec, 1.6);
+        if (pref == NULL || !(*cost <= maxcost))
+        {
+            ok = -1;
+            goto cleanup;
+        }
     }
     mag_set_d(rho_m, bestrho);
     elc_reh_range(xh, xl, nt, MU, DD, G1, rho_m);
@@ -835,17 +855,13 @@ _acb_hypgeom_exp_log_chord_bs(acb_t res, double * cost, int nt, const fmpq * mu,
     }
 
     /* the cost estimate, in multiplications at the precision prec: per
-       chunk of about (wp/2) / lb steps the products of its tree (r^3 of
-       about wp/2 bits at the top) and the r^2 products with the state
-       (with a factor from timings) */
+       chunk of about (wp/2) / lb steps the products of its tree and the
+       products with the state, fitted to timings (about 50 for two and
+       three terms, nearly independent of r: the matrices of the leaves
+       are sparse) */
     {
         double chunks = (double) K * lb / (wp / 2 + 64.0) + 1.0;
-        *cost = 2.0 * chunks * (0.5 * r * r * r + r * r) * pow(wp / (double) prec, 1.6);
-        if (!(*cost <= maxcost))
-        {
-            ok = -1;
-            goto cleanup;
-        }
+        *cost = 10.0 * chunks * (r + 2) * pow(wp / (double) prec, 1.6);
     }
 
     /* (once more with the bits found missing) */

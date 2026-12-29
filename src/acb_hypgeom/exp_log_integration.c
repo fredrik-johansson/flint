@@ -1383,7 +1383,7 @@ cel_chord_bs(cel_ctx * ctx, const acb_t m, const acb_t h, cel_cd hd, double maxc
     {
         double yd = cel_abs(hd) / (R * np), Kmin, cmin;
         Kmin = ctx->prec * CEL_LN2 / log(0.95 / fmin(yd, 0.9));
-        cmin = np * 2.0 * (Kmin * 64.0 / (ctx->prec / 2 + 64.0) + 1.0) * (0.5 * (nt + 1) * (nt + 1) * (nt + 1) + (nt + 1) * (nt + 1));
+        cmin = np * 10.0 * (Kmin * 64.0 / (ctx->prec / 2 + 64.0) + 1.0) * (nt + 3);
         if (!(cmin < maxcost))
             goto cleanup;
     }
@@ -1393,23 +1393,27 @@ cel_chord_bs(cel_ctx * ctx, const acb_t m, const acb_t h, cel_cd hd, double maxc
     arf_get_fmpq(qy, arb_midref(acb_realref(y)));
     arf_get_fmpq(qy + 1, arb_midref(acb_imagref(y)));
 
-    /* exp(phi(m) - c) */
-    xp = ctx->prec + 64 + (slong) log2(ctx->magd);
-    cel_phi_acb(phi, NULL, NULL, K, m, -1, xp);
-    acb_sub(pref, phi, ctx->c, xp);
-    acb_exp(pref, pref, ctx->prec + 32);
-
+    /* the estimate (with Re(phi(m) - c) in doubles): for np chords like
+       the one about m, or the chord, then with exp(phi(m) - c) */
+    {
+        cel_cd p0, p1, p2;
+        cel_phi(&p0, &p1, &p2, K, cel_get(m), -1);
+        _acb_hypgeom_exp_log_chord_bs(val, &cost, nt, qmu, qw, qbe, qlam, e, qy,
+            NULL, p0.re - ctx->cd.re, ctx->logtol, -1.0, ctx->prec);
+    }
     if (np > 1.0)
     {
-        /* (the cost of np chords like the one about m) */
-        if (_acb_hypgeom_exp_log_chord_bs(val, &cost, nt, qmu, qw, qbe, qlam, e, qy,
-                pref, ctx->logtol, -1.0, ctx->prec) == -1 && np * cost < maxcost)
+        if (np * cost < maxcost)
             res = 0;
     }
-    else
+    else if (cost < maxcost)
     {
+        xp = ctx->prec + 64 + (slong) log2(ctx->magd);
+        cel_phi_acb(phi, NULL, NULL, K, m, -1, xp);
+        acb_sub(pref, phi, ctx->c, xp);
+        acb_exp(pref, pref, ctx->prec + 32);
         if (_acb_hypgeom_exp_log_chord_bs(val, &cost, nt, qmu, qw, qbe, qlam, e, qy,
-                pref, ctx->logtol, maxcost, ctx->prec) == 1)
+                pref, 0.0, ctx->logtol, INFINITY, ctx->prec) == 1)
         {
             acb_add(ctx->sum, ctx->sum, val, ctx->prec + 30);
             res = 1;

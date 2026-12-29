@@ -24,10 +24,12 @@
    (Gaussian rationals as pairs of fmpq); the disk |s| < R must avoid the
    singular points and the cuts, and logtol is the logarithm of the
    tolerance for the result.  The estimated cost (in multiplications at
-   the precision prec) goes to cost; returns -1 if it exceeds maxcost
-   (nothing computed), 0 on failure, 1 on success. */
+   the precision prec, from estimates in double precision) goes to cost;
+   returns -1 if it exceeds maxcost or if pref is NULL (then only the
+   cost, with log |pref| = lpref0), nothing computed; 0 on failure, 1 on
+   success. */
 int _acb_hypgeom_exp_log_chord_bs(acb_t res, double * cost, int nt, const fmpq * mu,
     const fmpq * w, const fmpq * be, const fmpq * lam, slong e, const fmpq * y,
-    const acb_t pref, double logtol, double maxcost, slong prec);
+    const acb_t pref, double lpref0, double logtol, double maxcost, slong prec);
 
 #endif
