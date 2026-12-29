@@ -230,13 +230,22 @@ typedef enum {
     nmod_gcds_eval_gcd_deg_too_high
 } nmod_gcds_ret_t;
 
-/* Exponent access for term i of a polynomial with len terms whose
-   exponents exps are packed into bits bits, shared by the inline accessors
-   of the mpoly types (defined in the mpoly module). The get functions throw
-   if i is out of range. */
+/* Degrees, used variables and exponent access for term i of a polynomial
+   with len terms whose exponents exps are packed into bits bits, shared by
+   the inline accessors of the mpoly types (defined in the mpoly module).
+   The term functions throw if i is out of range. */
 
 int mpoly_term_exp_fits_si(ulong * exps, flint_bitcnt_t bits, slong n, const mpoly_ctx_t mctx);
 int mpoly_term_exp_fits_ui(ulong * exps, flint_bitcnt_t bits, slong n, const mpoly_ctx_t mctx);
+int mpoly_degrees_fit_si(const ulong * poly_exps, slong len, flint_bitcnt_t bits, const mpoly_ctx_t mctx);
+void mpoly_degrees_si(slong * user_degs, const ulong * poly_exps, slong len, flint_bitcnt_t bits, const mpoly_ctx_t mctx);
+void mpoly_degrees_pfmpz(fmpz ** user_degs, const ulong * poly_exps, slong len, flint_bitcnt_t bits, const mpoly_ctx_t mctx);
+slong mpoly_degree_si(const ulong * poly_exps, slong len, flint_bitcnt_t bits, slong var, const mpoly_ctx_t mctx);
+void mpoly_degree_fmpz(fmpz_t deg, const ulong * poly_exps, slong len, flint_bitcnt_t bits, slong var, const mpoly_ctx_t mctx);
+int mpoly_total_degree_fits_si(const ulong * exps, slong len, flint_bitcnt_t bits, const mpoly_ctx_t mctx);
+slong mpoly_total_degree_si(const ulong * exps, slong len, flint_bitcnt_t bits, const mpoly_ctx_t mctx);
+void mpoly_total_degree_fmpz(fmpz_t totdeg, const ulong * exps, slong len, flint_bitcnt_t bits, const mpoly_ctx_t mctx);
+void mpoly_used_vars(int * used, const ulong * exps, slong len, flint_bitcnt_t bits, const mpoly_ctx_t mctx);
 void mpoly_get_term_exp_fmpz(fmpz ** exp, const ulong * exps, slong len, flint_bitcnt_t bits, slong i, const mpoly_ctx_t mctx);
 void mpoly_get_term_exp_ui(ulong * exp, const ulong * exps, slong len, flint_bitcnt_t bits, slong i, const mpoly_ctx_t mctx);
 void mpoly_get_term_exp_si(slong * exp, const ulong * exps, slong len, flint_bitcnt_t bits, slong i, const mpoly_ctx_t mctx);

@@ -371,6 +371,15 @@ cost of a dense coefficient in heap products, about $0.3 + 0.04 b$ for
 :::
 
 ::: function
+void mpoly_used_vars(int * used, const ulong * exps, slong len, flint_bitcnt_t bits, const mpoly_ctx_t mctx)
+
+Sets `used[i]` to whether variable $i$ appears in the `len` exponent
+vectors `exps`; `mpoly_used_vars_or` ors the same into `used`. The degree
+functions above and this one are declared in `mpoly_types.h`, for the
+inline degree functions of the mpoly types.
+:::
+
+::: function
 void mpoly_get_term_exp_fmpz(fmpz ** exp, const ulong * exps, slong len, flint_bitcnt_t bits, slong i, const mpoly_ctx_t mctx)
 void mpoly_get_term_exp_ui(ulong * exp, const ulong * exps, slong len, flint_bitcnt_t bits, slong i, const mpoly_ctx_t mctx)
 void mpoly_get_term_exp_si(slong * exp, const ulong * exps, slong len, flint_bitcnt_t bits, slong i, const mpoly_ctx_t mctx)

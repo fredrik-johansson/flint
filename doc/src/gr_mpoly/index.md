@@ -451,6 +451,23 @@ monomials or zero coefficients: call `gr_mpoly_sort_terms` and
 :::
 
 ::: function
+int gr_mpoly_degrees_fit_si(const gr_mpoly_t A, gr_mpoly_ctx_t ctx)
+void gr_mpoly_degrees_fmpz(fmpz ** degs, const gr_mpoly_t A, gr_mpoly_ctx_t ctx)
+void gr_mpoly_degrees_si(slong * degs, const gr_mpoly_t A, gr_mpoly_ctx_t ctx)
+void gr_mpoly_degree_fmpz(fmpz_t deg, const gr_mpoly_t A, slong var, gr_mpoly_ctx_t ctx)
+slong gr_mpoly_degree_si(const gr_mpoly_t A, slong var, gr_mpoly_ctx_t ctx)
+int gr_mpoly_total_degree_fits_si(const gr_mpoly_t A, gr_mpoly_ctx_t ctx)
+void gr_mpoly_total_degree_fmpz(fmpz_t td, const gr_mpoly_t A, gr_mpoly_ctx_t ctx)
+slong gr_mpoly_total_degree_si(const gr_mpoly_t A, gr_mpoly_ctx_t ctx)
+void gr_mpoly_used_vars(int * used, const gr_mpoly_t A, gr_mpoly_ctx_t ctx)
+
+The degrees of `A` in each variable (the `fmpz` version takes an array of
+pointers), in the variable `var`, and in total, $-1$ for the zero
+polynomial, and whether they fit an `slong`; `gr_mpoly_used_vars` sets
+`used[i]` to whether $x_i$ appears in `A`.
+:::
+
+::: function
 int gr_mpoly_term_exp_fits_ui(const gr_mpoly_t A, slong i, gr_mpoly_ctx_t ctx)
 int gr_mpoly_term_exp_fits_si(const gr_mpoly_t A, slong i, gr_mpoly_ctx_t ctx)
 void gr_mpoly_get_term_exp_fmpz(fmpz ** exp, const gr_mpoly_t A, slong i, gr_mpoly_ctx_t ctx)

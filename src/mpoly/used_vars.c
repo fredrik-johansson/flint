@@ -147,3 +147,14 @@ void mpoly_used_vars_or(
     else
         mpoly_used_vars_or_mp(used, Aexps, Alen, Abits, mctx);
 }
+
+void mpoly_used_vars(int * used, const ulong * exps, slong len,
+                            flint_bitcnt_t bits, const mpoly_ctx_t mctx)
+{
+    slong i;
+
+    for (i = 0; i < mctx->nvars; i++)
+        used[i] = 0;
+
+    mpoly_used_vars_or(used, exps, len, bits, mctx);
+}

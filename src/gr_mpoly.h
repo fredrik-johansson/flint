@@ -348,6 +348,62 @@ WARN_UNUSED_RESULT int gr_mpoly_push_term_scalar_fmpz(gr_mpoly_t A, gr_srcptr c,
 
 void gr_mpoly_sort_terms(gr_mpoly_t A, gr_mpoly_ctx_t ctx);
 
+/* Degrees */
+
+GR_MPOLY_INLINE int
+gr_mpoly_degrees_fit_si(const gr_mpoly_t A, gr_mpoly_ctx_t ctx)
+{
+    return A->bits <= FLINT_BITS ? 1 : mpoly_degrees_fit_si(A->exps, A->length, A->bits, GR_MPOLY_MCTX(ctx));
+}
+
+GR_MPOLY_INLINE void
+gr_mpoly_degrees_fmpz(fmpz ** degs, const gr_mpoly_t A, gr_mpoly_ctx_t ctx)
+{
+    mpoly_degrees_pfmpz(degs, A->exps, A->length, A->bits, GR_MPOLY_MCTX(ctx));
+}
+
+GR_MPOLY_INLINE void
+gr_mpoly_degrees_si(slong * degs, const gr_mpoly_t A, gr_mpoly_ctx_t ctx)
+{
+    mpoly_degrees_si(degs, A->exps, A->length, A->bits, GR_MPOLY_MCTX(ctx));
+}
+
+GR_MPOLY_INLINE void
+gr_mpoly_degree_fmpz(fmpz_t deg, const gr_mpoly_t A, slong var, gr_mpoly_ctx_t ctx)
+{
+    mpoly_degree_fmpz(deg, A->exps, A->length, A->bits, var, GR_MPOLY_MCTX(ctx));
+}
+
+GR_MPOLY_INLINE slong
+gr_mpoly_degree_si(const gr_mpoly_t A, slong var, gr_mpoly_ctx_t ctx)
+{
+    return mpoly_degree_si(A->exps, A->length, A->bits, var, GR_MPOLY_MCTX(ctx));
+}
+
+GR_MPOLY_INLINE int
+gr_mpoly_total_degree_fits_si(const gr_mpoly_t A, gr_mpoly_ctx_t ctx)
+{
+    return mpoly_total_degree_fits_si(A->exps, A->length, A->bits, GR_MPOLY_MCTX(ctx));
+}
+
+GR_MPOLY_INLINE void
+gr_mpoly_total_degree_fmpz(fmpz_t td, const gr_mpoly_t A, gr_mpoly_ctx_t ctx)
+{
+    mpoly_total_degree_fmpz(td, A->exps, A->length, A->bits, GR_MPOLY_MCTX(ctx));
+}
+
+GR_MPOLY_INLINE slong
+gr_mpoly_total_degree_si(const gr_mpoly_t A, gr_mpoly_ctx_t ctx)
+{
+    return mpoly_total_degree_si(A->exps, A->length, A->bits, GR_MPOLY_MCTX(ctx));
+}
+
+GR_MPOLY_INLINE void
+gr_mpoly_used_vars(int * used, const gr_mpoly_t A, gr_mpoly_ctx_t ctx)
+{
+    mpoly_used_vars(used, A->exps, A->length, A->bits, GR_MPOLY_MCTX(ctx));
+}
+
 /* Access to term i; the exponent functions throw if i is out of range,
    and the setters leave the terms to be sorted by the caller. */
 
