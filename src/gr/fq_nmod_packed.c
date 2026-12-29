@@ -979,6 +979,60 @@ _gr_fq_nmod_packed_mpoly_divides(gr_mpoly_t Q, const gr_mpoly_t A, const gr_mpol
     return _fq_mpoly_call(Q, A, B, ctx, NULL, fq_nmod_mpoly_divides) ? GR_SUCCESS : GR_DOMAIN;
 }
 
+static void
+_fq_mpoly_move_out(gr_mpoly_t A, fq_nmod_mpoly_t T, slong d, fq_nmod_mpoly_ctx_t tctx, gr_mpoly_ctx_t ctx)
+{
+    if (A != NULL)
+    {
+        gr_mpoly_t t;
+        FQ_MPOLY_UNVIEW(t, T, d);
+        gr_mpoly_swap(A, t, ctx);
+        gr_mpoly_clear(t, ctx);
+    }
+    else
+    {
+        fq_nmod_mpoly_clear(T, tctx);
+    }
+}
+
+static int
+_gr_fq_nmod_packed_mpoly_gcd(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
+            const gr_mpoly_t A, const gr_mpoly_t B, gr_mpoly_ctx_t ctx)
+{
+    fq_nmod_mpoly_ctx_t tctx;
+    fq_nmod_mpoly_t TG, TAb, TBb, TA, TB;
+    slong d = DEG(GR_MPOLY_CCTX(ctx));
+    int ok;
+
+    _fq_mpoly_ctx_view(tctx, ctx);
+    FQ_MPOLY_VIEW(TA, A, d);
+    FQ_MPOLY_VIEW(TB, B, d);
+    fq_nmod_mpoly_init(TG, tctx);
+    fq_nmod_mpoly_init(TAb, tctx);
+    fq_nmod_mpoly_init(TBb, tctx);
+
+    if (Abar == NULL && Bbar == NULL)
+        ok = fq_nmod_mpoly_gcd(TG, TA, TB, tctx);
+    else
+        ok = fq_nmod_mpoly_gcd_cofactors(TG, TAb, TBb, TA, TB, tctx);
+
+    /* the outputs, which may alias the inputs, are written last */
+    if (ok)
+    {
+        _fq_mpoly_move_out(G, TG, d, tctx, ctx);
+        _fq_mpoly_move_out(Abar, TAb, d, tctx, ctx);
+        _fq_mpoly_move_out(Bbar, TBb, d, tctx, ctx);
+    }
+    else
+    {
+        fq_nmod_mpoly_clear(TG, tctx);
+        fq_nmod_mpoly_clear(TAb, tctx);
+        fq_nmod_mpoly_clear(TBb, tctx);
+    }
+
+    return ok ? GR_SUCCESS : GR_UNABLE;
+}
+
 static int
 _gr_fq_nmod_packed_mpoly_divrem(gr_mpoly_t Q, gr_mpoly_t R, const gr_mpoly_t A, const gr_mpoly_t B, gr_mpoly_ctx_t ctx)
 {
@@ -1093,6 +1147,7 @@ gr_method_tab_input _fq_nmod_packed_methods_input[] =
     {GR_METHOD_MPOLY_MUL,       (gr_funcptr) _gr_fq_nmod_packed_mpoly_mul},
     {GR_METHOD_MPOLY_DIVIDES,   (gr_funcptr) _gr_fq_nmod_packed_mpoly_divides},
     {GR_METHOD_MPOLY_DIVREM,    (gr_funcptr) _gr_fq_nmod_packed_mpoly_divrem},
+    {GR_METHOD_MPOLY_GCD,       (gr_funcptr) _gr_fq_nmod_packed_mpoly_gcd},
     {0,                         (gr_funcptr) NULL},
 };
 

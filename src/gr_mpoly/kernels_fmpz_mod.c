@@ -66,3 +66,31 @@ _gr_fmpz_mod_mpoly_divrem(gr_mpoly_t Q, gr_mpoly_t R, const gr_mpoly_t A, const 
     fmpz_mod_mpoly_divrem(NPOLY(Q), NPOLY(R), NSRC(A), NSRC(B), NCTX(ctx));
     return GR_SUCCESS;
 }
+
+int
+_gr_fmpz_mod_mpoly_gcd(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
+            const gr_mpoly_t A, const gr_mpoly_t B, gr_mpoly_ctx_t ctx)
+{
+    int ok;
+
+    if (gr_ctx_is_field(GR_MPOLY_CCTX(ctx)) != T_TRUE)
+        return gr_mpoly_gcd_cofactors_generic(G, Abar, Bbar, A, B, ctx);
+
+    if (Abar == NULL && Bbar == NULL)
+    {
+        ok = fmpz_mod_mpoly_gcd(NPOLY(G), NSRC(A), NSRC(B), NCTX(ctx));
+    }
+    else
+    {
+        fmpz_mod_mpoly_t T1, T2;
+        fmpz_mod_mpoly_init(T1, NCTX(ctx));
+        fmpz_mod_mpoly_init(T2, NCTX(ctx));
+        ok = fmpz_mod_mpoly_gcd_cofactors(NPOLY(G),
+                (Abar != NULL) ? NPOLY(Abar) : T1, (Bbar != NULL) ? NPOLY(Bbar) : T2,
+                NSRC(A), NSRC(B), NCTX(ctx));
+        fmpz_mod_mpoly_clear(T1, NCTX(ctx));
+        fmpz_mod_mpoly_clear(T2, NCTX(ctx));
+    }
+
+    return ok ? GR_SUCCESS : GR_UNABLE;
+}

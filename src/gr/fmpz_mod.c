@@ -1241,6 +1241,7 @@ gr_method_tab_input _fmpz_mod_methods_input[] =
     {GR_METHOD_MPOLY_MUL,       (gr_funcptr) _gr_fmpz_mod_mpoly_mul},
     {GR_METHOD_MPOLY_DIVIDES,   (gr_funcptr) _gr_fmpz_mod_mpoly_divides},
     {GR_METHOD_MPOLY_DIVREM,    (gr_funcptr) _gr_fmpz_mod_mpoly_divrem},
+    {GR_METHOD_MPOLY_GCD,       (gr_funcptr) _gr_fmpz_mod_mpoly_gcd},
     {GR_METHOD_MAT_LU,          (gr_funcptr) _gr_fmpz_mod_mat_lu},
     {GR_METHOD_MAT_DET,         (gr_funcptr) _gr_fmpz_mod_mat_det},
     {GR_METHOD_MAT_CHARPOLY,    (gr_funcptr) _gr_fmpz_mod_mat_charpoly},

@@ -1,0 +1,181 @@
+/*
+    Copyright (C) 2026 Fredrik Johansson
+
+    This file is part of FLINT.
+
+    FLINT is free software: you can redistribute it and/or modify it under
+    the terms of the GNU Lesser General Public License (LGPL) as published
+    by the Free Software Foundation; either version 3 of the License, or
+    (at your option) any later version.  See <https://www.gnu.org/licenses/>.
+*/
+
+#include "test_helpers.h"
+#include "ulong_extras.h"
+#include "fmpz.h"
+#include "gr_mpoly.h"
+
+static void
+_ring(gr_ctx_t cctx, flint_rand_t state)
+{
+    fmpz_t p;
+
+    switch (n_randint(state, 8))
+    {
+        case 0:
+            gr_ctx_init_fmpz(cctx);
+            break;
+        case 1:
+            gr_ctx_init_fmpq(cctx);
+            break;
+        case 2:
+            gr_ctx_init_nmod(cctx, n_randtest_prime(state, 0));
+            break;
+        case 3:
+            gr_ctx_init_nmod(cctx, n_randint(state, 2) ? 2 : 7);
+            break;
+        case 4:
+            fmpz_init(p);
+            fmpz_randprime(p, state, 70, 0);
+            gr_ctx_init_fmpz_mod(cctx, p);
+            GR_MUST_SUCCEED(gr_ctx_set_is_field(cctx, T_TRUE));
+            fmpz_clear(p);
+            break;
+        case 5:
+            gr_ctx_init_fq_nmod(cctx, n_randint(state, 2) ? 3 : 1048583, 1 + n_randint(state, 3), "a");
+            break;
+        default:
+            gr_ctx_init_random(cctx, state);
+    }
+}
+
+/* G = gcd(A, B) divides A and B with coprime cofactors, gcd(A C, B C) is
+   the canonical associate of G C, the method agrees with the generic
+   version, and outputs may alias inputs. */
+TEST_FUNCTION_START(gr_mpoly_gcd, state)
+{
+    slong iter, tested = 0;
+
+    for (iter = 0; iter < 300 * flint_test_multiplier(); iter++)
+    {
+        gr_ctx_t cctx;
+        gr_mpoly_ctx_t ctx;
+        gr_mpoly_t A, B, C, G, H, Abar, Bbar, T;
+        int status = GR_SUCCESS, s2;
+        slong len = 1 + n_randint(state, 6);
+        flint_bitcnt_t ebits = 1 + n_randint(state, 3);
+
+        _ring(cctx, state);
+        gr_mpoly_ctx_init_rand(ctx, state, cctx, 3);
+
+        gr_mpoly_init(A, ctx); gr_mpoly_init(B, ctx); gr_mpoly_init(C, ctx);
+        gr_mpoly_init(G, ctx); gr_mpoly_init(H, ctx);
+        gr_mpoly_init(Abar, ctx); gr_mpoly_init(Bbar, ctx); gr_mpoly_init(T, ctx);
+
+        status |= gr_mpoly_randtest_bits(A, state, len, ebits, ctx);
+        status |= gr_mpoly_randtest_bits(B, state, len, ebits, ctx);
+        status |= gr_mpoly_randtest_bits(C, state, 1 + n_randint(state, 4), ebits, ctx);
+        if (n_randint(state, 8) == 0)
+            status |= gr_mpoly_zero(n_randint(state, 2) ? A : B, ctx);
+
+        s2 = gr_mpoly_gcd_cofactors(G, Abar, Bbar, A, B, ctx);
+
+        if (status == GR_SUCCESS && s2 == GR_SUCCESS)
+        {
+            gr_mpoly_assert_canonical(G, ctx);
+            gr_mpoly_assert_canonical(Abar, ctx);
+            gr_mpoly_assert_canonical(Bbar, ctx);
+
+            /* canonical */
+            status |= gr_mpoly_canonical_associate(T, NULL, G, ctx);
+            if (status == GR_SUCCESS && gr_mpoly_equal(T, G, ctx) == T_FALSE)
+            {
+                flint_printf("FAIL: not canonical\n");
+                gr_ctx_println(ctx);
+                flint_printf("G = "); gr_mpoly_print_pretty(G, ctx); flint_printf("\n");
+                flint_abort();
+            }
+
+            /* cofactors */
+            status |= gr_mpoly_mul(T, Abar, G, ctx);
+            status |= gr_mpoly_mul(H, Bbar, G, ctx);
+            if (status == GR_SUCCESS && (gr_mpoly_equal(T, A, ctx) == T_FALSE || gr_mpoly_equal(H, B, ctx) == T_FALSE))
+            {
+                flint_printf("FAIL: cofactors\n");
+                gr_ctx_println(ctx);
+                flint_printf("A = "); gr_mpoly_print_pretty(A, ctx); flint_printf("\n");
+                flint_printf("B = "); gr_mpoly_print_pretty(B, ctx); flint_printf("\n");
+                flint_printf("G = "); gr_mpoly_print_pretty(G, ctx); flint_printf("\n");
+                flint_abort();
+            }
+
+            /* coprime cofactors */
+            if (G->length > 0 && gr_mpoly_gcd(T, Abar, Bbar, ctx) == GR_SUCCESS &&
+                    gr_mpoly_is_one(T, ctx) == T_FALSE)
+            {
+                flint_printf("FAIL: cofactors not coprime\n");
+                gr_ctx_println(ctx);
+                flint_printf("A = "); gr_mpoly_print_pretty(A, ctx); flint_printf("\n");
+                flint_printf("B = "); gr_mpoly_print_pretty(B, ctx); flint_printf("\n");
+                flint_printf("G = "); gr_mpoly_print_pretty(G, ctx); flint_printf("\n");
+                flint_printf("T = "); gr_mpoly_print_pretty(T, ctx); flint_printf("\n");
+                flint_abort();
+            }
+
+            /* the generic version */
+            if (gr_mpoly_gcd_cofactors_generic(T, NULL, NULL, A, B, ctx) == GR_SUCCESS &&
+                    gr_mpoly_equal(T, G, ctx) == T_FALSE)
+            {
+                flint_printf("FAIL: method and generic version differ\n");
+                gr_ctx_println(ctx);
+                flint_printf("A = "); gr_mpoly_print_pretty(A, ctx); flint_printf("\n");
+                flint_printf("B = "); gr_mpoly_print_pretty(B, ctx); flint_printf("\n");
+                flint_printf("G = "); gr_mpoly_print_pretty(G, ctx); flint_printf("\n");
+                flint_printf("T = "); gr_mpoly_print_pretty(T, ctx); flint_printf("\n");
+                flint_abort();
+            }
+
+            /* gcd(A C, B C) = canonical(G C) */
+            status |= gr_mpoly_mul(T, A, C, ctx);
+            status |= gr_mpoly_mul(H, B, C, ctx);
+            if (status == GR_SUCCESS && gr_mpoly_gcd(T, T, H, ctx) == GR_SUCCESS)
+            {
+                status |= gr_mpoly_mul(H, G, C, ctx);
+                status |= gr_mpoly_canonical_associate(H, NULL, H, ctx);
+                if (status == GR_SUCCESS && gr_mpoly_equal(T, H, ctx) == T_FALSE)
+                {
+                    flint_printf("FAIL: gcd(A C, B C)\n");
+                    gr_ctx_println(ctx);
+                    flint_printf("A = "); gr_mpoly_print_pretty(A, ctx); flint_printf("\n");
+                    flint_printf("B = "); gr_mpoly_print_pretty(B, ctx); flint_printf("\n");
+                    flint_printf("C = "); gr_mpoly_print_pretty(C, ctx); flint_printf("\n");
+                    flint_printf("T = "); gr_mpoly_print_pretty(T, ctx); flint_printf("\n");
+                    flint_printf("H = "); gr_mpoly_print_pretty(H, ctx); flint_printf("\n");
+                    flint_abort();
+                }
+                tested++;
+            }
+
+            /* aliasing */
+            status |= gr_mpoly_set(T, A, ctx);
+            if (gr_mpoly_gcd(T, T, B, ctx) == GR_SUCCESS && gr_mpoly_equal(T, G, ctx) == T_FALSE)
+            {
+                flint_printf("FAIL: aliasing\n");
+                flint_abort();
+            }
+        }
+
+        gr_mpoly_clear(A, ctx); gr_mpoly_clear(B, ctx); gr_mpoly_clear(C, ctx);
+        gr_mpoly_clear(G, ctx); gr_mpoly_clear(H, ctx);
+        gr_mpoly_clear(Abar, ctx); gr_mpoly_clear(Bbar, ctx); gr_mpoly_clear(T, ctx);
+        gr_mpoly_ctx_clear(ctx);
+        gr_ctx_clear(cctx);
+    }
+
+    if (tested < 50 * flint_test_multiplier())
+    {
+        flint_printf("FAIL: only %wd nontrivial cases\n", tested);
+        flint_abort();
+    }
+
+    TEST_FUNCTION_END(state);
+}

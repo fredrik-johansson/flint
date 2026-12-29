@@ -389,6 +389,7 @@ gr_method_tab_input _gr_mpoly_methods_input[] =
     {GR_METHOD_SQR,         (gr_funcptr) gr_mpoly_sqr},
     {GR_METHOD_INV,         (gr_funcptr) gr_mpoly_inv},
     {GR_METHOD_DIV,         (gr_funcptr) gr_mpoly_divides},
+    {GR_METHOD_GCD,         (gr_funcptr) gr_mpoly_gcd},
     {GR_METHOD_CANONICAL_ASSOCIATE,         (gr_funcptr) gr_mpoly_canonical_associate},
     {GR_METHOD_DERIVATIVE_GEN,              (gr_funcptr) gr_mpoly_derivative},
     {0,                     (gr_funcptr) NULL},

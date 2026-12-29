@@ -67,6 +67,27 @@ gr_mpoly_univar_fit_length(gr_mpoly_univar_t A, slong length, gr_mpoly_ctx_t ctx
 }
 
 int
+gr_mpoly_univar_set(gr_mpoly_univar_t A, const gr_mpoly_univar_t B, gr_mpoly_ctx_t ctx)
+{
+    slong i;
+    int status = GR_SUCCESS;
+
+    if (A == B)
+        return GR_SUCCESS;
+
+    gr_mpoly_univar_fit_length(A, B->length, ctx);
+
+    for (i = 0; i < B->length; i++)
+    {
+        status |= gr_mpoly_set(A->coeffs + i, B->coeffs + i, ctx);
+        fmpz_set(A->exps + i, B->exps + i);
+    }
+
+    A->length = B->length;
+    return status;
+}
+
+int
 gr_mpoly_univar_set_coeff_ui(gr_mpoly_univar_t A, ulong e, const gr_mpoly_t c, gr_mpoly_ctx_t ctx)
 {
     slong i, j;

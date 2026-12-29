@@ -80,3 +80,47 @@ _gr_fmpz_mpoly_pow_ui(gr_mpoly_t A, const gr_mpoly_t B, ulong k, gr_mpoly_ctx_t 
 
     return res ? GR_SUCCESS : GR_UNABLE;
 }
+
+/* the result of an fmpz_mpoly computation into the gr_mpoly A (if not NULL) */
+static void
+_fmpz_mpoly_move_out(gr_mpoly_t A, fmpz_mpoly_t T, gr_mpoly_ctx_t ctx)
+{
+    if (A != NULL)
+        _gr_mpoly_swap_fmpz_mpoly(A, T, ctx);
+    fmpz_mpoly_clear(T, FCTX(ctx));
+}
+
+int
+_gr_fmpz_mpoly_gcd(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
+            const gr_mpoly_t A, const gr_mpoly_t B, gr_mpoly_ctx_t ctx)
+{
+    fmpz_mpoly_t TG, TA, TB, Av, Bv;
+    int ok;
+
+    _gr_mpoly_shallow_to_fmpz_mpoly(Av, A, ctx);
+    _gr_mpoly_shallow_to_fmpz_mpoly(Bv, B, ctx);
+    fmpz_mpoly_init(TG, FCTX(ctx));
+    fmpz_mpoly_init(TA, FCTX(ctx));
+    fmpz_mpoly_init(TB, FCTX(ctx));
+
+    if (Abar == NULL && Bbar == NULL)
+        ok = fmpz_mpoly_gcd(TG, Av, Bv, FCTX(ctx));
+    else
+        ok = fmpz_mpoly_gcd_cofactors(TG, TA, TB, Av, Bv, FCTX(ctx));
+
+    /* the outputs, which may alias the inputs, are written last */
+    if (ok)
+    {
+        _fmpz_mpoly_move_out(G, TG, ctx);
+        _fmpz_mpoly_move_out(Abar, TA, ctx);
+        _fmpz_mpoly_move_out(Bbar, TB, ctx);
+    }
+    else
+    {
+        fmpz_mpoly_clear(TG, FCTX(ctx));
+        fmpz_mpoly_clear(TA, FCTX(ctx));
+        fmpz_mpoly_clear(TB, FCTX(ctx));
+    }
+
+    return ok ? GR_SUCCESS : GR_UNABLE;
+}

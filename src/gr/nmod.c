@@ -2020,6 +2020,7 @@ gr_method_tab_input __gr_nmod_methods_input[] =
     {GR_METHOD_MPOLY_MUL,       (gr_funcptr) _gr_nmod_mpoly_mul},
     {GR_METHOD_MPOLY_DIVIDES,   (gr_funcptr) _gr_nmod_mpoly_divides},
     {GR_METHOD_MPOLY_DIVREM,    (gr_funcptr) _gr_nmod_mpoly_divrem},
+    {GR_METHOD_MPOLY_GCD,       (gr_funcptr) _gr_nmod_mpoly_gcd},
     {GR_METHOD_MAT_CHARPOLY,     (gr_funcptr) _gr_nmod_mat_charpoly},
     {GR_METHOD_MAT_DET,         (gr_funcptr) _gr_nmod_mat_det},
 

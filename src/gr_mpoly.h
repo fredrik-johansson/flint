@@ -348,6 +348,19 @@ WARN_UNUSED_RESULT int gr_mpoly_push_term_scalar_fmpz(gr_mpoly_t A, gr_srcptr c,
 
 void gr_mpoly_sort_terms(gr_mpoly_t A, gr_mpoly_ctx_t ctx);
 
+/* The ring of gr_mpolys as an mpoly_void_ring (mpoly.h): failures of the
+   void ring operations are or-ed into status. */
+typedef struct
+{
+    gr_mpoly_ctx_struct * ctx;
+    int status;
+}
+_gr_mpoly_void_ctx_struct;
+
+typedef _gr_mpoly_void_ctx_struct _gr_mpoly_void_ctx_t[1];
+
+void _gr_mpoly_void_ring_init(mpoly_void_ring_t R, _gr_mpoly_void_ctx_t vctx, gr_mpoly_ctx_t ctx);
+
 /* Degrees */
 
 GR_MPOLY_INLINE int
@@ -573,6 +586,21 @@ gr_mpoly_pow_ui(gr_mpoly_t A, const gr_mpoly_t B, ulong k, gr_mpoly_ctx_t ctx)
 WARN_UNUSED_RESULT int gr_mpoly_pow_fmpz(gr_mpoly_t A, const gr_mpoly_t B, const fmpz_t k, gr_mpoly_ctx_t ctx);
 WARN_UNUSED_RESULT int gr_mpoly_pow_rmul(gr_mpoly_t A, const gr_mpoly_t B, ulong k, gr_mpoly_ctx_t ctx);
 
+/* GCD: canonical (gr_mpoly_canonical_associate), the cofactors may be NULL */
+WARN_UNUSED_RESULT int gr_mpoly_gcd_cofactors_generic(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar, const gr_mpoly_t A, const gr_mpoly_t B, gr_mpoly_ctx_t ctx);
+
+GR_MPOLY_INLINE WARN_UNUSED_RESULT int
+gr_mpoly_gcd_cofactors(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar, const gr_mpoly_t A, const gr_mpoly_t B, gr_mpoly_ctx_t ctx)
+{
+    return GR_MPOLY_GCD_OP(GR_MPOLY_CCTX(ctx), MPOLY_GCD)(G, Abar, Bbar, A, B, ctx);
+}
+
+GR_MPOLY_INLINE WARN_UNUSED_RESULT int
+gr_mpoly_gcd(gr_mpoly_t G, const gr_mpoly_t A, const gr_mpoly_t B, gr_mpoly_ctx_t ctx)
+{
+    return GR_MPOLY_GCD_OP(GR_MPOLY_CCTX(ctx), MPOLY_GCD)(G, NULL, NULL, A, B, ctx);
+}
+
 GR_MPOLY_INLINE WARN_UNUSED_RESULT int
 gr_mpoly_divides(gr_mpoly_t Q, const gr_mpoly_t A, const gr_mpoly_t B, gr_mpoly_ctx_t ctx)
 {
@@ -657,6 +685,8 @@ gr_mpoly_univar_length(const gr_mpoly_univar_t A, gr_mpoly_ctx_t FLINT_UNUSED(ct
     return A->length;
 }
 
+WARN_UNUSED_RESULT int gr_mpoly_univar_set(gr_mpoly_univar_t A, const gr_mpoly_univar_t B, gr_mpoly_ctx_t ctx);
+WARN_UNUSED_RESULT int gr_mpoly_univar_pseudo_gcd(gr_mpoly_univar_t G, const gr_mpoly_univar_t A, const gr_mpoly_univar_t B, gr_mpoly_ctx_t ctx);
 WARN_UNUSED_RESULT int gr_mpoly_univar_set_coeff_ui(gr_mpoly_univar_t A, ulong e, const gr_mpoly_t c, gr_mpoly_ctx_t ctx);
 int gr_mpoly_univar_degree_fits_si(const gr_mpoly_univar_t A, gr_mpoly_ctx_t ctx);
 slong gr_mpoly_univar_get_term_exp_si(gr_mpoly_univar_t A, slong i, gr_mpoly_ctx_t ctx);
@@ -720,6 +750,10 @@ WARN_UNUSED_RESULT int _gr_fmpz_mod_mpoly_divrem(gr_mpoly_t Q, gr_mpoly_t R, con
 
 WARN_UNUSED_RESULT int _gr_fmpz_mpoly_mul(gr_mpoly_t A, const gr_mpoly_t B, const gr_mpoly_t C, gr_mpoly_ctx_t ctx);
 WARN_UNUSED_RESULT int _gr_fmpz_mpoly_pow_ui(gr_mpoly_t A, const gr_mpoly_t B, ulong k, gr_mpoly_ctx_t ctx);
+WARN_UNUSED_RESULT int _gr_fmpz_mpoly_gcd(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar, const gr_mpoly_t A, const gr_mpoly_t B, gr_mpoly_ctx_t ctx);
+WARN_UNUSED_RESULT int _gr_nmod_mpoly_gcd(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar, const gr_mpoly_t A, const gr_mpoly_t B, gr_mpoly_ctx_t ctx);
+WARN_UNUSED_RESULT int _gr_fmpq_mpoly_gcd(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar, const gr_mpoly_t A, const gr_mpoly_t B, gr_mpoly_ctx_t ctx);
+WARN_UNUSED_RESULT int _gr_fmpz_mod_mpoly_gcd(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar, const gr_mpoly_t A, const gr_mpoly_t B, gr_mpoly_ctx_t ctx);
 
 #ifdef __cplusplus
 }

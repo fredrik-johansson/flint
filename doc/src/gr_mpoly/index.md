@@ -614,6 +614,53 @@ result would have more terms than the size limit of the context (or than
 $10^{18}$).
 :::
 
+## GCD {#gcd}
+
+::: function
+int gr_mpoly_gcd(gr_mpoly_t G, const gr_mpoly_t A, const gr_mpoly_t B, gr_mpoly_ctx_t ctx)
+int gr_mpoly_gcd_cofactors(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar, const gr_mpoly_t A, const gr_mpoly_t B, gr_mpoly_ctx_t ctx)
+int gr_mpoly_gcd_cofactors_generic(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar, const gr_mpoly_t A, const gr_mpoly_t B, gr_mpoly_ctx_t ctx)
+
+Sets `G` to the greatest common divisor of `A` and `B`, made canonical
+by `gr_mpoly_canonical_associate` (monic over a field, with positive
+leading coefficient over $\mathbb{Z}$; zero if both are zero), and the
+cofactors `Abar` $= A/G$ and `Bbar` $= B/G$, either of which may be `NULL`.
+Outputs may alias inputs. Returns `GR_UNABLE` where the GCD cannot be
+computed.
+
+These call the GCD method of the coefficient ring (see [](#kernels)), by
+default `gr_mpoly_gcd_cofactors_generic`, which requires an exact field or
+unique factorization domain. It recurses on the variables: for a variable
+in both polynomials, the GCD is the GCD of their contents with respect to
+that variable (computed recursively) times the primitive part of the
+subresultant pseudo-GCD of their primitive parts (Ducos's algorithm, see
+`gr_mpoly_univar_pseudo_gcd`). This is correct but slow beyond a few
+variables: on random inputs in four variables with 50 to 80 terms it is a
+thousand or more times slower than the typed algorithms. Over `nmod` and
+`fmpz_mod` with prime moduli, `fmpz`, `fmpq` (by clearing denominators)
+and the packed `fq_nmod` ring, the methods call the typed modules
+(`nmod_mpoly_gcd` and so on), which use Brown's, Zippel's and Hensel
+algorithms.
+:::
+
+::: function
+int gr_mpoly_univar_pseudo_gcd(gr_mpoly_univar_t G, const gr_mpoly_univar_t A, const gr_mpoly_univar_t B, gr_mpoly_ctx_t ctx)
+
+Sets `G` to a nonzero multiple of the GCD of the nonzero univariate
+polynomials `A` and `B` over the fraction field of the coefficients, by
+the subresultant algorithm of Ducos, which divides only exactly in the
+coefficient ring.
+:::
+
+::: function
+void _gr_mpoly_void_ring_init(mpoly_void_ring_t R, _gr_mpoly_void_ctx_t vctx, gr_mpoly_ctx_t ctx)
+
+Sets up the ring of polynomials of `ctx` as an `mpoly_void_ring_t` for
+the generic univariate algorithms of the `mpoly` module. Failures of the
+void ring operations, which return no status, are or-ed into
+`vctx->status`.
+:::
+
 ## Division {#division}
 
 ::: function
@@ -886,13 +933,14 @@ whose array is freed by `_gr_mpoly_univar_shallow_clear`.
 A coefficient ring can supply its own multivariate arithmetic through
 the method table entries `GR_METHOD_MPOLY_ADD`, `GR_METHOD_MPOLY_SUB`,
 `GR_METHOD_MPOLY_MUL`, `GR_METHOD_MPOLY_SQR`, `GR_METHOD_MPOLY_DIVIDES`,
-`GR_METHOD_MPOLY_DIVREM` and `GR_METHOD_MPOLY_POW_UI`. They are looked up
+`GR_METHOD_MPOLY_DIVREM`, `GR_METHOD_MPOLY_POW_UI` and `GR_METHOD_MPOLY_GCD`. They are looked up
 in the coefficient ring (`GR_MPOLY_BINARY_OP(cctx, MPOLY_MUL)` and so on)
 but take `gr_mpoly` arguments and the `gr_mpoly` context, with the
-signatures of `gr_mpoly_mul`, `gr_mpoly_sqr`, `gr_mpoly_divrem` and
-`gr_mpoly_pow_ui`. They do no size checks. `gr_mpoly_add`,
+signatures of `gr_mpoly_mul`, `gr_mpoly_sqr`, `gr_mpoly_divrem`,
+`gr_mpoly_pow_ui` and `gr_mpoly_gcd_cofactors`. They do no size checks. `gr_mpoly_add`,
 `gr_mpoly_sub`, `gr_mpoly_mul`, `gr_mpoly_sqr`, `gr_mpoly_divides`,
-`gr_mpoly_divrem` and `gr_mpoly_pow_ui` call them; the defaults are
+`gr_mpoly_divrem`, `gr_mpoly_pow_ui` and `gr_mpoly_gcd_cofactors` call
+them; the defaults are
 `gr_mpoly_add_generic` and so on, and `gr_mpoly_sqr_generic` calls the
 multiplication method with a repeated operand. A kernel calls the generic
 function, never the dispatching one, where it does not apply.
@@ -908,9 +956,14 @@ int _gr_fmpz_mod_mpoly_divides(gr_mpoly_t Q, const gr_mpoly_t A, const gr_mpoly_
 int _gr_fmpz_mod_mpoly_divrem(gr_mpoly_t Q, gr_mpoly_t R, const gr_mpoly_t A, const gr_mpoly_t B, gr_mpoly_ctx_t ctx)
 int _gr_fmpz_mpoly_mul(gr_mpoly_t A, const gr_mpoly_t B, const gr_mpoly_t C, gr_mpoly_ctx_t ctx)
 int _gr_fmpz_mpoly_pow_ui(gr_mpoly_t A, const gr_mpoly_t B, ulong k, gr_mpoly_ctx_t ctx)
+int _gr_nmod_mpoly_gcd(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar, const gr_mpoly_t A, const gr_mpoly_t B, gr_mpoly_ctx_t ctx)
+int _gr_fmpz_mod_mpoly_gcd(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar, const gr_mpoly_t A, const gr_mpoly_t B, gr_mpoly_ctx_t ctx)
+int _gr_fmpz_mpoly_gcd(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar, const gr_mpoly_t A, const gr_mpoly_t B, gr_mpoly_ctx_t ctx)
+int _gr_fmpq_mpoly_gcd(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar, const gr_mpoly_t A, const gr_mpoly_t B, gr_mpoly_ctx_t ctx)
 
-The kernel methods of the `nmod`, `fmpz_mod` and `fmpz` rings, which call
-the typed modules. They return what the generic function returns and fall
+The kernel methods of the `nmod`, `fmpz_mod`, `fmpz` and `fmpq` rings,
+which call the typed modules (`fmpq` only for the GCD, through
+`fmpz_mpoly_gcd` on the polynomials with denominators cleared). They return what the generic function returns and fall
 back on it where the typed code does not apply: a zero divisor, a leading
 coefficient that is not invertible, or the zero ring. They also leave to
 the generic code what it does faster: small squares (and over `fmpz_mod`

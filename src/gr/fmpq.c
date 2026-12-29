@@ -23,6 +23,7 @@
 #include "fexpr.h"
 #include "qqbar.h"
 #include "decimal.h"
+#include "gr_mpoly.h"
 #include "gr.h"
 #include "gr_generic.h"
 #include "gr_vec.h"
@@ -1335,6 +1336,7 @@ gr_method_tab_input _fmpq_methods_input[] =
     {GR_METHOD_MAT_DET,         (gr_funcptr) _gr_fmpq_mat_det},
     {GR_METHOD_MAT_CHARPOLY,    (gr_funcptr) _gr_fmpq_mat_charpoly},
     {GR_METHOD_MAT_PERMANENT,   (gr_funcptr) _gr_fmpq_mat_permanent},
+    {GR_METHOD_MPOLY_GCD,       (gr_funcptr) _gr_fmpq_mpoly_gcd},
     {0,                         (gr_funcptr) NULL},
 };
 
