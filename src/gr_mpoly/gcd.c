@@ -1287,9 +1287,9 @@ _vpoly_set_mpoly(_vpoly_struct * V, const gr_mpoly_t A, slong v, gr_mpoly_ctx_t 
     for (tsize = 16; tsize < 2 * len; tsize *= 2)
         ;
     hmask = tsize - 1;
-    keys = flint_malloc(N * len * sizeof(ulong));
-    e = flint_malloc(len * sizeof(ulong));
-    grp = flint_malloc((5 * len + tsize) * sizeof(slong));
+    keys = TMP_ALLOC(N * len * sizeof(ulong));
+    e = TMP_ALLOC(len * sizeof(ulong));
+    grp = TMP_ALLOC((5 * len + tsize) * sizeof(slong));
     rep = grp + len;
     deg = rep + len;
     pos = deg + len;
@@ -1369,9 +1369,6 @@ _vpoly_set_mpoly(_vpoly_struct * V, const gr_mpoly_t A, slong v, gr_mpoly_ctx_t 
         status |= gr_set(GR_ENTRY(V->coeffs[pos[grp[i]]].coeffs, e[i], sz),
                                 GR_ENTRY(A->coeffs, i, sz), cctx);
 
-    flint_free(keys);
-    flint_free(e);
-    flint_free(grp);
     TMP_END;
 
     return status;
@@ -1428,13 +1425,13 @@ _vpoly_set_image(_vpoly_struct * H, const gr_mpoly_t G, gr_mpoly_ctx_t ctx)
     Sets *changed to whether G differs from H(a).
 */
 static int
-_vpoly_interp(_vpoly_struct * H, int * changed, const gr_mpoly_t G, gr_srcptr a,
-                const gr_poly_t M, gr_srcptr minv, gr_mpoly_ctx_t ctx)
+_vpoly_interp(_vpoly_struct * H, _vpoly_struct * S, int * changed, const gr_mpoly_t G,
+            gr_srcptr a, const gr_poly_t M, gr_srcptr minv, gr_mpoly_ctx_t ctx)
 {
     mpoly_ctx_struct * mctx = GR_MPOLY_MCTX(ctx);
     gr_ctx_struct * cctx = GR_MPOLY_CCTX(ctx);
     slong i, j, k, N = H->N, sz = cctx->sizeof_elem;
-    _vpoly_struct T;
+    _vpoly_struct T;    /* the scratch S, swapped with H at the end */
     ulong * cmpmask;
     gr_ptr ha, d;
     int status = GR_SUCCESS, cmp;
@@ -1448,11 +1445,10 @@ _vpoly_interp(_vpoly_struct * H, int * changed, const gr_mpoly_t G, gr_srcptr a,
     GR_TMP_INIT2(ha, d, cctx);
 
     *changed = 0;
-    T.length = T.alloc = 0;
+    T = *S;
+    T.length = 0;
     T.N = N;
     T.bits = H->bits;
-    T.keys = NULL;
-    T.coeffs = NULL;
     _vpoly_fit_length(&T, H->length + G->length, cctx);
 
     i = j = k = 0;
@@ -1483,13 +1479,19 @@ _vpoly_interp(_vpoly_struct * H, int * changed, const gr_mpoly_t G, gr_srcptr a,
 
         if (gr_is_zero(d, cctx) != T_TRUE)
         {
-            gr_poly_t t;
+            /* T_k += d / M(a) * M, in place */
+            gr_poly_struct * t = T.coeffs + k;
+            slong len = t->length;
             *changed = 1;
             status |= gr_mul(d, d, minv, cctx);
-            gr_poly_init(t, cctx);
-            status |= gr_poly_mul_scalar(t, M, d, cctx);
-            status |= gr_poly_add(T.coeffs + k, T.coeffs + k, t, cctx);
-            gr_poly_clear(t, cctx);
+            if (len < M->length)
+            {
+                gr_poly_fit_length(t, M->length, cctx);
+                status |= _gr_vec_zero(GR_ENTRY(t->coeffs, len, sz), M->length - len, cctx);
+                _gr_poly_set_length(t, M->length, cctx);
+            }
+            status |= _gr_vec_addmul_scalar(t->coeffs, M->coeffs, M->length, d, cctx);
+            _gr_poly_normalise(t, cctx);
         }
 
         if (!(T.coeffs[k].length == 0))
@@ -1500,12 +1502,9 @@ _vpoly_interp(_vpoly_struct * H, int * changed, const gr_mpoly_t G, gr_srcptr a,
     }
     T.length = k;
 
-    /* swap T into H */
-    {
-        _vpoly_struct U = *H;
-        *H = T;
-        _vpoly_clear(&U, cctx);
-    }
+    /* T into H, the old H into the scratch */
+    *S = *H;
+    *H = T;
 
     GR_TMP_CLEAR2(ha, d, cctx);
     TMP_END;
@@ -1886,6 +1885,8 @@ _brown_try(gr_mpoly_t G, gr_mpoly_t QA, gr_mpoly_t QB, int * done, const _vpoly_
     return status;
 }
 
+#define BROWN_BIVAR_SWAP_DEG 64
+
 /* G = the canonical gcd of A and B, nonzero with every variable in both */
 int
 _gr_mpoly_gcd_brown(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
@@ -1896,7 +1897,7 @@ _gr_mpoly_gcd_brown(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
     gr_ctx_struct * cctx = GR_MPOLY_CCTX(ctx);
     slong j, v, nvars = mctx->nvars, npoints, maxpoints;
     flint_bitcnt_t bits;
-    _vpoly_struct VA, VB, H, PA, PB;
+    _vpoly_struct VA, VB, H, PA, PB, S;
     slong degA1, degB1, deggamma, bound2;
     gr_mpoly_t Ca, Cb;
     gr_poly_t cA, cB, c, lcA, lcB, gamma, M, t, pa, pb, pg;
@@ -1925,6 +1926,15 @@ _gr_mpoly_gcd_brown(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
     }
     if (w < 0)
         w = -1;
+
+    /* in two variables of large degree over a finite field the images are
+       univariate gcds whose cost grows faster with the degree than the
+       number of points does: interpolate in the variable of larger degree
+       (over Q, or in small degree, the fewer points win) */
+    if (w >= 0 && FLINT_MIN(L->Amax[v], L->Bmax[v]) >= BROWN_BIVAR_SWAP_DEG &&
+        FLINT_MIN(L->Amax[w], L->Bmax[w]) > FLINT_MIN(L->Amax[v], L->Bmax[v]) &&
+        gr_ctx_is_finite(cctx) == T_TRUE)
+        FLINT_SWAP(slong, v, w);
 
     gr_poly_init(cA, cctx); gr_poly_init(cB, cctx); gr_poly_init(c, cctx);
     gr_poly_init(lcA, cctx); gr_poly_init(lcB, cctx); gr_poly_init(gamma, cctx);
@@ -1959,6 +1969,7 @@ _gr_mpoly_gcd_brown(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
     _vpoly_init(&H, bits, ctx);
     _vpoly_init(&PA, bits, ctx);
     _vpoly_init(&PB, bits, ctx);
+    _vpoly_init(&S, bits, ctx);
     gr_mpoly_init(Ca, ctx);
     gr_mpoly_init(Cb, ctx);
 
@@ -2099,9 +2110,9 @@ _gr_mpoly_gcd_brown(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
 
             status |= gr_poly_evaluate(ma, M, a, cctx);
             status |= gr_inv(ma, ma, cctx);
-            status |= _vpoly_interp(&H, &changed, Ga, a, M, ma, ctx);
-            status |= _vpoly_interp(&PA, &changedA, Ca, a, M, ma, ctx);
-            status |= _vpoly_interp(&PB, &changedB, Cb, a, M, ma, ctx);
+            status |= _vpoly_interp(&H, &S, &changed, Ga, a, M, ma, ctx);
+            status |= _vpoly_interp(&PA, &S, &changedA, Ca, a, M, ma, ctx);
+            status |= _vpoly_interp(&PB, &S, &changedB, Cb, a, M, ma, ctx);
 
             /* one of the three stable before Brown's bound: try it */
             if (status == GR_SUCCESS && M->length - 1 + 1 < bound2)
@@ -2208,6 +2219,7 @@ cleanup:
     _vpoly_clear(&H, cctx);
     _vpoly_clear(&PA, cctx);
     _vpoly_clear(&PB, cctx);
+    _vpoly_clear(&S, cctx);
     gr_mpoly_clear(Ca, ctx);
     gr_mpoly_clear(Cb, ctx);
 

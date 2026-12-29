@@ -87,6 +87,59 @@ _mul_term(gr_mpoly_t A, flint_rand_t state, flint_bitcnt_t ebits, gr_mpoly_ctx_t
     return status;
 }
 
+static int
+_large_field(gr_ctx_t cctx)
+{
+    fmpz_t q;
+    int r;
+
+    if (gr_ctx_is_finite(cctx) != T_TRUE || gr_ctx_is_field(cctx) != T_TRUE)
+        return 0;
+    fmpz_init(q);
+    r = gr_ctx_cardinality_fmpz(q, cctx) == GR_SUCCESS && fmpz_cmp_ui(q, 10000) > 0;
+    fmpz_clear(q);
+    return r;
+}
+
+/* A = A (1 + c x0^i x1^j + x0 + x1) with i, j >= 64 random (in two
+   variables, of large degree) */
+static int
+_mul_high(gr_mpoly_t A, flint_rand_t state, gr_mpoly_ctx_t ctx)
+{
+    gr_ctx_struct * cctx = GR_MPOLY_CCTX(ctx);
+    slong nvars = GR_MPOLY_NVARS(ctx);
+    gr_mpoly_t F, T;
+    ulong * e;
+    gr_ptr c;
+    int status = GR_SUCCESS;
+
+    if (nvars < 2)
+        return GR_SUCCESS;
+
+    gr_mpoly_init(F, ctx);
+    gr_mpoly_init(T, ctx);
+    GR_TMP_INIT(c, cctx);
+    e = flint_calloc(nvars, sizeof(ulong));
+
+    status |= gr_mpoly_one(F, ctx);
+    status |= gr_mpoly_gen(T, 0, ctx);
+    status |= gr_mpoly_add(F, F, T, ctx);
+    status |= gr_mpoly_gen(T, 1, ctx);
+    status |= gr_mpoly_add(F, F, T, ctx);
+    e[0] = 64 + n_randint(state, 40);
+    e[1] = 64 + n_randint(state, 40);
+    status |= gr_set_si(c, 1 + n_randint(state, 5), cctx);
+    status |= gr_mpoly_set_coeff_scalar_ui(F, c, e, ctx);
+    status |= gr_mpoly_mul(A, A, F, ctx);
+
+    flint_free(e);
+    GR_TMP_CLEAR(c, cctx);
+    gr_mpoly_clear(F, ctx);
+    gr_mpoly_clear(T, ctx);
+
+    return status;
+}
+
 /* inputs for the special cases of the gcd algorithms */
 static int
 _shaped_inputs(gr_mpoly_t A, gr_mpoly_t B, flint_rand_t state, slong len,
@@ -102,8 +155,24 @@ _shaped_inputs(gr_mpoly_t A, gr_mpoly_t B, flint_rand_t state, slong len,
     status |= gr_mpoly_randtest_bits(B, state, len, ebits, ctx);
     status |= gr_mpoly_randtest_bits(P, state, 1 + n_randint(state, 4), ebits, ctx);
 
-    switch (n_randint(state, 7))
+    switch (n_randint(state, 8))
     {
+        case 7:     /* two variables of large degree, over a finite field
+                       with enough points for Brown (elsewhere this is
+                       too slow for a test) */
+            if (!_large_field(GR_MPOLY_CCTX(ctx)))
+            {
+                status |= gr_mpoly_mul(A, A, P, ctx);
+                status |= gr_mpoly_mul(B, B, P, ctx);
+                break;
+            }
+            status |= _keep_vars(A, 0, 1, state, ctx);
+            status |= _keep_vars(B, 0, 1, state, ctx);
+            status |= _keep_vars(P, 0, 1, state, ctx);
+            status |= _mul_high(P, state, ctx);
+            status |= gr_mpoly_mul(A, A, P, ctx);
+            status |= gr_mpoly_mul(B, B, P, ctx);
+            break;
         case 6:     /* one univariate, with a common univariate factor */
             status |= _keep_vars(B, 0, -1, state, ctx);
             status |= _keep_vars(P, 0, -1, state, ctx);
