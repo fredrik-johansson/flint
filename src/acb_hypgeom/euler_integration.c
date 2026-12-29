@@ -1323,7 +1323,7 @@ loop_integral_general(acb_t res, const acb_t lam, const acb_t a1, const acb_t m1
            (from 4096 bits, where the integration has chords by binary
            splitting for short exact data) to about half the bits of the
            parameters, within the width of the saddle point */
-        acb_set_round(S, cand[k], (prec >= 4096) ? FLINT_MIN(sp, 24 + (sp - 64) / 2) : sp);
+        acb_set_round(S, cand[k], (prec >= 4096) ? FLINT_MIN(sp, 12 + (sp - 64) / 2) : sp);
         mag_zero(arb_radref(acb_realref(S)));
         mag_zero(arb_radref(acb_imagref(S)));
         if (!acb_is_finite(S) || acb_is_zero(S) || acb_is_one(S))
@@ -1383,7 +1383,7 @@ loop_integral_general(acb_t res, const acb_t lam, const acb_t a1, const acb_t m1
             }
             mag_clear(m1m); mag_clear(m2m);
         }
-        acb_set_round(d, d, (prec >= 4096) ? 16 : 30);
+        acb_set_round(d, d, (prec >= 4096) ? 10 : 30);
         mag_zero(arb_radref(acb_realref(d)));
         mag_zero(arb_radref(acb_imagref(d)));
         if (!acb_is_finite(d) || acb_is_zero(d))
