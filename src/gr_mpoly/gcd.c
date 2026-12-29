@@ -1052,9 +1052,11 @@ cleanup:
     one variable fewer and scaled to leading coefficient gamma(a), are
     interpolated in x_v; an image whose leading monomial is larger than the
     others' comes from an unlucky point and is skipped, a smaller one
-    restarts the interpolation. When the interpolant agrees with a new
-    image, or has enough points for the degree bound, its primitive part is
-    tried as a divisor of both. The evaluation points are 1, 2, 3, ... and
+    restarts the interpolation. The cofactors of the images are
+    interpolated too. When all three interpolants agree with the new images,
+    the products are checked; when one does, it is tried by trial division;
+    at Brown's bound 1 + deg gamma + max(deg A, deg B) the degrees decide,
+    with no division. The evaluation points are 1, 2, 3, ... and
     then (in small characteristic) random elements; GR_UNABLE where the
     field has too few.
 */
