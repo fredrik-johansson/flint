@@ -453,8 +453,13 @@ bbb_base_band(acb_t f, acb_t g, int kind, const acb_t nu, const acb_t z,
 
 /* J or Y at an exact z in the band of a turning point at high
    precision, by the recurrence in the order; 0 if not applicable.  For
-   z of few bits, only for nu >= 20 prec (below, the series by binary
-   splitting does as well, see bbb_base); for z of many bits at any nu
+   real z of few bits, only for nu >= 20 prec (below, the series by binary
+   splitting does as well, see bbb_base); for complex data of few bits
+   also below, where the series cancels by about |z| bits and takes
+   1/Gamma(nu + 1) at a complex order to that precision (J_nu(z), nu ~
+   2^20 (11 + 3i) / 8, z ~ nu + 2 nu^(1/3), at 332193 bits: 347 s and 3.9
+   GB that way, the Stirling series at 1.6 10^6 bits, 126 s and 47 MB by
+   the recurrence; nu ~ 2^18 at 10^5 bits 21 -> 3.3 s); for z of many bits at any nu
    (the caller leaves nu of few bits to the bit-burst algorithm, whose
    start values come from here): J_nu(z), nu ~ 386488, z ~ 419374 (z ~
    1.085 nu), both of 33220 bits, at 33220 bits took 16.6 s, against
@@ -468,7 +473,8 @@ _acb_hypgeom_bessel_jy_band(acb_t res, int kind, const acb_t nu, const acb_t z, 
     int back, ok = 0;
 
     if (!acb_is_exact(nu) || !acb_is_exact(z)
-        || (acb_bits(z) < 256 && arf_cmpabs_ui(arb_midref(acb_realref(nu)), 20 * wp) < 0))
+        || (acb_bits(z) < 256 && arf_cmpabs_ui(arb_midref(acb_realref(nu)), 20 * wp) < 0
+            && (acb_is_real(nu) && acb_is_real(z))))
         return 0;
 
     m = bbb_band_shift(&back, kind, nu, z, wp);
