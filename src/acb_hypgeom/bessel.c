@@ -3361,12 +3361,15 @@ bessel_slack(acb_t res, int kind, int scaled, const acb_t nu, const acb_t z, slo
        4096 ... 10^5 bits; J_nu(nu - 2 nu^(1/3)), nu ~ 2^17 11/8, at 12288
        bits 0.19 s by the series against 0.43 s): below, the integration
        costs more, nu = 1400 at 20500 bits 6.7 s against 0.02 s by the
-       series) */
+       series; and only for |nu| >= 12 prec, where the plan of the cubic
+       kernel succeeds: below, the pieces next to the turning point go to
+       the Taylor chords, J_nu(z), nu ~ 2^18 (11 + 3i) / 8, z ~ nu + 1200 of
+       few bits, at 10^5 bits 235 s against 21 s by the series) */
     if (int_ok && !int_first && !inexact && (kind == KIND_J || kind == KIND_Y)
         && prec >= SD_TURN_PREC && acb_bits(nu) <= prec / 64 && acb_bits(z) <= prec / 64)
     {
         double absA = saddle_curvature(kind, nu, z);
-        if (absA * absA < 0.05 * num * (double) prec
+        if (absA * absA < 0.05 * num * (double) prec && num >= 12.0 * (double) prec
             && absA >= ((kind == KIND_J && acb_is_real(nu) && acb_is_real(z)) ? 13.0 : 11.0) * pow((double) prec, 2.0 / 3.0))
             int_first = 1;
     }

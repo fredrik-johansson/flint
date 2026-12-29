@@ -67,6 +67,79 @@ bbb_line_ok(double n, double x, double wp, double margin)
     return A >= margin * 0.9 * (2.2 + 1.9 * q + 0.95 * q * q) * (wp + 12.0);
 }
 
+/* |A| = |sqrt(mu^2 - z^2)| for complex mu = nr + ni i, z = zr + zi i
+   (the differences first: mu and z of few bits, close to each other) */
+static double
+bbb_absA_c(double nr, double ni, double zr, double zi)
+{
+    double ar = (nr - zr) * (nr + zr) - (ni - zi) * (ni + zi);
+    double ai = 2.0 * (nr * ni - zr * zi);
+    return sqrt(hypot(ar, ai));
+}
+
+/* the criterion of bbb_line_ok for complex data, with |A| and q =
+   |mu| / |A| (where the integration has the Gaussian series at the
+   saddle points) */
+static int
+bbb_line_ok_c(double nr, double ni, double zr, double zi, double wp, double margin)
+{
+    double A = bbb_absA_c(nr, ni, zr, zi), q;
+    if (!(A > 0.0))
+        return 0;
+    q = hypot(nr, ni) / A;
+    return A >= margin * 0.9 * (2.2 + 1.9 * q + 0.95 * q * q) * (wp + 12.0);
+}
+
+/* (complex data: the same band, with the shift m along the real axis;
+   the recurrence backward for J, its minimal solution, also above the
+   turning point (forward, as for real data, J_nu(z), nu ~ 2^17 (11 +
+   3i) / 8, z ~ nu + 700 lost 15700 of 33250 bits over 68691 steps: the
+   Hankel components of J grow apart for complex data); the accuracy is
+   checked.  Not for Y, whose recurrence forward loses as much and whose
+   start values above the turning point cost more than the other methods
+   (Y_nu(z), nu ~ 2^16 (11 + 3i) / 8, z ~ nu + 350 at 20000 bits: 82 s
+   against 38 s; at the start nu - m, the expansion at 4 wp bits)) */
+static slong
+bbb_band_shift_c(int * back, int kind, const acb_t nu, const acb_t z, slong wp)
+{
+    double nr, ni, zr, zi, n, x, A, margin;
+    slong lo, hi, mid, mmax;
+
+    nr = arf_get_d(arb_midref(acb_realref(nu)), ARF_RND_NEAR);
+    ni = arf_get_d(arb_midref(acb_imagref(nu)), ARF_RND_NEAR);
+    zr = arf_get_d(arb_midref(acb_realref(z)), ARF_RND_NEAR);
+    zi = arf_get_d(arb_midref(acb_imagref(z)), ARF_RND_NEAR);
+    n = hypot(nr, ni);
+    x = hypot(zr, zi);
+    if (!(nr > 0.0 && zr > 0.0 && n < 1e15 && x < 1e15))
+        return 0;
+
+    if (bbb_line_ok_c(nr, ni, zr, zi, wp, 1.0))
+        return 0;
+    A = bbb_absA_c(nr, ni, zr, zi);
+    if (_sd_cubic_cost_est(A, n, wp) < _sd_quad_cost(wp + 17.0))
+        return 0;
+
+    *back = (kind == ACB_HYPGEOM_KIND_BESSEL_J);
+    margin = *back ? 2.0 : 1.1;
+    mmax = 8 * wp + 10000;
+    if (!*back)
+        mmax = FLINT_MIN(mmax, (slong) (nr - 1.0));
+    if (mmax < 1 || !bbb_line_ok_c(*back ? nr + mmax : nr - mmax, ni, zr, zi, wp, margin))
+        return 0;
+    lo = 0;
+    hi = mmax;
+    while (hi - lo > 1)
+    {
+        mid = lo + (hi - lo) / 2;
+        if (bbb_line_ok_c(*back ? nr + mid : nr - mid, ni, zr, zi, wp, margin))
+            hi = mid;
+        else
+            lo = mid;
+    }
+    return hi;
+}
+
 /* the shift m of the order (0 if not in the band or too far), and the
    direction (*back = 1: from nu + m backward) */
 static slong
@@ -78,6 +151,8 @@ bbb_band_shift(int * back, int kind, const acb_t nu, const acb_t z, slong wp)
     *back = 0;
     if (kind != ACB_HYPGEOM_KIND_BESSEL_J && kind != ACB_HYPGEOM_KIND_BESSEL_Y)
         return 0;
+    if (wp >= 20000 && !(acb_is_real(nu) && acb_is_real(z)))
+        return (kind == ACB_HYPGEOM_KIND_BESSEL_J) ? bbb_band_shift_c(back, kind, nu, z, wp) : 0;
     if (wp < 20000 || !acb_is_real(nu) || !acb_is_real(z)
         || !arb_is_positive(acb_realref(z)) || !arb_is_positive(acb_realref(nu)))
         return 0;
@@ -180,6 +255,129 @@ bbb_mat(arb_ptr M, const arb_t nu, const arb_t z, slong lo, slong hi, int back, 
     }
 }
 
+/* bbb_mat for complex nu, z */
+static void
+bbb_mat_c(acb_ptr M, const acb_t nu, const acb_t z, slong lo, slong hi, int back, slong wp)
+{
+    if (hi - lo == 1)
+    {
+        acb_t mu;
+        acb_init(mu);
+        if (back)
+            acb_add_si(mu, nu, lo, ARF_PREC_EXACT);
+        else
+            acb_sub_si(mu, nu, lo, ARF_PREC_EXACT);
+        acb_mul_2exp_si(mu, mu, 1);
+        if (back)
+        {
+            acb_set(M + 0, mu);
+            acb_neg(M + 1, z);
+            acb_set(M + 2, z);
+            acb_zero(M + 3);
+        }
+        else
+        {
+            acb_zero(M + 0);
+            acb_set(M + 1, z);
+            acb_neg(M + 2, z);
+            acb_set(M + 3, mu);
+        }
+        acb_clear(mu);
+    }
+    else
+    {
+        acb_ptr L, R;
+        slong mid = lo + (hi - lo) / 2;
+        L = _acb_vec_init(4);
+        R = _acb_vec_init(4);
+        bbb_mat_c(L, nu, z, lo, mid, back, wp);
+        bbb_mat_c(R, nu, z, mid, hi, back, wp);
+        acb_mul(M + 0, L + 0, R + 0, wp);
+        acb_addmul(M + 0, L + 1, R + 2, wp);
+        acb_mul(M + 1, L + 0, R + 1, wp);
+        acb_addmul(M + 1, L + 1, R + 3, wp);
+        acb_mul(M + 2, L + 2, R + 0, wp);
+        acb_addmul(M + 2, L + 3, R + 2, wp);
+        acb_mul(M + 3, L + 2, R + 1, wp);
+        acb_addmul(M + 3, L + 3, R + 3, wp);
+        _acb_vec_clear(L, 4);
+        _acb_vec_clear(R, 4);
+    }
+}
+
+/* bbb_base_band for complex nu, z_0: the same with complex entries.  The
+   accuracy is checked, and the recurrence repeated once with the start
+   values and the products at the precision raised by the bits lost
+   (Y_nu(z), nu ~ 2^17 (11 + 3i) / 8, z ~ nu + 700, forward over 68691
+   steps: 15700 of 33250 bits; the loss does not depend on the precision) */
+static int
+bbb_base_band_c(acb_t f, acb_t g, int kind, const acb_t nu, const acb_t z,
+    slong m, int back, slong wp)
+{
+    acb_ptr M;
+    acb_t mu, mu1, a, b, u, v, w;
+    slong wq = wp + 2 * FLINT_BIT_COUNT(m) + 20, acc;
+    int ok = 0, attempt;
+
+    M = _acb_vec_init(4);
+    acb_init(mu); acb_init(mu1); acb_init(a); acb_init(b);
+    acb_init(u); acb_init(v); acb_init(w);
+
+    if (back)
+        acb_add_si(mu, nu, m, ARF_PREC_EXACT);
+    else
+        acb_sub_si(mu, nu, m, ARF_PREC_EXACT);
+    acb_add_ui(mu1, mu, 1, ARF_PREC_EXACT);
+
+    for (attempt = 0; attempt < 2; attempt++)
+    {
+        if (kind == ACB_HYPGEOM_KIND_BESSEL_J)
+        {
+            acb_hypgeom_bessel_j(a, mu, z, wq);
+            acb_hypgeom_bessel_j(b, mu1, z, wq);
+        }
+        else
+        {
+            acb_hypgeom_bessel_y(a, mu, z, wq);
+            acb_hypgeom_bessel_y(b, mu1, z, wq);
+        }
+        if (!acb_is_finite(a) || !acb_is_finite(b)
+            || acb_rel_accuracy_bits(a) < wq - 30 || acb_rel_accuracy_bits(b) < wq - 30)
+            break;
+
+        if (back)
+        {
+            acb_add_ui(w, nu, 1, ARF_PREC_EXACT);
+            bbb_mat_c(M, w, z, 0, m, 1, wq);
+        }
+        else
+            bbb_mat_c(M, nu, z, 0, m, 0, wq);
+        acb_pow_ui(w, z, m, wq);
+        acb_mul(u, M + 0, a, wq);
+        acb_addmul(u, M + 1, b, wq);
+        acb_mul(v, M + 2, a, wq);
+        acb_addmul(v, M + 3, b, wq);
+        acb_div(f, u, w, wp);
+        acb_div(g, v, w, wp);
+
+        acc = FLINT_MIN(acb_rel_accuracy_bits(f), acb_rel_accuracy_bits(g));
+        if (acc >= wp - 40)
+        {
+            ok = 1;
+            break;
+        }
+        /* (at most one retry, for a loss below 2 wp) */
+        if (acc <= -wp)
+            break;
+        wq += (wp - 40 - acc) + 30;
+    }
+
+    _acb_vec_clear(M, 4);
+    acb_clear(mu); acb_clear(mu1); acb_clear(a); acb_clear(b);
+    acb_clear(u); acb_clear(v); acb_clear(w);
+    return ok;
+}
+
 /* F_nu(z_0) and F_(nu+1)(z_0) from the start values at nu + m, nu + m + 1
    (back: (F_(mu-1), F_mu) = (A_mu / z_0) (F_mu, F_(mu+1)) for mu = nu + m
    down to nu + 1, A_mu = [[2 mu, -z_0], [z_0, 0]]) or at nu - m,
@@ -196,6 +394,9 @@ bbb_base_band(acb_t f, acb_t g, int kind, const acb_t nu, const acb_t z,
     arb_t t, s, zm;
     slong wp2 = wp + 2 * FLINT_BIT_COUNT(m) + 20;
     int ok;
+
+    if (!(acb_is_real(nu) && acb_is_real(z)))
+        return bbb_base_band_c(f, g, kind, nu, z, m, back, wp);
 
     acb_init(mu); acb_init(mu1); acb_init(a); acb_init(b);
     arb_init(t); arb_init(s); arb_init(zm);
@@ -219,6 +420,7 @@ bbb_base_band(acb_t f, acb_t g, int kind, const acb_t nu, const acb_t z,
     }
 
     ok = acb_is_finite(a) && acb_is_finite(b) && acb_is_real(a) && acb_is_real(b);
+
 
     if (ok)
     {
@@ -307,8 +509,11 @@ bbb_base(acb_t f, acb_t f1, int kind, const acb_t nu, const acb_t z, slong wp)
        2.4 to 11 and 1.7 to 2.1 times longer by the recurrence; at 33220
        bits 2.8 and 16 s against 0.8 and 2.0 s by the recurrence, and nu
        ~ 5 10^6 at 2 10^5 bits 15 and 73 s by the recurrence, the series
-       failing after 12 and 54 s) */
-    if (m > 0 && arf_cmpabs_ui(arb_midref(acb_realref(nu)), 20 * wp) < 0)
+       failing after 12 and 54 s; for complex data the recurrence first:
+       J_nu(z), nu ~ 2^17 (11 + 3i) / 8, z ~ nu + 700 of few bits, at 33220
+       bits 30 s by the series, 0.5 s by the recurrence backward) */
+    if (m > 0 && arf_cmpabs_ui(arb_midref(acb_realref(nu)), 20 * wp) < 0
+        && acb_is_real(nu) && acb_is_real(z))
     {
         int noquad = _acb_hypgeom_bessel_noquad;
         _acb_hypgeom_bessel_noquad = 1;
