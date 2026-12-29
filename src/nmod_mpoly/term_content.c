@@ -1,5 +1,6 @@
 /*
     Copyright (C) 2017 Daniel Schultz
+    Copyright (C) 2026 Fredrik Johansson
 
     This file is part of FLINT.
 
@@ -12,46 +13,13 @@
 #include "fmpz.h"
 #include "mpoly.h"
 #include "nmod_mpoly.h"
+#include "gr_mpoly.h"
 
-void nmod_mpoly_term_content(nmod_mpoly_t M, const nmod_mpoly_t A,
-                                                    const nmod_mpoly_ctx_t ctx)
+void nmod_mpoly_term_content(nmod_mpoly_t M, const nmod_mpoly_t A, const nmod_mpoly_ctx_t ctx)
 {
-    slong i;
-    flint_bitcnt_t Abits;
-    fmpz * minAfields, * min_degs;
-    TMP_INIT;
+    gr_ctx_t cctx;
+    gr_mpoly_ctx_t gctx;
 
-    if (A->length == 0)
-    {
-        nmod_mpoly_zero(M, ctx);
-        return;
-    }
-
-    TMP_START;
-
-    Abits = A->bits;
-
-    /* get the field-wise minimum */
-    minAfields = (fmpz *) TMP_ALLOC(ctx->minfo->nfields*sizeof(fmpz));
-    for (i = 0; i < ctx->minfo->nfields; i++)
-        fmpz_init(minAfields + i);
-    mpoly_min_fields_fmpz(minAfields, A->exps, A->length, Abits, ctx->minfo);
-
-    /* unpack to get the min exponents of each variable */
-    min_degs = (fmpz *) TMP_ALLOC(ctx->minfo->nvars*sizeof(fmpz));
-    for (i = 0; i < ctx->minfo->nvars; i++)
-        fmpz_init(min_degs + i);
-    mpoly_get_monomial_ffmpz_unpacked_ffmpz(min_degs, minAfields, ctx->minfo);
-
-    nmod_mpoly_fit_length_reset_bits(M, 1, Abits, ctx);
-    mpoly_set_monomial_ffmpz(M->exps, min_degs, Abits, ctx->minfo);
-    M->coeffs[0] = 1;
-    _nmod_mpoly_set_length(M, 1, ctx);
-
-    for (i = 0; i < ctx->minfo->nfields; i++)
-        fmpz_clear(minAfields + i);
-    for (i = 0; i < ctx->minfo->nvars; i++)
-        fmpz_clear(min_degs + i);
-
-    TMP_END;
+    _gr_mpoly_ctx_view_nmod_mpoly(gctx, cctx, ctx);
+    GR_MUST_SUCCEED(gr_mpoly_term_content((gr_mpoly_struct *) M, (const gr_mpoly_struct *) A, gctx));
 }

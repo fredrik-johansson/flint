@@ -1,0 +1,162 @@
+/*
+    Copyright (C) 2020 Daniel Schultz
+    Copyright (C) 2026 Fredrik Johansson
+
+    This file is part of FLINT.
+
+    FLINT is free software: you can redistribute it and/or modify it under
+    the terms of the GNU Lesser General Public License (LGPL) as published
+    by the Free Software Foundation; either version 3 of the License, or
+    (at your option) any later version.  See <https://www.gnu.org/licenses/>.
+*/
+
+#include "fmpz.h"
+#include "fmpz_vec.h"
+#include "mpoly.h"
+#include "gr_vec.h"
+#include "gr_mpoly.h"
+
+int
+gr_mpoly_deflate(gr_mpoly_t A, const gr_mpoly_t B, const fmpz * shift,
+    const fmpz * stride, gr_mpoly_ctx_t ctx)
+{
+    mpoly_ctx_struct * mctx = GR_MPOLY_MCTX(ctx);
+    flint_bitcnt_t bits = B->bits;
+    slong NA = mpoly_words_per_exp(bits, mctx);
+    int status = GR_SUCCESS;
+
+    if (B->length == 0)
+        return gr_mpoly_zero(A, ctx);
+
+    if (A == B)
+    {
+        slong new_alloc = NA * A->length;
+        ulong * texps = flint_malloc(new_alloc * sizeof(ulong));
+        mpoly_monomials_deflate(texps, bits, B->exps, B->bits, B->length, shift, stride, mctx);
+        flint_free(A->exps);
+        A->exps = texps;
+        A->bits = bits;
+        A->exps_alloc = new_alloc;
+    }
+    else
+    {
+        gr_mpoly_fit_length_reset_bits(A, B->length, bits, ctx);
+        status |= _gr_vec_set(A->coeffs, B->coeffs, B->length, GR_MPOLY_CCTX(ctx));
+        mpoly_monomials_deflate(A->exps, bits, B->exps, B->bits, B->length, shift, stride, mctx);
+        _gr_mpoly_set_length(A, B->length, ctx);
+    }
+
+    if (mctx->ord != ORD_LEX)
+        gr_mpoly_sort_terms(A, ctx);
+
+    return status;
+}
+
+int
+gr_mpoly_inflate(gr_mpoly_t A, const gr_mpoly_t B, const fmpz * shift,
+    const fmpz * stride, gr_mpoly_ctx_t ctx)
+{
+    mpoly_ctx_struct * mctx = GR_MPOLY_MCTX(ctx);
+    int have_zero_stride;
+    slong j;
+    slong Abits;
+    slong nvars = mctx->nvars;
+    fmpz * exps;
+    int status = GR_SUCCESS;
+    TMP_INIT;
+
+    if (B->length == 0)
+        return gr_mpoly_zero(A, ctx);
+
+    TMP_START;
+    exps = TMP_ALLOC(nvars * sizeof(fmpz));
+    for (j = 0; j < nvars; j++)
+        fmpz_init(exps + j);
+
+    /* quick and safe bound on bits required */
+    mpoly_degrees_ffmpz(exps, B->exps, B->length, B->bits, mctx);
+    have_zero_stride = 0;
+    for (j = 0; j < nvars; j++)
+    {
+        have_zero_stride |= fmpz_is_zero(stride + j);
+        fmpz_mul(exps + j, exps + j, stride + j);
+        fmpz_add(exps + j, exps + j, shift + j);
+    }
+    Abits = mpoly_exp_bits_required_ffmpz(exps, mctx);
+    Abits = mpoly_fix_bits(Abits, mctx);
+
+    for (j = 0; j < nvars; j++)
+        fmpz_clear(exps + j);
+    TMP_END;
+
+    if (A == B)
+    {
+        slong NA = mpoly_words_per_exp(Abits, mctx);
+        slong exps_alloc = NA * B->length;
+        ulong * texps = flint_malloc(exps_alloc * sizeof(ulong));
+        mpoly_monomials_inflate(texps, Abits, B->exps, B->bits, B->length, shift, stride, mctx);
+        flint_free(A->exps);
+        A->exps = texps;
+        A->bits = Abits;
+        A->exps_alloc = exps_alloc;
+    }
+    else
+    {
+        gr_mpoly_fit_length_reset_bits(A, B->length, Abits, ctx);
+        status |= _gr_vec_set(A->coeffs, B->coeffs, B->length, GR_MPOLY_CCTX(ctx));
+        mpoly_monomials_inflate(A->exps, Abits, B->exps, B->bits, B->length, shift, stride, mctx);
+        _gr_mpoly_set_length(A, B->length, ctx);
+    }
+
+    if (have_zero_stride || mctx->ord != ORD_LEX)
+    {
+        gr_mpoly_sort_terms(A, ctx);
+        if (have_zero_stride)
+            status |= gr_mpoly_combine_like_terms(A, ctx);
+    }
+
+    return status;
+}
+
+int
+gr_mpoly_term_content(gr_mpoly_t M, const gr_mpoly_t A, gr_mpoly_ctx_t ctx)
+{
+    mpoly_ctx_struct * mctx = GR_MPOLY_MCTX(ctx);
+    flint_bitcnt_t Abits;
+    fmpz * minAfields, * min_degs;
+    slong i;
+    int status;
+    TMP_INIT;
+
+    if (A->length == 0)
+        return gr_mpoly_zero(M, ctx);
+
+    TMP_START;
+    Abits = A->bits;
+
+    /* the field-wise minimum, unpacked to the minimum exponents;
+       the coefficient is one */
+    minAfields = TMP_ALLOC((mctx->nfields + mctx->nvars) * sizeof(fmpz));
+    min_degs = minAfields + mctx->nfields;
+    for (i = 0; i < mctx->nfields + mctx->nvars; i++)
+        fmpz_init(minAfields + i);
+    mpoly_min_fields_fmpz(minAfields, A->exps, A->length, Abits, mctx);
+    mpoly_get_monomial_ffmpz_unpacked_ffmpz(min_degs, minAfields, mctx);
+
+    gr_mpoly_fit_length_reset_bits(M, 1, Abits, ctx);
+    mpoly_set_monomial_ffmpz(M->exps, min_degs, Abits, mctx);
+    status = gr_one(M->coeffs, GR_MPOLY_CCTX(ctx));
+    _gr_mpoly_set_length(M, 1, ctx);
+
+    for (i = 0; i < mctx->nfields + mctx->nvars; i++)
+        fmpz_clear(minAfields + i);
+    TMP_END;
+
+    return status;
+}
+
+void
+gr_mpoly_deflation(fmpz * shift, fmpz * stride, const gr_mpoly_t A, gr_mpoly_ctx_t ctx)
+{
+    mpoly_monomials_deflation(shift, stride, A->exps, A->bits, A->length, GR_MPOLY_MCTX(ctx));
+}

@@ -195,6 +195,20 @@ BN(run_case)(slong case_id, slong nvars, const ordering_t ord,
     OUT_INT("deflation", h);
     MP(deflate)(C, A, shift, stride, ctx); OUT_POLY("deflate", C);
     MP(inflate)(D, C, shift, stride, ctx); OUT_POLY("inflate", D);
+    MP(set)(D, A, ctx);
+    MP(deflate)(D, D, shift, stride, ctx); OUT_POLY("deflate_inplace", D);
+    MP(inflate)(D, D, shift, stride, ctx); OUT_POLY("inflate_inplace", D);
+    MP(term_content)(D, D, ctx); OUT_POLY("term_content_inplace", D);
+    if (nvars > 0)
+    {
+        /* a zero stride collapses the last variable, combining terms */
+        for (i = 0; i < nvars; i++)
+        {
+            fmpz_set_ui(shift + i, i % 2);
+            fmpz_set_ui(stride + i, (i == nvars - 1) ? 0 : 1 + i % 3);
+        }
+        MP(inflate)(D, A, shift, stride, ctx); OUT_POLY("inflate_zero_stride", D);
+    }
 
     /* univariate form in each of the first three variables */
     for (i = 0; i < FLINT_MIN(nvars, 3); i++)

@@ -1,5 +1,6 @@
 /*
     Copyright (C) 2017 Daniel Schultz
+    Copyright (C) 2026 Fredrik Johansson
 
     This file is part of FLINT.
 
@@ -13,52 +14,39 @@
 #include "fmpz_vec.h"
 #include "mpoly.h"
 #include "fmpz_mpoly.h"
+#include "gr_mpoly.h"
 
-void fmpz_mpoly_term_content(fmpz_mpoly_t M, const fmpz_mpoly_t A,
-                                                    const fmpz_mpoly_ctx_t ctx)
+void fmpz_mpoly_term_content(fmpz_mpoly_t M, const fmpz_mpoly_t A, const fmpz_mpoly_ctx_t ctx)
 {
-    slong i;
-    flint_bitcnt_t Abits;
-    fmpz * minAfields, * min_degs;
+    gr_ctx_t cctx;
+    gr_mpoly_ctx_t gctx;
+    gr_mpoly_t a, b;
+    slong hi;
     fmpz_t g;
-    TMP_INIT;
 
-    if (A->length == 0)
-    {
-        fmpz_mpoly_zero(M, ctx);
-        return;
-    }
-
-    TMP_START;
-
-    Abits = A->bits;
-
-    /* get the field-wise minimum */
-    minAfields = (fmpz *) TMP_ALLOC(ctx->minfo->nfields*sizeof(fmpz));
-    for (i = 0; i < ctx->minfo->nfields; i++)
-        fmpz_init(minAfields + i);
-    mpoly_min_fields_fmpz(minAfields, A->exps, A->length, Abits, ctx->minfo);
-
-    /* unpack to get the min exponents of each variable */
-    min_degs = (fmpz *) TMP_ALLOC(ctx->minfo->nvars*sizeof(fmpz));
-    for (i = 0; i < ctx->minfo->nvars; i++)
-        fmpz_init(min_degs + i);
-    mpoly_get_monomial_ffmpz_unpacked_ffmpz(min_degs, minAfields, ctx->minfo);
-
-    fmpz_mpoly_fit_length_reset_bits(M, 1, Abits, ctx);
-    mpoly_set_monomial_ffmpz(M->exps, min_degs, Abits, ctx->minfo);
-
+    /* over the integers, the term content includes the content */
     fmpz_init(g);
     _fmpz_vec_content(g, A->coeffs, A->length);
-    fmpz_swap(M->coeffs + 0, g);
+
+    _gr_mpoly_ctx_view_fmpz_mpoly(gctx, cctx, ctx);
+    /* the coefficients of M from hi on stay demoted */
+    hi = FLINT_MAX(M->length, 1);
+    gr_mpoly_init(a, gctx);
+    _gr_mpoly_swap_fmpz_mpoly(a, M, gctx);
+    if (M == A)
+    {
+        GR_MUST_SUCCEED(gr_mpoly_term_content(a, a, gctx));
+    }
+    else
+    {
+        _gr_mpoly_shallow_from_fmpz_mpoly(b, A, gctx);
+        GR_MUST_SUCCEED(gr_mpoly_term_content(a, b, gctx));
+    }
+    _gr_mpoly_swap_fmpz_mpoly_bounded(a, M, hi, gctx);
+    gr_mpoly_clear(a, gctx);
+
+    if (M->length == 1)
+        fmpz_swap(M->coeffs, g);
+
     fmpz_clear(g);
-
-    for (i = 0; i < ctx->minfo->nfields; i++)
-        fmpz_clear(minAfields + i);
-    for (i = 0; i < ctx->minfo->nvars; i++)
-        fmpz_clear(min_degs + i);
-
-    _fmpz_mpoly_set_length(M, 1, ctx);
-
-    TMP_END;
 }

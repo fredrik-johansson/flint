@@ -237,6 +237,22 @@ any terms. `B` points to an `fmpz_mpoly_struct`, or to an
 `fq_zech_mpoly_struct` when the coefficient ring is `fq_zech`. The usual
 way to call code on one layout with an output in the other is to swap
 the output into an empty polynomial, call, and swap back.
+
+The single-alloc layout keeps the coefficients past the length demoted
+(`fmpz_mpoly` writes small values there in place), so converting `A` to
+it demotes all its allocated coefficients past its length, in time
+proportional to the allocation.
+:::
+
+::: function
+void _gr_mpoly_swap_single_alloc_bounded(gr_mpoly_t A, void * B, slong hi, gr_mpoly_ctx_t ctx)
+void _gr_mpoly_swap_fmpz_mpoly_bounded(gr_mpoly_t A, fmpz_mpoly_t B, slong hi, gr_mpoly_ctx_t ctx)
+
+The same, demoting only the coefficients of `A` below index `hi`; the
+caller promises that the others are demoted already. A wrapper whose
+output was swapped in with length $L$ and which writes at most $m$
+coefficients passes $\max(L, m)$, so that a small result in a large
+allocation costs no more than the result.
 :::
 
 ::: function
@@ -637,6 +653,48 @@ Sets `A` to the integral of `B` with respect to the variable with index
 `var`, with zero constant of integration; this divides coefficients by
 the new exponents (`gr_div_ui`), which must be possible in the
 coefficient ring.
+:::
+
+## Exponent transformations {#exponents}
+
+::: function
+void gr_mpoly_deflation(fmpz * shift, fmpz * stride, const gr_mpoly_t A, gr_mpoly_ctx_t ctx)
+
+For each variable $v$, let $S_v$ be the set of its exponents in `A`. Sets
+`shift[v]` to $\min S_v$ and `stride[v]` to $\gcd \{ e - \min S_v : e \in
+S_v \}$. If `A` is zero, all shifts and strides are zero.
+:::
+
+::: function
+int gr_mpoly_deflate(gr_mpoly_t A, const gr_mpoly_t B, const fmpz * shift, const fmpz * stride, gr_mpoly_ctx_t ctx)
+int gr_mpoly_inflate(gr_mpoly_t A, const gr_mpoly_t B, const fmpz * shift, const fmpz * stride, gr_mpoly_ctx_t ctx)
+
+Sets `A` to `B` with each exponent $e_i$ of $x_i$ replaced by
+$(e_i - s_i) / t_i$, respectively by $s_i + t_i e_i$, where $s_i$ and
+$t_i$ are the entries of `shift` and `stride`, which must be
+nonnegative. The division must be exact, and a zero stride gives the
+exponent zero; inflation by a zero stride combines terms. Deflating by the
+values of `gr_mpoly_deflation` and inflating gives back the polynomial.
+:::
+
+::: function
+int gr_mpoly_term_content(gr_mpoly_t M, const gr_mpoly_t A, gr_mpoly_ctx_t ctx)
+
+Sets `M` to the monomial of highest degree dividing every term of `A`,
+with coefficient one (zero if `A` is zero). Unlike `fmpz_mpoly_term_content`,
+this does not include the content of the coefficients.
+:::
+
+## Evaluation {#evaluation}
+
+::: function
+int gr_mpoly_evaluate_one(gr_mpoly_t A, const gr_mpoly_t B, slong var, gr_srcptr val, gr_mpoly_ctx_t ctx)
+
+Sets `A` to `B` evaluated at $x_{\mathit{var}} = \mathit{val}$, a
+polynomial in the remaining variables. The coefficient ring must be
+commutative. Powers of `val` are cached, and for rings with shallow
+elements multiplied in with a single vector product. `A` and `B` may
+alias.
 :::
 
 ## Univariate form {#univar}

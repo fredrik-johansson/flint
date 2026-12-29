@@ -1,5 +1,6 @@
 /*
     Copyright (C) 2018 Daniel Schultz
+    Copyright (C) 2026 Fredrik Johansson
 
     This file is part of FLINT.
 
@@ -13,72 +14,29 @@
 #include "fmpz_vec.h"
 #include "mpoly.h"
 #include "fmpz_mpoly.h"
+#include "gr_mpoly.h"
 
-void fmpz_mpoly_inflate(fmpz_mpoly_t A, const fmpz_mpoly_t B,
-           const fmpz * shift, const fmpz * stride, const fmpz_mpoly_ctx_t ctx)
+void fmpz_mpoly_inflate(fmpz_mpoly_t A, const fmpz_mpoly_t B, const fmpz * shift, const fmpz * stride, const fmpz_mpoly_ctx_t ctx)
 {
-    int have_zero_stride;
-    slong j;
-    slong Abits;
-    slong nvars = ctx->minfo->nvars;
-    fmpz * exps;
-    TMP_INIT;
+    gr_ctx_t cctx;
+    gr_mpoly_ctx_t gctx;
+    gr_mpoly_t a, b;
+    slong hi;
 
-    if (B->length == 0)
+    _gr_mpoly_ctx_view_fmpz_mpoly(gctx, cctx, ctx);
+    /* the coefficients of A from hi on stay demoted */
+    hi = FLINT_MAX(A->length, B->length);
+    gr_mpoly_init(a, gctx);
+    _gr_mpoly_swap_fmpz_mpoly(a, A, gctx);
+    if ((const void *) A == (const void *) B)
     {
-        fmpz_mpoly_zero(A, ctx);
-        return;
-    }
-
-    TMP_START;
-
-    exps = (fmpz *) TMP_ALLOC(nvars*sizeof(fmpz));
-    for (j = 0; j < nvars; j++)
-        fmpz_init(exps + j);
-
-    /* quick and safe bound on bits required */
-    mpoly_degrees_ffmpz(exps, B->exps, B->length, B->bits, ctx->minfo);
-    have_zero_stride = 0;
-    for (j = 0; j < nvars; j++)
-    {
-        have_zero_stride |= fmpz_is_zero(stride + j);
-        fmpz_mul(exps + j, exps + j, stride + j);
-        fmpz_add(exps + j, exps + j, shift + j);
-    }
-    Abits = mpoly_exp_bits_required_ffmpz(exps, ctx->minfo);
-    Abits = mpoly_fix_bits(Abits, ctx->minfo);
-
-    for (j = 0; j < nvars; j++)
-        fmpz_clear(exps + j);
-
-    if (A == B)
-    {
-        slong NA = mpoly_words_per_exp(Abits, ctx->minfo);
-        ulong * texps = flint_malloc(NA*A->alloc*sizeof(ulong));
-        mpoly_monomials_inflate(texps, Abits, B->exps, B->bits, B->length,
-                                                    shift, stride, ctx->minfo);
-        flint_free(A->exps);
-        A->exps = texps;
-        A->bits = Abits;
+        GR_MUST_SUCCEED(gr_mpoly_inflate(a, a, shift, stride, gctx));
     }
     else
     {
-        fmpz_mpoly_fit_length(A, B->length, ctx);
-        fmpz_mpoly_fit_bits(A, Abits, ctx);
-        A->bits = Abits;
-        _fmpz_vec_set(A->coeffs, B->coeffs, B->length);
-        mpoly_monomials_inflate(A->exps, Abits, B->exps, B->bits, B->length,
-                                                    shift, stride, ctx->minfo);
-        _fmpz_mpoly_set_length(A, B->length, ctx);
+        _gr_mpoly_shallow_from_fmpz_mpoly(b, B, gctx);
+        GR_MUST_SUCCEED(gr_mpoly_inflate(a, b, shift, stride, gctx));
     }
-
-    TMP_END;
-
-    if (have_zero_stride || ctx->minfo->ord != ORD_LEX)
-    {
-        fmpz_mpoly_sort_terms(A, ctx);
-        if (have_zero_stride)
-            fmpz_mpoly_combine_like_terms(A, ctx);
-    }
-    return;
+    _gr_mpoly_swap_fmpz_mpoly_bounded(a, A, hi, gctx);
+    gr_mpoly_clear(a, gctx);
 }

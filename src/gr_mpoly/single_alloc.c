@@ -28,7 +28,7 @@ _single_alloc(const gr_mpoly_t A, gr_mpoly_ctx_t ctx)
 }
 
 void
-_gr_mpoly_swap_single_alloc(gr_mpoly_t A, void * B, gr_mpoly_ctx_t ctx)
+_gr_mpoly_swap_single_alloc_bounded(gr_mpoly_t A, void * B, slong hi, gr_mpoly_ctx_t ctx)
 {
     _single_alloc_struct * S = (_single_alloc_struct *) B;
     _single_alloc_struct T;
@@ -43,8 +43,9 @@ _gr_mpoly_swap_single_alloc(gr_mpoly_t A, void * B, gr_mpoly_ctx_t ctx)
 
     /* fmpz_mpoly keeps the coefficients past the length demoted, and
        relies on it when it writes small values in place. */
-    if (alloc > A->length)
-        GR_MUST_SUCCEED(_gr_vec_zero(GR_ENTRY(A->coeffs, A->length, sz), alloc - A->length, GR_MPOLY_CCTX(ctx)));
+    hi = FLINT_MIN(hi, alloc);
+    if (hi > A->length)
+        GR_MUST_SUCCEED(_gr_vec_zero(GR_ENTRY(A->coeffs, A->length, sz), hi - A->length, GR_MPOLY_CCTX(ctx)));
 
     /* The single-alloc layout frees nothing when alloc is zero. */
     if (alloc == 0)
@@ -73,6 +74,12 @@ _gr_mpoly_swap_single_alloc(gr_mpoly_t A, void * B, gr_mpoly_ctx_t ctx)
     A->exps_alloc = S->alloc * mpoly_words_per_exp(S->bits, GR_MPOLY_MCTX(ctx));
 
     *S = T;
+}
+
+void
+_gr_mpoly_swap_single_alloc(gr_mpoly_t A, void * B, gr_mpoly_ctx_t ctx)
+{
+    _gr_mpoly_swap_single_alloc_bounded(A, B, WORD_MAX, ctx);
 }
 
 void

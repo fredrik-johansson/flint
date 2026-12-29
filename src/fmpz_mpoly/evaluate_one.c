@@ -91,9 +91,12 @@ int fmpz_mpoly_evaluate_one_fmpz(fmpz_mpoly_t A, const fmpz_mpoly_t B,
     gr_ctx_t cctx;
     gr_mpoly_ctx_t gctx;
     gr_mpoly_t a, b;
+    slong hi;
     int status;
 
     _gr_mpoly_ctx_view_fmpz_mpoly(gctx, cctx, ctx);
+    /* the coefficients of A from hi on stay demoted */
+    hi = FLINT_MAX(A->length, B->length);
     gr_mpoly_init(a, gctx);
     _gr_mpoly_swap_fmpz_mpoly(a, A, gctx);
 
@@ -107,7 +110,7 @@ int fmpz_mpoly_evaluate_one_fmpz(fmpz_mpoly_t A, const fmpz_mpoly_t B,
         status = gr_mpoly_evaluate_one(a, b, var, val, gctx);
     }
 
-    _gr_mpoly_swap_fmpz_mpoly(a, A, gctx);
+    _gr_mpoly_swap_fmpz_mpoly_bounded(a, A, hi, gctx);
     gr_mpoly_clear(a, gctx);
 
     if (status != GR_SUCCESS)

@@ -1,5 +1,6 @@
 /*
     Copyright (C) 2020 Daniel Schultz
+    Copyright (C) 2026 Fredrik Johansson
 
     This file is part of FLINT.
 
@@ -12,43 +13,13 @@
 #include "fmpz_vec.h"
 #include "mpoly.h"
 #include "fmpz_mod_mpoly.h"
+#include "gr_mpoly.h"
 
-void fmpz_mod_mpoly_deflate(
-    fmpz_mod_mpoly_t A,
-    const fmpz_mod_mpoly_t B,
-    const fmpz * shift,
-    const fmpz * stride,
-    const fmpz_mod_mpoly_ctx_t ctx)
+void fmpz_mod_mpoly_deflate(fmpz_mod_mpoly_t A, const fmpz_mod_mpoly_t B, const fmpz * shift, const fmpz * stride, const fmpz_mod_mpoly_ctx_t ctx)
 {
-    flint_bitcnt_t bits = B->bits;
-    slong NA = mpoly_words_per_exp(bits, ctx->minfo);
+    gr_ctx_t cctx;
+    gr_mpoly_ctx_t gctx;
 
-    if (fmpz_mod_mpoly_is_zero(B, ctx))
-    {
-        fmpz_mod_mpoly_zero(A, ctx);
-        return;
-    }
-
-    if (A == B)
-    {
-        slong new_alloc = NA*A->length;
-        ulong * texps = flint_malloc(new_alloc*sizeof(ulong));
-        mpoly_monomials_deflate(texps, bits, B->exps, B->bits, B->length,
-                                                    shift, stride, ctx->minfo);
-        flint_free(A->exps);
-        A->exps = texps;
-        A->bits = bits;
-        A->exps_alloc = new_alloc;
-    }
-    else
-    {
-        fmpz_mod_mpoly_fit_length_reset_bits(A, B->length, bits, ctx);
-        _fmpz_vec_set(A->coeffs, B->coeffs, B->length);
-        mpoly_monomials_deflate(A->exps, bits, B->exps, B->bits, B->length,
-                                                    shift, stride, ctx->minfo);
-        _fmpz_mod_mpoly_set_length(A, B->length, ctx);
-    }
-
-    if (ctx->minfo->ord != ORD_LEX)
-        fmpz_mod_mpoly_sort_terms(A, ctx);
+    _gr_mpoly_ctx_view_fmpz_mod_mpoly(gctx, cctx, ctx);
+    GR_MUST_SUCCEED(gr_mpoly_deflate((gr_mpoly_struct *) A, (const gr_mpoly_struct *) B, shift, stride, gctx));
 }

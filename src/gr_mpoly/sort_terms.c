@@ -13,9 +13,9 @@
 #include "mpoly.h"
 #include "gr_mpoly.h"
 
-/* Swap two coefficients: shallow is 1 for elements swapped as one word
-   (shallow ones, and fmpz), 2 for shallow elements of several words, 0 for
-   a call to the swap method. */
+/* Swap two coefficients: shallow is 2 for shallow elements of several
+   words, 0 for a call to the swap method. (Kind 1, elements of one word,
+   is sorted by the word instance below.) */
 static inline void
 _swap_coeffs(gr_ptr a, gr_ptr b, slong sz, int shallow, gr_method_swap_op swap, gr_ctx_t cctx)
 {
@@ -48,177 +48,37 @@ _swap_kind(gr_ctx_t cctx)
     return (sz == sizeof(ulong)) ? 1 : 2;
 }
 
-/*
-    sort terms in [left, right) by exponent
-    assuming that bits in position >= pos are already sorted
-    and assuming exponent vectors fit into one word
-    and assuming that all bit positions that need to be sorted are in totalmask
-*/
-static void _gr_mpoly_radix_sort1(
-    gr_ptr Acoeffs,
-    ulong * Aexps,
-    slong left, slong right,
-    flint_bitcnt_t pos,
-    ulong cmpmask,
-    ulong totalmask,
-    gr_ctx_t cctx)
-{
-    ulong mask, cmp;
-    slong mid, cur;
-    slong sz = cctx->sizeof_elem;
-    gr_method_swap_op swap = GR_SWAP_OP(cctx, SWAP);
+/* Word coefficients (nmod, fmpz, fmpz_mod, packed elements of one word):
+   swapped inline. */
+#define RADIX_SORT1 _radix_sort1_word
+#define RADIX_SORT _radix_sort_word
+#define COEFF_PTR ulong *
+#define SWAP_SETUP
+#define SWAP_COEFFS(i, j) FLINT_SWAP(ulong, Acoeffs[i], Acoeffs[j])
+#include "sort_terms_template.h"
+#undef RADIX_SORT1
+#undef RADIX_SORT
+#undef COEFF_PTR
+#undef SWAP_SETUP
+#undef SWAP_COEFFS
+
+/* Any other elements: shallow ones of several words swapped as words,
+   the others with the swap method. */
+#define RADIX_SORT1 _radix_sort1_generic
+#define RADIX_SORT _radix_sort_generic
+#define COEFF_PTR gr_ptr
+#define SWAP_SETUP \
+    slong sz = cctx->sizeof_elem; \
+    gr_method_swap_op swap = GR_SWAP_OP(cctx, SWAP); \
     int shallow = _swap_kind(cctx);
-
-    while (pos > 0)
-    {
-        pos--;
-
-        FLINT_ASSERT(left <= right);
-        FLINT_ASSERT(pos < FLINT_BITS);
-
-        mask = UWORD(1) << pos;
-        cmp = cmpmask & mask;
-
-        /* insertion base case */
-        if (right - left < 10)
-        {
-            slong i, j;
-
-            for (i = left + 1; i < right; i++)
-            {
-                for (j = i; j > left && mpoly_monomial_gt1(Aexps[j],
-                                                   Aexps[j - 1], cmpmask); j--)
-                {
-                    _swap_coeffs(GR_ENTRY(Acoeffs, j, sz), GR_ENTRY(Acoeffs, j - 1, sz), sz, shallow, swap, cctx);
-                    FLINT_SWAP(ulong, Aexps[j], Aexps[j - 1]);
-                }
-            }
-
-            return;
-        }
-
-        /* return if there is no information to sort on this bit */
-        if ((totalmask & mask) == 0)
-            continue;
-
-        /* find first 'zero' */
-        mid = left;
-        while (mid < right && (Aexps[mid] & mask) != cmp)
-            mid++;
-
-        /* make sure [left,mid)  doesn't match cmpmask in position pos 'one'
-                     [mid,right)    does match cmpmask in position pos 'zero' */
-        cur = mid;
-        while (++cur < right)
-        {
-            if ((Aexps[cur] & mask) != cmp)
-            {
-                _swap_coeffs(GR_ENTRY(Acoeffs, cur, sz), GR_ENTRY(Acoeffs, mid, sz), sz, shallow, swap, cctx);
-                FLINT_SWAP(ulong, Aexps[cur], Aexps[mid]);
-                mid++;
-            }
-        }
-
-        if (mid - left < right - mid)
-        {
-            _gr_mpoly_radix_sort1(Acoeffs, Aexps, left, mid,
-                                                      pos, cmpmask, totalmask, cctx);
-            left = mid;
-        }
-        else
-        {
-            _gr_mpoly_radix_sort1(Acoeffs, Aexps, mid, right,
-                                                      pos, cmpmask, totalmask, cctx);
-            right = mid;
-        }
-    }
-}
-
-
-/*
-    sort terms in [left, right) by exponent
-    assuming that bits in position >= pos are already sorted
-*/
-static void _gr_mpoly_radix_sort(
-    gr_ptr Acoeffs,
-    ulong * Aexps,
-    slong left, slong right,
-    flint_bitcnt_t pos,
-    slong N,
-    ulong * cmpmask,
-    gr_ctx_t cctx)
-{
-    ulong off, bit, mask, cmp;
-    slong mid, check;
-    slong sz = cctx->sizeof_elem;
-    gr_method_swap_op swap = GR_SWAP_OP(cctx, SWAP);
-    int shallow = _swap_kind(cctx);
-
-    while (pos > 0)
-    {
-        pos--;
-
-        FLINT_ASSERT(left <= right);
-        FLINT_ASSERT(pos < N*FLINT_BITS);
-
-        off = pos/FLINT_BITS;
-        bit = pos%FLINT_BITS;
-        mask = UWORD(1) << bit;
-        cmp = cmpmask[off] & mask;
-
-        /* insertion base case */
-        if (right - left < 20)
-        {
-            slong i, j;
-
-            for (i = left + 1; i < right; i++)
-            {
-                for (j = i; j > left && mpoly_monomial_gt(Aexps + N*j,
-                                         Aexps + N*(j - 1), N, cmpmask); j--)
-                {
-                    _swap_coeffs(GR_ENTRY(Acoeffs, j, sz), GR_ENTRY(Acoeffs, j - 1, sz), sz, shallow, swap, cctx);
-                    mpoly_monomial_swap(Aexps + N*j, Aexps + N*(j - 1), N);
-                }
-            }
-
-            return;
-        }
-
-        /* find first 'zero' */
-        mid = left;
-        while (mid < right && ((Aexps+N*mid)[off] & mask) != cmp)
-            mid++;
-
-        /* make sure [left,mid)  doesn't match cmpmask in position pos 'one'
-                     [mid,right)    does match cmpmask in position pos 'zero' */
-        check = mid;
-        while (++check < right)
-        {
-            if (((Aexps + N*check)[off] & mask) != cmp)
-            {
-                _swap_coeffs(GR_ENTRY(Acoeffs, check, sz), GR_ENTRY(Acoeffs, mid, sz), sz, shallow, swap, cctx);
-                mpoly_monomial_swap(Aexps + N*check, Aexps + N*mid, N);
-                mid++;
-            }
-        }
-
-        FLINT_ASSERT(left <= mid && mid <= right);
-
-        if (mid - left < right - mid)
-        {
-            _gr_mpoly_radix_sort(Acoeffs, Aexps, left, mid,
-                                                              pos, N, cmpmask, cctx);
-            left = mid;
-        }
-        else
-        {
-            _gr_mpoly_radix_sort(Acoeffs, Aexps, mid, right,
-                                                              pos, N, cmpmask, cctx);
-            right = mid;
-        }
-    }
-}
-
+#define SWAP_COEFFS(i, j) \
+    _swap_coeffs(GR_ENTRY(Acoeffs, i, sz), GR_ENTRY(Acoeffs, j, sz), sz, shallow, swap, cctx)
+#include "sort_terms_template.h"
+#undef RADIX_SORT1
+#undef RADIX_SORT
+#undef COEFF_PTR
+#undef SWAP_SETUP
+#undef SWAP_COEFFS
 
 /*
     sort the terms in A by exponent
@@ -243,12 +103,24 @@ void gr_mpoly_sort_terms(gr_mpoly_t A, gr_mpoly_ctx_t ctx)
         himask |= (Aexps + N*i)[N - 1];
 
     pos = FLINT_BIT_COUNT(himask);
-    if (N == 1)
-        _gr_mpoly_radix_sort1(Acoeffs, Aexps, 0, A->length,
+    if (_swap_kind(cctx) == 1)
+    {
+        if (N == 1)
+            _radix_sort1_word(Acoeffs, Aexps, 0, A->length,
                                                      pos, ptempexp[0], himask, cctx);
-    else
-        _gr_mpoly_radix_sort(Acoeffs, Aexps, 0, A->length,
+        else
+            _radix_sort_word(Acoeffs, Aexps, 0, A->length,
                                         (N - 1)*FLINT_BITS + pos, N, ptempexp, cctx);
+    }
+    else
+    {
+        if (N == 1)
+            _radix_sort1_generic(Acoeffs, Aexps, 0, A->length,
+                                                     pos, ptempexp[0], himask, cctx);
+        else
+            _radix_sort_generic(Acoeffs, Aexps, 0, A->length,
+                                        (N - 1)*FLINT_BITS + pos, N, ptempexp, cctx);
+    }
 
     TMP_END;
 }

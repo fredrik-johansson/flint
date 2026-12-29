@@ -18,7 +18,9 @@
     Rings: nmod62 nmod10 fmpz10 fmpz200 fmpz_mod60 fmpz_mod100 fq_nmod_p30_d3 fq_nmod_p3_d5
 
     With the environment variable P_OPS_ONLY=op1,op2,..., only those
-    operations are timed.
+    operations are timed, and with P_OPS_SHAPES=shape1,..., only those
+    shapes (as named in the output). The inputs of a shape do not depend
+    on the filters.
 
     Output: one line per measurement, tab separated:
         ring  operation  shape  seconds
@@ -32,6 +34,7 @@
 #include <time.h>
 #include "ulong_extras.h"
 #include "fmpz.h"
+#include "fmpz_vec.h"
 #include "fmpz_mod.h"
 #include "nmod_poly.h"
 #include "fq_nmod.h"
@@ -72,20 +75,25 @@ check(const char * ring, const char * shape, slong a, slong b, slong c)
 
 /* P_OPS_ONLY=name1,name2 times only those operations */
 static const char * only_ops = NULL;
+static const char * only_shapes = NULL;
 
 static int
-op_wanted(const char * op)
+in_list(const char * list, const char * name)
 {
     const char * s;
-    size_t n = strlen(op);
+    size_t n = strlen(name);
 
-    if (only_ops == NULL)
+    if (list == NULL)
         return 1;
-    for (s = only_ops; (s = strstr(s, op)) != NULL; s += n)
-        if ((s == only_ops || s[-1] == ',') && (s[n] == ',' || s[n] == '\0'))
+    for (s = list; (s = strstr(s, name)) != NULL; s += n)
+        if ((s == list || s[-1] == ',') && (s[n] == ',' || s[n] == '\0'))
             return 1;
     return 0;
 }
+
+#define shape_wanted(name) in_list(only_shapes, name)
+
+#define op_wanted(op) in_list(only_ops, op)
 
 #define TIME(res, stmt) TIME_OP(res, stmt)
 
@@ -354,6 +362,7 @@ main(int argc, char ** argv)
 {
     flint_set_num_threads(1);
     only_ops = getenv("P_OPS_ONLY");
+    only_shapes = getenv("P_OPS_SHAPES");
     fmpz_init(fmpz_mod_modulus);
     fmpz_init(tmp_coeff);
     fmpz_init(eval_point);

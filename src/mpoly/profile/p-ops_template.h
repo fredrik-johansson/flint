@@ -74,6 +74,22 @@ BN(bench_shape)(const shape_t * sh)
     if (op_wanted("degrees_si")) { TIME(t, MP(degrees_si)(degs, P, ctx)); report(RING, "degrees_si", sh->name, t); }
     if (op_wanted("total_degree_si")) { TIME(t, sink += MP(total_degree_si)(P, ctx)); report(RING, "total_degree_si", sh->name, t); }
     if (op_wanted("term_content")) { TIME(t, MP(term_content)(C, P, ctx)); report(RING, "term_content", sh->name, t); }
+    if (op_wanted("inflate") || op_wanted("deflate"))
+    {
+        fmpz * shift = _fmpz_vec_init(sh->nvars);
+        fmpz * stride = _fmpz_vec_init(sh->nvars);
+        slong j;
+        for (j = 0; j < sh->nvars; j++)
+        {
+            fmpz_set_ui(shift + j, 1);
+            fmpz_set_ui(stride + j, 2);
+        }
+        MP(inflate)(C, P, shift, stride, ctx);
+        if (op_wanted("inflate")) { TIME(t, MP(inflate)(Q, P, shift, stride, ctx)); report(RING, "inflate", sh->name, t); }
+        if (op_wanted("deflate")) { TIME(t, MP(deflate)(Q, C, shift, stride, ctx)); report(RING, "deflate", sh->name, t); }
+        _fmpz_vec_clear(shift, sh->nvars);
+        _fmpz_vec_clear(stride, sh->nvars);
+    }
 #ifdef EVAL_ONE
     if (op_wanted("evaluate_one")) { TIME(t, EVAL_ONE(C, P, 0, ctx)); report(RING, "evaluate_one", sh->name, t); }
     if (op_wanted("evaluate_one_last")) { TIME(t, EVAL_ONE(C, P, sh->nvars - 1, ctx)); report(RING, "evaluate_one_last", sh->name, t); }
@@ -139,9 +155,17 @@ static void
 BN(bench_all)(void)
 {
     slong i;
-    rnd_state = 1;
+    /* the inputs of each shape do not depend on which shapes run */
     for (i = 0; i < NUM_SHAPES; i++)
-        BN(bench_shape)(shapes + i);
+    {
+        rnd_state = 1 + i;
+        if (shape_wanted(shapes[i].name))
+            BN(bench_shape)(shapes + i);
+    }
     for (i = 0; i < NUM_GCD_SHAPES; i++)
-        BN(bench_gcd)(gcd_shapes + i);
+    {
+        rnd_state = 1001 + i;
+        if (shape_wanted(gcd_shapes[i].name))
+            BN(bench_gcd)(gcd_shapes + i);
+    }
 }

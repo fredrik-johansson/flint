@@ -242,7 +242,15 @@ gr_mpoly_set_shallow(gr_mpoly_t res, const gr_mpoly_t poly, gr_mpoly_ctx_t FLINT
    layout without copying any data; B must point to an fmpz_mpoly_struct,
    or to an fq_zech_mpoly_struct when the coefficient ring is fq_zech.
    The shallow functions make a read-only alias, which must not be
-   modified or cleared. */
+   modified or cleared.
+
+   The swap demotes the coefficients of A past its length, as the
+   single-alloc layout requires, which takes time proportional to the
+   allocation. The bounded swap demotes only those below hi, the caller
+   promising that the others are demoted already. A wrapper can pass the
+   larger of the length of B when it was swapped in (the single-alloc
+   layout keeps the coefficients from there demoted) and a bound on the
+   number of coefficients the operation writes. */
 
 /* The layout of fmpz_mpoly_struct and fq_zech_mpoly_struct: coefficients
    0 to alloc - 1 are initialized (and past the length demoted), and exps
@@ -258,6 +266,7 @@ typedef struct
 _gr_mpoly_single_alloc_struct;
 
 void _gr_mpoly_swap_single_alloc(gr_mpoly_t A, void * B, gr_mpoly_ctx_t ctx);
+void _gr_mpoly_swap_single_alloc_bounded(gr_mpoly_t A, void * B, slong hi, gr_mpoly_ctx_t ctx);
 void _gr_mpoly_shallow_from_single_alloc(gr_mpoly_t res, const void * A, gr_mpoly_ctx_t ctx);
 void _gr_mpoly_shallow_to_single_alloc(void * res, const gr_mpoly_t A, gr_mpoly_ctx_t ctx);
 
@@ -265,6 +274,12 @@ GR_MPOLY_INLINE void
 _gr_mpoly_swap_fmpz_mpoly(gr_mpoly_t A, fmpz_mpoly_t B, gr_mpoly_ctx_t ctx)
 {
     _gr_mpoly_swap_single_alloc(A, B, ctx);
+}
+
+GR_MPOLY_INLINE void
+_gr_mpoly_swap_fmpz_mpoly_bounded(gr_mpoly_t A, fmpz_mpoly_t B, slong hi, gr_mpoly_ctx_t ctx)
+{
+    _gr_mpoly_swap_single_alloc_bounded(A, B, hi, ctx);
 }
 
 GR_MPOLY_INLINE void
@@ -514,6 +529,13 @@ int gr_mpoly_univar_print_pretty(const gr_mpoly_univar_t A, const char * x, gr_m
 WARN_UNUSED_RESULT int gr_mpoly_to_univar(gr_mpoly_univar_t A, const gr_mpoly_t B, slong var, gr_mpoly_ctx_t ctx);
 WARN_UNUSED_RESULT int _gr_mpoly_from_univar(gr_mpoly_t A, flint_bitcnt_t Abits, const gr_mpoly_univar_t B, slong var, gr_mpoly_ctx_t ctx);
 WARN_UNUSED_RESULT int gr_mpoly_from_univar(gr_mpoly_t A, const gr_mpoly_univar_t B, slong var, gr_mpoly_ctx_t ctx);
+
+/* Deflation and inflation of exponents, and the monomial content */
+
+void gr_mpoly_deflation(fmpz * shift, fmpz * stride, const gr_mpoly_t A, gr_mpoly_ctx_t ctx);
+WARN_UNUSED_RESULT int gr_mpoly_deflate(gr_mpoly_t A, const gr_mpoly_t B, const fmpz * shift, const fmpz * stride, gr_mpoly_ctx_t ctx);
+WARN_UNUSED_RESULT int gr_mpoly_inflate(gr_mpoly_t A, const gr_mpoly_t B, const fmpz * shift, const fmpz * stride, gr_mpoly_ctx_t ctx);
+WARN_UNUSED_RESULT int gr_mpoly_term_content(gr_mpoly_t M, const gr_mpoly_t A, gr_mpoly_ctx_t ctx);
 
 /* Evaluation */
 

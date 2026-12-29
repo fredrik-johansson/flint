@@ -249,34 +249,75 @@ _gr_mpoly_evaluate_one(gr_mpoly_t A, const gr_mpoly_t B, slong var,
             flint_free(P);
 
             Alen = 0;
-            for (i = 0; i < Blen && status == GR_SUCCESS; i++)
+            if (w == 1)
             {
-                const ulong * cw = (const ulong *) GR_ENTRY(Acoeffs, i, sz);
+                /* one word per element: plain word moves, and zero tests
+                   on the word, valid for shallow elements */
+                ulong * Aw = (ulong *) Acoeffs;
 
-                iszero = 1;
-                for (j = 0; j < w; j++)
-                    iszero &= (cw[j] == 0);
-                if (iszero)
-                    continue;
-
-                e = (B->exps[N * i + off] >> shift) & mask;
-                if (Alen != i)
-                    memcpy(GR_ENTRY(Acoeffs, Alen, sz), cw, sz);
-                mpoly_monomial_msub(Aexps + N * Alen, B->exps + N * i, e, one, N);
-
-                if (Alen > 0)
+                for (i = 0; i < Blen && status == GR_SUCCESS; i++)
                 {
-                    cmp = mpoly_monomial_cmp(Aexps + N * (Alen - 1), Aexps + N * Alen, N, cmpmask);
-                    if (cmp == 0)
-                    {
-                        status |= gr_add(GR_ENTRY(Acoeffs, Alen - 1, sz), GR_ENTRY(Acoeffs, Alen - 1, sz),
-                                            GR_ENTRY(Acoeffs, Alen, sz), cctx);
-                        Alen -= (gr_is_zero(GR_ENTRY(Acoeffs, Alen - 1, sz), cctx) == T_TRUE);
+                    if (Aw[i] == 0)
                         continue;
+
+                    e = (B->exps[N * i + off] >> shift) & mask;
+                    Aw[Alen] = Aw[i];
+                    mpoly_monomial_msub(Aexps + N * Alen, B->exps + N * i, e, one, N);
+
+                    if (Alen > 0)
+                    {
+                        cmp = mpoly_monomial_cmp(Aexps + N * (Alen - 1), Aexps + N * Alen, N, cmpmask);
+                        if (cmp == 0)
+                        {
+                            status |= gr_add(Aw + Alen - 1, Aw + Alen - 1, Aw + Alen, cctx);
+                            Alen -= (Aw[Alen - 1] == 0);
+                            continue;
+                        }
+                        need_sort |= (cmp < 0);
                     }
-                    need_sort |= (cmp < 0);
+                    Alen++;
                 }
-                Alen++;
+            }
+            else
+            {
+                for (i = 0; i < Blen && status == GR_SUCCESS; i++)
+                {
+                    const ulong * cw = (const ulong *) GR_ENTRY(Acoeffs, i, sz);
+
+                    iszero = 1;
+                    for (j = 0; j < w; j++)
+                        iszero &= (cw[j] == 0);
+                    if (iszero)
+                        continue;
+
+                    e = (B->exps[N * i + off] >> shift) & mask;
+                    if (Alen != i)
+                    {
+                        ulong * dw = (ulong *) GR_ENTRY(Acoeffs, Alen, sz);
+                        for (j = 0; j < w; j++)
+                            dw[j] = cw[j];
+                    }
+                    mpoly_monomial_msub(Aexps + N * Alen, B->exps + N * i, e, one, N);
+
+                    if (Alen > 0)
+                    {
+                        cmp = mpoly_monomial_cmp(Aexps + N * (Alen - 1), Aexps + N * Alen, N, cmpmask);
+                        if (cmp == 0)
+                        {
+                            const ulong * aw;
+                            status |= gr_add(GR_ENTRY(Acoeffs, Alen - 1, sz), GR_ENTRY(Acoeffs, Alen - 1, sz),
+                                                GR_ENTRY(Acoeffs, Alen, sz), cctx);
+                            aw = (const ulong *) GR_ENTRY(Acoeffs, Alen - 1, sz);
+                            iszero = 1;
+                            for (j = 0; j < w; j++)
+                                iszero &= (aw[j] == 0);
+                            Alen -= iszero;
+                            continue;
+                        }
+                        need_sort |= (cmp < 0);
+                    }
+                    Alen++;
+                }
             }
 
             goto done;
