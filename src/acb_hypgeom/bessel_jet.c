@@ -1898,6 +1898,7 @@ bessel_jet_nu(acb_ptr res, int kind, const acb_t nu, const acb_t z, slong len, s
         double zr = arf_get_d(arb_midref(acb_realref(mz)), ARF_RND_NEAR);
         double zi = arf_get_d(arb_midref(acb_imagref(mz)), ARF_RND_NEAR);
         double az = hypot(zr, zi);
+        int hp, fewterms;
         small_z = az <= FLINT_MIN(0.125 * prec, 64.0) + 2.0;
         /* (or a series of moderate length without much cancellation, as
            for J_32(32) or J_32768(327) at 128 bits) */
@@ -1909,7 +1910,7 @@ bessel_jet_nu(acb_ptr res, int kind, const acb_t nu, const acb_t z, slong len, s
            integration is cheaper, J_10.25(10^5) at 10^5 bits 0.17 against
            1.55 s, and at low precision the integration, I_1024(2048) at
            128 bits 0.7 against 2.4 ms) */
-        int hp = prec >= 4096 && acb_bits(m) <= 64
+        hp = prec >= 4096 && acb_bits(m) <= 64
             && az <= 2.0 * hypot(arf_get_d(arb_midref(acb_realref(m)), ARF_RND_NEAR),
                                  arf_get_d(arb_midref(acb_imagref(m)), ARF_RND_NEAR));
         if (!small_z && (kind == ACB_HYPGEOM_KIND_BESSEL_J || kind == ACB_HYPGEOM_KIND_BESSEL_I)
@@ -1938,7 +1939,7 @@ bessel_jet_nu(acb_ptr res, int kind, const acb_t nu, const acb_t z, slong len, s
            10^5 bits, a few thousand terms, 2.8 -> 1.4 s against the
            integration; at 33220 bits 0.30 -> 0.52 s, where the bound of
            the tail through the poles of the series at -nu costs) */
-        int fewterms = 0;
+        fewterms = 0;
         if (!small_z && (kind == ACB_HYPGEOM_KIND_BESSEL_Y || kind == ACB_HYPGEOM_KIND_BESSEL_K)
             && az > 0.5 * prec && prec >= FEWTERMS_PREC && acb_is_exact(m) && acb_is_exact(mz))
         {

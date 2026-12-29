@@ -156,6 +156,7 @@ acb_hypgeom_bessel_k_0f1(acb_t res, const acb_t nu, const acb_t z, int scaled, s
     {
         acb_t t, u, v, w;
         acb_struct b[2];
+        slong wp;
 
         acb_init(t);
         acb_init(u);
@@ -166,7 +167,7 @@ acb_hypgeom_bessel_k_0f1(acb_t res, const acb_t nu, const acb_t z, int scaled, s
 
         /* (guard bits for the prefactors with large |nu|; 1 +- nu also
            to the precision of nu) */
-        slong wp = _BESSEL_ORDER_WP(prec, nu, z);
+        wp = _BESSEL_ORDER_WP(prec, nu, z);
 
         /* u = 0F1(1+nu), v = 0F1(1-nu) */
         acb_mul(t, z, z, prec);

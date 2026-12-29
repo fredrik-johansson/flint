@@ -1287,8 +1287,8 @@ sds_prepare(sds_plan * pl, const sd_problem * P, const sd_piece * pc, double log
     degenerate = 0;
     if (!(absA > 1e-300) || absA < 1e-6 * pow(4.0 * P->anu / 3.0, 2.0 / 3.0))
     {
-        degenerate = 1;
         cd c3 = cd_scale(P->nu, 4.0 / 3.0);
+        degenerate = 1;
 
         if (!P->sym || !exact || P->anu == 0.0)
             return 0;
@@ -4640,12 +4640,12 @@ sds_piece_start(acb_t res, const sds_plan * pl, const sd_problem * P, const sd_p
             fmpq_add(q2, za, zq);
             if (!fmpq_is_zero(q2))
             {
+                mag_t m1, m2;
+                int close;
                 fmpq_div(q, q, q2);
                 /* (the same point, to the precision of the ball) */
                 arb_set_fmpq(acb_realref(t), q, wp + pl->loss + 30);
                 arb_zero(acb_imagref(t));
-                mag_t m1, m2;
-                int close;
                 mag_init(m1); mag_init(m2);
                 acb_sub(t, t, s0, 64);
                 acb_get_mag(m1, t);

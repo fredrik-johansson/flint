@@ -712,11 +712,11 @@ sdc_bound_K(double * rbest, int * ibest, const sdc_plan * pl, slong K, double Vm
         for (it = 0; it < 30; it++)
         {
             double r2 = r0 * r0, r3 = r2 * r0, r4 = r2 * r2, r5 = r4 * r0, rn;
-            q = 1.0 - r2;
             /* (r d/dr of the terms of log M; for the Airy kernel
                2 adl r^3 / q in place of 2 adl r / q) */
             double fd = pl->airy ? 2.0 * adl * r3 * (3.0 - r2) : 2.0 * adl * r0 * (1.0 + r2);
             double dfd = pl->airy ? 2.0 * adl * (9.0 * r2 - 5.0 * r4) : 2.0 * adl * (1.0 + 3.0 * r2);
+            q = 1.0 - r2;
             f = (8.0 * aA * r4 + 10.0 * anu * r5 + fd) / (q * q)
                 + 2.0 * r2 / q - K;
             df = (32.0 * aA * r3 + 50.0 * anu * r4 + dfd) / (q * q)

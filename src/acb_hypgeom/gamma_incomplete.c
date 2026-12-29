@@ -1730,7 +1730,7 @@ gamma_incomplete_core_u(acb_t res, const acb_t s, const acb_t z, int upper,
        expansion, 1 ms by this.) */
     if (!inexact && num >= 64.0)
     {
-        double tw, wsi, wzr, wzi, lb;
+        double tw, wsi, wzr, wzi, lb, cbb;
         slong nw;
 
         wsi = arf_get_d(arb_midref(acb_imagref(s)), ARF_RND_NEAR);
@@ -1754,7 +1754,7 @@ gamma_incomplete_core_u(acb_t res, const acb_t s, const acb_t z, int upper,
         /* (against the bit-burst algorithm below where it applies: the
            expansion costs N full multiplications for z of full length,
            Gamma(1.5 10^9, 0.97 s) at 10^5 bits 9.5 s) */
-        double cbb = INFINITY;
+        cbb = INFINITY;
         if (prec >= GAMMA_BB_PREC && acb_bits(s) <= prec / 256 && acb_bits(z) >= 256
             && (upper || (zn <= 1.25 * num && sre >= 1.0)))
             cbb = (upper ? 1.0 : 2.0) * GAMMA_BB_COST(prec);

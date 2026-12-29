@@ -1314,11 +1314,12 @@ sdq_piece_taylor(acb_ptr res, mag_t D, sdq_ctx * ctx, const sd_piece * pc, doubl
             double d1 = cd_abs(cd_sub(cd_sub(cd_mul(P->al, e), cd_mul(P->be, ei)), P->nu));
             double d2 = cd_abs(cd_add(cd_mul(P->al, e), cd_mul(P->be, ei)));
             int bits = SDQ_BS_POINT_MIN;
+            slong mm;
             cd x;
             while (bits < SDQ_BS_POINT_MAX && d1 * ldexp(1.0, -bits) + d2 * ldexp(1.0, -2 * bits - 1) > ldexp(1.0, -SDQ_BS_MOVE))
                 bits++;
             x = sdq_round_cd(e, bits);
-            slong mm = sdq_branch(x, pts[i].im);
+            mm = sdq_branch(x, pts[i].im);
             sdq_gq_set_cd(xq + 2 * i, x);
             wd[i] = cd_make(0.5 * log(x.re * x.re + x.im * x.im),
                             atan2(x.im + 0.0, x.re) + 2 * 3.141592653589793 * mm);
