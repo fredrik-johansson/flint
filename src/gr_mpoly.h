@@ -587,6 +587,22 @@ WARN_UNUSED_RESULT int gr_mpoly_pow_fmpz(gr_mpoly_t A, const gr_mpoly_t B, const
 WARN_UNUSED_RESULT int gr_mpoly_pow_rmul(gr_mpoly_t A, const gr_mpoly_t B, ulong k, gr_mpoly_ctx_t ctx);
 
 /* GCD: canonical (gr_mpoly_canonical_associate), the cofactors may be NULL */
+/* the exponent limits of the inputs of a GCD core (their minima are zero):
+   the maxima, and the numbers of terms at the maxima (the lengths of the
+   leading coefficients) and at the minima, in each variable */
+typedef struct
+{
+    const ulong * Amax;
+    const ulong * Bmax;
+    const slong * Alead;
+    const slong * Atail;
+    const slong * Blead;
+    const slong * Btail;
+}
+gr_mpoly_gcd_limits_struct;
+
+typedef int (*gr_mpoly_gcd_core_func)(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar, const gr_mpoly_t A, const gr_mpoly_t B, const gr_mpoly_gcd_limits_struct * L, gr_mpoly_ctx_t ctx, void * data);
+WARN_UNUSED_RESULT int _gr_mpoly_gcd_cofactors_reduce(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar, const gr_mpoly_t A, const gr_mpoly_t B, gr_mpoly_ctx_t ctx, gr_mpoly_gcd_core_func core, void * data);
 WARN_UNUSED_RESULT int gr_mpoly_gcd_cofactors_generic(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar, const gr_mpoly_t A, const gr_mpoly_t B, gr_mpoly_ctx_t ctx);
 
 GR_MPOLY_INLINE WARN_UNUSED_RESULT int

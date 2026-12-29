@@ -630,29 +630,80 @@ computed.
 
 These call the GCD method of the coefficient ring (see [](#kernels)), by
 default `gr_mpoly_gcd_cofactors_generic`, which requires an exact field or
-unique factorization domain. It recurses on the variables, and each step
-first tries the reductions of the typed modules: a GCD with a single term;
-cofactors that are monomials; essential parts (the polynomials divided by
-their monomial contents) without a common variable, where the GCD is a
-term; essential parts in a single common variable, where it is a
-univariate GCD (`gr_poly_gcd`, deflated by the common stride); and a
-variable of only one essential part, where the GCD is that of the other
-polynomial and the content in that variable. Otherwise the inputs are
-deflated to their essential parts and common strides (exponents of more
-than one word are deflated first), one is tried as a divisor of the
-other, and the GCD is the GCD of the contents with respect to a variable
-of smallest degree (computed recursively) times the primitive part of the
-subresultant pseudo-GCD of the primitive parts (Ducos's algorithm, see
-`gr_mpoly_univar_pseudo_gcd`). The reductions make the generic version
-about as fast as the typed algorithms on inputs of these shapes (see
+unique factorization domain. It is `_gr_mpoly_gcd_cofactors_reduce` with a
+generic core: after the reductions below, the GCD is the GCD of the
+contents with respect to one variable (computed recursively) times the
+primitive part of the subresultant pseudo-GCD of the primitive parts
+(Ducos's algorithm, see `gr_mpoly_univar_pseudo_gcd`), the variable
+minimising its degree times the number of terms of the leading
+coefficients. The reductions make the generic version about as fast as
+the typed algorithms on inputs that they cover (see
 `src/gr_mpoly/profile/p-gcd.c`), but the pseudo-GCD is erratic beyond
 two variables: on random inputs in three and four variables of some 40
 terms it ranges from faster than the typed algorithms (over the packed
 `fq_nmod` ring) to 300 times slower, and its time varies by orders of
-magnitude between instances of the same size. Over `nmod` and `fmpz_mod` with prime
-moduli, `fmpz`, `fmpq` (by clearing denominators) and the packed
-`fq_nmod` ring, the methods call the typed modules (`nmod_mpoly_gcd` and
-so on), which use Brown's, Zippel's and Hensel algorithms.
+magnitude between instances of the same size. Over `nmod` and `fmpz_mod`
+with prime moduli, `fmpz`, `fmpq` (by clearing denominators) and the
+packed `fq_nmod` ring, the methods call the typed modules
+(`nmod_mpoly_gcd` and so on), which use the same reductions with cores of
+Brown's, Zippel's and Hensel algorithms.
+:::
+
+::: function
+int _gr_mpoly_gcd_cofactors_reduce(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar, const gr_mpoly_t A, const gr_mpoly_t B, gr_mpoly_ctx_t ctx, gr_mpoly_gcd_core_func core, void * data)
+
+The GCD dispatch shared by the generic version and the typed modules.
+Sets `G` to the canonical GCD of `A` and `B` and the cofactors `Abar` and
+`Bbar` (either may be `NULL`; outputs may alias inputs), by the cheap
+reductions, which carry the cofactors through:
+
+* a GCD with a single term (a term);
+* cofactors that are monomials (detected from the coefficients and
+  exponents, for exponents of any size);
+* essential parts (the polynomials divided by their monomial contents)
+  without a common variable (a term);
+* essential parts in a single common variable (a univariate GCD by
+  `_gr_poly_gcd`, deflated by the common stride);
+* one essential part in a single variable and the other in more (the GCD
+  of the univariate one and the coefficients of the other with respect
+  to the remaining variables, for deflated degrees up to 100);
+* a variable of only one essential part (the GCD of the other polynomial
+  and the content in that variable, computed with the same core).
+
+Exponents of more than one word are first deflated by the common stride
+and each polynomial's shift, and repacked. Otherwise the inputs are
+deflated to their essential parts and common strides and handed to
+`core`, with `data`. Returns `GR_UNABLE` if the core fails (or if
+exponents do not fit a word after deflation), and `GR_DOMAIN` is never
+returned (a division that should be exact but is not gives
+`GR_UNABLE`). The coefficient ring must be an exact field or a unique
+factorization domain; the typed modules pass views of their contexts.
+
+```c
+typedef struct
+{
+    const ulong * Amax;
+    const ulong * Bmax;
+    const slong * Alead;
+    const slong * Atail;
+    const slong * Blead;
+    const slong * Btail;
+}
+gr_mpoly_gcd_limits_struct;
+
+typedef int (*gr_mpoly_gcd_core_func)(gr_mpoly_t G, gr_mpoly_t Abar,
+    gr_mpoly_t Bbar, const gr_mpoly_t A, const gr_mpoly_t B,
+    const gr_mpoly_gcd_limits_struct * L, gr_mpoly_ctx_t ctx, void * data);
+```
+
+A core receives nonzero `A` and `B` of at least two terms, with exponents
+of at most `FLINT_BITS` bits, no monomial content, every variable of one
+present in the other (in at least two variables) and common stride one,
+together with their limits in `L`: the maximal exponent of each variable
+(the minimal ones are zero) and the numbers of terms at the maximum (the
+lengths of the leading coefficients) and at the minimum. Its outputs
+alias neither input. It returns `GR_SUCCESS` with the canonical GCD and
+the requested cofactors, or `GR_UNABLE`.
 :::
 
 ::: function

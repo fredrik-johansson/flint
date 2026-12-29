@@ -18,6 +18,7 @@
 #include "mpoly.h"
 #include "fq_nmod_mpoly.h"
 #include "fq_nmod_mpoly_factor.h"
+#include "gr_mpoly.h"
 
 /*
     For each j, set out[j] to the evaluation of A at x_i = alpha[i] (i != j)
@@ -550,363 +551,36 @@ static int _do_trivial(
     return 1;
 }
 
-/*********************** Easy when B is a monomial ***************************/
-static int _do_monomial_gcd(
-    fq_nmod_mpoly_t G,
-    fq_nmod_mpoly_t Abar,  /* could be NULL */
-    fq_nmod_mpoly_t Bbar,  /* could be NULL */
-    const fq_nmod_mpoly_t A,
-    const fq_nmod_mpoly_t B,
-    const fq_nmod_mpoly_ctx_t ctx)
-{
-    slong i;
-    flint_bitcnt_t Gbits = FLINT_MIN(A->bits, B->bits);
-    fmpz * minAfields, * minAdegs, * minBdegs;
-    TMP_INIT;
-
-    FLINT_ASSERT(A->length > 0);
-    FLINT_ASSERT(B->length == 1);
-
-    TMP_START;
-
-    /* get the field-wise minimum of A */
-    minAfields = (fmpz *) TMP_ALLOC(ctx->minfo->nfields*sizeof(fmpz));
-    for (i = 0; i < ctx->minfo->nfields; i++)
-        fmpz_init(minAfields + i);
-    mpoly_min_fields_fmpz(minAfields, A->exps, A->length, A->bits, ctx->minfo);
-
-    /* unpack to get the min degrees of each variable in A */
-    minAdegs = (fmpz *) TMP_ALLOC(ctx->minfo->nvars*sizeof(fmpz));
-    for (i = 0; i < ctx->minfo->nvars; i++)
-        fmpz_init(minAdegs + i);
-    mpoly_get_monomial_ffmpz_unpacked_ffmpz(minAdegs, minAfields, ctx->minfo);
-
-    /* get the degree of each variable in B */
-    minBdegs = (fmpz *) TMP_ALLOC(ctx->minfo->nvars*sizeof(fmpz));
-    for (i = 0; i < ctx->minfo->nvars; i++)
-        fmpz_init(minBdegs + i);
-    mpoly_get_monomial_ffmpz(minBdegs, B->exps, B->bits, ctx->minfo);
-
-    /* compute the degree of each variable in G */
-    _fmpz_vec_min_inplace(minBdegs, minAdegs, ctx->minfo->nvars);
-
-    _parallel_set(Abar, Bbar, A, B, ctx);
-
-    if (Abar != NULL)
-        mpoly_monomials_shift_right_ffmpz(Abar->exps, Abar->bits, Abar->length,
-                                                         minBdegs, ctx->minfo);
-
-    if (Bbar != NULL)
-        mpoly_monomials_shift_right_ffmpz(Bbar->exps, Bbar->bits, Bbar->length,
-                                                         minBdegs, ctx->minfo);
-
-    fq_nmod_mpoly_fit_length_reset_bits(G, 1, Gbits, ctx);
-    mpoly_set_monomial_ffmpz(G->exps, minBdegs, Gbits, ctx->minfo);
-    _n_fq_one(G->coeffs + 0, fq_nmod_ctx_degree(ctx->fqctx));
-    _fq_nmod_mpoly_set_length(G, 1, ctx);
-
-    for (i = 0; i < ctx->minfo->nfields; i++)
-    {
-        fmpz_clear(minAfields + i);
-    }
-    for (i = 0; i < ctx->minfo->nvars; i++)
-    {
-        fmpz_clear(minAdegs + i);
-        fmpz_clear(minBdegs + i);
-    }
-
-    TMP_END;
-
-    return 1;
-}
-
-
-/********************** See if cofactors are monomials ***********************/
-static int _try_monomial_cofactors(
-    fq_nmod_mpoly_t G,
-    fq_nmod_mpoly_t Abar,  /* could be NULL */
-    fq_nmod_mpoly_t Bbar,  /* could be NULL */
-    const fq_nmod_mpoly_t A,
-    const fq_nmod_mpoly_t B,
-    const fq_nmod_mpoly_ctx_t ctx)
-{
-    slong d = fq_nmod_ctx_degree(ctx->fqctx);
-    int success;
-    slong i, j;
-    slong NA, NG;
-    slong nvars = ctx->minfo->nvars;
-    fmpz * Abarexps, * Bbarexps, * Texps;
-    ulong * tmp, * t1, * t2, * a0, * b0;
-    fq_nmod_mpoly_t T;
-    flint_bitcnt_t Gbits = FLINT_MIN(A->bits, B->bits);
-    flint_bitcnt_t Abarbits = A->bits;
-    flint_bitcnt_t Bbarbits = B->bits;
-    TMP_INIT;
-
-    FLINT_ASSERT(A->length > 0);
-    FLINT_ASSERT(B->length > 0);
-
-    if (A->length != B->length)
-        return 0;
-
-    TMP_START;
-
-    tmp = (ulong *) TMP_ALLOC(d*(4 + FLINT_MAX(N_FQ_MUL_ITCH,
-                                            N_FQ_INV_ITCH))*sizeof(ulong));
-    t1 = tmp + d*FLINT_MAX(N_FQ_MUL_ITCH, N_FQ_INV_ITCH);
-    t2 = t1 + d;
-    a0 = t2 + d;
-    b0 = a0 + d;
-
-    for (i = A->length - 1; i > 0; i--)
-    {
-        _n_fq_mul(t1, A->coeffs + d*0, B->coeffs + d*i, ctx->fqctx, tmp);
-        _n_fq_mul(t2, B->coeffs + d*0, A->coeffs + d*i, ctx->fqctx, tmp);
-        success = _n_fq_equal(t1, t2, d);
-        if (!success)
-            goto cleanup_less;
-    }
-
-    _n_fq_set(a0, A->coeffs + d*0, d);
-    _n_fq_set(b0, B->coeffs + d*0, d);
-
-    Abarexps = (fmpz *) TMP_ALLOC(3*nvars*sizeof(fmpz));
-    Bbarexps = Abarexps + 1*nvars;
-    Texps    = Abarexps + 2*nvars;
-    for (j = 0; j < nvars; j++)
-    {
-        fmpz_init(Abarexps + j);
-        fmpz_init(Bbarexps + j);
-        fmpz_init(Texps + j);
-    }
-
-    success = mpoly_monomial_cofactors(Abarexps, Bbarexps, A->exps, A->bits,
-                                      B->exps, B->bits, A->length, ctx->minfo);
-    if (!success)
-        goto cleanup_more;
-
-    fq_nmod_mpoly_init3(T, A->length, Gbits, ctx);
-    NG = mpoly_words_per_exp(Gbits, ctx->minfo);
-    NA = mpoly_words_per_exp(A->bits, ctx->minfo);
-    _n_fq_inv(t1, A->coeffs + d*0, ctx->fqctx, tmp);
-    T->length = A->length;
-    for (i = 0; i < A->length; i++)
-    {
-        mpoly_get_monomial_ffmpz(Texps, A->exps + NA*i, A->bits, ctx->minfo);
-        _fmpz_vec_sub(Texps, Texps, Abarexps, nvars);
-        mpoly_set_monomial_ffmpz(T->exps + NG*i, Texps, Gbits, ctx->minfo);
-        n_fq_mul(T->coeffs + d*i, A->coeffs + d*i, t1, ctx->fqctx);
-    }
-    fq_nmod_mpoly_swap(G, T, ctx);
-    fq_nmod_mpoly_clear(T, ctx);
-
-    if (Abar != NULL)
-    {
-        fq_nmod_mpoly_fit_length_reset_bits(Abar, 1, Abarbits, ctx);
-        mpoly_set_monomial_ffmpz(Abar->exps, Abarexps, Abarbits, ctx->minfo);
-        _n_fq_set(Abar->coeffs + d*0, a0, d);
-        _fq_nmod_mpoly_set_length(Abar, 1, ctx);
-    }
-
-    if (Bbar != NULL)
-    {
-        fq_nmod_mpoly_fit_length_reset_bits(Bbar, 1, Bbarbits, ctx);
-        mpoly_set_monomial_ffmpz(Bbar->exps, Bbarexps, Bbarbits, ctx->minfo);
-        _n_fq_set(Bbar->coeffs + d*0, b0, d);
-        _fq_nmod_mpoly_set_length(Bbar, 1, ctx);
-    }
-
-    success = 1;
-
-cleanup_more:
-
-    for (j = 0; j < nvars; j++)
-    {
-        fmpz_clear(Abarexps + j);
-        fmpz_clear(Bbarexps + j);
-        fmpz_clear(Texps + j);
-    }
-
-cleanup_less:
-
-    TMP_END;
-
-    return success;
-}
-
-
-/***  ess(A) and ess(B) depend on only one variable v_in_both ****************/
-static int _do_univar(
-    fq_nmod_mpoly_t G,
-    fq_nmod_mpoly_t Abar,
-    fq_nmod_mpoly_t Bbar,
-    const fq_nmod_mpoly_t A,
-    const fq_nmod_mpoly_t B,
-    slong v_in_both,
-    const mpoly_gcd_info_t I,
-    const fq_nmod_mpoly_ctx_t ctx)
-{
-    fq_nmod_poly_t a, b, g, t, r;
-
-    fq_nmod_poly_init(a, ctx->fqctx);
-    fq_nmod_poly_init(b, ctx->fqctx);
-    fq_nmod_poly_init(g, ctx->fqctx);
-    fq_nmod_poly_init(t, ctx->fqctx);
-    fq_nmod_poly_init(r, ctx->fqctx);
-
-    _fq_nmod_mpoly_to_fq_nmod_poly_deflate(a, A, v_in_both,
-                                                 I->Amin_exp, I->Gstride, ctx);
-    _fq_nmod_mpoly_to_fq_nmod_poly_deflate(b, B, v_in_both,
-                                                 I->Bmin_exp, I->Gstride, ctx);
-
-    fq_nmod_poly_gcd(g, a, b, ctx->fqctx);
-    _fq_nmod_mpoly_from_fq_nmod_poly_inflate(G, I->Gbits, g, v_in_both,
-                                                 I->Gmin_exp, I->Gstride, ctx);
-    if (Abar != NULL)
-    {
-        fq_nmod_poly_divrem(t, r, a, g, ctx->fqctx);
-        FLINT_ASSERT(fq_nmod_poly_is_zero(r, ctx->fqctx));
-        _fq_nmod_mpoly_from_fq_nmod_poly_inflate(Abar, I->Abarbits, t,
-                                   v_in_both, I->Abarmin_exp, I->Gstride, ctx);
-    }
-
-    if (Bbar != NULL)
-    {
-        fq_nmod_poly_divrem(t, r, b, g, ctx->fqctx);
-        FLINT_ASSERT(fq_nmod_poly_is_zero(r, ctx->fqctx));
-        _fq_nmod_mpoly_from_fq_nmod_poly_inflate(Bbar, I->Bbarbits, t, v_in_both,
-                                              I->Bbarmin_exp, I->Gstride, ctx);
-    }
-
-    fq_nmod_poly_clear(a, ctx->fqctx);
-    fq_nmod_poly_clear(b, ctx->fqctx);
-    fq_nmod_poly_clear(g, ctx->fqctx);
-    fq_nmod_poly_clear(t, ctx->fqctx);
-    fq_nmod_poly_clear(r, ctx->fqctx);
-
-    return 1;
-}
-
-/********* Assume B has length one when converted to univar format ***********/
-static int _try_missing_var(
-    fq_nmod_mpoly_t G, flint_bitcnt_t Gbits,
-    fq_nmod_mpoly_t Abar,
-    fq_nmod_mpoly_t Bbar,
-    slong var,
-    const fq_nmod_mpoly_t A, ulong Ashift,
-    const fq_nmod_mpoly_t B, ulong Bshift,
-    const fq_nmod_mpoly_ctx_t ctx)
-{
-    int success;
-    fq_nmod_mpoly_univar_t Au;
-
-    fq_nmod_mpoly_univar_init(Au, ctx);
-
-#if FLINT_WANT_ASSERT
-    fq_nmod_mpoly_to_univar(Au, B, var, ctx);
-    FLINT_ASSERT(Au->length == 1);
-#endif
-    fq_nmod_mpoly_to_univar(Au, A, var, ctx);
-
-    fq_nmod_mpoly_univar_fit_length(Au, Au->length + 1, ctx);
-    fq_nmod_mpoly_set(Au->coeffs + Au->length, B, ctx);
-    Au->length++;
-
-    if (Abar == NULL && Bbar == NULL)
-    {
-        success = _fq_nmod_mpoly_vec_content_mpoly(G, Au->coeffs, Au->length, ctx);
-        if (!success)
-            goto cleanup;
-
-        fq_nmod_mpoly_repack_bits_inplace(G, Gbits, ctx);
-        _mpoly_gen_shift_left(G->exps, G->bits, G->length,
-                                   var, FLINT_MIN(Ashift, Bshift), ctx->minfo);
-    }
-    else
-    {
-        fq_nmod_mpoly_t tG, tAbar, tBbar;
-
-        fq_nmod_mpoly_init(tG, ctx);
-        fq_nmod_mpoly_init(tAbar, ctx);
-        fq_nmod_mpoly_init(tBbar, ctx);
-
-        success = _fq_nmod_mpoly_vec_content_mpoly(tG, Au->coeffs, Au->length, ctx);
-        if (!success)
-            goto cleanup;
-
-        fq_nmod_mpoly_repack_bits_inplace(tG, Gbits, ctx);
-        _mpoly_gen_shift_left(tG->exps, tG->bits, tG->length,
-                                   var, FLINT_MIN(Ashift, Bshift), ctx->minfo);
-
-        if (Abar != NULL)
-        {
-            success = fq_nmod_mpoly_divides(tAbar, A, tG, ctx);
-            FLINT_ASSERT(success);
-        }
-
-        if (Bbar != NULL)
-        {
-            success = fq_nmod_mpoly_divides(tBbar, B, tG, ctx);
-            FLINT_ASSERT(success);
-        }
-
-        fq_nmod_mpoly_swap(G, tG, ctx);
-
-        if (Abar != NULL)
-            fq_nmod_mpoly_swap(Abar, tAbar, ctx);
-
-        if (Bbar != NULL)
-            fq_nmod_mpoly_swap(Bbar, tBbar, ctx);
-
-        fq_nmod_mpoly_clear(tG, ctx);
-        fq_nmod_mpoly_clear(tAbar, ctx);
-        fq_nmod_mpoly_clear(tBbar, ctx);
-    }
-
-    success = 1;
-
-cleanup:
-
-    fq_nmod_mpoly_univar_clear(Au, ctx);
-
-    return success;
-}
-
-
 /************************ See if B divides A ********************************/
+/* B has no monomial content (see _fq_nmod_mpoly_gcd_core) */
 static int _try_divides(
     fq_nmod_mpoly_t G,
     fq_nmod_mpoly_t Abar,
     fq_nmod_mpoly_t Bbar,
     const fq_nmod_mpoly_t A,
-    const fq_nmod_mpoly_t BB,
+    const fq_nmod_mpoly_t B,
     const fq_nmod_mpoly_ctx_t ctx)
 {
-    int success = 0;
-    fq_nmod_mpoly_t Q, B, M;
+    int success;
+    fq_nmod_mpoly_t Q;
 
     fq_nmod_mpoly_init(Q, ctx);
-    fq_nmod_mpoly_init(B, ctx);
-    fq_nmod_mpoly_init(M, ctx);
 
-    /* BB = M*B */
-    fq_nmod_mpoly_term_content(M, BB, ctx);
-    fq_nmod_mpoly_divides(B, BB, M, ctx);
-
-    if (fq_nmod_mpoly_divides(Q, A, B, ctx))
+    success = fq_nmod_mpoly_divides(Q, A, B, ctx);
+    if (success)
     {
-        /* gcd(Q*B, M*B) */
-        _do_monomial_gcd(G, Abar, Bbar, Q, M, ctx);
-        fq_nmod_mpoly_mul(G, G, B, ctx);
-        success = 1;
+        fq_nmod_mpoly_set(G, B, ctx);
+        if (Abar != NULL)
+            fq_nmod_mpoly_swap(Abar, Q, ctx);
+        if (Bbar != NULL)
+            fq_nmod_mpoly_one(Bbar, ctx);
     }
 
     fq_nmod_mpoly_clear(Q, ctx);
-    fq_nmod_mpoly_clear(B, ctx);
-    fq_nmod_mpoly_clear(M, ctx);
 
     return success;
 }
+
 
 /********************** Hit A and B with zippel ******************************/
 static int _try_zippel(
@@ -1417,15 +1091,20 @@ cleanup:
 
 
 /*
-    Both A and B have to be packed into bits <= FLINT_BITS
-    return is 1 for success, 0 for failure.
+    The core of the gcd, after the reductions of
+    _gr_mpoly_gcd_cofactors_reduce: A and B have exponents of at most
+    FLINT_BITS bits, no monomial content, and every variable of one is in
+    the other (in at least two variables). Estimate the degrees of the gcd,
+    try the divisions they allow, and choose among the algorithms (or use
+    the one asked for in algo).
 */
-static int _fq_nmod_mpoly_gcd_algo_small(
+static int _fq_nmod_mpoly_gcd_core(
     fq_nmod_mpoly_t G,
     fq_nmod_mpoly_t Abar, /* could be NULL */
     fq_nmod_mpoly_t Bbar, /* could be NULL */
     const fq_nmod_mpoly_t A,
     const fq_nmod_mpoly_t B,
+    const gr_mpoly_gcd_limits_struct * L,
     const fq_nmod_mpoly_ctx_t ctx,
     unsigned int algo)
 {
@@ -1433,10 +1112,6 @@ static int _fq_nmod_mpoly_gcd_algo_small(
     flint_bitcnt_t Gbits = FLINT_MIN(A->bits, B->bits);
     flint_bitcnt_t Abarbits = A->bits;
     flint_bitcnt_t Bbarbits = B->bits;
-    slong v_in_both;
-    slong v_in_either;
-    slong v_in_A_only;
-    slong v_in_B_only;
     slong j;
     slong nvars = ctx->minfo->nvars;
     mpoly_gcd_info_t I;
@@ -1444,10 +1119,7 @@ static int _fq_nmod_mpoly_gcd_algo_small(
     fq_nmod_mpoly_t T, Asave, Bsave;
 #endif
 
-    if (A->length == 1)
-        return _do_monomial_gcd(G, Bbar, Abar, B, A, ctx);
-    else if (B->length == 1)
-        return _do_monomial_gcd(G, Abar, Bbar, A, B, ctx);
+    FLINT_ASSERT(A->length > 1 && B->length > 1);
 
 #if FLINT_WANT_ASSERT
     fq_nmod_mpoly_init(T, ctx);
@@ -1465,30 +1137,24 @@ static int _fq_nmod_mpoly_gcd_algo_small(
     I->Abarbits = Abarbits;
     I->Bbarbits = Bbarbits;
 
-    mpoly_gcd_info_limits(I->Amax_exp, I->Amin_exp, I->Alead_count,
-                      I->Atail_count, A->exps, A->bits, A->length, ctx->minfo);
-    mpoly_gcd_info_limits(I->Bmax_exp, I->Bmin_exp, I->Blead_count,
-                      I->Btail_count, B->exps, B->bits, B->length, ctx->minfo);
-
-    /* set ess(p) := p/term_content(p) */
-
-    /* check if the cofactors could be monomials, i.e. ess(A) == ess(B) */
+    /* the limits from the reductions */
     for (j = 0; j < nvars; j++)
     {
-        if (I->Amax_exp[j] - I->Amin_exp[j] != I->Bmax_exp[j] - I->Bmin_exp[j])
-            goto skip_monomial_cofactors;
+        I->Amax_exp[j] = L->Amax[j];
+        I->Bmax_exp[j] = L->Bmax[j];
+        I->Amin_exp[j] = 0;
+        I->Bmin_exp[j] = 0;
+        I->Alead_count[j] = L->Alead[j];
+        I->Blead_count[j] = L->Blead[j];
+        I->Atail_count[j] = L->Atail[j];
+        I->Btail_count[j] = L->Btail[j];
     }
 
-    if (_try_monomial_cofactors(G, Abar, Bbar, A, B, ctx))
-    {
-        goto successful;
-    }
 
-skip_monomial_cofactors:
-
-    mpoly_gcd_info_stride(I->Gstride,
-            A->exps, A->bits, A->length, I->Amax_exp, I->Amin_exp,
-            B->exps, B->bits, B->length, I->Bmax_exp, I->Bmin_exp, ctx->minfo);
+    /* after the reductions the common stride is one in every variable
+       present (and zero in the others) */
+    for (j = 0; j < nvars; j++)
+        I->Gstride[j] = (I->Amax_exp[j] > I->Amin_exp[j]) ? 1 : 0;
 
     for (j = 0; j < nvars; j++)
     {
@@ -1524,82 +1190,15 @@ skip_monomial_cofactors:
             I->Gmin_exp
     */
 
-    /* check if ess(A) and ess(B) have a variable v_in_both in common */
-    v_in_both = -WORD(1);
+    /* the reductions have left variables of both ess(A) and ess(B) */
+#if FLINT_WANT_ASSERT
     for (j = 0; j < nvars; j++)
     {
-        if (I->Amax_exp[j] > I->Amin_exp[j] && I->Bmax_exp[j] > I->Bmin_exp[j])
-        {
-            v_in_both = j;
-            break;
-        }
+        FLINT_ASSERT(I->Amin_exp[j] == 0 && I->Bmin_exp[j] == 0);
+        FLINT_ASSERT((I->Amax_exp[j] > 0) == (I->Bmax_exp[j] > 0));
     }
-    if (v_in_both == -WORD(1))
-    {
-        _do_trivial(G, Abar, Bbar, A, B, I, ctx);
-        goto successful;
-    }
+#endif
 
-    /* check if ess(A) and ess(B) depend on another variable v_in_either */
-    FLINT_ASSERT(0 <= v_in_both && v_in_both < nvars);
-
-    v_in_either = -WORD(1);
-    for (j = 0; j < nvars; j++)
-    {
-        if (j == v_in_both)
-            continue;
-
-        if (I->Amax_exp[j] > I->Amin_exp[j] || I->Bmax_exp[j] > I->Bmin_exp[j])
-        {
-            v_in_either = j;
-            break;
-        }
-    }
-
-    if (v_in_either == -WORD(1))
-    {
-        _do_univar(G, Abar, Bbar, A, B, v_in_both, I, ctx);
-        goto successful;
-    }
-
-    /* check if there is a variable in ess(A) that is not in ess(B) */
-    v_in_A_only = -WORD(1);
-    v_in_B_only = -WORD(1);
-    for (j = 0; j < nvars; j++)
-    {
-        if (I->Amax_exp[j] > I->Amin_exp[j] && I->Bmax_exp[j] == I->Bmin_exp[j])
-        {
-            v_in_A_only = j;
-            break;
-        }
-        if (I->Bmax_exp[j] > I->Bmin_exp[j] && I->Amax_exp[j] == I->Amin_exp[j])
-        {
-            v_in_B_only = j;
-            break;
-        }
-    }
-    if (v_in_A_only != -WORD(1))
-    {
-        success = _try_missing_var(G, I->Gbits, Abar, Bbar, v_in_A_only,
-                                   A, I->Amin_exp[v_in_A_only],
-                                   B, I->Bmin_exp[v_in_A_only],
-                                   ctx);
-        goto cleanup;
-    }
-    if (v_in_B_only != -WORD(1))
-    {
-        success = _try_missing_var(G, I->Gbits, Bbar, Abar, v_in_B_only,
-                                   B, I->Bmin_exp[v_in_B_only],
-                                   A, I->Amin_exp[v_in_B_only],
-                                   ctx);
-        goto cleanup;
-    }
-
-    /* all variable are now either
-            missing from both ess(A) and ess(B), or
-            present in both ess(A) and ess(B)
-        and there are at least two in the latter case
-    */
 
     mpoly_gcd_info_set_estimates_fq_nmod_mpoly(I, A, B, ctx);
     if (!I->Gdeflate_deg_bounds_are_nice)
@@ -1799,146 +1398,54 @@ cleanup:
 }
 
 
-/*
-    The gcd calculation is unusual.
-    First see if both inputs fit into FLINT_BITS.
-    Then, try deflation as a last resort.
-*/
-static int _fq_nmod_mpoly_gcd_algo_large(
-    fq_nmod_mpoly_t G,
-    fq_nmod_mpoly_t Abar,
-    fq_nmod_mpoly_t Bbar,
-    const fq_nmod_mpoly_t A,
-    const fq_nmod_mpoly_t B,
-    const fq_nmod_mpoly_ctx_t ctx,
-    unsigned int algo)
+typedef struct
 {
+    const fq_nmod_mpoly_ctx_struct * ctx;
+    unsigned int algo;
+}
+_gcd_core_data_struct;
+
+static int
+_gcd_core(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
+            const gr_mpoly_t A, const gr_mpoly_t B,
+            const gr_mpoly_gcd_limits_struct * L, gr_mpoly_ctx_t gctx, void * data)
+{
+    const _gcd_core_data_struct * d = data;
+    slong deg = fq_nmod_ctx_degree(d->ctx->fqctx);
     int success;
-    slong k;
-    fmpz * Ashift, * Astride;
-    fmpz * Bshift, * Bstride;
-    fmpz * Gshift, * Gstride;
-    fq_nmod_mpoly_t Anew, Bnew;
-    const fq_nmod_mpoly_struct * Ause, * Buse;
 
-    if (A->length == 1)
-        return _do_monomial_gcd(G, Bbar, Abar, B, A, ctx);
+    (void) gctx;
 
-    if (B->length == 1)
-        return _do_monomial_gcd(G, Abar, Bbar, A, B, ctx);
-
-    if (_try_monomial_cofactors(G, Abar, Bbar, A, B, ctx))
-        return 1;
-
-    fq_nmod_mpoly_init(Anew, ctx);
-    fq_nmod_mpoly_init(Bnew, ctx);
-
-    Ause = A;
-    if (A->bits > FLINT_BITS)
-    {
-       if (!fq_nmod_mpoly_repack_bits(Anew, A, FLINT_BITS, ctx))
-            goto could_not_repack;
-        Ause = Anew;
-    }
-
-    Buse = B;
-    if (B->bits > FLINT_BITS)
-    {
-        if (!fq_nmod_mpoly_repack_bits(Bnew, B, FLINT_BITS, ctx))
-            goto could_not_repack;
-        Buse = Bnew;
-    }
-
-    success = _fq_nmod_mpoly_gcd_algo_small(G, Abar, Bbar, Ause, Buse, ctx, algo);
-
-    goto cleanup;
-
-could_not_repack:
-
-    /*
-        One of A or B could not be repacked into FLINT_BITS. See if
-        they both fit into FLINT_BITS after deflation.
-    */
-
-    Ashift  = _fmpz_vec_init(ctx->minfo->nvars);
-    Astride = _fmpz_vec_init(ctx->minfo->nvars);
-    Bshift  = _fmpz_vec_init(ctx->minfo->nvars);
-    Bstride = _fmpz_vec_init(ctx->minfo->nvars);
-    Gshift  = _fmpz_vec_init(ctx->minfo->nvars);
-    Gstride = _fmpz_vec_init(ctx->minfo->nvars);
-
-    fq_nmod_mpoly_deflation(Ashift, Astride, A, ctx);
-    fq_nmod_mpoly_deflation(Bshift, Bstride, B, ctx);
-    _fmpz_vec_min(Gshift, Ashift, Bshift, ctx->minfo->nvars);
-    for (k = 0; k < ctx->minfo->nvars; k++)
-    {
-        fmpz_gcd(Gstride + k, Astride + k, Bstride + k);
-    }
-
-    fq_nmod_mpoly_deflate(Anew, A, Ashift, Gstride, ctx);
-    if (Anew->bits > FLINT_BITS)
-    {
-        success = fq_nmod_mpoly_repack_bits(Anew, Anew, FLINT_BITS, ctx);
-        if (!success)
-            goto deflate_cleanup;
-    }
-
-    fq_nmod_mpoly_deflate(Bnew, B, Bshift, Gstride, ctx);
-    if (Bnew->bits > FLINT_BITS)
-    {
-        success = fq_nmod_mpoly_repack_bits(Bnew, Bnew, FLINT_BITS, ctx);
-        if (!success)
-            goto deflate_cleanup;
-    }
-
-    success = _fq_nmod_mpoly_gcd_algo(G, Abar, Bbar, Anew, Bnew, ctx, algo);
-    if (!success)
-        goto deflate_cleanup;
-
-    for (k = 0; k < ctx->minfo->nvars; k++)
-    {
-        fmpz_sub(Ashift + k, Ashift + k, Gshift + k);
-        fmpz_sub(Bshift + k, Bshift + k, Gshift + k);
-        FLINT_ASSERT(fmpz_sgn(Ashift + k) >= 0);
-        FLINT_ASSERT(fmpz_sgn(Bshift + k) >= 0);
-    }
-
-    fq_nmod_mpoly_inflate(G, G, Gshift, Gstride, ctx);
+    /* the inputs and outputs are in the gr_mpoly layout (all distinct) */
+    _gr_mpoly_to_fq_nmod_mpoly_inplace((void *) A, 1, deg);
+    if (B != A)
+        _gr_mpoly_to_fq_nmod_mpoly_inplace((void *) B, 1, deg);
+    _gr_mpoly_to_fq_nmod_mpoly_inplace(G, 1, deg);
     if (Abar != NULL)
-        fq_nmod_mpoly_inflate(Abar, Abar, Ashift, Gstride, ctx);
+        _gr_mpoly_to_fq_nmod_mpoly_inplace(Abar, 1, deg);
     if (Bbar != NULL)
-        fq_nmod_mpoly_inflate(Bbar, Bbar, Bshift, Gstride, ctx);
+        _gr_mpoly_to_fq_nmod_mpoly_inplace(Bbar, 1, deg);
 
-    FLINT_ASSERT(G->length > 0);
-    if (!n_fq_is_one(G->coeffs + 0, ctx->fqctx))
-    {
-        if (Abar != NULL)
-            fq_nmod_mpoly_scalar_mul_n_fq(Abar, Abar, G->coeffs + 0, ctx);
+    success = _fq_nmod_mpoly_gcd_core((fq_nmod_mpoly_struct *) G,
+                (fq_nmod_mpoly_struct *) Abar, (fq_nmod_mpoly_struct *) Bbar,
+                (const fq_nmod_mpoly_struct *) A, (const fq_nmod_mpoly_struct *) B,
+                L, d->ctx, d->algo);
 
-        if (Bbar != NULL)
-            fq_nmod_mpoly_scalar_mul_n_fq(Bbar, Bbar, G->coeffs + 0, ctx);
+    _gr_mpoly_from_fq_nmod_mpoly_inplace((void *) A, 1, deg);
+    if (B != A)
+        _gr_mpoly_from_fq_nmod_mpoly_inplace((void *) B, 1, deg);
+    _gr_mpoly_from_fq_nmod_mpoly_inplace(G, 1, deg);
+    if (Abar != NULL)
+        _gr_mpoly_from_fq_nmod_mpoly_inplace(Abar, 1, deg);
+    if (Bbar != NULL)
+        _gr_mpoly_from_fq_nmod_mpoly_inplace(Bbar, 1, deg);
 
-        fq_nmod_mpoly_make_monic(G, G, ctx);
-    }
-    fq_nmod_mpoly_make_monic(G, G, ctx);
-
-deflate_cleanup:
-
-    _fmpz_vec_clear(Ashift, ctx->minfo->nvars);
-    _fmpz_vec_clear(Astride, ctx->minfo->nvars);
-    _fmpz_vec_clear(Bshift, ctx->minfo->nvars);
-    _fmpz_vec_clear(Bstride, ctx->minfo->nvars);
-    _fmpz_vec_clear(Gshift, ctx->minfo->nvars);
-    _fmpz_vec_clear(Gstride, ctx->minfo->nvars);
-
-cleanup:
-
-    fq_nmod_mpoly_clear(Anew, ctx);
-    fq_nmod_mpoly_clear(Bnew, ctx);
-
-    return success;
+    return success ? GR_SUCCESS : GR_UNABLE;
 }
 
+/* The reductions (monomial and univariate cases, monomial cofactors,
+   missing variables, deflation) are those of the generic gr_mpoly gcd,
+   with the core above. */
 int _fq_nmod_mpoly_gcd_algo(
     fq_nmod_mpoly_t G,
     fq_nmod_mpoly_t Abar,
@@ -1948,13 +1455,50 @@ int _fq_nmod_mpoly_gcd_algo(
     const fq_nmod_mpoly_ctx_t ctx,
     unsigned int algo)
 {
+    gr_ctx_t cctx;
+    gr_mpoly_ctx_t gctx;
+    _gcd_core_data_struct d;
+    slong deg;
+    int alias_A, alias_B, status;
+
     FLINT_ASSERT(!fq_nmod_mpoly_is_zero(A, ctx));
     FLINT_ASSERT(!fq_nmod_mpoly_is_zero(B, ctx));
 
-    if (A->bits <= FLINT_BITS && B->bits <= FLINT_BITS)
-        return _fq_nmod_mpoly_gcd_algo_small(G, Abar, Bbar, A, B, ctx, algo);
-    else
-        return _fq_nmod_mpoly_gcd_algo_large(G, Abar, Bbar, A, B, ctx, algo);
+    _gr_mpoly_ctx_view_fq_nmod_mpoly(gctx, cctx, ctx);
+
+    d.ctx = ctx;
+    d.algo = algo;
+
+    deg = fq_nmod_ctx_degree(ctx->fqctx);
+    alias_A = (A == G || A == Abar || A == Bbar);
+    alias_B = (B != A && (B == G || B == Abar || B == Bbar));
+
+    _gr_mpoly_from_fq_nmod_mpoly_inplace(G, 1, deg);
+    if (Abar != NULL)
+        _gr_mpoly_from_fq_nmod_mpoly_inplace(Abar, 1, deg);
+    if (Bbar != NULL)
+        _gr_mpoly_from_fq_nmod_mpoly_inplace(Bbar, 1, deg);
+    if (!alias_A)
+        _gr_mpoly_from_fq_nmod_mpoly_inplace((void *) A, 1, deg);
+    if (!alias_B && B != A)
+        _gr_mpoly_from_fq_nmod_mpoly_inplace((void *) B, 1, deg);
+
+    status = _gr_mpoly_gcd_cofactors_reduce((gr_mpoly_struct *) G,
+                (gr_mpoly_struct *) Abar, (gr_mpoly_struct *) Bbar,
+                (const gr_mpoly_struct *) A, (const gr_mpoly_struct *) B,
+                gctx, _gcd_core, &d);
+
+    if (!alias_B && B != A)
+        _gr_mpoly_to_fq_nmod_mpoly_inplace((void *) B, 1, deg);
+    if (!alias_A)
+        _gr_mpoly_to_fq_nmod_mpoly_inplace((void *) A, 1, deg);
+    if (Bbar != NULL)
+        _gr_mpoly_to_fq_nmod_mpoly_inplace(Bbar, 1, deg);
+    if (Abar != NULL)
+        _gr_mpoly_to_fq_nmod_mpoly_inplace(Abar, 1, deg);
+    _gr_mpoly_to_fq_nmod_mpoly_inplace(G, 1, deg);
+
+    return status == GR_SUCCESS;
 }
 
 

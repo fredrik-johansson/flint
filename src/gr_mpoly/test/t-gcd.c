@@ -102,8 +102,14 @@ _shaped_inputs(gr_mpoly_t A, gr_mpoly_t B, flint_rand_t state, slong len,
     status |= gr_mpoly_randtest_bits(B, state, len, ebits, ctx);
     status |= gr_mpoly_randtest_bits(P, state, 1 + n_randint(state, 4), ebits, ctx);
 
-    switch (n_randint(state, 6))
+    switch (n_randint(state, 7))
     {
+        case 6:     /* one univariate, with a common univariate factor */
+            status |= _keep_vars(B, 0, -1, state, ctx);
+            status |= _keep_vars(P, 0, -1, state, ctx);
+            status |= gr_mpoly_mul(A, A, P, ctx);
+            status |= gr_mpoly_mul(B, B, P, ctx);
+            break;
         case 0:     /* monomial cofactors */
             status |= gr_mpoly_set(A, P, ctx);
             status |= gr_mpoly_set(B, P, ctx);
@@ -245,6 +251,44 @@ TEST_FUNCTION_START(gr_mpoly_gcd, state)
                 flint_printf("G = "); gr_mpoly_print_pretty(G, ctx); flint_printf("\n");
                 flint_printf("T = "); gr_mpoly_print_pretty(T, ctx); flint_printf("\n");
                 flint_abort();
+            }
+
+            /* the generic version, with cofactors, aliasing A and Abar or B */
+            {
+                gr_mpoly_t U, V, W;
+                int alias = n_randint(state, 3);
+                gr_mpoly_init(U, ctx); gr_mpoly_init(V, ctx); gr_mpoly_init(W, ctx);
+                status |= gr_mpoly_set(V, A, ctx);
+                status |= gr_mpoly_set(W, B, ctx);
+                if (alias == 0)
+                    s2 = gr_mpoly_gcd_cofactors_generic(U, V, W, V, W, ctx);
+                else if (alias == 1)
+                    s2 = gr_mpoly_gcd_cofactors_generic(V, U, W, V, W, ctx);
+                else
+                    s2 = gr_mpoly_gcd_cofactors_generic(U, W, V, A, B, ctx);
+                if (s2 == GR_SUCCESS)
+                {
+                    gr_mpoly_struct * g = (alias == 1) ? V : U;
+                    gr_mpoly_struct * ab = (alias == 0) ? V : (alias == 1) ? U : W;
+                    gr_mpoly_struct * bb = (alias == 2) ? V : W;
+                    if (gr_mpoly_equal(g, G, ctx) == T_FALSE ||
+                        gr_mpoly_equal(ab, Abar, ctx) == T_FALSE ||
+                        gr_mpoly_equal(bb, Bbar, ctx) == T_FALSE)
+                    {
+                        flint_printf("FAIL: generic cofactors (alias %d)\n", alias);
+                        gr_ctx_println(ctx);
+                        flint_printf("A = "); gr_mpoly_print_pretty(A, ctx); flint_printf("\n");
+                        flint_printf("B = "); gr_mpoly_print_pretty(B, ctx); flint_printf("\n");
+                        flint_printf("G = "); gr_mpoly_print_pretty(G, ctx); flint_printf("\n");
+                        flint_printf("g = "); gr_mpoly_print_pretty(g, ctx); flint_printf("\n");
+                        flint_printf("Abar = "); gr_mpoly_print_pretty(Abar, ctx); flint_printf("\n");
+                        flint_printf("abar = "); gr_mpoly_print_pretty(ab, ctx); flint_printf("\n");
+                        flint_printf("Bbar = "); gr_mpoly_print_pretty(Bbar, ctx); flint_printf("\n");
+                        flint_printf("bbar = "); gr_mpoly_print_pretty(bb, ctx); flint_printf("\n");
+                        flint_abort();
+                    }
+                }
+                gr_mpoly_clear(U, ctx); gr_mpoly_clear(V, ctx); gr_mpoly_clear(W, ctx);
             }
 
             /* the generic version */
