@@ -358,6 +358,20 @@ slong _acb_hypgeom_large_order_extra_bits(const acb_t nu, const acb_t z);
 #define _BESSEL_ORDER_WP(prec, nu, z) \
     ((prec) + FLINT_MIN(_acb_hypgeom_large_order_extra_bits(nu, z), 4 * (prec) + 600))
 
+/* 1/Gamma(1 + nu) at an exact order nu to wp bits (wp = 0: none), for
+   the 0F1 series of J_nu and J_(-nu), which Y needs at a noninteger
+   order: the second by the reflection formula */
+typedef struct
+{
+    acb_struct nu;
+    acb_struct rg;
+    slong wp;
+}
+_acb_hypgeom_bessel_rg_struct;
+
+void _acb_hypgeom_bessel_j_nointegration_rg(acb_t res, const acb_t nu, const acb_t z, slong prec,
+    _acb_hypgeom_bessel_rg_struct * rg);
+
 /* Taylor steps for the bit-burst algorithm (bb_taylor.c): the terms
    y_n = a_n h^n of a Taylor series satisfy
    den(n) y_(n+d) = sum_(i<d) c_i(n) y_(n+d-1-i), with exact c_i(n) and

@@ -116,6 +116,7 @@ void
 acb_hypgeom_bessel_jy_nointegration(acb_t res1, acb_t res2, const acb_t nu, const acb_t z, slong prec)
 {
     acb_t jnu, t, u, v;
+    _acb_hypgeom_bessel_rg_struct rg;
 
     /* both j and y are zero at -inf and +inf when nu is finite */
     if (acb_is_finite(nu) && !acb_is_finite(z) &&
@@ -183,7 +184,11 @@ acb_hypgeom_bessel_jy_nointegration(acb_t res1, acb_t res2, const acb_t nu, cons
     acb_init(u);
     acb_init(v);
 
-    acb_hypgeom_bessel_j_nointegration(jnu, nu, z, prec);
+    acb_init(&rg.nu);
+    acb_init(&rg.rg);
+    rg.wp = 0;
+
+    _acb_hypgeom_bessel_j_nointegration_rg(jnu, nu, z, prec, acb_is_int(nu) ? NULL : &rg);
 
     if (acb_is_int(nu))
     {
@@ -215,7 +220,7 @@ acb_hypgeom_bessel_jy_nointegration(acb_t res1, acb_t res2, const acb_t nu, cons
         acb_sin_cos_pi(t, u, nu, prec);
         acb_mul(v, jnu, u, prec);
         acb_neg(u, nu);
-        acb_hypgeom_bessel_j_nointegration(u, u, z, prec);
+        _acb_hypgeom_bessel_j_nointegration_rg(u, u, z, prec, &rg);
         acb_sub(v, v, u, prec);
         acb_div(res2, v, t, prec);
     }
@@ -223,6 +228,8 @@ acb_hypgeom_bessel_jy_nointegration(acb_t res1, acb_t res2, const acb_t nu, cons
     if (res1 != NULL)
         acb_set(res1, jnu);
 
+    acb_clear(&rg.nu);
+    acb_clear(&rg.rg);
     acb_clear(jnu);
     acb_clear(t);
     acb_clear(u);

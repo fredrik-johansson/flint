@@ -572,8 +572,56 @@ _acb_hypgeom_large_order_extra_bits(const acb_t nu, const acb_t z)
     return en + 1 + (slong) ceil(log2(lz)) + 4;
 }
 
+/* rgamma(t, 1 + nu) at wp bits, from or into the cache rg (see impl.h):
+   for nu = -nu_0 with 1/Gamma(1 + nu_0) cached, by 1/Gamma(1 - nu_0) =
+   sin(pi nu_0) / (pi nu_0 / Gamma(1 + nu_0)) (the Stirling series at a
+   complex order costs about as much as the sum of the series: Y_nu(z),
+   nu ~ 2^18 (11 + 3i) / 8, z ~ nu + 2 nu^(1/3), at 10^5 bits took two) */
+static void
+_bessel_rgamma1(acb_t t, const acb_t b0, const acb_t nu, slong wp, _acb_hypgeom_bessel_rg_struct * rg)
+{
+    if (rg != NULL && rg->wp >= wp && acb_is_exact(nu) && !acb_is_zero(nu))
+    {
+        acb_t u;
+        acb_init(u);
+        acb_neg(u, nu);
+        if (acb_equal(u, &rg->nu))
+        {
+            /* sin(pi nu_0) / (pi nu_0 rg) */
+            acb_sin_pi(t, u, wp);
+            acb_const_pi(u, wp);
+            acb_mul(u, u, &rg->nu, wp);
+            acb_mul(u, u, &rg->rg, wp);
+            acb_div(t, t, u, wp);
+            acb_clear(u);
+            return;
+        }
+        acb_clear(u);
+    }
+
+    acb_rgamma(t, b0, wp);
+
+    if (rg != NULL && acb_is_exact(nu) && wp > rg->wp)
+    {
+        acb_set(&rg->nu, nu);
+        acb_set(&rg->rg, t);
+        rg->wp = wp;
+    }
+}
+
+static void
+_acb_hypgeom_bessel_j_0f1_rg(acb_t res, const acb_t nu, const acb_t z, slong prec, slong prec2,
+    _acb_hypgeom_bessel_rg_struct * rg);
+
 static void
 _acb_hypgeom_bessel_j_0f1(acb_t res, const acb_t nu, const acb_t z, slong prec, slong prec2)
+{
+    _acb_hypgeom_bessel_j_0f1_rg(res, nu, z, prec, prec2, NULL);
+}
+
+static void
+_acb_hypgeom_bessel_j_0f1_rg(acb_t res, const acb_t nu, const acb_t z, slong prec, slong prec2,
+    _acb_hypgeom_bessel_rg_struct * rg)
 {
     acb_struct b[2];
     acb_t w, c, t;
@@ -608,7 +656,7 @@ _acb_hypgeom_bessel_j_0f1(acb_t res, const acb_t nu, const acb_t z, slong prec, 
         acb_add_ui(b + 0, nu, 1, wp);
         acb_mul_2exp_si(c, z, -1);
         acb_pow(c, c, nu, wp);
-        acb_rgamma(t, b + 0, wp);
+        _bessel_rgamma1(t, b + 0, nu, wp, rg);
         acb_mul(c, t, c, prec);
         acb_add_ui(b + 0, nu, 1, FLINT_MAX(prec2, wp));
     }
@@ -658,7 +706,8 @@ _re_lgamma_approx(double x, double y)
 }
 
 static void
-acb_hypgeom_bessel_j_transition(acb_t res, const acb_t nu, const acb_t z, slong prec)
+acb_hypgeom_bessel_j_transition(acb_t res, const acb_t nu, const acb_t z, slong prec,
+    _acb_hypgeom_bessel_rg_struct * rg)
 {
     slong prec2;
     double a, b, zz;
@@ -781,7 +830,7 @@ acb_hypgeom_bessel_j_transition(acb_t res, const acb_t nu, const acb_t z, slong 
 
     if (acb_is_exact(nu) && acb_is_exact(z))
     {
-        _acb_hypgeom_bessel_j_0f1(res, nu, z, prec, prec2);
+        _acb_hypgeom_bessel_j_0f1_rg(res, nu, z, prec, prec2, rg);
     }
     else
     {
@@ -846,6 +895,13 @@ _acb_hypgeom_bessel_asymp_converges(const acb_t nu, const acb_t z, slong prec)
 void
 acb_hypgeom_bessel_j_nointegration(acb_t res, const acb_t nu, const acb_t z, slong prec)
 {
+    _acb_hypgeom_bessel_j_nointegration_rg(res, nu, z, prec, NULL);
+}
+
+void
+_acb_hypgeom_bessel_j_nointegration_rg(acb_t res, const acb_t nu, const acb_t z, slong prec,
+    _acb_hypgeom_bessel_rg_struct * rg)
+{
     if (!acb_is_finite(nu) || !acb_is_finite(z))
     {
         /* Some infinities */
@@ -880,7 +936,7 @@ acb_hypgeom_bessel_j_nointegration(acb_t res, const acb_t nu, const acb_t z, slo
                     && _acb_hypgeom_bessel_asymp_converges(nu, z, prec))
                 acb_hypgeom_bessel_j_asymp(t, nu, z, prec);
             else
-                acb_hypgeom_bessel_j_transition(t, nu, z, prec);
+                acb_hypgeom_bessel_j_transition(t, nu, z, prec, rg);
 
 #if 0
             flint_printf("T: "); acb_printd(t, 10); flint_printf("\n");
