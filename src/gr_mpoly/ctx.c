@@ -13,6 +13,7 @@
 #include "mpoly.h"
 #include "gr.h"
 #include "gr_generic.h"
+#include "nmod.h"
 #include "gr_mpoly.h"
 
 int gr_mpoly_ctx_write(gr_stream_t out, gr_mpoly_ctx_t ctx)
@@ -404,8 +405,27 @@ gr_mpoly_ctx_init(gr_mpoly_ctx_t ctx, gr_ctx_t base_ring, slong nvars, const ord
     /* by reference */
     GR_MPOLY_CCTX(ctx) = base_ring;
 
-    /* allocated here */
-    GR_MPOLY_MCTX(ctx) = flint_malloc(sizeof(mpoly_ctx_struct));
+    /* allocated here, inside a typed context where the coefficient ring
+       has typed mpoly kernels (see gr_mpoly.h); minfo is the first field
+       of each typed context, so the pointer is the one to free */
+    if (base_ring->which_ring == GR_CTX_NMOD)
+    {
+        nmod_mpoly_ctx_struct * tctx = flint_malloc(sizeof(nmod_mpoly_ctx_struct));
+        tctx->mod = NMOD_CTX(base_ring);
+        GR_MPOLY_MCTX(ctx) = tctx->minfo;
+    }
+    else if (base_ring->which_ring == GR_CTX_FMPZ_MOD)
+    {
+        fmpz_mod_mpoly_ctx_struct * tctx = flint_malloc(sizeof(fmpz_mod_mpoly_ctx_struct));
+        /* shallow copy, valid as long as base_ring */
+        tctx->ffinfo[0] = *((const fmpz_mod_ctx_struct *) GR_CTX_DATA_AS_PTR(base_ring));
+        GR_MPOLY_MCTX(ctx) = tctx->minfo;
+    }
+    else
+    {
+        GR_MPOLY_MCTX(ctx) = flint_malloc(sizeof(mpoly_ctx_struct));
+    }
+
     mpoly_ctx_init(GR_MPOLY_MCTX(ctx), nvars, ord);
 
     GR_MPOLY_VARS(ctx) = NULL;

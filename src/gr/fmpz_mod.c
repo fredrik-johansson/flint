@@ -25,6 +25,7 @@
 #include "gr_vec.h"
 #include "gr_poly.h"
 #include "gr_mat.h"
+#include "gr_mpoly.h"
 
 typedef struct
 {
@@ -1237,6 +1238,11 @@ gr_method_tab_input _fmpz_mod_methods_input[] =
     {GR_METHOD_POLY_PREINV_SET, (gr_funcptr) _gr_fmpz_mod_poly_preinv_set},
     {GR_METHOD_POLY_ROOTS,      (gr_funcptr) _gr_fmpz_mod_roots_gr_poly},
     {GR_METHOD_MAT_MUL,         (gr_funcptr) _gr_fmpz_mod_mat_mul},
+    {GR_METHOD_MPOLY_ADD,       (gr_funcptr) _gr_fmpz_mod_mpoly_add},
+    {GR_METHOD_MPOLY_SUB,       (gr_funcptr) _gr_fmpz_mod_mpoly_sub},
+    {GR_METHOD_MPOLY_MUL,       (gr_funcptr) _gr_fmpz_mod_mpoly_mul},
+    {GR_METHOD_MPOLY_DIVIDES,   (gr_funcptr) _gr_fmpz_mod_mpoly_divides},
+    {GR_METHOD_MPOLY_DIVREM,    (gr_funcptr) _gr_fmpz_mod_mpoly_divrem},
     {GR_METHOD_MAT_LU,          (gr_funcptr) _gr_fmpz_mod_mat_lu},
     {GR_METHOD_MAT_DET,         (gr_funcptr) _gr_fmpz_mod_mat_det},
     {GR_METHOD_MAT_CHARPOLY,    (gr_funcptr) _gr_fmpz_mod_mat_charpoly},

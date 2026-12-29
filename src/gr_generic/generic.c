@@ -22,6 +22,7 @@
 #include "gr_mat.h"
 #include "gr_poly.h"
 #include "gr_special.h"
+#include "gr_mpoly.h"
 
 void
 gr_generic_ctx_clear(gr_ctx_t ctx)
@@ -3562,6 +3563,12 @@ const gr_method_tab_input _gr_generic_methods[] =
     {GR_METHOD_POLY_EXP_SERIES,         (gr_funcptr) _gr_poly_exp_series_generic},
 
     {GR_METHOD_MAT_MUL,                 (gr_funcptr) gr_mat_mul_generic},
+    {GR_METHOD_MPOLY_ADD,               (gr_funcptr) gr_mpoly_add},
+    {GR_METHOD_MPOLY_SUB,               (gr_funcptr) gr_mpoly_sub},
+    {GR_METHOD_MPOLY_MUL,               (gr_funcptr) gr_mpoly_mul},
+    {GR_METHOD_MPOLY_SQR,               (gr_funcptr) gr_mpoly_sqr},
+    {GR_METHOD_MPOLY_DIVIDES,           (gr_funcptr) gr_mpoly_divides},
+    {GR_METHOD_MPOLY_DIVREM,            (gr_funcptr) gr_mpoly_divrem},
     {GR_METHOD_MAT_NONSINGULAR_SOLVE_TRIL,                 (gr_funcptr) gr_mat_nonsingular_solve_tril_generic},
     {GR_METHOD_MAT_NONSINGULAR_SOLVE_TRIU,                 (gr_funcptr) gr_mat_nonsingular_solve_triu_generic},
     {GR_METHOD_MAT_LU,                  (gr_funcptr) gr_mat_lu_generic},

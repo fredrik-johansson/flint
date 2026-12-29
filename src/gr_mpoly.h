@@ -91,6 +91,25 @@ truth_t gr_mpoly_ctx_is_integral_domain(gr_mpoly_ctx_t ctx);
 truth_t gr_mpoly_ctx_is_field(gr_mpoly_ctx_t ctx);
 truth_t gr_mpoly_ctx_is_threadsafe(gr_mpoly_ctx_t ctx);
 
+/* Views of the typed mpoly contexts.
+
+   For a coefficient ring with typed mpoly kernels, GR_MPOLY_MCTX(ctx) is
+   always the minfo field of a context of the matching typed module, so
+   that a kernel can cast it and call typed code directly:
+
+       nmod      (const nmod_mpoly_ctx_struct *) GR_MPOLY_MCTX(ctx)
+       fmpz_mod  (const fmpz_mod_mpoly_ctx_struct *) GR_MPOLY_MCTX(ctx)
+       any ring  (const fmpz_mpoly_ctx_struct *) GR_MPOLY_MCTX(ctx)
+
+   gr_mpoly_ctx_init allocates such a context, and the views below point
+   into the typed context they are made from. A view needs no clearing, and
+   must not be used after the typed context or cctx is cleared. */
+
+void _gr_mpoly_ctx_init_view(gr_mpoly_ctx_t ctx, gr_ctx_t cctx, const mpoly_ctx_struct * mctx);
+void _gr_mpoly_ctx_view_nmod_mpoly(gr_mpoly_ctx_t ctx, gr_ctx_t cctx, const nmod_mpoly_ctx_struct * tctx);
+void _gr_mpoly_ctx_view_fmpz_mpoly(gr_mpoly_ctx_t ctx, gr_ctx_t cctx, const fmpz_mpoly_ctx_struct * tctx);
+void _gr_mpoly_ctx_view_fmpz_mod_mpoly(gr_mpoly_ctx_t ctx, gr_ctx_t cctx, const fmpz_mod_mpoly_ctx_struct * tctx);
+
 
 /* Memory management */
 
@@ -173,6 +192,39 @@ GR_MPOLY_INLINE void
 gr_mpoly_set_shallow(gr_mpoly_t res, const gr_mpoly_t poly, gr_mpoly_ctx_t FLINT_UNUSED(ctx))
 {
     *res = *poly;
+}
+
+/* Conversion to and from the layout of fmpz_mpoly_struct and
+   fq_zech_mpoly_struct, which keep one allocation count for coefficients
+   and exponents. nmod_mpoly_struct, fmpz_mod_mpoly_struct and
+   fq_nmod_mpoly_struct have the gr_mpoly layout and are cast directly.
+
+   The swap exchanges the contents of A and B, converting each to the other
+   layout without copying any data; B must point to an fmpz_mpoly_struct,
+   or to an fq_zech_mpoly_struct when the coefficient ring is fq_zech.
+   The shallow functions make a read-only alias, which must not be
+   modified or cleared. */
+
+void _gr_mpoly_swap_single_alloc(gr_mpoly_t A, void * B, gr_mpoly_ctx_t ctx);
+void _gr_mpoly_shallow_from_single_alloc(gr_mpoly_t res, const void * A, gr_mpoly_ctx_t ctx);
+void _gr_mpoly_shallow_to_single_alloc(void * res, const gr_mpoly_t A, gr_mpoly_ctx_t ctx);
+
+GR_MPOLY_INLINE void
+_gr_mpoly_swap_fmpz_mpoly(gr_mpoly_t A, fmpz_mpoly_t B, gr_mpoly_ctx_t ctx)
+{
+    _gr_mpoly_swap_single_alloc(A, B, ctx);
+}
+
+GR_MPOLY_INLINE void
+_gr_mpoly_shallow_from_fmpz_mpoly(gr_mpoly_t res, const fmpz_mpoly_t A, gr_mpoly_ctx_t ctx)
+{
+    _gr_mpoly_shallow_from_single_alloc(res, A, ctx);
+}
+
+GR_MPOLY_INLINE void
+_gr_mpoly_shallow_to_fmpz_mpoly(fmpz_mpoly_t res, const gr_mpoly_t A, gr_mpoly_ctx_t ctx)
+{
+    _gr_mpoly_shallow_to_single_alloc(res, A, ctx);
 }
 
 /* Vector of gr_mpoly objects (gr_mpoly_vec_t).
@@ -346,6 +398,28 @@ WARN_UNUSED_RESULT int gr_mpoly_canonical_associate(gr_mpoly_t res, gr_mpoly_t u
 WARN_UNUSED_RESULT int gr_mpoly_derivative(gr_mpoly_t A, const gr_mpoly_t B, slong var, gr_mpoly_ctx_t ctx);
 
 WARN_UNUSED_RESULT int gr_mpoly_integral(gr_mpoly_t A, const gr_mpoly_t B, slong var, gr_mpoly_ctx_t ctx);
+
+/* Kernel methods (GR_METHOD_MPOLY_ADD etc.) of particular coefficient rings.
+   They return the same status as the generic gr_mpoly function, and fall back
+   on it where the typed code does not apply (for example a leading
+   coefficient that is not invertible). */
+
+WARN_UNUSED_RESULT int _gr_nmod_mpoly_add(gr_mpoly_t A, const gr_mpoly_t B, const gr_mpoly_t C, gr_mpoly_ctx_t ctx);
+WARN_UNUSED_RESULT int _gr_nmod_mpoly_sub(gr_mpoly_t A, const gr_mpoly_t B, const gr_mpoly_t C, gr_mpoly_ctx_t ctx);
+WARN_UNUSED_RESULT int _gr_nmod_mpoly_mul(gr_mpoly_t A, const gr_mpoly_t B, const gr_mpoly_t C, gr_mpoly_ctx_t ctx);
+WARN_UNUSED_RESULT int _gr_nmod_mpoly_divides(gr_mpoly_t Q, const gr_mpoly_t A, const gr_mpoly_t B, gr_mpoly_ctx_t ctx);
+WARN_UNUSED_RESULT int _gr_nmod_mpoly_divrem(gr_mpoly_t Q, gr_mpoly_t R, const gr_mpoly_t A, const gr_mpoly_t B, gr_mpoly_ctx_t ctx);
+
+WARN_UNUSED_RESULT int _gr_fmpz_mod_mpoly_add(gr_mpoly_t A, const gr_mpoly_t B, const gr_mpoly_t C, gr_mpoly_ctx_t ctx);
+WARN_UNUSED_RESULT int _gr_fmpz_mod_mpoly_sub(gr_mpoly_t A, const gr_mpoly_t B, const gr_mpoly_t C, gr_mpoly_ctx_t ctx);
+WARN_UNUSED_RESULT int _gr_fmpz_mod_mpoly_mul(gr_mpoly_t A, const gr_mpoly_t B, const gr_mpoly_t C, gr_mpoly_ctx_t ctx);
+WARN_UNUSED_RESULT int _gr_fmpz_mod_mpoly_divides(gr_mpoly_t Q, const gr_mpoly_t A, const gr_mpoly_t B, gr_mpoly_ctx_t ctx);
+WARN_UNUSED_RESULT int _gr_fmpz_mod_mpoly_divrem(gr_mpoly_t Q, gr_mpoly_t R, const gr_mpoly_t A, const gr_mpoly_t B, gr_mpoly_ctx_t ctx);
+
+WARN_UNUSED_RESULT int _gr_fmpz_mpoly_add(gr_mpoly_t A, const gr_mpoly_t B, const gr_mpoly_t C, gr_mpoly_ctx_t ctx);
+WARN_UNUSED_RESULT int _gr_fmpz_mpoly_sub(gr_mpoly_t A, const gr_mpoly_t B, const gr_mpoly_t C, gr_mpoly_ctx_t ctx);
+WARN_UNUSED_RESULT int _gr_fmpz_mpoly_mul(gr_mpoly_t A, const gr_mpoly_t B, const gr_mpoly_t C, gr_mpoly_ctx_t ctx);
+WARN_UNUSED_RESULT int _gr_fmpz_mpoly_divides(gr_mpoly_t Q, const gr_mpoly_t A, const gr_mpoly_t B, gr_mpoly_ctx_t ctx);
 
 #ifdef __cplusplus
 }

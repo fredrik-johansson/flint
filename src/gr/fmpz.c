@@ -28,6 +28,7 @@
 #include "gr_poly.h"
 #include "gr_special.h"
 #include "gmpcompat.h"
+#include "gr_mpoly.h"
 
 static int
 _gr_fmpz_ctx_write(gr_stream_t out, gr_ctx_t ctx)
@@ -1436,6 +1437,10 @@ gr_method_tab_input _fmpz_methods_input[] =
     {GR_METHOD_POLY_ROOTS,      (gr_funcptr) _gr_fmpz_roots_gr_poly},
     {GR_METHOD_POLY_ROOTS_OTHER,(gr_funcptr) _gr_fmpz_roots_gr_poly_other},
     {GR_METHOD_MAT_MUL,         (gr_funcptr) _gr_fmpz_mat_mul},
+    {GR_METHOD_MPOLY_ADD,       (gr_funcptr) _gr_fmpz_mpoly_add},
+    {GR_METHOD_MPOLY_SUB,       (gr_funcptr) _gr_fmpz_mpoly_sub},
+    {GR_METHOD_MPOLY_MUL,       (gr_funcptr) _gr_fmpz_mpoly_mul},
+    {GR_METHOD_MPOLY_DIVIDES,   (gr_funcptr) _gr_fmpz_mpoly_divides},
     {GR_METHOD_MAT_DET,         (gr_funcptr) _gr_fmpz_mat_det},
     {GR_METHOD_MAT_CHARPOLY,    (gr_funcptr) _gr_fmpz_mat_charpoly},
     {GR_METHOD_MAT_PERMANENT,   (gr_funcptr) _gr_fmpz_mat_permanent},

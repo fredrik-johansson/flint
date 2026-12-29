@@ -124,6 +124,40 @@ inherited from the coefficient ring. The polynomial ring is a field
 only if it has no variables and the coefficient ring is a field.
 :::
 
+### Views of typed contexts {#views}
+
+The typed modules ([](nmod_mpoly), [](fmpz_mpoly), [](fmpz_mod_mpoly))
+can call `gr_mpoly` code on their own polynomials through a view of their
+context, and `gr_mpoly` can call their kernels the same way.
+
+When the coefficient ring is `nmod` or `fmpz_mod`, the `mpoly_ctx_struct`
+of a `gr_mpoly` context, `GR_MPOLY_MCTX(ctx)`, is always the `minfo` field
+of a matching `nmod_mpoly_ctx_struct` or `fmpz_mod_mpoly_ctx_struct`:
+`gr_mpoly_ctx_init` allocates one, and a view points into the typed
+context it was made from. For any coefficient ring it can also be cast to
+`fmpz_mpoly_ctx_struct`, which holds nothing else.
+
+::: function
+void _gr_mpoly_ctx_init_view(gr_mpoly_ctx_t ctx, gr_ctx_t cctx, const mpoly_ctx_struct * mctx)
+
+Initialises `ctx` as the polynomial ring over `cctx` with the monomial
+data `mctx`, by reference. The caller must ensure the property above for
+`mctx`. The view must not be cleared, nor used after `cctx` or `mctx` is
+cleared.
+:::
+
+::: function
+void _gr_mpoly_ctx_view_nmod_mpoly(gr_mpoly_ctx_t ctx, gr_ctx_t cctx, const nmod_mpoly_ctx_struct * tctx)
+void _gr_mpoly_ctx_view_fmpz_mpoly(gr_mpoly_ctx_t ctx, gr_ctx_t cctx, const fmpz_mpoly_ctx_struct * tctx)
+void _gr_mpoly_ctx_view_fmpz_mod_mpoly(gr_mpoly_ctx_t ctx, gr_ctx_t cctx, const fmpz_mod_mpoly_ctx_struct * tctx)
+
+Sets `cctx` to the coefficient ring of the typed context `tctx`, and
+`ctx` to a view of `tctx` over `cctx`. Neither needs clearing; both are
+valid while `tctx` is. An `nmod_mpoly_struct` or `fmpz_mod_mpoly_struct`
+over `tctx` can then be passed to `gr_mpoly` functions as a
+`gr_mpoly_struct`, since the layouts agree.
+:::
+
 ## Memory management {#memory}
 
 ::: function
@@ -184,6 +218,32 @@ void gr_mpoly_set_shallow(gr_mpoly_t res, const gr_mpoly_t poly, gr_mpoly_ctx_t 
 
 Swap two polynomials in constant time, and make `res` a shallow copy of
 `poly` sharing its arrays (which must then not be cleared twice).
+:::
+
+`fmpz_mpoly_struct` and `fq_zech_mpoly_struct` keep a single allocation
+count for coefficients and exponents, and keep the coefficients past the
+length demoted, so they are converted rather than cast:
+
+::: function
+void _gr_mpoly_swap_single_alloc(gr_mpoly_t A, void * B, gr_mpoly_ctx_t ctx)
+void _gr_mpoly_swap_fmpz_mpoly(gr_mpoly_t A, fmpz_mpoly_t B, gr_mpoly_ctx_t ctx)
+
+Swaps the contents of `A` and `B` in constant time apart from clearing
+spare coefficients, converting each to the other layout without copying
+any terms. `B` points to an `fmpz_mpoly_struct`, or to an
+`fq_zech_mpoly_struct` when the coefficient ring is `fq_zech`. The usual
+way to call code on one layout with an output in the other is to swap
+the output into an empty polynomial, call, and swap back.
+:::
+
+::: function
+void _gr_mpoly_shallow_from_single_alloc(gr_mpoly_t res, const void * A, gr_mpoly_ctx_t ctx)
+void _gr_mpoly_shallow_to_single_alloc(void * res, const gr_mpoly_t A, gr_mpoly_ctx_t ctx)
+void _gr_mpoly_shallow_from_fmpz_mpoly(gr_mpoly_t res, const fmpz_mpoly_t A, gr_mpoly_ctx_t ctx)
+void _gr_mpoly_shallow_to_fmpz_mpoly(fmpz_mpoly_t res, const gr_mpoly_t A, gr_mpoly_ctx_t ctx)
+
+Sets `res` to a read-only alias of `A` in the other layout, for use as an
+input. It must not be modified or cleared.
 :::
 
 ## Vectors of polynomials {#vectors}
@@ -553,4 +613,43 @@ Sets `A` to the integral of `B` with respect to the variable with index
 `var`, with zero constant of integration; this divides coefficients by
 the new exponents (`gr_div_ui`), which must be possible in the
 coefficient ring.
+:::
+
+## Kernel methods {#kernels}
+
+A coefficient ring can supply its own multivariate arithmetic through
+the method table entries `GR_METHOD_MPOLY_ADD`, `GR_METHOD_MPOLY_SUB`,
+`GR_METHOD_MPOLY_MUL`, `GR_METHOD_MPOLY_SQR`, `GR_METHOD_MPOLY_DIVIDES`
+and `GR_METHOD_MPOLY_DIVREM`. They are looked up in the coefficient ring
+(`GR_MPOLY_BINARY_OP(cctx, MPOLY_MUL)` and so on) but take `gr_mpoly`
+arguments and the `gr_mpoly` context, with the signatures of
+`gr_mpoly_mul`, `gr_mpoly_sqr` and `gr_mpoly_divrem`. They do no size
+checks. The defaults are the generic functions `gr_mpoly_add`,
+`gr_mpoly_sub`, `gr_mpoly_mul`, `gr_mpoly_sqr`, `gr_mpoly_divides` and
+`gr_mpoly_divrem`.
+
+::: function
+int _gr_nmod_mpoly_add(gr_mpoly_t A, const gr_mpoly_t B, const gr_mpoly_t C, gr_mpoly_ctx_t ctx)
+int _gr_nmod_mpoly_sub(gr_mpoly_t A, const gr_mpoly_t B, const gr_mpoly_t C, gr_mpoly_ctx_t ctx)
+int _gr_nmod_mpoly_mul(gr_mpoly_t A, const gr_mpoly_t B, const gr_mpoly_t C, gr_mpoly_ctx_t ctx)
+int _gr_nmod_mpoly_divides(gr_mpoly_t Q, const gr_mpoly_t A, const gr_mpoly_t B, gr_mpoly_ctx_t ctx)
+int _gr_nmod_mpoly_divrem(gr_mpoly_t Q, gr_mpoly_t R, const gr_mpoly_t A, const gr_mpoly_t B, gr_mpoly_ctx_t ctx)
+int _gr_fmpz_mod_mpoly_add(gr_mpoly_t A, const gr_mpoly_t B, const gr_mpoly_t C, gr_mpoly_ctx_t ctx)
+int _gr_fmpz_mod_mpoly_sub(gr_mpoly_t A, const gr_mpoly_t B, const gr_mpoly_t C, gr_mpoly_ctx_t ctx)
+int _gr_fmpz_mod_mpoly_mul(gr_mpoly_t A, const gr_mpoly_t B, const gr_mpoly_t C, gr_mpoly_ctx_t ctx)
+int _gr_fmpz_mod_mpoly_divides(gr_mpoly_t Q, const gr_mpoly_t A, const gr_mpoly_t B, gr_mpoly_ctx_t ctx)
+int _gr_fmpz_mod_mpoly_divrem(gr_mpoly_t Q, gr_mpoly_t R, const gr_mpoly_t A, const gr_mpoly_t B, gr_mpoly_ctx_t ctx)
+int _gr_fmpz_mpoly_add(gr_mpoly_t A, const gr_mpoly_t B, const gr_mpoly_t C, gr_mpoly_ctx_t ctx)
+int _gr_fmpz_mpoly_sub(gr_mpoly_t A, const gr_mpoly_t B, const gr_mpoly_t C, gr_mpoly_ctx_t ctx)
+int _gr_fmpz_mpoly_mul(gr_mpoly_t A, const gr_mpoly_t B, const gr_mpoly_t C, gr_mpoly_ctx_t ctx)
+int _gr_fmpz_mpoly_divides(gr_mpoly_t Q, const gr_mpoly_t A, const gr_mpoly_t B, gr_mpoly_ctx_t ctx)
+
+The kernel methods of the `nmod`, `fmpz_mod` and `fmpz` rings, which call
+the typed modules. They return what the generic function returns and fall
+back on it where the typed code does not apply: a zero divisor, a leading
+coefficient that is not invertible, or the zero ring. For a modulus not
+known to be prime, division uses the heap algorithm only, since the dense
+algorithm of the typed modules also needs the leading coefficient in lex
+order to be invertible. Division with remainder over `fmpz` has different
+semantics in `fmpz_mpoly` and keeps the default.
 :::

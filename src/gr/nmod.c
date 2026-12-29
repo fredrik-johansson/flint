@@ -22,6 +22,7 @@
 #include "gr_mat.h"
 #include "thread_pool.h"
 #include "gr_poly.h"
+#include "gr_mpoly.h"
 #include "gr_generic.h"
 
 static int
@@ -2014,6 +2015,11 @@ gr_method_tab_input __gr_nmod_methods_input[] =
     {GR_METHOD_POLY_ROOTS,      (gr_funcptr) _gr_nmod_roots_gr_poly},
     {GR_METHOD_POLY_FACTOR,     (gr_funcptr) _gr_poly_factor_finite_field_method},
     {GR_METHOD_MAT_MUL,         (gr_funcptr) _gr_nmod_mat_mul},
+    {GR_METHOD_MPOLY_ADD,       (gr_funcptr) _gr_nmod_mpoly_add},
+    {GR_METHOD_MPOLY_SUB,       (gr_funcptr) _gr_nmod_mpoly_sub},
+    {GR_METHOD_MPOLY_MUL,       (gr_funcptr) _gr_nmod_mpoly_mul},
+    {GR_METHOD_MPOLY_DIVIDES,   (gr_funcptr) _gr_nmod_mpoly_divides},
+    {GR_METHOD_MPOLY_DIVREM,    (gr_funcptr) _gr_nmod_mpoly_divrem},
     {GR_METHOD_MAT_CHARPOLY,     (gr_funcptr) _gr_nmod_mat_charpoly},
     {GR_METHOD_MAT_DET,         (gr_funcptr) _gr_nmod_mat_det},
 
