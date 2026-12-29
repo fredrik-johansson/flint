@@ -608,6 +608,237 @@ bbb_y_band_c(acb_t f, acb_t g, const acb_t nu, const acb_t z, slong wp, int base
     return ok;
 }
 
+/* the products of the matrices of the recurrence of K, K_(mu+1) =
+   K_(mu-1) + (2 mu / z) K_mu, as bbb_mat forward: z [[0, 1], [1, 2 mu / z]] */
+static void
+bbb_mat_k(arb_ptr M, const arb_t nu, const arb_t z, slong lo, slong hi, slong wp)
+{
+    if (hi - lo == 1)
+    {
+        arb_zero(M + 0);
+        arb_set(M + 1, z);
+        arb_set(M + 2, z);
+        arb_sub_si(M + 3, nu, lo, ARF_PREC_EXACT);
+        arb_mul_2exp_si(M + 3, M + 3, 1);
+    }
+    else
+    {
+        arb_ptr L, R;
+        slong mid = lo + (hi - lo) / 2;
+        L = _arb_vec_init(4);
+        R = _arb_vec_init(4);
+        bbb_mat_k(L, nu, z, lo, mid, wp);
+        bbb_mat_k(R, nu, z, mid, hi, wp);
+        arb_mul(M + 0, L + 0, R + 0, wp);
+        arb_addmul(M + 0, L + 1, R + 2, wp);
+        arb_mul(M + 1, L + 0, R + 1, wp);
+        arb_addmul(M + 1, L + 1, R + 3, wp);
+        arb_mul(M + 2, L + 2, R + 0, wp);
+        arb_addmul(M + 2, L + 3, R + 2, wp);
+        arb_mul(M + 3, L + 2, R + 1, wp);
+        arb_addmul(M + 3, L + 3, R + 3, wp);
+        _arb_vec_clear(L, 4);
+        _arb_vec_clear(R, 4);
+    }
+}
+
+/* the same for complex z: z [[0, 1], [-+1, 2 mu / z]] (- for J, Y, H,
+   + for K) */
+static void
+bbb_mat_s(acb_ptr M, const acb_t nu, const acb_t z, slong lo, slong hi, int k, slong wp)
+{
+    if (hi - lo == 1)
+    {
+        acb_zero(M + 0);
+        acb_set(M + 1, z);
+        if (k)
+            acb_set(M + 2, z);
+        else
+            acb_neg(M + 2, z);
+        acb_sub_si(M + 3, nu, lo, ARF_PREC_EXACT);
+        acb_mul_2exp_si(M + 3, M + 3, 1);
+    }
+    else
+    {
+        acb_ptr L, R;
+        slong mid = lo + (hi - lo) / 2;
+        L = _acb_vec_init(4);
+        R = _acb_vec_init(4);
+        bbb_mat_s(L, nu, z, lo, mid, k, wp);
+        bbb_mat_s(R, nu, z, mid, hi, k, wp);
+        acb_mul(M + 0, L + 0, R + 0, wp);
+        acb_addmul(M + 0, L + 1, R + 2, wp);
+        acb_mul(M + 1, L + 0, R + 1, wp);
+        acb_addmul(M + 1, L + 1, R + 3, wp);
+        acb_mul(M + 2, L + 2, R + 0, wp);
+        acb_addmul(M + 2, L + 3, R + 2, wp);
+        acb_mul(M + 3, L + 2, R + 1, wp);
+        acb_addmul(M + 3, L + 3, R + 3, wp);
+        _acb_vec_clear(L, 4);
+        _acb_vec_clear(R, 4);
+    }
+}
+
+/* the same for complex z, Re(z) > 0: K forward (it dominates I for
+   all orders); Y = i (H2 - J) for Im(z) < 0, -i (H1 - J) for Im(z) > 0,
+   with the Hankel function forward, which grows with the order there
+   along the whole path (Im arccos(mu / z) has the sign of -Im(z) /
+   Im(mu / z)), and J by the other methods (no limit formula at integer
+   orders) */
+static int
+bbb_yk_int_rec_c(acb_t res, int kind, const acb_t nu, const acb_t z, slong prec)
+{
+    acb_t f, a, b, n, zm, j;
+    acb_ptr M;
+    slong wp, m;
+    int ok = 0, neg, h2;
+
+    if (arf_cmpabs_2exp_si(arb_midref(acb_realref(nu)), 40) >= 0)
+        return 0;
+    m = arf_get_si(arb_midref(acb_realref(nu)), ARF_RND_DOWN);
+    neg = (m < 0);
+    m = FLINT_ABS(m);
+    if (m < 2)
+        return 0;
+    h2 = arf_sgn(arb_midref(acb_imagref(z))) < 0;
+
+    wp = prec + 30 + 2 * FLINT_BIT_COUNT(m);
+    acb_init(f); acb_init(a); acb_init(b); acb_init(n); acb_init(zm); acb_init(j);
+    M = _acb_vec_init(4);
+
+    acb_zero(n);
+    if (kind == ACB_HYPGEOM_KIND_BESSEL_K)
+    {
+        acb_hypgeom_bessel_k(a, n, z, wp);
+        acb_one(n);
+        acb_hypgeom_bessel_k(b, n, z, wp);
+    }
+    else if (h2)
+    {
+        acb_hypgeom_bessel_h2(a, n, z, wp);
+        acb_one(n);
+        acb_hypgeom_bessel_h2(b, n, z, wp);
+    }
+    else
+    {
+        acb_hypgeom_bessel_h1(a, n, z, wp);
+        acb_one(n);
+        acb_hypgeom_bessel_h1(b, n, z, wp);
+    }
+
+    if (acb_is_finite(a) && acb_is_finite(b))
+    {
+        acb_set_si(n, m);
+        bbb_mat_s(M, n, z, 0, m, kind == ACB_HYPGEOM_KIND_BESSEL_K, wp);
+        acb_pow_ui(zm, z, m, wp);
+        acb_mul(f, M + 0, a, wp);
+        acb_addmul(f, M + 1, b, wp);
+        acb_div(f, f, zm, wp);
+
+        if (kind == ACB_HYPGEOM_KIND_BESSEL_Y)
+        {
+            acb_hypgeom_bessel_j(j, n, z, wp);
+            acb_sub(f, f, j, wp);
+            if (h2)
+                acb_mul_onei(f, f);
+            else
+                acb_div_onei(f, f);
+        }
+
+        if (acb_rel_accuracy_bits(f) >= prec)
+        {
+            if (neg && (m & 1) && kind == ACB_HYPGEOM_KIND_BESSEL_Y)
+                acb_neg(f, f);
+            acb_set_round(res, f, prec);
+            ok = 1;
+        }
+    }
+
+    acb_clear(f); acb_clear(a); acb_clear(b); acb_clear(n); acb_clear(zm); acb_clear(j);
+    _acb_vec_clear(M, 4);
+    return ok;
+}
+
+/* Y_n(z) or K_n(z) of a large integer order n at exact z > 0 by the
+   recurrence forward from the orders 0 and 1, stable for both at all
+   orders (Y oscillates with J for orders below z and dominates it above;
+   K dominates I): the products of the 2 x 2 matrices by binary splitting;
+   0 if not applicable or short of the precision.  For the integer orders,
+   where the series of the limit formulas (with the order as a series)
+   cost much: Y_n(0.8 n), n = 180224, at 33220 bits took 22 s that way,
+   0.15 s this way; n = 400000 at 10^5 bits 137 against 0.45 s. */
+int
+_acb_hypgeom_bessel_yk_int_rec(acb_t res, int kind, const acb_t nu, const acb_t z, slong prec)
+{
+    acb_t f, a, b, n;
+    arb_ptr M;
+    arb_t t, zm;
+    slong wp, m;
+    int ok = 0, neg;
+
+    if ((kind != ACB_HYPGEOM_KIND_BESSEL_Y && kind != ACB_HYPGEOM_KIND_BESSEL_K)
+        || !acb_is_exact(nu) || !acb_is_exact(z) || !acb_is_real(nu)
+        || !acb_is_int(nu) || !arb_is_positive(acb_realref(z)))
+        return 0;
+    if (!acb_is_real(z))
+        return bbb_yk_int_rec_c(res, kind, nu, z, prec);
+    if (arf_cmpabs_2exp_si(arb_midref(acb_realref(nu)), 40) >= 0)
+        return 0;
+    m = arf_get_si(arb_midref(acb_realref(nu)), ARF_RND_DOWN);
+    neg = (m < 0);
+    m = FLINT_ABS(m);
+    if (m < 2)
+        return 0;
+
+    wp = prec + 30 + 2 * FLINT_BIT_COUNT(m);
+    acb_init(f); acb_init(a); acb_init(b); acb_init(n);
+    arb_init(t); arb_init(zm);
+    M = _arb_vec_init(4);
+
+    acb_zero(n);
+    if (kind == ACB_HYPGEOM_KIND_BESSEL_Y)
+    {
+        acb_hypgeom_bessel_y(a, n, z, wp);
+        acb_one(n);
+        acb_hypgeom_bessel_y(b, n, z, wp);
+    }
+    else
+    {
+        acb_hypgeom_bessel_k(a, n, z, wp);
+        acb_one(n);
+        acb_hypgeom_bessel_k(b, n, z, wp);
+    }
+
+    if (acb_is_finite(a) && acb_is_finite(b) && acb_is_real(a) && acb_is_real(b))
+    {
+        /* (F_m, F_(m+1)) = M (F_0, F_1) / z^m, the first row */
+        arb_set_si(t, m);
+        if (kind == ACB_HYPGEOM_KIND_BESSEL_Y)
+            bbb_mat(M, t, acb_realref(z), 0, m, 0, wp);
+        else
+            bbb_mat_k(M, t, acb_realref(z), 0, m, wp);
+        arb_pow_ui(zm, acb_realref(z), m, wp);
+        arb_mul(t, M + 0, acb_realref(a), wp);
+        arb_addmul(t, M + 1, acb_realref(b), wp);
+        arb_div(t, t, zm, wp);
+        acb_set_arb(f, t);
+
+        if (acb_rel_accuracy_bits(f) >= prec)
+        {
+            /* Y_(-n) = (-1)^n Y_n, K_(-n) = K_n */
+            if (neg && (m & 1) && kind == ACB_HYPGEOM_KIND_BESSEL_Y)
+                acb_neg(f, f);
+            acb_set_round(res, f, prec);
+            ok = 1;
+        }
+    }
+
+    acb_clear(f); acb_clear(a); acb_clear(b); acb_clear(n);
+    arb_clear(t); arb_clear(zm);
+    _arb_vec_clear(M, 4);
+    return ok;
+}
+
 /* J or Y at an exact z in the band of a turning point at high
    precision, by the recurrence in the order; 0 if not applicable.  For
    real z of few bits, only for nu >= 20 prec (below, the series by binary

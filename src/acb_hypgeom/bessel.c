@@ -3343,6 +3343,33 @@ bessel_slack(acb_t res, int kind, int scaled, const acb_t nu, const acb_t z, slo
         {
             easy = 3;
         }
+        /* Y and K of a large integer order n from about the turning point
+           down, at short z > 0: the recurrence forward from the orders 0
+           and 1 (bessel_bb.c), where the series of the limit formula with
+           the order as a series cost much; measured: Y_n(z), n = 180224,
+           z = 0.5 n, 0.8 n at 33220 bits 15 and 22 s against 0.14 s, z =
+           0.95 n, 1.2 n over 60 s against 0.23 and 0.14 s; n = 400000, z =
+           0.8 n at 10^5 bits 137 against 0.45 s; n = 10000, z = 0.8 n at
+           2048 bits 51 against 4 ms; K_n(0.8 n), n = 50000 at 33220 bits 5.6
+           against 0.04 s, n = 180224 at 65536 bits over 2 minutes.  Not for
+           much larger n, where the other methods cost less than the n
+           steps (Y_n(0.8 n), n = 10^6 at 33220 bits 0.35 against 1.0 s, n =
+           2000 at 128 bits 0.05 against 0.7 ms), nor for K at z beyond
+           the turning point (whose expansion is short); for complex z
+           with the Hankel function in its stable direction for Y:
+           Y_n(z), n = 10000, z = 8000 - 1846i at 8192 bits 0.83 against
+           0.03 s, K 1.2 against 0.02 s */
+        else if ((kind == KIND_Y || kind == KIND_K) && !inexact && !scaled
+            && prec >= 256 && acb_is_int(nu) && acb_is_real(nu)
+            && arb_is_positive(acb_realref(z)) && acb_bits(z) <= 256
+            && num >= FLINT_MIN(0.5 * prec, (kind == KIND_Y) ? 4000.0 : 2000.0)
+            && num <= ((kind == KIND_Y) ? 8.0 : 3.0) * prec
+            && zn <= ((kind == KIND_Y) ? 2.0 : 1.6) * num
+            && zn >= ((kind == KIND_Y) ? 0.25 : 0.0) * num
+            && _acb_hypgeom_bessel_yk_int_rec(res, kind, nu, z, prec))
+        {
+            easy = 4;
+        }
 
         if (easy && acb_is_finite(res)
             && acb_rel_accuracy_bits(res) >= ((inexact && acb_is_exact(nu)) ? target - 2 : accept - (lazy ? LAZY_SLACK : 0)))
