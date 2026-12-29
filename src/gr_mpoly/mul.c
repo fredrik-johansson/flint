@@ -13,7 +13,7 @@
 #include "thread_support.h"
 #include "gr_mpoly.h"
 
-int gr_mpoly_mul(gr_mpoly_t poly1,
+int gr_mpoly_mul_generic(gr_mpoly_t poly1,
     const gr_mpoly_t poly2,
     const gr_mpoly_t poly3,
     gr_mpoly_ctx_t ctx)

@@ -14,6 +14,7 @@
 #include "fmpz.h"
 #include "mpoly.h"
 #include "nmod_mpoly.h"
+#include "gr_mpoly.h"
 
 static int _try_dense(int try_array, slong * Bdegs, slong * Cdegs,
                                            slong Blen, slong Clen, slong nvars)
@@ -111,6 +112,18 @@ static int _try_array_DEG(slong Btotaldeg, slong Ctotaldeg,
 }
 
 
+/* Squaring by the generic commutative heap algorithm, which computes
+   each cross product once: faster than Johnson's product of B by B. */
+static void
+_nmod_mpoly_sqr_heap(nmod_mpoly_t A, const nmod_mpoly_t B, const nmod_mpoly_ctx_t ctx)
+{
+    gr_ctx_t cctx;
+    gr_mpoly_ctx_t gctx;
+
+    _gr_mpoly_ctx_view_nmod_mpoly(gctx, cctx, ctx);
+    GR_MUST_SUCCEED(gr_mpoly_sqr_commutative_heap((gr_mpoly_struct *) A, (const gr_mpoly_struct *) B, gctx));
+}
+
 void nmod_mpoly_mul(
     nmod_mpoly_t A,
     const nmod_mpoly_t B,
@@ -160,7 +173,10 @@ void nmod_mpoly_mul(
     */
     if (nvars < 1 || min_length < 20 || max_length < 50)
     {
-        _nmod_mpoly_mul_johnson_maxfields(A, B, maxBfields, C, maxCfields, ctx);
+        if (B == C)
+            _nmod_mpoly_sqr_heap(A, B, ctx);
+        else
+            _nmod_mpoly_mul_johnson_maxfields(A, B, maxBfields, C, maxCfields, ctx);
         goto cleanup;
     }
 
@@ -254,7 +270,10 @@ do_heap:
     }
     else
     {
-        _nmod_mpoly_mul_johnson_maxfields(A, B, maxBfields, C, maxCfields, ctx);
+        if (B == C)
+            _nmod_mpoly_sqr_heap(A, B, ctx);
+        else
+            _nmod_mpoly_mul_johnson_maxfields(A, B, maxBfields, C, maxCfields, ctx);
     }
 
 cleanup_threads:

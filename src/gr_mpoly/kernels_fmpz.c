@@ -50,32 +50,12 @@ _fmpz_binary(gr_mpoly_t A, const gr_mpoly_t B, const gr_mpoly_t C, gr_mpoly_ctx_
 }
 
 int
-_gr_fmpz_mpoly_add(gr_mpoly_t A, const gr_mpoly_t B, const gr_mpoly_t C, gr_mpoly_ctx_t ctx)
-{
-    _fmpz_binary(A, B, C, ctx, fmpz_mpoly_add, NULL);
-    return GR_SUCCESS;
-}
-
-int
-_gr_fmpz_mpoly_sub(gr_mpoly_t A, const gr_mpoly_t B, const gr_mpoly_t C, gr_mpoly_ctx_t ctx)
-{
-    _fmpz_binary(A, B, C, ctx, fmpz_mpoly_sub, NULL);
-    return GR_SUCCESS;
-}
-
-int
 _gr_fmpz_mpoly_mul(gr_mpoly_t A, const gr_mpoly_t B, const gr_mpoly_t C, gr_mpoly_ctx_t ctx)
 {
+    /* small squares: the generic squaring, without the conversions */
+    if (B == C && B->length < 50)
+        return gr_mpoly_mul_generic(A, B, C, ctx);
+
     _fmpz_binary(A, B, C, ctx, fmpz_mpoly_mul, NULL);
     return GR_SUCCESS;
-}
-
-int
-_gr_fmpz_mpoly_divides(gr_mpoly_t Q, const gr_mpoly_t A, const gr_mpoly_t B, gr_mpoly_ctx_t ctx)
-{
-    /* fmpz_mpoly_divides throws on division by zero */
-    if (B->length == 0)
-        return gr_mpoly_divides(Q, A, B, ctx);
-
-    return _fmpz_binary(Q, A, B, ctx, NULL, fmpz_mpoly_divides) ? GR_SUCCESS : GR_DOMAIN;
 }

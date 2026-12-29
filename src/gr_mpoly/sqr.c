@@ -11,11 +11,12 @@
 
 #include "gr_mpoly.h"
 
-int gr_mpoly_sqr(gr_mpoly_t poly1,
+int gr_mpoly_sqr_generic(gr_mpoly_t poly1,
     const gr_mpoly_t poly2,
     gr_mpoly_ctx_t ctx)
 {
-    /* gr_mpoly_mul detects the repeated operand and dispatches to the
-       dedicated squaring routines when the coefficient ring permits it. */
+    /* The multiplication method sees the repeated operand: the generic one
+       dispatches to the dedicated squaring routines when the coefficient
+       ring permits it, and a ring's kernel may do the same. */
     return gr_mpoly_mul(poly1, poly2, poly2, ctx);
 }

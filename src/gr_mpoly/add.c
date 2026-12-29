@@ -77,7 +77,7 @@ static slong _gr_mpoly_add(
     return status;
 }
 
-int gr_mpoly_add(gr_mpoly_t A, const gr_mpoly_t B, const gr_mpoly_t C, gr_mpoly_ctx_t ctx)
+int gr_mpoly_add_generic(gr_mpoly_t A, const gr_mpoly_t B, const gr_mpoly_t C, gr_mpoly_ctx_t ctx)
 {
     mpoly_ctx_struct * mctx = GR_MPOLY_MCTX(ctx);
     gr_ctx_struct * cctx = GR_MPOLY_CCTX(ctx);

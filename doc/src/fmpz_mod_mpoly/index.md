@@ -524,7 +524,9 @@ variable of index `c[i]` of `ctxAC`, or by zero if `c[i]` is negative.
 void fmpz_mod_mpoly_mul(fmpz_mod_mpoly_t A, const fmpz_mod_mpoly_t B, const fmpz_mod_mpoly_t C, const fmpz_mod_mpoly_ctx_t ctx)
 
 Sets `A` to $B C$, by Kronecker substitution if the product is dense
-enough and otherwise by Johnson's heap algorithm.
+enough and otherwise by Johnson's heap algorithm, or for a square ($B$ and
+$C$ the same object) by the commutative squaring heap of
+`gr_mpoly_sqr_commutative_heap`.
 :::
 
 ::: function
@@ -566,7 +568,9 @@ invertible; they throw `FLINT_DIVZERO` for a zero divisor.
 int fmpz_mod_mpoly_divides(fmpz_mod_mpoly_t Q, const fmpz_mod_mpoly_t A, const fmpz_mod_mpoly_t B, const fmpz_mod_mpoly_ctx_t ctx)
 
 If `B` divides `A`, sets `Q` to $A/B$ and returns 1; otherwise sets `Q`
-to zero and returns 0.
+to zero and returns 0. For `A` of at least 30 terms it divides by
+Kronecker substitution when `mpoly_divides_use_dense` expects that to be
+faster, and otherwise by the heap.
 :::
 
 ::: function

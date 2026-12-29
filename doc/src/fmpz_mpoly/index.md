@@ -848,7 +848,9 @@ void fmpz_mpoly_mul(fmpz_mpoly_t A, const fmpz_mpoly_t B, const fmpz_mpoly_t C, 
 
 Sets `A` to $B C$. The algorithm (Johnson's heap method, an array method
 or a dense Kronecker substitution, possibly with threads) is chosen from
-the lengths, degrees and ordering of the inputs. See [](fmpz_mpoly/mul).
+the lengths, degrees and ordering of the inputs; a square ($B$ and $C$ the
+same object) that would use the heap in one thread uses the commutative
+squaring heap of `gr_mpoly_sqr_commutative_heap`. See [](fmpz_mpoly/mul).
 :::
 
 ::: function

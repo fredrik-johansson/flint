@@ -38,6 +38,10 @@ _gr_nmod_mpoly_sub(gr_mpoly_t A, const gr_mpoly_t B, const gr_mpoly_t C, gr_mpol
 int
 _gr_nmod_mpoly_mul(gr_mpoly_t A, const gr_mpoly_t B, const gr_mpoly_t C, gr_mpoly_ctx_t ctx)
 {
+    /* small squares: the generic squaring, without the typed dispatch */
+    if (B == C && B->length < 50)
+        return gr_mpoly_mul_generic(A, B, C, ctx);
+
     nmod_mpoly_mul(NPOLY(A), NSRC(B), NSRC(C), NCTX(ctx));
     return GR_SUCCESS;
 }
@@ -54,8 +58,8 @@ _lc_invertible(const gr_mpoly_t B, gr_mpoly_ctx_t ctx)
 int
 _gr_nmod_mpoly_divides(gr_mpoly_t Q, const gr_mpoly_t A, const gr_mpoly_t B, gr_mpoly_ctx_t ctx)
 {
-    if (!_lc_invertible(B, ctx))
-        return gr_mpoly_divides(Q, A, B, ctx);
+    if (!_lc_invertible(B, ctx) || A->length < 16)
+        return gr_mpoly_divides_generic(Q, A, B, ctx);
 
     /* The dense algorithm in nmod_mpoly_divides needs the leading coefficient
        in lex order to be invertible too, which only a field guarantees. */
@@ -69,7 +73,7 @@ int
 _gr_nmod_mpoly_divrem(gr_mpoly_t Q, gr_mpoly_t R, const gr_mpoly_t A, const gr_mpoly_t B, gr_mpoly_ctx_t ctx)
 {
     if (!_lc_invertible(B, ctx))
-        return gr_mpoly_divrem(Q, R, A, B, ctx);
+        return gr_mpoly_divrem_generic(Q, R, A, B, ctx);
 
     nmod_mpoly_divrem(NPOLY(Q), NPOLY(R), NSRC(A), NSRC(B), NCTX(ctx));
     return GR_SUCCESS;

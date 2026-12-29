@@ -16,6 +16,7 @@
 #include "fmpz_poly.h"
 #include "mpoly.h"
 #include "fmpz_mpoly.h"
+#include "gr_mpoly.h"
 
 static int _try_dense(int try_array, slong * Bdegs, slong * Cdegs,
                                            slong Blen, slong Clen, slong nvars)
@@ -194,6 +195,33 @@ static int _try_dense_univar(
 }
 
 
+/* Squaring by the generic commutative heap algorithm, which computes
+   each cross product once: faster than Johnson's product of B by B. */
+static void
+_fmpz_mpoly_sqr_heap(fmpz_mpoly_t A, const fmpz_mpoly_t B, const fmpz_mpoly_ctx_t ctx)
+{
+    gr_ctx_t cctx;
+    gr_mpoly_ctx_t gctx;
+    gr_mpoly_t a, b;
+
+    _gr_mpoly_ctx_view_fmpz_mpoly(gctx, cctx, ctx);
+    gr_mpoly_init(a, gctx);
+    if (A == B)
+    {
+        _gr_mpoly_shallow_from_fmpz_mpoly(b, B, gctx);
+        GR_MUST_SUCCEED(gr_mpoly_sqr_commutative_heap(a, b, gctx));
+        _gr_mpoly_swap_fmpz_mpoly(a, A, gctx);
+    }
+    else
+    {
+        _gr_mpoly_swap_fmpz_mpoly(a, A, gctx);
+        _gr_mpoly_shallow_from_fmpz_mpoly(b, B, gctx);
+        GR_MUST_SUCCEED(gr_mpoly_sqr_commutative_heap(a, b, gctx));
+        _gr_mpoly_swap_fmpz_mpoly(a, A, gctx);
+    }
+    gr_mpoly_clear(a, gctx);
+}
+
 void fmpz_mpoly_mul(
     fmpz_mpoly_t A,
     const fmpz_mpoly_t B,
@@ -261,7 +289,10 @@ void fmpz_mpoly_mul(
     */
     if (min_length < 20 || max_length < 50)
     {
-        _fmpz_mpoly_mul_johnson_maxfields(A, B, maxBfields, C, maxCfields, ctx);
+        if (B == C)
+            _fmpz_mpoly_sqr_heap(A, B, ctx);
+        else
+            _fmpz_mpoly_mul_johnson_maxfields(A, B, maxBfields, C, maxCfields, ctx);
         goto cleanup;
     }
 
@@ -355,7 +386,10 @@ do_heap:
     }
     else
     {
-        _fmpz_mpoly_mul_johnson_maxfields(A, B, maxBfields, C, maxCfields, ctx);
+        if (B == C)
+            _fmpz_mpoly_sqr_heap(A, B, ctx);
+        else
+            _fmpz_mpoly_mul_johnson_maxfields(A, B, maxBfields, C, maxCfields, ctx);
     }
 
 cleanup_threads:

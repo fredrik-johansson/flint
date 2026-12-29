@@ -265,8 +265,8 @@ TEST_FUNCTION_START(gr_mpoly_kernel_methods, state)
 
         if (status == GR_SUCCESS)
         {
-            _km_check_binary(GR_MPOLY_BINARY_OP(cctx, MPOLY_ADD), (gr_method_mpoly_binary_op) gr_mpoly_add, f, g, cctx, ctx);
-            _km_check_binary(GR_MPOLY_BINARY_OP(cctx, MPOLY_SUB), (gr_method_mpoly_binary_op) gr_mpoly_sub, f, g, cctx, ctx);
+            _km_check_binary(GR_MPOLY_BINARY_OP(cctx, MPOLY_ADD), (gr_method_mpoly_binary_op) gr_mpoly_add_generic, f, g, cctx, ctx);
+            _km_check_binary(GR_MPOLY_BINARY_OP(cctx, MPOLY_SUB), (gr_method_mpoly_binary_op) gr_mpoly_sub_generic, f, g, cctx, ctx);
             _km_check_binary(GR_MPOLY_BINARY_OP(cctx, MPOLY_MUL), (gr_method_mpoly_binary_op) gr_mpoly_mul_heap, f, g, cctx, ctx);
             _km_check_divides(f, g, ebits <= 8, cctx, ctx);
             _km_check_divrem(f, g, ebits <= 8, cctx, ctx);

@@ -826,7 +826,7 @@ _gr_mpoly_divrem_dispatch(gr_mpoly_t Q, gr_mpoly_t R,
 }
 
 
-int gr_mpoly_divrem(
+int gr_mpoly_divrem_generic(
     gr_mpoly_t Q, gr_mpoly_t R,
     const gr_mpoly_t A, const gr_mpoly_t B,
     gr_mpoly_ctx_t ctx)

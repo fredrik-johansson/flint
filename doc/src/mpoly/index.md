@@ -356,6 +356,21 @@ Return whether every exponent of the monomial of index $n$ in the array
 :::
 
 ::: function
+int mpoly_divides_use_dense(const ulong * Adegs, const ulong * Bdegs, slong nvars, slong Alen, slong Blen, double dense_cost, double max_dense_size)
+
+Whether to divide $A$ by $B$ (degrees `Adegs` and `Bdegs` in each
+variable, lengths `Alen` and `Blen`) by Kronecker substitution rather than
+with a heap. The dense size $d$ of $A$, the product of its degrees plus
+one, must be below `max_dense_size` and at most $16 \cdot \mathit{Alen}$
+(the memory of the heap); then the dense algorithm is chosen if
+$\mathit{dense\_cost} \cdot d < |Q| \cdot |B|$, the size of the quotient
+being estimated by giving $Q$ the density of $B$ in its own box of
+degrees, and at least $\mathit{Alen}/\mathit{Blen}$. `dense_cost` is the
+cost of a dense coefficient in heap products, about $0.3 + 0.04 b$ for
+`nmod_mpoly` with a $b$-bit modulus and $0.3 + 0.06 b$ for `fmpz_mod_mpoly`.
+:::
+
+::: function
 void mpoly_get_term_exp_fmpz(fmpz ** exp, const ulong * exps, slong len, flint_bitcnt_t bits, slong i, const mpoly_ctx_t mctx)
 void mpoly_get_term_exp_ui(ulong * exp, const ulong * exps, slong len, flint_bitcnt_t bits, slong i, const mpoly_ctx_t mctx)
 void mpoly_get_term_exp_si(slong * exp, const ulong * exps, slong len, flint_bitcnt_t bits, slong i, const mpoly_ctx_t mctx)

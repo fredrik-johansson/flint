@@ -964,7 +964,7 @@ static int
 _gr_fq_nmod_packed_mpoly_mul(gr_mpoly_t A, const gr_mpoly_t B, const gr_mpoly_t C, gr_mpoly_ctx_t ctx)
 {
     if (DEG(GR_MPOLY_CCTX(ctx)) >= 8)
-        return gr_mpoly_mul(A, B, C, ctx);
+        return gr_mpoly_mul_generic(A, B, C, ctx);
 
     _fq_mpoly_call(A, B, C, ctx, fq_nmod_mpoly_mul, NULL);
     return GR_SUCCESS;
@@ -974,7 +974,7 @@ static int
 _gr_fq_nmod_packed_mpoly_divides(gr_mpoly_t Q, const gr_mpoly_t A, const gr_mpoly_t B, gr_mpoly_ctx_t ctx)
 {
     if (B->length == 0)
-        return gr_mpoly_divides(Q, A, B, ctx);
+        return gr_mpoly_divides_generic(Q, A, B, ctx);
 
     return _fq_mpoly_call(Q, A, B, ctx, NULL, fq_nmod_mpoly_divides) ? GR_SUCCESS : GR_DOMAIN;
 }
@@ -987,7 +987,7 @@ _gr_fq_nmod_packed_mpoly_divrem(gr_mpoly_t Q, gr_mpoly_t R, const gr_mpoly_t A, 
     slong d = DEG(GR_MPOLY_CCTX(ctx));
 
     if (B->length == 0)
-        return gr_mpoly_divrem(Q, R, A, B, ctx);
+        return gr_mpoly_divrem_generic(Q, R, A, B, ctx);
 
     _fq_mpoly_ctx_view(tctx, ctx);
     FQ_MPOLY_VIEW(TQ, Q, d);

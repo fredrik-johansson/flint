@@ -1211,6 +1211,8 @@ void mpoly_main_variable_split_DEG(slong * ind, ulong * pexp,
 
 int mpoly_is_gen(ulong * exps, slong var, flint_bitcnt_t bits, const mpoly_ctx_t mctx);
 
+int mpoly_divides_use_dense(const ulong * Adegs, const ulong * Bdegs, slong nvars, slong Alen, slong Blen, double dense_cost, double max_dense_size);
+
 int mpoly_monomials_valid_test(ulong * exps, slong len, flint_bitcnt_t bits, const mpoly_ctx_t mctx);
 int mpoly_monomials_overflow_test(ulong * exps, slong len, flint_bitcnt_t bits, const mpoly_ctx_t mctx);
 int mpoly_monomials_inorder_test(ulong * exps, slong len, flint_bitcnt_t bits, const mpoly_ctx_t mctx);

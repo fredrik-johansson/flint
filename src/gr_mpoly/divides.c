@@ -126,7 +126,7 @@ _gr_mpoly_divides_monomial(gr_mpoly_t Q,
 }
 
 int
-gr_mpoly_divides(gr_mpoly_t Q,
+gr_mpoly_divides_generic(gr_mpoly_t Q,
     const gr_mpoly_t A,
     const gr_mpoly_t B,
     gr_mpoly_ctx_t ctx)

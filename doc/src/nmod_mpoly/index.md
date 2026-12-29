@@ -661,7 +661,9 @@ larger inputs with one word per exponent it tries Kronecker substitution
 method (`nmod_mpoly_mul_array`) for 2 to 7 variables if the array is not
 too large and sparse, and otherwise the heap method; the array and heap
 methods use several threads when the inputs have more than about 512 terms
-per thread.
+per thread. Where the heap would be used in one thread for a square
+($B$ and $C$ the same object), it uses the commutative squaring heap of
+`gr_mpoly_sqr_commutative_heap`, which forms each cross product once.
 :::
 
 ::: function
@@ -719,8 +721,10 @@ int nmod_mpoly_divides(nmod_mpoly_t Q, const nmod_mpoly_t A, const nmod_mpoly_t 
 If `B` divides `A`, sets `Q` to the exact quotient $A/B$ and returns 1;
 otherwise sets `Q` to zero and returns 0. Throws `FLINT_DIVZERO` if `B` is
 zero and `A` is not (unless $n = 1$), and `FLINT_IMPINV` if the leading
-coefficient of `B` is not invertible. For long `A` the heap division runs
-in several threads.
+coefficient of `B` is not invertible. For `A` of more than 50 terms it
+divides by Kronecker substitution (`nmod_mpoly_divides_dense`) when
+`mpoly_divides_use_dense` expects that to be faster, and otherwise by the
+heap, which runs in several threads for long `A`.
 :::
 
 ::: function

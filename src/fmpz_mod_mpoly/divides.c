@@ -9,21 +9,23 @@
     (at your option) any later version.  See <https://www.gnu.org/licenses/>.
 */
 
+#include <math.h>
 #include "ulong_extras.h"
 #include "mpoly.h"
 #include "fmpz_mod_mpoly.h"
 
+/* Dense division needs the dense size of A to fit in max_bit_size bits. */
 static int _fmpz_mod_mpoly_divides_try_dense(
     const fmpz * maxAfields,
-    const fmpz * FLINT_UNUSED(maxBfields),
+    const fmpz * maxBfields,
     slong Alen,
-    slong FLINT_UNUSED(Blen),
-    const mpoly_ctx_t mctx)
+    slong Blen,
+    const mpoly_ctx_t mctx,
+    flint_bitcnt_t modulus_bits)
 {
     const int max_bit_size = FLINT_MIN(FLINT_BITS/3 + 16, FLINT_BITS - 4);
-    slong i;
-    ulong * Adegs;
-    ulong total_dense_size;
+    ulong * Adegs, * Bdegs;
+    int res;
     TMP_INIT;
 
     FLINT_ASSERT(Alen > 0);
@@ -34,23 +36,16 @@ static int _fmpz_mod_mpoly_divides_try_dense(
 
     TMP_START;
 
-    Adegs = TMP_ARRAY_ALLOC(mctx->nvars, ulong);
+    Adegs = TMP_ARRAY_ALLOC(2 * mctx->nvars, ulong);
+    Bdegs = Adegs + mctx->nvars;
     mpoly_get_monomial_ui_unpacked_ffmpz(Adegs, maxAfields, mctx);
+    mpoly_get_monomial_ui_unpacked_ffmpz(Bdegs, maxBfields, mctx);
 
-    total_dense_size = 1;
-    for (i = 0; i < mctx->nvars; i++)
-    {
-        if (n_mul_checked(&total_dense_size, total_dense_size, Adegs[i] + 1))
-        {
-            TMP_END;
-            return 0;
-        }
-    }
-
+    res = mpoly_divides_use_dense(Adegs, Bdegs, mctx->nvars, Alen, Blen,
+                            0.3 + 0.06 * modulus_bits, ldexp(1.0, max_bit_size));
     TMP_END;
 
-    return total_dense_size < (UWORD(1) << max_bit_size) &&
-           total_dense_size / 16 < (ulong) Alen;
+    return res;
 }
 
 
@@ -110,7 +105,7 @@ int fmpz_mod_mpoly_divides(
     }
 
     if (_fmpz_mod_mpoly_divides_try_dense(maxAfields, maxBfields,
-                                             A->length, B->length, ctx->minfo))
+                A->length, B->length, ctx->minfo, fmpz_bits(fmpz_mod_mpoly_ctx_modulus(ctx))))
     {
         success = _fmpz_mod_mpoly_divides_dense_maxfields(Q,
                                             A, maxAfields, B, maxBfields, ctx);

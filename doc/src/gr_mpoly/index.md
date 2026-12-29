@@ -504,10 +504,19 @@ fitting in the bit size, and no provably zero coefficients.
 
 ## Arithmetic {#arithmetic}
 
+`gr_mpoly_add`, `gr_mpoly_sub`, `gr_mpoly_mul`, `gr_mpoly_sqr`,
+`gr_mpoly_divides` and `gr_mpoly_divrem` call the kernel methods of the
+coefficient ring (see [](#kernels)), so that over `nmod`, `fmpz_mod`,
+`fmpz` and the packed `fq_nmod` ring they can use the algorithms of the
+typed modules. The descriptions below are of the generic versions,
+`gr_mpoly_add_generic` and so on, which are the defaults.
+
 ::: function
 int gr_mpoly_neg(gr_mpoly_t A, const gr_mpoly_t B, gr_mpoly_ctx_t ctx)
 int gr_mpoly_add(gr_mpoly_t A, const gr_mpoly_t B, const gr_mpoly_t C, gr_mpoly_ctx_t ctx)
 int gr_mpoly_sub(gr_mpoly_t A, const gr_mpoly_t B, const gr_mpoly_t C, gr_mpoly_ctx_t ctx)
+int gr_mpoly_add_generic(gr_mpoly_t A, const gr_mpoly_t B, const gr_mpoly_t C, gr_mpoly_ctx_t ctx)
+int gr_mpoly_sub_generic(gr_mpoly_t A, const gr_mpoly_t B, const gr_mpoly_t C, gr_mpoly_ctx_t ctx)
 
 Set `A` to $-B$, $B + C$ or $B - C$, by merging the sorted term lists.
 :::
@@ -524,6 +533,7 @@ Set `A` to $B c$ for a scalar $c$ (removing terms that become zero).
 
 ::: function
 int gr_mpoly_mul(gr_mpoly_t A, const gr_mpoly_t B, const gr_mpoly_t C, gr_mpoly_ctx_t ctx)
+int gr_mpoly_mul_generic(gr_mpoly_t A, const gr_mpoly_t B, const gr_mpoly_t C, gr_mpoly_ctx_t ctx)
 int gr_mpoly_mul_heap(gr_mpoly_t A, const gr_mpoly_t B, const gr_mpoly_t C, gr_mpoly_ctx_t ctx)
 int gr_mpoly_mul_heap_threaded(gr_mpoly_t A, const gr_mpoly_t B, const gr_mpoly_t C, gr_mpoly_ctx_t ctx)
 int gr_mpoly_mul_monomial(gr_mpoly_t A, const gr_mpoly_t B, const gr_mpoly_t C, gr_mpoly_ctx_t ctx)
@@ -536,7 +546,7 @@ output among threads. The *monomial* version requires $C$ to have one
 term.
 
 ::: details
-The default `gr_mpoly_mul` squares when $B$ and $C$ are the same object
+The generic multiplication squares when $B$ and $C$ are the same object
 (see `gr_mpoly_sqr`), uses the monomial algorithm if one factor has a
 single term, and otherwise the heap algorithm, threaded when $|B| |C| >
 10000$, both have more than two terms and threads are available.
@@ -547,6 +557,7 @@ Products with more than the size limit of the context in terms return
 
 ::: function
 int gr_mpoly_sqr(gr_mpoly_t poly1, const gr_mpoly_t poly2, gr_mpoly_ctx_t ctx)
+int gr_mpoly_sqr_generic(gr_mpoly_t poly1, const gr_mpoly_t poly2, gr_mpoly_ctx_t ctx)
 int gr_mpoly_sqr_monomial(gr_mpoly_t poly1, const gr_mpoly_t poly2, gr_mpoly_ctx_t ctx)
 int gr_mpoly_sqr_commutative_heap(gr_mpoly_t poly1, const gr_mpoly_t poly2, gr_mpoly_ctx_t ctx)
 int gr_mpoly_sqr_commutative_heap_threaded(gr_mpoly_t poly1, const gr_mpoly_t poly2, gr_mpoly_ctx_t ctx)
@@ -554,14 +565,16 @@ int gr_mpoly_sqr_commutative_heap_threaded(gr_mpoly_t poly1, const gr_mpoly_t po
 Set `poly1` to the square of `poly2`. The *commutative* versions
 require a commutative (or approximately commutative) coefficient ring
 and compute only the products $b_i b_j$ with $i \le j$, doubling the
-off-diagonal ones; the default uses them (threaded above 100 terms) and
-the monomial version for a single term.
+off-diagonal ones; the generic multiplication uses them (threaded above
+100 terms) and the monomial version for a single term.
+`gr_mpoly_sqr_generic` calls `gr_mpoly_mul` with the operand repeated.
 :::
 
 ## Division {#division}
 
 ::: function
 int gr_mpoly_divides(gr_mpoly_t Q, const gr_mpoly_t A, const gr_mpoly_t B, gr_mpoly_ctx_t ctx)
+int gr_mpoly_divides_generic(gr_mpoly_t Q, const gr_mpoly_t A, const gr_mpoly_t B, gr_mpoly_ctx_t ctx)
 int gr_mpoly_divides_heap(gr_mpoly_t Q, const gr_mpoly_t A, const gr_mpoly_t B, gr_mpoly_ctx_t ctx)
 int gr_mpoly_divides_heap_threaded(gr_mpoly_t Q, const gr_mpoly_t A, const gr_mpoly_t B, gr_mpoly_ctx_t ctx)
 
@@ -575,7 +588,7 @@ The *heap* version is the heap division algorithm of Monagan and
 Pearce, which stops as soon as a remainder term appears that the
 leading monomial of $B$ does not divide. The *heap_threaded* version
 splits the work among threads for large inputs over thread-safe rings
-and otherwise calls the serial algorithm. The default handles a
+and otherwise calls the serial algorithm. The generic version handles a
 single-term divisor directly, requires an integral domain for the
 general case (`GR_UNABLE` otherwise, since this is also the method
 behind `gr_div`), and uses the threaded version when $|A| > 500$, $|B| >
@@ -594,6 +607,7 @@ conditions as `gr_mpoly_divides`.
 
 ::: function
 int gr_mpoly_divrem(gr_mpoly_t Q, gr_mpoly_t R, const gr_mpoly_t A, const gr_mpoly_t B, gr_mpoly_ctx_t ctx)
+int gr_mpoly_divrem_generic(gr_mpoly_t Q, gr_mpoly_t R, const gr_mpoly_t A, const gr_mpoly_t B, gr_mpoly_ctx_t ctx)
 int gr_mpoly_divrem_heap(gr_mpoly_t Q, gr_mpoly_t R, const gr_mpoly_t A, const gr_mpoly_t B, gr_mpoly_ctx_t ctx)
 int gr_mpoly_divrem_heap_threaded(gr_mpoly_t Q, gr_mpoly_t R, const gr_mpoly_t A, const gr_mpoly_t B, gr_mpoly_ctx_t ctx)
 int gr_mpoly_div(gr_mpoly_t Q, const gr_mpoly_t A, const gr_mpoly_t B, gr_mpoly_ctx_t ctx)
@@ -832,9 +846,11 @@ and `GR_METHOD_MPOLY_DIVREM`. They are looked up in the coefficient ring
 (`GR_MPOLY_BINARY_OP(cctx, MPOLY_MUL)` and so on) but take `gr_mpoly`
 arguments and the `gr_mpoly` context, with the signatures of
 `gr_mpoly_mul`, `gr_mpoly_sqr` and `gr_mpoly_divrem`. They do no size
-checks. The defaults are the generic functions `gr_mpoly_add`,
-`gr_mpoly_sub`, `gr_mpoly_mul`, `gr_mpoly_sqr`, `gr_mpoly_divides` and
-`gr_mpoly_divrem`.
+checks. `gr_mpoly_add`, `gr_mpoly_sub`, `gr_mpoly_mul`, `gr_mpoly_sqr`,
+`gr_mpoly_divides` and `gr_mpoly_divrem` call them; the defaults are
+`gr_mpoly_add_generic` and so on, and `gr_mpoly_sqr_generic` calls the
+multiplication method with a repeated operand. A kernel calls the generic
+function, never the dispatching one, where it does not apply.
 
 ::: function
 int _gr_nmod_mpoly_add(gr_mpoly_t A, const gr_mpoly_t B, const gr_mpoly_t C, gr_mpoly_ctx_t ctx)
@@ -842,20 +858,20 @@ int _gr_nmod_mpoly_sub(gr_mpoly_t A, const gr_mpoly_t B, const gr_mpoly_t C, gr_
 int _gr_nmod_mpoly_mul(gr_mpoly_t A, const gr_mpoly_t B, const gr_mpoly_t C, gr_mpoly_ctx_t ctx)
 int _gr_nmod_mpoly_divides(gr_mpoly_t Q, const gr_mpoly_t A, const gr_mpoly_t B, gr_mpoly_ctx_t ctx)
 int _gr_nmod_mpoly_divrem(gr_mpoly_t Q, gr_mpoly_t R, const gr_mpoly_t A, const gr_mpoly_t B, gr_mpoly_ctx_t ctx)
-int _gr_fmpz_mod_mpoly_add(gr_mpoly_t A, const gr_mpoly_t B, const gr_mpoly_t C, gr_mpoly_ctx_t ctx)
-int _gr_fmpz_mod_mpoly_sub(gr_mpoly_t A, const gr_mpoly_t B, const gr_mpoly_t C, gr_mpoly_ctx_t ctx)
 int _gr_fmpz_mod_mpoly_mul(gr_mpoly_t A, const gr_mpoly_t B, const gr_mpoly_t C, gr_mpoly_ctx_t ctx)
 int _gr_fmpz_mod_mpoly_divides(gr_mpoly_t Q, const gr_mpoly_t A, const gr_mpoly_t B, gr_mpoly_ctx_t ctx)
 int _gr_fmpz_mod_mpoly_divrem(gr_mpoly_t Q, gr_mpoly_t R, const gr_mpoly_t A, const gr_mpoly_t B, gr_mpoly_ctx_t ctx)
-int _gr_fmpz_mpoly_add(gr_mpoly_t A, const gr_mpoly_t B, const gr_mpoly_t C, gr_mpoly_ctx_t ctx)
-int _gr_fmpz_mpoly_sub(gr_mpoly_t A, const gr_mpoly_t B, const gr_mpoly_t C, gr_mpoly_ctx_t ctx)
 int _gr_fmpz_mpoly_mul(gr_mpoly_t A, const gr_mpoly_t B, const gr_mpoly_t C, gr_mpoly_ctx_t ctx)
-int _gr_fmpz_mpoly_divides(gr_mpoly_t Q, const gr_mpoly_t A, const gr_mpoly_t B, gr_mpoly_ctx_t ctx)
 
 The kernel methods of the `nmod`, `fmpz_mod` and `fmpz` rings, which call
 the typed modules. They return what the generic function returns and fall
 back on it where the typed code does not apply: a zero divisor, a leading
-coefficient that is not invertible, or the zero ring. For a modulus not
+coefficient that is not invertible, or the zero ring. They also leave to
+the generic code what it does faster: small squares (and over `fmpz_mod`
+all squares and products of fewer than 100 term pairs), addition and
+subtraction over `fmpz` and `fmpz_mod` and exact division over `fmpz`,
+which have no kernel, and divisions of dividends of fewer than 16 terms
+over `nmod`. For a modulus not
 known to be prime, division uses the heap algorithm only, since the dense
 algorithm of the typed modules also needs the leading coefficient in lex
 order to be invertible. Division with remainder over `fmpz` has different

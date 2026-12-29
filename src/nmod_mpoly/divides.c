@@ -15,32 +15,6 @@
 #include "mpoly.h"
 #include "nmod_mpoly.h"
 
-static int _nmod_mpoly_divides_try_dense(
-    slong * Adegs,
-    slong * FLINT_UNUSED(Bdegs),
-    slong nvars,
-    slong Alen,
-    slong FLINT_UNUSED(Blen))
-{
-    slong i, total_dense_size;
-    ulong hi;
-
-    FLINT_ASSERT(Alen > WORD(0));
-    FLINT_ASSERT(Blen > WORD(0));
-
-    total_dense_size = WORD(1);
-    for (i = 0; i < nvars; i++)
-    {
-        umul_ppmm(hi, total_dense_size, total_dense_size, Adegs[i] + 1);
-        if (hi != WORD(0) || total_dense_size <= WORD(0))
-            return 0;
-    }
-
-    return total_dense_size < WORD(5000000)
-            && total_dense_size/Alen < WORD(10);
-}
-
-
 typedef struct
 {
     slong * degs;
@@ -123,8 +97,9 @@ int _nmod_mpoly_divides_threaded_pool(
             }
         }
 
-        if (_nmod_mpoly_divides_try_dense(Adegs, Bdegs, ctx->minfo->nvars,
-                                                         A->length, B->length))
+        if (mpoly_divides_use_dense((const ulong *) Adegs, (const ulong *) Bdegs,
+                    ctx->minfo->nvars, A->length, B->length,
+                    0.3 + 0.04 * FLINT_BIT_COUNT(ctx->mod.n), 5000000.0))
         {
             divides = nmod_mpoly_divides_dense(Q, A, B, ctx);
         }
