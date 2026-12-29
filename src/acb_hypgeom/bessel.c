@@ -2526,6 +2526,26 @@ asymp_cost(int kind, const bessel_model * B, slong wp)
             else
                 f = 0.23 + 0.15 * fmin(1.0, log(wpe / 4096.0) / log(10000.0 / 4096.0));
         }
+        /* (measured against the integration, whose estimate is within
+           a factor two of its cost, at 2048 to 33220 bits for |nu| =
+           2^10 to 2^17 and |z| = 2 to 13 |nu|: complex input costs about
+           three times real input for J, Y and K (two complex expansions
+           for J and Y, which take one with an imaginary argument for
+           real input; for I the estimate fits), and input of full length
+           grows faster with the precision than the term cost above, by
+           about (wp / 8192)^0.65 from 8192 bits (0.6 us per unit for
+           short and 2.3 for full-length real input at 33220 bits; 2.6
+           and 5.5 for complex input), and complex input of full length
+           costs 1.5 times real input at 2048 bits, 2.3 times from 8192
+           bits (Y_nu(13 nu), nu ~ 2^17 (11 + 3i) / 8, at 8192 bits took
+           the expansion, 136 ms, for 50 ms by the integration; I_nu(13
+           nu), nu ~ 2^17 11 / 8 of full length, at 33220 bits, 0.76 s
+           against 0.33 s) */
+        if (!B->real && kind != KIND_I)
+            f *= B->shortin ? 3.0 : fmin(2.3, 1.5 * pow(fmax((double) wp / 2048.0, 1.0), 0.3));
+        if (!B->shortin && wp > 8192)
+            f *= pow((double) wp / 8192.0, 0.65);
+
         return 5.0 + (N + 20.0) * f * asymp_term_cost(wpe) * ((kind == KIND_K) ? 0.45 : 1.0);
     }
 }
