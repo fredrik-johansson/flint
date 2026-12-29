@@ -541,8 +541,8 @@ _shift_jet(arb_ptr res, const fmpz_t a, const fmpz_t b, slong i0, slong i1, slon
 
 /* res[s] = sum_{i<r} (x + i)^(-s) for 2 <= s < len (other entries unused),
    x = a/b exact, not a nonpositive integer */
-static void
-_power_sums_fmpq(arb_ptr res, const fmpz_t a, const fmpz_t b, ulong r, slong len, slong prec)
+void
+_arb_hypgeom_power_sums_fmpq(arb_ptr res, const fmpz_t a, const fmpz_t b, ulong r, slong len, slong prec)
 {
     arb_ptr R, L;
     double xd, m, H;
@@ -651,7 +651,7 @@ _arb_hypgeom_psi_diff_fmpq_jet(arb_ptr res, const fmpq_t x, slong len, slong pre
     if (r != 0)
     {
         /* F_x[m] = F_z[m] + sum_{i<r} (x+i)^(-m-1) */
-        _power_sums_fmpq(Pw, fmpq_numref(x), fmpq_denref(x), r, len + 1, wp);
+        _arb_hypgeom_power_sums_fmpq(Pw, fmpq_numref(x), fmpq_denref(x), r, len + 1, wp);
         for (m = 1; m < len; m++)
             arb_add(S + m, S + m, Pw + m + 1, wp);
     }

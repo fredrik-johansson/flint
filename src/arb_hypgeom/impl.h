@@ -105,6 +105,7 @@ extern slong _arb_hypgeom_lgamma_jet_cutoff_override;
 int _arb_hypgeom_lgamma_jet_use(slong len, slong prec);
 void _arb_hypgeom_factorial_series_fmpq(arb_ptr res, const fmpz_t Aa, const fmpz_t Az, const fmpz_t b, slong len, slong prec);
 void _arb_hypgeom_psi_diff_fmpq_jet(arb_ptr res, const fmpq_t x, slong len, slong prec);
+void _arb_hypgeom_power_sums_fmpq(arb_ptr res, const fmpz_t a, const fmpz_t b, ulong r, slong len, slong prec);
 void _arb_hypgeom_digamma_fmpq_factorial(arb_t res, const fmpq_t x, slong prec);
 int _arb_hypgeom_factorial_series_fmpq_use(const fmpq_t x, slong jmax, slong prec);
 int _arb_hypgeom_factorial_series_fmpq_use_jet(const fmpq_t x, slong j0, slong len, slong prec);

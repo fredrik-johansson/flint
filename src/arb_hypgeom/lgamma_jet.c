@@ -314,6 +314,146 @@ _arb_hypgeom_lgamma_jet_stirling(arb_ptr res, const arb_t x, slong j0, slong len
 
 static int _arb_hypgeom_exact_fmpq_use(fmpq_t q, const arb_t x, slong j0, slong len, slong prec);
 
+/* psi' and psi'' at an exact x with denominator 1, 2 or 4 (|x| < 2^20,
+   |x| <~ prec / 4, not a pole): at the fractional part f in (0, 1] from pi, zeta(3) and
+   Catalan's constant G,
+       psi'(1) = pi^2 / 6, psi'(1/2) = pi^2 / 2, psi'(1/4) = pi^2 + 8 G,
+       psi'(3/4) = pi^2 - 8 G, psi''(1) = -2 zeta(3), psi''(1/2) =
+       -14 zeta(3), psi''(1/4) = -2 pi^3 - 56 zeta(3), psi''(3/4) =
+       2 pi^3 - 56 zeta(3),
+   and the power sums of the shift to f, psi^(m)(x + 1) = psi^(m)(x)
+   + (-1)^m m! x^(-m-1); psi by Gauss's digamma theorem (arb_digamma).
+   For the coefficients [eps^j] log Gamma(x + eps), 1 <= j0 <= j <= 3:
+   the jets of length 3 (psi') cost 0.16 s at 10^5 bits by the factorial
+   series, against 1/Gamma(x) in 0.2 ms; the series in the order of the
+   Bessel functions of dyadic order take them. */
+static int
+_arb_hypgeom_lgamma_jet_dyadic(arb_ptr res, const arb_t x, slong j0, slong len, slong prec)
+{
+    fmpz_t a, b, fl;
+    fmpq_t q, f;
+    arb_t t, u, C, S;
+    arb_ptr Pw;
+    slong wp, r, j, m, num;
+    int below;
+
+    if (j0 < 1 || j0 + len - 1 > 3 || prec < 512 || !arb_is_exact(x)
+        || !arf_is_int_2exp_si(arb_midref(x), -2)
+        || arf_cmpabs_2exp_si(arb_midref(x), 20) >= 0
+        || (arf_is_int(arb_midref(x)) && arf_sgn(arb_midref(x)) <= 0))
+        return 0;
+
+    fmpz_init(a); fmpz_init(b); fmpz_init(fl);
+    fmpq_init(q); fmpq_init(f);
+    arb_init(t); arb_init(u); arb_init(C); arb_init(S);
+    Pw = _arb_vec_init(4);
+
+    arf_get_fmpq(q, arb_midref(x));
+    /* f = x - floor(x) in (0, 1], x = f + r or x + r = f */
+    fmpz_fdiv_q(fl, fmpq_numref(q), fmpq_denref(q));
+    fmpq_sub_fmpz(f, q, fl);
+    if (fmpq_is_zero(f))
+    {
+        fmpq_one(f);
+        fmpz_sub_ui(fl, fl, 1);
+    }
+    below = (fmpz_sgn(fl) < 0);
+    r = FLINT_ABS(fmpz_get_si(fl));
+
+    /* (the power sums of a long shift cost more than the Stirling series,
+       which needs few terms at large x: at x = 1408.5, 2048 bits, 0.39
+       against 0.20 ms, at 8192 bits 0.53 against 6.5 ms) */
+    if (r > prec / 4)
+    {
+        fmpz_clear(a); fmpz_clear(b); fmpz_clear(fl);
+        fmpq_clear(q); fmpq_clear(f);
+        arb_clear(t); arb_clear(u); arb_clear(C); arb_clear(S);
+        _arb_vec_clear(Pw, 4);
+        return 0;
+    }
+    /* numerator of f over 4: 1, 2, 3 or 4 */
+    num = fmpz_get_si(fmpq_numref(f)) * (4 / fmpz_get_si(fmpq_denref(f)));
+
+    /* (C - S cancels by the size of the shift: |psi^(m)(x)| ~ x^(-m)) */
+    wp = prec + 10 + 2 * FLINT_BIT_COUNT(r + 1);
+
+    if (r != 0)
+    {
+        if (below)
+            _arb_hypgeom_power_sums_fmpq(Pw, fmpq_numref(q), fmpq_denref(q), r, 4, wp);
+        else
+            _arb_hypgeom_power_sums_fmpq(Pw, fmpq_numref(f), fmpq_denref(f), r, 4, wp);
+    }
+
+    for (j = j0; j < j0 + len; j++)
+    {
+        m = j - 1;
+        if (m == 0)
+        {
+            arb_digamma(res + j - j0, x, prec);
+            continue;
+        }
+
+        /* C = psi^(m)(f) */
+        if (m == 1)
+        {
+            arb_const_pi(t, wp);
+            arb_sqr(t, t, wp);
+            if (num == 4)
+                arb_div_ui(C, t, 6, wp);
+            else if (num == 2)
+                arb_mul_2exp_si(C, t, -1);
+            else
+            {
+                arb_const_catalan(u, wp);
+                arb_mul_2exp_si(u, u, 3);
+                if (num == 1)
+                    arb_add(C, t, u, wp);
+                else
+                    arb_sub(C, t, u, wp);
+            }
+        }
+        else
+        {
+            arb_zeta_ui(u, 3, wp);
+            if (num == 4)
+                arb_mul_si(C, u, -2, wp);
+            else if (num == 2)
+                arb_mul_si(C, u, -14, wp);
+            else
+            {
+                arb_mul_si(C, u, -56, wp);
+                arb_const_pi(t, wp);
+                arb_pow_ui(t, t, 3, wp);
+                arb_mul_2exp_si(t, t, 1);
+                if (num == 1)
+                    arb_sub(C, C, t, wp);
+                else
+                    arb_add(C, C, t, wp);
+            }
+        }
+
+        /* psi^(m)(x) = C +- (-1)^m m! S_(m+1) */
+        if (r != 0)
+        {
+            arb_mul_ui(S, Pw + m + 1, (m == 1) ? 1 : 2, wp);
+            if ((m % 2 == 1) != below)
+                arb_sub(C, C, S, wp);
+            else
+                arb_add(C, C, S, wp);
+        }
+
+        /* [eps^j] log Gamma = psi^(j-1) / j! */
+        arb_div_ui(res + j - j0, C, (j == 2) ? 2 : 6, prec);
+    }
+
+    fmpz_clear(a); fmpz_clear(b); fmpz_clear(fl);
+    fmpq_clear(q); fmpq_clear(f);
+    arb_clear(t); arb_clear(u); arb_clear(C); arb_clear(S);
+    _arb_vec_clear(Pw, 4);
+    return 1;
+}
+
 void
 arb_hypgeom_lgamma_jet(arb_ptr res, const arb_t x, slong j0, slong len, slong prec)
 {
@@ -369,6 +509,10 @@ arb_hypgeom_lgamma_jet(arb_ptr res, const arb_t x, slong j0, slong len, slong pr
         arb_digamma(res, x, prec);
         return;
     }
+
+    /* psi' and psi'' at quarter integers by their closed forms */
+    if (j0 >= 1 && _arb_hypgeom_lgamma_jet_dyadic(res, x, j0, len, prec))
+        return;
 
     /* exact rationals of moderate height: factorial series */
     if (j0 + len - 1 >= 2 && arb_is_exact(x))
