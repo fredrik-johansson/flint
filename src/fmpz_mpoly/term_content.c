@@ -11,7 +11,6 @@
 */
 
 #include "fmpz.h"
-#include "fmpz_vec.h"
 #include "mpoly.h"
 #include "fmpz_mpoly.h"
 #include "gr_mpoly.h"
@@ -22,11 +21,6 @@ void fmpz_mpoly_term_content(fmpz_mpoly_t M, const fmpz_mpoly_t A, const fmpz_mp
     gr_mpoly_ctx_t gctx;
     gr_mpoly_t a, b;
     slong hi;
-    fmpz_t g;
-
-    /* over the integers, the term content includes the content */
-    fmpz_init(g);
-    _fmpz_vec_content(g, A->coeffs, A->length);
 
     _gr_mpoly_ctx_view_fmpz_mpoly(gctx, cctx, ctx);
     /* the coefficients of M from hi on stay demoted */
@@ -44,9 +38,4 @@ void fmpz_mpoly_term_content(fmpz_mpoly_t M, const fmpz_mpoly_t A, const fmpz_mp
     }
     _gr_mpoly_swap_fmpz_mpoly_bounded(a, M, hi, gctx);
     gr_mpoly_clear(a, gctx);
-
-    if (M->length == 1)
-        fmpz_swap(M->coeffs, g);
-
-    fmpz_clear(g);
 }

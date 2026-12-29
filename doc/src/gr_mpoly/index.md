@@ -678,11 +678,23 @@ values of `gr_mpoly_deflation` and inflating gives back the polynomial.
 :::
 
 ::: function
+int gr_mpoly_monomial_content(gr_mpoly_t M, const gr_mpoly_t A, gr_mpoly_ctx_t ctx)
 int gr_mpoly_term_content(gr_mpoly_t M, const gr_mpoly_t A, gr_mpoly_ctx_t ctx)
 
-Sets `M` to the monomial of highest degree dividing every term of `A`,
-with coefficient one (zero if `A` is zero). Unlike `fmpz_mpoly_term_content`,
-this does not include the content of the coefficients.
+Set `M` to zero if `A` is zero, and otherwise to the largest monomial
+dividing every term of `A`, with coefficient one for
+`gr_mpoly_monomial_content`, and with coefficient the content of the
+coefficients of `A` (`_gr_vec_content`) for `gr_mpoly_term_content`.
+The second is the canonical greatest common divisor of the terms, as
+`gr_poly_gcd` returns the canonical associate. They differ only outside
+fields (over a field the content is one), as `gr_poly_make_monic` and
+`gr_poly_canonical_associate` do: over $\Z$ the coefficient of the
+term content is the positive content, and in a ring without gcds (such
+as $\Z/n\Z$ for composite $n$) only the monomial content is defined;
+`gr_mpoly_term_content` then returns `GR_UNABLE`. The
+typed modules follow the same conventions: `fmpz_mpoly_term_content` is
+the term content, and the `term_content` functions over $\Z/n\Z$ and
+finite fields are the monomial content.
 :::
 
 ## Evaluation {#evaluation}

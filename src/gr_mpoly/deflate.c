@@ -118,39 +118,72 @@ gr_mpoly_inflate(gr_mpoly_t A, const gr_mpoly_t B, const fmpz * shift,
     return status;
 }
 
-int
-gr_mpoly_term_content(gr_mpoly_t M, const gr_mpoly_t A, gr_mpoly_ctx_t ctx)
+/* The monomial of highest degree dividing every term of A, times c;
+   M and A may alias, c must not be a coefficient of M. */
+static int
+_gr_mpoly_monomial_content_times(gr_mpoly_t M, const gr_mpoly_t A, gr_srcptr c, gr_mpoly_ctx_t ctx)
 {
     mpoly_ctx_struct * mctx = GR_MPOLY_MCTX(ctx);
-    flint_bitcnt_t Abits;
+    flint_bitcnt_t Abits = A->bits;
     fmpz * minAfields, * min_degs;
-    slong i;
+    slong i, n = mctx->nfields + mctx->nvars;
     int status;
     TMP_INIT;
 
-    if (A->length == 0)
-        return gr_mpoly_zero(M, ctx);
-
     TMP_START;
-    Abits = A->bits;
 
-    /* the field-wise minimum, unpacked to the minimum exponents;
-       the coefficient is one */
-    minAfields = TMP_ALLOC((mctx->nfields + mctx->nvars) * sizeof(fmpz));
+    /* the field-wise minimum, unpacked to the minimum exponents */
+    minAfields = TMP_ALLOC(n * sizeof(fmpz));
     min_degs = minAfields + mctx->nfields;
-    for (i = 0; i < mctx->nfields + mctx->nvars; i++)
+    for (i = 0; i < n; i++)
         fmpz_init(minAfields + i);
     mpoly_min_fields_fmpz(minAfields, A->exps, A->length, Abits, mctx);
     mpoly_get_monomial_ffmpz_unpacked_ffmpz(min_degs, minAfields, mctx);
 
     gr_mpoly_fit_length_reset_bits(M, 1, Abits, ctx);
     mpoly_set_monomial_ffmpz(M->exps, min_degs, Abits, mctx);
-    status = gr_one(M->coeffs, GR_MPOLY_CCTX(ctx));
-    _gr_mpoly_set_length(M, 1, ctx);
+    if (c == NULL)
+        status = gr_one(M->coeffs, GR_MPOLY_CCTX(ctx));
+    else
+        status = gr_set(M->coeffs, c, GR_MPOLY_CCTX(ctx));
+    /* (one is zero in the zero ring) */
+    _gr_mpoly_set_length(M, gr_is_zero(M->coeffs, GR_MPOLY_CCTX(ctx)) != T_TRUE, ctx);
 
-    for (i = 0; i < mctx->nfields + mctx->nvars; i++)
+    for (i = 0; i < n; i++)
         fmpz_clear(minAfields + i);
     TMP_END;
+
+    return status;
+}
+
+int
+gr_mpoly_monomial_content(gr_mpoly_t M, const gr_mpoly_t A, gr_mpoly_ctx_t ctx)
+{
+    if (A->length == 0)
+        return gr_mpoly_zero(M, ctx);
+
+    return _gr_mpoly_monomial_content_times(M, A, NULL, ctx);
+}
+
+int
+gr_mpoly_term_content(gr_mpoly_t M, const gr_mpoly_t A, gr_mpoly_ctx_t ctx)
+{
+    gr_ctx_struct * cctx = GR_MPOLY_CCTX(ctx);
+    gr_ptr c;
+    int status;
+
+    if (A->length == 0)
+        return gr_mpoly_zero(M, ctx);
+
+    /* over a field, the canonical gcd of nonzero coefficients is one */
+    if (gr_ctx_is_field(cctx) == T_TRUE)
+        return _gr_mpoly_monomial_content_times(M, A, NULL, ctx);
+
+    GR_TMP_INIT(c, cctx);
+    status = _gr_vec_content(c, A->coeffs, A->length, cctx);
+    if (status == GR_SUCCESS)
+        status = _gr_mpoly_monomial_content_times(M, A, c, ctx);
+    GR_TMP_CLEAR(c, cctx);
 
     return status;
 }

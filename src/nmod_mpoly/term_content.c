@@ -21,5 +21,5 @@ void nmod_mpoly_term_content(nmod_mpoly_t M, const nmod_mpoly_t A, const nmod_mp
     gr_mpoly_ctx_t gctx;
 
     _gr_mpoly_ctx_view_nmod_mpoly(gctx, cctx, ctx);
-    GR_MUST_SUCCEED(gr_mpoly_term_content((gr_mpoly_struct *) M, (const gr_mpoly_struct *) A, gctx));
+    GR_MUST_SUCCEED(gr_mpoly_monomial_content((gr_mpoly_struct *) M, (const gr_mpoly_struct *) A, gctx));
 }

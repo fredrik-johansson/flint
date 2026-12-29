@@ -415,6 +415,19 @@ int _gr_vec_product_parallel(gr_ptr res, gr_srcptr vec, slong len, gr_ctx_t ctx)
 Split the array into one chunk per available thread, compute the chunks in parallel with `_gr_vec_sum` or `_gr_vec_product`, and combine the partial results. The number of threads is at most `flint_get_num_threads()` and at most $\mathit{len}/2$.
 :::
 
+## Content {#content}
+
+::: function
+int _gr_vec_content(gr_ptr res, gr_srcptr vec, slong len, gr_ctx_t ctx)
+
+Sets `res` to the content of the entries: their greatest common divisor
+(`gr_gcd`), made canonical by `gr_canonical_associate` for a single
+entry, and zero for an empty vector. Over a field this is 1 unless all
+entries are zero; over $\Z$ it is nonnegative. The loop stops as soon as
+the gcd is one. Returns `GR_UNABLE` or `GR_DOMAIN` if the ring cannot
+compute the gcds.
+:::
+
 ## Dot products {#dot}
 
 The function page [](gr_vec/dot) explains the arguments, aliasing and

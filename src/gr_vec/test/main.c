@@ -11,6 +11,7 @@
 
 /* Include functions *********************************************************/
 
+#include "t-content.c"
 #include "t-permute.c"
 #include "t-product.c"
 #include "t-set_str.c"
@@ -21,6 +22,7 @@
 
 test_struct tests[] =
 {
+    TEST_FUNCTION(gr_vec_content),
     TEST_FUNCTION(gr_vec_permute),
     TEST_FUNCTION(gr_vec_product),
     TEST_FUNCTION(gr_vec_set_str),

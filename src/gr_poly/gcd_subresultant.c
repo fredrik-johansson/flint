@@ -98,34 +98,6 @@ gr_poly_pseudo_rem_cohen(gr_poly_t R, const gr_poly_t A, const gr_poly_t B, gr_c
 }
 #endif
 
-/* todo: before making this public, when len == 1, call canonical_associate */
-static int
-_gr_vec_content(gr_ptr res, gr_srcptr vec, slong len, gr_ctx_t ctx)
-{
-    gr_method_binary_op gcd = GR_BINARY_OP(ctx, GCD);
-    int status = GR_SUCCESS;
-    slong i, sz = ctx->sizeof_elem;
-
-    if (len <= 2)
-    {
-        if (len == 2)
-            return gcd(res, vec, GR_ENTRY(vec, 1, ctx->sizeof_elem), ctx);
-        else if (len == 1)
-            return gr_set(res, vec, ctx);
-        else
-            return gr_zero(res, ctx);
-    }
-
-    /* todo: parallel computation (as in _gr_vec_product_serial) */
-    /* todo: bidirectional or randomized sampling to try to
-             reach a trivial gcd faster */
-    status |= gcd(res, GR_ENTRY(vec, 0, sz), GR_ENTRY(vec, 1, sz), ctx);
-    for (i = 2; i < len; i++)
-        status |= gcd(res, res, GR_ENTRY(vec, i, sz), ctx);
-
-    return status;
-}
-
 int
 _gr_poly_gcd_subresultant(gr_ptr res, slong * len_res, gr_srcptr poly1, slong len1,
                                         gr_srcptr poly2, slong len2, gr_ctx_t ctx)

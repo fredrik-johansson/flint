@@ -28,7 +28,7 @@ void fq_nmod_mpoly_term_content(fq_nmod_mpoly_t M, const fq_nmod_mpoly_t A, cons
     _gr_mpoly_from_fq_nmod_mpoly_inplace(M, 1, d);
     if (!aliased)
         _gr_mpoly_from_fq_nmod_mpoly_inplace((void *) A, 1, d);
-    GR_MUST_SUCCEED(gr_mpoly_term_content((gr_mpoly_struct *) M, (const gr_mpoly_struct *) A, gctx));
+    GR_MUST_SUCCEED(gr_mpoly_monomial_content((gr_mpoly_struct *) M, (const gr_mpoly_struct *) A, gctx));
     if (!aliased)
         _gr_mpoly_to_fq_nmod_mpoly_inplace((void *) A, 1, d);
     _gr_mpoly_to_fq_nmod_mpoly_inplace(M, 1, d);

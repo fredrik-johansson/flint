@@ -82,22 +82,6 @@ done:
     return status;
 }
 
-static int
-_gr_vec_content(gr_ptr res, gr_srcptr vec, slong len, gr_ctx_t ctx)
-{
-    gr_method_binary_op gcd_op = GR_BINARY_OP(ctx, GCD);
-    int status = GR_SUCCESS;
-    slong i, sz = ctx->sizeof_elem;
-
-    if (len == 0) return gr_zero(res, ctx);
-    if (len == 1) return gr_set(res, vec, ctx);
-
-    status |= gcd_op(res, GR_ENTRY(vec, 0, sz), GR_ENTRY(vec, 1, sz), ctx);
-    for (i = 2; i < len; i++)
-        status |= gcd_op(res, res, GR_ENTRY(vec, i, sz), ctx);
-    return status;
-}
-
 /*
     Extended subresultant PRS for gr_poly.
 

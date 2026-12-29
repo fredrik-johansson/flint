@@ -62,25 +62,6 @@ _gr_poly_pseudo_rem_cohen(gr_ptr R, gr_srcptr A, slong lenA,
     return status;
 }
 
-static int
-_gr_vec_content(gr_ptr res, gr_srcptr vec, slong len, gr_ctx_t ctx)
-{
-    int status = GR_SUCCESS;
-    slong i, sz = ctx->sizeof_elem;
-    gr_method_binary_op op_gcd = GR_BINARY_OP(ctx, GCD);
-
-    if (len == 0)
-        return gr_zero(res, ctx);
-    if (len == 1)
-        return gr_set(res, vec, ctx);
-
-    status |= op_gcd(res, GR_ENTRY(vec, 0, sz), GR_ENTRY(vec, 1, sz), ctx);
-    for (i = 2; i < len && status == GR_SUCCESS; i++)
-        status |= op_gcd(res, res, GR_ENTRY(vec, i, sz), ctx);
-
-    return status;
-}
-
 /* Adapted from _fmpz_poly_resultant_euclidean */
 int
 _gr_poly_resultant_subresultant(gr_ptr res, gr_srcptr poly1, slong len1,
