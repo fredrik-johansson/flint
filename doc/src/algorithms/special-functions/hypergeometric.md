@@ -583,14 +583,22 @@ working precision applied to the state in ball arithmetic. The rest
 follows from Cauchy's estimate with $|F| \le e^{\max \operatorname{Re}
 \log F}$ on a circle $|\sigma| = \rho$, bounded rigorously on arcs. For
 short leaves the base points of the frames are rounded to multiples of
-$2^{-32}$ times the width $|\varphi''|^{-1/2}$ of their saddle points
-and the inner vertices of the path to multiples of $2^{-12}$ times the
-adjacent edges (the cells still verify that the path avoids the cuts),
-which gives leaves of about 200 bits for two singular terms. Against the rule with cached
+$2^{-32}$ times the width $|\varphi''|^{-1/2}$ of their saddle points,
+the inner vertices of the path to multiples of $2^{-12}$ times the
+adjacent edges and the split points of the cells to multiples of
+$2^{-8}$ times their half-lengths (the cells still verify that the path
+avoids the cuts), and the denominator of the leaves is the Gaussian
+integer $D_0$; this gives leaves of 150–200 bits for two or three
+singular terms. Against the rule with cached
 nodes, random ${}_1F_1$ and $U$ with exact parameters of the size
 $2^{-6}$–$2^{4}$ times the precision take 0.4–0.9 of the time at 4096
-bits, 0.17–0.3 at 8192 bits and 0.1–0.2 at 16384 bits. Data computed
-inexactly (as for some transformations of ${}_2F_1$) keep the rule.
+bits, 0.17–0.3 at 8192 bits and 0.1–0.2 at 16384 bits. Where a
+transformation of ${}_2F_1$ gives an argument $z' = z_n / z_d$ (as
+$z / (z - 1)$, $1 / z$, $1 - 1/z$) the term $1 - z' t$ is integrated as
+$s (1 - z' t) = s - z_n \overline{z_d} t$ with $s = |z_d|^2 > 0$, so that
+$\operatorname{Log}(s u) = \log s + \operatorname{Log} u$ and the data
+stay exact; for short $z$ at 8192 bits ${}_2F_1$ then takes 0.2–0.6 of
+the time of the rule.
 
 **Two integrals past a singular point.** Where the integrals above do
 not exist, combinations of two integrals of the same form give the

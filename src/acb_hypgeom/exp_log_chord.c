@@ -310,9 +310,10 @@ cleanup:
     C_j = c_j y^j, the state s_n = (C_(n+1), ..., C_(n+1-nt)) steps by an
     integer matrix with the first row
 
-        (n+1-e) Y^(e+1) E^(nt-e) conj(D_0) (P_e - (n-e) D_(e+1)),
+        (n+1-e) Y^(e+1) E^(nt-e) (P_e - (n-e) D_(e+1)),
 
-    the shift below, and the denominator q = |D_0|^2 E^(nt+1) (n+2)(n+1).
+    the shift below, and the Gaussian integer denominator
+    q = D_0 E^(nt+1) (n+2)(n+1).
     The chord is symmetric, [-y, y]: its integral I(y) - I(-y) is the sum
     of the C_j of odd j, twice.  Chunks of the product of about half the
     working precision are applied to the state in ball arithmetic.
@@ -326,16 +327,16 @@ typedef struct
 {
     fmpzi_struct P[ELC_BS_R * ELC_BS_R];
     fmpzi_struct R[ELC_BS_R];
-    fmpz q;
+    fmpzi_struct q;
 }
 elc_bs_node;
 
 typedef struct
 {
     int r;                        /* nt + 1 */
-    fmpzi_struct A[ELC_BS_R];     /* Y^(e+1) E^(nt-e) conj(D_0) P_e */
-    fmpzi_struct B[ELC_BS_R];     /* Y^(e+1) E^(nt-e) conj(D_0) D_(e+1) */
-    fmpz_t q0;                    /* |D_0|^2 E^(nt+1) */
+    fmpzi_struct A[ELC_BS_R];     /* Y^(e+1) E^(nt-e) P_e */
+    fmpzi_struct B[ELC_BS_R];     /* Y^(e+1) E^(nt-e) D_(e+1) */
+    fmpzi_t q0;                   /* D_0 E^(nt+1) */
 }
 elc_bs_ctx;
 
@@ -347,7 +348,7 @@ elc_bs_node_init(elc_bs_node * n)
         fmpzi_init(n->P + i);
     for (i = 0; i < ELC_BS_R; i++)
         fmpzi_init(n->R + i);
-    fmpz_init(&n->q);
+    fmpzi_init(&n->q);
 }
 
 static void
@@ -358,7 +359,7 @@ elc_bs_node_clear(elc_bs_node * n)
         fmpzi_clear(n->P + i);
     for (i = 0; i < ELC_BS_R; i++)
         fmpzi_clear(n->R + i);
-    fmpz_clear(&n->q);
+    fmpzi_clear(&n->q);
 }
 
 static void
@@ -369,7 +370,7 @@ elc_bs_node_swap(elc_bs_node * a, elc_bs_node * b)
         fmpzi_swap(a->P + i, b->P + i);
     for (i = 0; i < ELC_BS_R; i++)
         fmpzi_swap(a->R + i, b->R + i);
-    fmpz_swap(&a->q, &b->q);
+    fmpzi_swap(&a->q, &b->q);
 }
 
 /* the step n: P = M(n), q, R = (2q, 0, ...) for even n (C_(n+1) of odd
@@ -393,12 +394,12 @@ elc_bs_leaf(elc_bs_node * N, slong n, const elc_bs_ctx * ctx)
         fmpzi_sub(N->P + e, ctx->A + e, t);
         sdt_fmpzi_mul_si(N->P + e, N->P + e, n + 1 - e);
     }
-    fmpz_mul_ui(&N->q, ctx->q0, n + 1);
-    fmpz_mul_ui(&N->q, &N->q, n + 2);
+    sdt_fmpzi_mul_si(&N->q, ctx->q0, n + 1);
+    sdt_fmpzi_mul_si(&N->q, &N->q, n + 2);
     for (i = 1; i < r; i++)
-        fmpz_set(fmpzi_realref(N->P + r * i + (i - 1)), &N->q);
+        fmpzi_set(N->P + r * i + (i - 1), &N->q);
     if (n % 2 == 0)
-        fmpz_mul_2exp(fmpzi_realref(N->R + 0), &N->q, 1);
+        sdt_fmpzi_mul_si(N->R + 0, &N->q, 2);
 
     fmpzi_clear(t);
 }
@@ -427,7 +428,8 @@ elc_bs_combine(elc_bs_node * N1, const elc_bs_node * N2, int r)
 
     for (j = 0; j < r; j++)
     {
-        sdt_fmpzi_mul_fmpz(T.R + j, N1->R + j, &N2->q);
+        if (!fmpzi_is_zero(N1->R + j))
+            fmpzi_mul(T.R + j, N1->R + j, &N2->q);
         for (l = 0; l < r; l++)
         {
             if (fmpzi_is_zero(N2->R + l) || fmpzi_is_zero(N1->P + r * l + j))
@@ -436,7 +438,7 @@ elc_bs_combine(elc_bs_node * N1, const elc_bs_node * N2, int r)
             fmpzi_add(T.R + j, T.R + j, t);
         }
     }
-    fmpz_mul(&T.q, &N1->q, &N2->q);
+    fmpzi_mul(&T.q, &N1->q, &N2->q);
 
     elc_bs_node_swap(N1, &T);
     elc_bs_node_clear(&T);
@@ -498,7 +500,7 @@ elc_bs_leaf_bits(const elc_bs_ctx * ctx, slong n)
 
     elc_bs_node_init(&N);
     elc_bs_leaf(&N, n, ctx);
-    b = fmpz_bits(&N.q);
+    b = fmpzi_bits(&N.q);
     for (i = 0; i < ctx->r; i++)
         b = FLINT_MAX(b, (slong) fmpzi_bits(N.P + i));
     elc_bs_node_clear(&N);
@@ -510,7 +512,7 @@ static void
 elc_bs_sum(acb_t S, const elc_bs_ctx * ctx, const fmpzi_t Y, const fmpz_t E, slong K, slong prec)
 {
     acb_ptr X, Z;
-    acb_t t;
+    acb_t t, qa;
     elc_bs_node C;
     slong l, len, lb;
     int i, j, r = ctx->r;
@@ -518,6 +520,7 @@ elc_bs_sum(acb_t S, const elc_bs_ctx * ctx, const fmpzi_t Y, const fmpz_t E, slo
     X = _acb_vec_init(r);
     Z = _acb_vec_init(r);
     acb_init(t);
+    acb_init(qa);
     elc_bs_node_init(&C);
 
     sdt_acb_set_fmpzi(X, Y);
@@ -553,7 +556,9 @@ elc_bs_sum(acb_t S, const elc_bs_ctx * ctx, const fmpzi_t Y, const fmpz_t E, slo
             sdt_acb_set_fmpzi(Z, C.R + j);
             acb_addmul(t, Z, X + j, prec);
         }
-        acb_div_fmpz(t, t, &C.q, prec);
+        sdt_acb_set_fmpzi(qa, &C.q);
+        acb_inv(qa, qa, prec);
+        acb_mul(t, t, qa, prec);
         acb_add(S, S, t, prec);
 
         for (i = 0; i < r; i++)
@@ -566,7 +571,7 @@ elc_bs_sum(acb_t S, const elc_bs_ctx * ctx, const fmpzi_t Y, const fmpz_t E, slo
                 sdt_acb_set_fmpzi(t, C.P + r * i + j);
                 acb_addmul(Z + i, t, X + j, prec);
             }
-            acb_div_fmpz(Z + i, Z + i, &C.q, prec);
+            acb_mul(Z + i, Z + i, qa, prec);
         }
         _acb_vec_swap(X, Z, r);
     }
@@ -574,6 +579,7 @@ elc_bs_sum(acb_t S, const elc_bs_ctx * ctx, const fmpzi_t Y, const fmpz_t E, slo
     _acb_vec_clear(X, r);
     _acb_vec_clear(Z, r);
     acb_clear(t);
+    acb_clear(qa);
     elc_bs_node_clear(&C);
 }
 
@@ -653,7 +659,7 @@ _acb_hypgeom_exp_log_chord_bs(acb_t res, double * cost, int nt, const fmpq * mu,
         fmpzi_init(ctx.A + i);
         fmpzi_init(ctx.B + i);
     }
-    fmpz_init(ctx.q0);
+    fmpzi_init(ctx.q0);
     MU = _acb_vec_init(ELC_MAXTERMS);
     DD = _acb_vec_init(ELC_MAXTERMS);
     acb_init(G1); acb_init(u); acb_init(S); acb_init(Ym);
@@ -710,29 +716,25 @@ _acb_hypgeom_exp_log_chord_bs(acb_t res, double * cost, int nt, const fmpq * mu,
     }
     sdt_gq_get_fmpzi(Y, E, y);
 
-    /* conj(D_0) */
+    /* D_0 E^(nt+1) */
     fmpz_divexact(t1, L, fmpq_denref(Dc));
     fmpz_mul(fmpzi_realref(D0c), t1, fmpq_numref(Dc));
     fmpz_divexact(t1, L, fmpq_denref(Dc + 1));
     fmpz_mul(fmpzi_imagref(D0c), t1, fmpq_numref(Dc + 1));
-    fmpz_mul(ctx.q0, fmpzi_realref(D0c), fmpzi_realref(D0c));
-    fmpz_addmul(ctx.q0, fmpzi_imagref(D0c), fmpzi_imagref(D0c));
-    fmpz_neg(fmpzi_imagref(D0c), fmpzi_imagref(D0c));
-    if (fmpz_is_zero(ctx.q0))
+    if (fmpzi_is_zero(D0c))
         goto cleanup;
     fmpz_pow_ui(t1, E, nt + 1);
-    fmpz_mul(ctx.q0, ctx.q0, t1);
+    sdt_fmpzi_mul_fmpz(ctx.q0, D0c, t1);
 
     for (i = 0; i <= nt; i++)
     {
         fmpzi_t Yp, c;
         fmpzi_init(Yp);
         fmpzi_init(c);
-        /* Y^(i+1) E^(nt-i) conj(D_0) */
+        /* Y^(i+1) E^(nt-i) */
         fmpzi_pow_ui(Yp, Y, i + 1);
         fmpz_pow_ui(t1, E, nt - i);
         sdt_fmpzi_mul_fmpz(Yp, Yp, t1);
-        fmpzi_mul(Yp, Yp, D0c);
         /* P_i */
         fmpz_divexact(t1, L, fmpq_denref(Pc + 2 * i));
         fmpz_mul(fmpzi_realref(c), t1, fmpq_numref(Pc + 2 * i));
@@ -882,7 +884,7 @@ cleanup:
         fmpzi_clear(ctx.A + i);
         fmpzi_clear(ctx.B + i);
     }
-    fmpz_clear(ctx.q0);
+    fmpzi_clear(ctx.q0);
     _acb_vec_clear(MU, ELC_MAXTERMS);
     _acb_vec_clear(DD, ELC_MAXTERMS);
     acb_clear(G1); acb_clear(u); acb_clear(S); acb_clear(Ym);

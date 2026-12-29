@@ -95,6 +95,7 @@
 #define CEL_CHORD_GAIN 0.8
 #define CEL_BS_BASE_BITS 32
 #define CEL_BS_VERTEX_BITS 12
+#define CEL_BS_SPLIT_BITS 8
 
 #define N 1
 #define DB(name) d1b_##name
@@ -672,6 +673,8 @@ typedef struct
     double magd;             /* the size of the terms of phi */
     int imax;                /* the largest rule */
     slong budget;            /* of nodes */
+    int bsround;             /* split points on short grids (for the
+                                chords by binary splitting) */
     acb_t sum;
     mag_t err;
     void * scratch;
@@ -1682,6 +1685,15 @@ cel_cell(cel_ctx * ctx, const acb_t u, const acb_t v, int depth, int chord)
 
     if (!done)
     {
+        /* (for the chords by binary splitting, the split point rounded to
+           a multiple of 2^-CEL_BS_SPLIT_BITS times the half-length, so that
+           the inner cells have short ends) */
+        if (ctx->bsround)
+        {
+            acb_get_mag(R, h);
+            if (!mag_is_zero(R) && mag_is_finite(R))
+                cel_round_2exp(m, (slong) floor(mag_get_d_log2_approx(R)) - CEL_BS_SPLIT_BITS);
+        }
         ok = cel_cell(ctx, u, m, depth + 1, chord) && cel_cell(ctx, m, v, depth + 1, chord);
     }
 
@@ -1816,6 +1828,7 @@ _acb_hypgeom_exp_log_path(acb_t res, const acb_t lambda, acb_srcptr mu, acb_srcp
     for (ctx.imax = 0; ctx.imax + 1 < ACB_CALC_GL_STEPS
         && _acb_calc_gl_steps[ctx.imax + 1] <= 0.5 * prec + 60.0; ctx.imax++) ;
     ctx.budget = 20000 + 200 * prec + 100 * np;
+    ctx.bsround = (prec >= CEL_BS_PREC && cel_data_exact(lambda, mu, al, be, m));
 
     /* the size of the terms of phi along the path */
     ctx.magd = cel_abs(ctx.cd) + cel_abs(K.dkonst) + 2.0;

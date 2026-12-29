@@ -1319,8 +1319,11 @@ loop_integral_general(acb_t res, const acb_t lam, const acb_t a1, const acb_t m1
     {
         double vr[2], vi[2], dr[2], di[2], Y, sr, si;
 
-        /* s (exact), with parts not below 2^-sp |s| */
-        acb_set_round(S, cand[k], sp);
+        /* s (exact), with parts not below 2^-sp |s|; at high precision
+           (from 4096 bits, where the integration has chords by binary
+           splitting for short exact data) to about half the bits of the
+           parameters, within the width of the saddle point */
+        acb_set_round(S, cand[k], (prec >= 4096) ? FLINT_MIN(sp, 24 + (sp - 64) / 2) : sp);
         mag_zero(arb_radref(acb_realref(S)));
         mag_zero(arb_radref(acb_imagref(S)));
         if (!acb_is_finite(S) || acb_is_zero(S) || acb_is_one(S))
@@ -1380,7 +1383,7 @@ loop_integral_general(acb_t res, const acb_t lam, const acb_t a1, const acb_t m1
             }
             mag_clear(m1m); mag_clear(m2m);
         }
-        acb_set_round(d, d, 30);
+        acb_set_round(d, d, (prec >= 4096) ? 16 : 30);
         mag_zero(arb_radref(acb_realref(d)));
         mag_zero(arb_radref(acb_imagref(d)));
         if (!acb_is_finite(d) || acb_is_zero(d))
@@ -3072,10 +3075,11 @@ _acb_hypgeom_2f1_integration(acb_t res, const acb_t a, const acb_t b, const acb_
    for a given theta (c for the formula above). */
 static int
 _acb_hypgeom_2f1_two_integrals(acb_t res, const acb_t a, const acb_t b, const acb_t c,
-    const acb_t z, const acb_t theta, slong prec)
+    const acb_t z, const acb_t theta, const acb_t xinv, slong prec)
 {
     acb_struct mu[3], al[3], be[3];
     acb_t x, via, zero, t, u, J[2];
+    arb_t sc;
     slong wp = prec + 10 + euler_log_bits(a, b, c);
     double sr, si, Y;
     int j, side, real, ok;
@@ -3086,11 +3090,26 @@ _acb_hypgeom_2f1_two_integrals(acb_t res, const acb_t a, const acb_t b, const ac
 
     acb_init(x); acb_init(via); acb_init(zero); acb_init(t); acb_init(u);
     acb_init(J[0]); acb_init(J[1]);
+    arb_init(sc);
     for (j = 0; j < 3; j++)
     {
         acb_init(mu + j);
         acb_init(al + j);
         acb_init(be + j);
+    }
+
+    /* (with x = 1 / xinv for exact xinv, the term s (1 - x t) with
+       s = |xinv|^2 > 0 has the exact coefficients s and conj(xinv), for
+       the chords by binary splitting, and the factor s^(a) remains:
+       Log(s u) = log(s) + Log(u)) */
+    if (xinv != NULL && !acb_is_exact(xinv))
+        xinv = NULL;
+    if (xinv != NULL)
+    {
+        arb_sqr(sc, acb_realref(xinv), ARF_PREC_EXACT);
+        arb_addmul(sc, acb_imagref(xinv), acb_imagref(xinv), ARF_PREC_EXACT);
+        if (!arb_is_positive(sc))
+            xinv = NULL;
     }
 
     /* t^(b-1) (1 - t)^(a-c) */
@@ -3138,12 +3157,33 @@ _acb_hypgeom_2f1_two_integrals(acb_t res, const acb_t a, const acb_t b, const ac
         acb_onei(al + 2);
         if (side == 0)
             acb_neg(al + 2, al + 2);
-        acb_mul(be + 2, al + 2, x, wp);
-        acb_neg(be + 2, be + 2);
+        if (xinv != NULL)
+        {
+            /* -+i s, +-i conj(xinv) */
+            acb_conj(be + 2, xinv);
+            acb_mul(be + 2, be + 2, al + 2, ARF_PREC_EXACT);
+            acb_neg(be + 2, be + 2);
+            acb_mul_arb(al + 2, al + 2, sc, ARF_PREC_EXACT);
+        }
+        else
+        {
+            acb_mul(be + 2, al + 2, x, wp);
+            acb_neg(be + 2, be + 2);
+        }
         acb_set_d_d(via, 0.5, (side == 0) ? -Y : Y);
 
         ok = _acb_hypgeom_integrate_exp_log_via(J[side], via, zero, mu, al, be, 3, 0, 1,
                 -INFINITY, 0, prec);
+
+        if (ok && xinv != NULL)
+        {
+            /* s^(-mu_2) = s^a */
+            arb_log(acb_realref(u), sc, wp);
+            arb_zero(acb_imagref(u));
+            acb_mul(u, u, a, wp);
+            acb_exp(u, u, wp);
+            acb_mul(J[side], J[side], u, wp);
+        }
 
         /* e^(-+ pi i a / 2) e^(+- pi i theta) */
         acb_mul_2exp_si(t, a, -1);
@@ -3179,6 +3219,7 @@ _acb_hypgeom_2f1_two_integrals(acb_t res, const acb_t a, const acb_t b, const ac
 
     acb_clear(x); acb_clear(via); acb_clear(zero); acb_clear(t); acb_clear(u);
     acb_clear(J[0]); acb_clear(J[1]);
+    arb_clear(sc);
     for (j = 0; j < 3; j++)
     {
         acb_clear(mu + j);
@@ -3209,7 +3250,7 @@ _acb_hypgeom_2f1_integration_left(acb_t res, const acb_t a, const acb_t b, const
     acb_add_ui(t, t, 1, wp);
     ok = !(acb_contains_int(t) && !arb_is_positive(acb_realref(t)));
 
-    ok = ok && _acb_hypgeom_2f1_two_integrals(t, a, b, c, z, c, prec);
+    ok = ok && _acb_hypgeom_2f1_two_integrals(t, a, b, c, z, c, NULL, prec);
 
     if (ok)
     {
@@ -3291,7 +3332,7 @@ _acb_hypgeom_2f1_integration_loop(acb_t res, const acb_t a, const acb_t b, const
     ok = !(acb_contains_int(A) && !arb_is_positive(acb_realref(A)))
         && arb_is_nonpositive(acb_realref(a));
 
-    ok = ok && _acb_hypgeom_2f1_two_integrals(t, A, b, C, Z, A, prec);
+    ok = ok && _acb_hypgeom_2f1_two_integrals(t, A, b, C, Z, A, z, prec);
 
     if (ok)
     {
@@ -3463,14 +3504,50 @@ _acb_hypgeom_2f1_integration_cut(acb_t res, const acb_t a, const acb_t b, const 
    Log(-c z) (log(t - 1) = -+pi i at 0).  The logarithms of t and t - 1 of
    the two paths must agree at 1 / z (the loop goes around 1 once and
    not around 0). */
+/* For the chords by binary splitting (exp_log_chord.c), which need
+   exact data: where z = zn / zd (both exact, zd != 0) is not exact
+   itself (a transformation of the argument), a term c (x + y z t) is
+   integrated as Log(s c (x + y z t)) = log(s) + Log(c (x + y z t)),
+   s = |zd|^2 > 0, whose coefficients are exact (s z = zn conj(zd)),
+   and the result is multiplied by s^(-mu). */
+static int
+euler_pair_ok(const acb_t zn, const acb_t zd)
+{
+    return zn != NULL && zd != NULL && acb_is_exact(zn) && acb_is_exact(zd)
+        && acb_is_finite(zn) && acb_is_finite(zd) && !acb_is_zero(zd);
+}
+
+/* s = |x|^2, exactly */
+static void
+euler_abs2(arb_t s, const acb_t x)
+{
+    arb_sqr(s, acb_realref(x), ARF_PREC_EXACT);
+    arb_addmul(s, acb_imagref(x), acb_imagref(x), ARF_PREC_EXACT);
+}
+
+/* res = res s^(-mu), s > 0 */
+static void
+euler_mul_pow(acb_t res, const arb_t s, const acb_t mu, slong wp)
+{
+    acb_t u;
+    acb_init(u);
+    arb_log(acb_realref(u), s, wp);
+    acb_mul(u, u, mu, wp);
+    acb_neg(u, u);
+    acb_exp(u, u, wp);
+    acb_mul(res, res, u, wp);
+    acb_clear(u);
+}
+
 static int
 loop_2f1_split(acb_t res, const acb_t a1, const acb_t m1, const acb_t nega, const acb_t z,
-    slong prec, slong wp)
+    const acb_t zn, const acb_t zd, slong prec, slong wp)
 {
     acb_struct mu[3], al[3], be[3];
     acb_t via, c, t, u, J[2], g0[2], L1[2], lam, pi;
+    arb_t sc;
     double zr, zi, h;
-    int side, j, ok = 1;
+    int side, j, ok = 1, pair = euler_pair_ok(zn, zd);
 
     zr = arf_get_d(arb_midref(acb_realref(z)), ARF_RND_NEAR);
     zi = arf_get_d(arb_midref(acb_imagref(z)), ARF_RND_NEAR);
@@ -3483,11 +3560,14 @@ loop_2f1_split(acb_t res, const acb_t a1, const acb_t m1, const acb_t nega, cons
         acb_init(mu + j); acb_init(al + j); acb_init(be + j);
     }
     acb_init(via); acb_init(c); acb_init(t); acb_init(u); acb_init(lam); acb_init(pi);
+    arb_init(sc);
     for (j = 0; j < 2; j++)
     {
         acb_init(J[j]); acb_init(g0[j]); acb_init(L1[j]);
     }
     acb_const_pi(pi, wp);
+    if (pair)
+        euler_abs2(sc, zd);
 
     h = fabs(zi) + 0.5;
 
@@ -3504,9 +3584,20 @@ loop_2f1_split(acb_t res, const acb_t a1, const acb_t m1, const acb_t nega, cons
         acb_set(mu + 0, a1); acb_zero(al + 0); acb_one(be + 0);
         acb_set(mu + 1, m1); acb_mul(al + 1, c, z, wp); acb_neg(al + 1, al + 1); acb_set(be + 1, c);
         acb_set(mu + 2, nega); acb_one(al + 2); acb_set_si(be + 2, -1);
+        if (pair)
+        {
+            /* s c (u - z) = c (s u - zn conj(zd)) */
+            acb_conj(t, zd);
+            acb_mul(t, t, zn, ARF_PREC_EXACT);
+            acb_mul(al + 1, t, c, ARF_PREC_EXACT);
+            acb_neg(al + 1, al + 1);
+            acb_mul_arb(be + 1, c, sc, ARF_PREC_EXACT);
+        }
 
         ok = _acb_hypgeom_integrate_exp_log_via(J[side], via, lam, mu, al, be, 3, 0, 2,
             -INFINITY, 0, prec);
+        if (ok && pair)
+            euler_mul_pow(J[side], sc, m1, wp);
 
         if (ok)
         {
@@ -3563,6 +3654,7 @@ loop_2f1_split(acb_t res, const acb_t a1, const acb_t m1, const acb_t nega, cons
         acb_clear(mu + j); acb_clear(al + j); acb_clear(be + j);
     }
     acb_clear(via); acb_clear(c); acb_clear(t); acb_clear(u); acb_clear(lam); acb_clear(pi);
+    arb_clear(sc);
     for (j = 0; j < 2; j++)
     {
         acb_clear(J[j]); acb_clear(g0[j]); acb_clear(L1[j]);
@@ -3901,7 +3993,7 @@ loop_split_inf(acb_t res, const acb_t a1, const acb_t m1, const acb_t mu2,
 }
 
 static int loop_2f1_L(acb_t L, const acb_t a1, const acb_t m1, const acb_t mu2,
-    const acb_t z, slong prec, slong wp, slong sp, int depth);
+    const acb_t z, const acb_t zn, const acb_t zd, slong prec, slong wp, slong sp, int depth);
 static void conn_comp(acb_t res, const acb_t a, const acb_t b, const acb_t c, const acb_t x,
     int regularized, slong prec, int ints, int depth);
 
@@ -3929,7 +4021,7 @@ static void conn_comp(acb_t res, const acb_t a, const acb_t b, const acb_t c, co
    s is an integer). */
 static int
 loop_2f1_split_right(acb_t res, const acb_t a1, const acb_t m1, const acb_t nega,
-    const acb_t z, slong prec, slong wp, slong sp)
+    const acb_t z, const acb_t zn, const acb_t zd, slong prec, slong wp, slong sp)
 {
     acb_struct mu[3], al[3], be[3];
     acb_t p, J, Lp, t, u, w, zero, one;
@@ -3966,7 +4058,29 @@ loop_2f1_split_right(acb_t res, const acb_t a1, const acb_t m1, const acb_t nega
     acb_set(mu + 0, a1); acb_zero(al + 0); acb_one(be + 0);
     acb_set(mu + 1, nega); acb_one(al + 1); acb_set_si(be + 1, -1);
     acb_set(mu + 2, m1); acb_one(al + 2); acb_neg(be + 2, p);
-    ok = _acb_hypgeom_integrate_exp_log(J, one, zero, mu, al, be, 3, 0, 1, 0, -INFINITY, prec);
+    if (!euler_pair_ok(zn, zd) && acb_is_exact(z))
+    {
+        zn = z;
+        zd = one;
+    }
+    if (euler_pair_ok(zn, zd) && !acb_is_zero(zn))
+    {
+        /* p = zd / zn: |zn|^2 (1 - p s) = |zn|^2 - zd conj(zn) s */
+        arb_t sc;
+        arb_init(sc);
+        euler_abs2(sc, zn);
+        arb_set(acb_realref(al + 2), sc);
+        arb_zero(acb_imagref(al + 2));
+        acb_conj(t, zn);
+        acb_mul(be + 2, t, zd, ARF_PREC_EXACT);
+        acb_neg(be + 2, be + 2);
+        ok = _acb_hypgeom_integrate_exp_log(J, one, zero, mu, al, be, 3, 0, 1, 0, -INFINITY, prec);
+        if (ok)
+            euler_mul_pow(J, sc, m1, wp);
+        arb_clear(sc);
+    }
+    else
+        ok = _acb_hypgeom_integrate_exp_log(J, one, zero, mu, al, be, 3, 0, 1, 0, -INFINITY, prec);
 
     /* (or as the Euler integral J = B(a1 + 1, nu + 1)
        F(-m1, a1 + 1; a1 + nu + 2; p), by the series) */
@@ -3999,7 +4113,14 @@ loop_2f1_split_right(acb_t res, const acb_t a1, const acb_t m1, const acb_t nega
 
         acb_sub_ui(w, z, 1, wp);
         acb_neg(w, w);           /* 1 - z */
-        ok2 = loop_2f1_L(Lp, nega, m1, a1, w, prec, wp, sp, 1);
+        if (euler_pair_ok(zn, zd))
+        {
+            /* 1 - z = (zd - zn) / zd */
+            acb_sub(t, zd, zn, ARF_PREC_EXACT);
+            ok2 = loop_2f1_L(Lp, nega, m1, a1, w, t, zd, prec, wp, sp, 1);
+        }
+        else
+            ok2 = loop_2f1_L(Lp, nega, m1, a1, w, NULL, NULL, prec, wp, sp, 1);
 
         /* (or L' = 2 pi i Gamma(nu + 1) / Gamma(-m1) F(-a1, nu + 1; m1 + nu + 2; 1 - z),
            regularized F, by the series) */
@@ -4073,19 +4194,32 @@ loop_2f1_split_right(acb_t res, const acb_t a1, const acb_t m1, const acb_t nega
    most accurate one. */
 static int
 loop_2f1_L(acb_t L, const acb_t a1, const acb_t m1, const acb_t mu2,
-    const acb_t z, slong prec, slong wp, slong sp, int depth)
+    const acb_t z, const acb_t zn, const acb_t zd, slong prec, slong wp, slong sp, int depth)
 {
     acb_t L2, al2, be2, lam;
-    int ok1, ok2 = 0;
+    arb_t sc;
+    int ok1, ok2 = 0, pair = euler_pair_ok(zn, zd);
 
     acb_init(L2); acb_init(al2); acb_init(be2); acb_init(lam);
+    arb_init(sc);
     acb_one(al2);
     acb_neg(be2, z);
+    if (pair)
+    {
+        /* s (1 - z t) = s - zn conj(zd) t */
+        euler_abs2(sc, zd);
+        arb_set(acb_realref(al2), sc);
+        acb_conj(be2, zd);
+        acb_mul(be2, be2, zn, ARF_PREC_EXACT);
+        acb_neg(be2, be2);
+    }
 
-    ok1 = loop_2f1_split(L, a1, m1, mu2, z, prec, wp);
+    ok1 = loop_2f1_split(L, a1, m1, mu2, z, zn, zd, prec, wp);
     if (!ok1 || acb_rel_accuracy_bits(L) < prec - 16)
     {
         ok2 = loop_split_inf(L2, a1, m1, mu2, al2, be2, prec, wp);
+        if (ok2 && pair)
+            euler_mul_pow(L2, sc, mu2, wp);
         if (ok2 && (!ok1 || acb_rel_accuracy_bits(L2) > acb_rel_accuracy_bits(L)))
         {
             acb_swap(L, L2);
@@ -4096,6 +4230,8 @@ loop_2f1_L(acb_t L, const acb_t a1, const acb_t m1, const acb_t mu2,
     if (!ok1 || acb_rel_accuracy_bits(L) < prec - 16)
     {
         ok2 = loop_integral_general(L2, lam, a1, m1, mu2, al2, be2, 1, prec, wp, sp);
+        if (ok2 && pair)
+            euler_mul_pow(L2, sc, mu2, wp);
         if (ok2 && (!ok1 || acb_rel_accuracy_bits(L2) > acb_rel_accuracy_bits(L)))
         {
             acb_swap(L, L2);
@@ -4105,12 +4241,13 @@ loop_2f1_L(acb_t L, const acb_t a1, const acb_t m1, const acb_t mu2,
     }
     if (depth == 0 && (!ok1 || acb_rel_accuracy_bits(L) < prec - 16))
     {
-        ok2 = loop_2f1_split_right(L2, a1, m1, mu2, z, prec, wp, sp);
+        ok2 = loop_2f1_split_right(L2, a1, m1, mu2, z, zn, zd, prec, wp, sp);
         if (ok2 && (!ok1 || acb_rel_accuracy_bits(L2) > acb_rel_accuracy_bits(L)))
             acb_swap(L, L2);
     }
 
     acb_clear(L2); acb_clear(al2); acb_clear(be2); acb_clear(lam);
+    arb_clear(sc);
     return ok1 || ok2;
 }
 
@@ -4130,7 +4267,7 @@ loop_2f1_L(acb_t L, const acb_t a1, const acb_t m1, const acb_t mu2,
    (loop_integral_general); the most accurate result is kept. */
 static int
 _acb_hypgeom_2f1_loop1_integration(acb_t res, const acb_t a, const acb_t b, const acb_t c,
-    const acb_t z, int regularized, slong prec)
+    const acb_t z, const acb_t zn, const acb_t zd, int regularized, slong prec)
 {
     acb_t a1, m1, mu2, t, L;
     slong wp, sp;
@@ -4170,9 +4307,9 @@ _acb_hypgeom_2f1_loop1_integration(acb_t res, const acb_t a, const acb_t b, cons
         && !(acb_contains_int(t) && !arb_is_positive(acb_realref(t)));
 
     if (ok && oncut)
-        ok = loop_2f1_split_right(L, a1, m1, mu2, z, prec, wp, sp);
+        ok = loop_2f1_split_right(L, a1, m1, mu2, z, zn, zd, prec, wp, sp);
     else if (ok)
-        ok = loop_2f1_L(L, a1, m1, mu2, z, prec, wp, sp, 0);
+        ok = loop_2f1_L(L, a1, m1, mu2, z, zn, zd, prec, wp, sp, 0);
 
     if (ok)
     {
@@ -4244,7 +4381,7 @@ int
 _acb_hypgeom_2f1_loop_integration(acb_t res, const acb_t a, const acb_t b, const acb_t c,
     const acb_t z, int regularized, slong prec)
 {
-    acb_t ca, cb, w, lz, t, u, best;
+    acb_t ca, cb, w, lz, t, u, best, zm1;
     const acb_struct * xs[8], * ys[8];
     int typ[8], n = 0, i, k, order[3], found = 0;
     slong wp, bestacc = -WORD_MAX, acc;
@@ -4260,7 +4397,13 @@ _acb_hypgeom_2f1_loop_integration(acb_t res, const acb_t a, const acb_t b, const
     wp = prec + 10 + euler_log_bits(a, b, c) + euler_log_bits(z, z, z);
 
     acb_init(ca); acb_init(cb); acb_init(w); acb_init(lz); acb_init(t); acb_init(u);
-    acb_init(best);
+    acb_init(best); acb_init(zm1);
+
+    /* (z - 1, exactly for exact z: w = z / (z - 1) as a pair) */
+    if (acb_is_exact(z))
+        acb_sub_ui(zm1, z, 1, ARF_PREC_EXACT);
+    else
+        acb_indeterminate(zm1);
 
     acb_sub(ca, c, a, wp + 200);
     acb_sub(cb, c, b, wp + 200);
@@ -4365,7 +4508,8 @@ _acb_hypgeom_2f1_loop_integration(acb_t res, const acb_t a, const acb_t b, const
                     continue;
 
                 if (!_acb_hypgeom_2f1_loop1_integration(t, ys[i], xs[i], c,
-                        (typ[i] == 1) ? w : z, regularized, p2))
+                        (typ[i] == 1) ? w : z, (typ[i] == 1) ? z : NULL, (typ[i] == 1) ? zm1 : NULL,
+                        regularized, p2))
                     continue;
 
                 if (typ[i] != 0)
@@ -4402,7 +4546,7 @@ _acb_hypgeom_2f1_loop_integration(acb_t res, const acb_t a, const acb_t b, const
         acb_set_round(res, best, prec);
 
     acb_clear(ca); acb_clear(cb); acb_clear(w); acb_clear(lz); acb_clear(t); acb_clear(u);
-    acb_clear(best);
+    acb_clear(best); acb_clear(zm1);
     return found;
 }
 
