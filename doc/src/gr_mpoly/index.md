@@ -630,17 +630,29 @@ computed.
 
 These call the GCD method of the coefficient ring (see [](#kernels)), by
 default `gr_mpoly_gcd_cofactors_generic`, which requires an exact field or
-unique factorization domain. It recurses on the variables: for a variable
-in both polynomials, the GCD is the GCD of their contents with respect to
-that variable (computed recursively) times the primitive part of the
-subresultant pseudo-GCD of their primitive parts (Ducos's algorithm, see
-`gr_mpoly_univar_pseudo_gcd`). This is correct but slow beyond a few
-variables: on random inputs in four variables with 50 to 80 terms it is a
-thousand or more times slower than the typed algorithms. Over `nmod` and
-`fmpz_mod` with prime moduli, `fmpz`, `fmpq` (by clearing denominators)
-and the packed `fq_nmod` ring, the methods call the typed modules
-(`nmod_mpoly_gcd` and so on), which use Brown's, Zippel's and Hensel
-algorithms.
+unique factorization domain. It recurses on the variables, and each step
+first tries the reductions of the typed modules: a GCD with a single term;
+cofactors that are monomials; essential parts (the polynomials divided by
+their monomial contents) without a common variable, where the GCD is a
+term; essential parts in a single common variable, where it is a
+univariate GCD (`gr_poly_gcd`, deflated by the common stride); and a
+variable of only one essential part, where the GCD is that of the other
+polynomial and the content in that variable. Otherwise the inputs are
+deflated to their essential parts and common strides (exponents of more
+than one word are deflated first), one is tried as a divisor of the
+other, and the GCD is the GCD of the contents with respect to a variable
+of smallest degree (computed recursively) times the primitive part of the
+subresultant pseudo-GCD of the primitive parts (Ducos's algorithm, see
+`gr_mpoly_univar_pseudo_gcd`). The reductions make the generic version
+about as fast as the typed algorithms on inputs of these shapes (see
+`src/gr_mpoly/profile/p-gcd.c`), but the pseudo-GCD is erratic beyond
+two variables: on random inputs in three and four variables of some 40
+terms it ranges from faster than the typed algorithms (over the packed
+`fq_nmod` ring) to 300 times slower, and its time varies by orders of
+magnitude between instances of the same size. Over `nmod` and `fmpz_mod` with prime
+moduli, `fmpz`, `fmpq` (by clearing denominators) and the packed
+`fq_nmod` ring, the methods call the typed modules (`nmod_mpoly_gcd` and
+so on), which use Brown's, Zippel's and Hensel algorithms.
 :::
 
 ::: function

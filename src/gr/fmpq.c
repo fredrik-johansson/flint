@@ -1076,6 +1076,46 @@ _gr_fmpq_poly_roots(gr_vec_t roots, fmpz_vec_t mult, const gr_poly_t poly, int f
     return GR_SUCCESS;
 }
 
+/* By clearing denominators: the monic gcd of the integer polynomials */
+static int
+_gr_fmpq_poly_gcd(fmpq * G, slong * lenG, const fmpq * A, slong lenA,
+                        const fmpq * B, slong lenB, gr_ctx_t ctx)
+{
+    fmpz * a, * b, * g;
+    fmpz_t den;
+    slong i, len;
+
+    if (lenB == 1)
+    {
+        fmpq_one(G);
+        *lenG = 1;
+        return GR_SUCCESS;
+    }
+
+    a = _fmpz_vec_init(lenA + 2 * lenB);
+    b = a + lenA;
+    g = b + lenB;
+    fmpz_init(den);
+
+    _fmpq_vec_get_fmpz_vec_fmpz(a, den, A, lenA);
+    _fmpq_vec_get_fmpz_vec_fmpz(b, den, B, lenB);
+    _fmpz_poly_gcd(g, a, lenA, b, lenB);
+
+    len = lenB;
+    while (len > 0 && fmpz_is_zero(g + len - 1))
+        len--;
+
+    for (i = 0; i < len; i++)
+        fmpq_set_fmpz_frac(G + i, g + i, g + len - 1);
+
+    *lenG = len;
+
+    _fmpz_vec_clear(a, lenA + 2 * lenB);
+    fmpz_clear(den);
+
+    return GR_SUCCESS;
+}
+
 /* generated using Claude Code (claude-opus-5-5) */
 static int
 _gr_fmpq_poly_factor(gr_ptr c, gr_vec_t fac, fmpz_vec_t mult, gr_srcptr elt,
@@ -1329,6 +1369,7 @@ gr_method_tab_input _fmpq_methods_input[] =
     {GR_METHOD_VEC_SUM,         (gr_funcptr) _gr_fmpq_vec_sum},
     {GR_METHOD_POLY_MULLOW,     (gr_funcptr) _gr_fmpq_poly_mullow},
     {GR_METHOD_POLY_MULMID,     (gr_funcptr) _gr_fmpq_poly_mulmid},
+    {GR_METHOD_POLY_GCD,        (gr_funcptr) _gr_fmpq_poly_gcd},
     {GR_METHOD_POLY_FACTOR,     (gr_funcptr) _gr_fmpq_poly_factor},
     {GR_METHOD_POLY_ROOTS,      (gr_funcptr) _gr_fmpq_poly_roots},
     {GR_METHOD_POLY_ROOTS_OTHER,(gr_funcptr) _gr_fmpq_poly_roots_other},

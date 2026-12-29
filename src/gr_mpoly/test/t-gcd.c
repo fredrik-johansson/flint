@@ -12,6 +12,7 @@
 #include "test_helpers.h"
 #include "ulong_extras.h"
 #include "fmpz.h"
+#include "fmpz_vec.h"
 #include "gr_mpoly.h"
 
 static void
@@ -48,6 +49,124 @@ _ring(gr_ctx_t cctx, flint_rand_t state)
     }
 }
 
+/* A (and B) with the variables other than those in keep evaluated at small
+   integers */
+static int
+_keep_vars(gr_mpoly_t A, slong keep0, slong keep1, flint_rand_t state, gr_mpoly_ctx_t ctx)
+{
+    gr_ctx_struct * cctx = GR_MPOLY_CCTX(ctx);
+    slong v, nvars = GR_MPOLY_NVARS(ctx);
+    gr_ptr c;
+    int status = GR_SUCCESS;
+
+    GR_TMP_INIT(c, cctx);
+    for (v = 0; v < nvars; v++)
+    {
+        if (v == keep0 || v == keep1)
+            continue;
+        status |= gr_set_si(c, 1 + n_randint(state, 3), cctx);
+        status |= gr_mpoly_evaluate_one(A, A, v, c, ctx);
+    }
+    GR_TMP_CLEAR(c, cctx);
+
+    return status;
+}
+
+/* times a random term */
+static int
+_mul_term(gr_mpoly_t A, flint_rand_t state, flint_bitcnt_t ebits, gr_mpoly_ctx_t ctx)
+{
+    gr_mpoly_t M;
+    int status;
+
+    gr_mpoly_init(M, ctx);
+    status = gr_mpoly_randtest_bits(M, state, 1, ebits, ctx);
+    status |= gr_mpoly_mul(A, A, M, ctx);
+    gr_mpoly_clear(M, ctx);
+
+    return status;
+}
+
+/* inputs for the special cases of the gcd algorithms */
+static int
+_shaped_inputs(gr_mpoly_t A, gr_mpoly_t B, flint_rand_t state, slong len,
+                                        flint_bitcnt_t ebits, gr_mpoly_ctx_t ctx)
+{
+    slong j, nvars = GR_MPOLY_NVARS(ctx);
+    gr_mpoly_t P;
+    fmpz * shift, * stride;
+    int status = GR_SUCCESS;
+
+    gr_mpoly_init(P, ctx);
+    status |= gr_mpoly_randtest_bits(A, state, len, ebits, ctx);
+    status |= gr_mpoly_randtest_bits(B, state, len, ebits, ctx);
+    status |= gr_mpoly_randtest_bits(P, state, 1 + n_randint(state, 4), ebits, ctx);
+
+    switch (n_randint(state, 6))
+    {
+        case 0:     /* monomial cofactors */
+            status |= gr_mpoly_set(A, P, ctx);
+            status |= gr_mpoly_set(B, P, ctx);
+            break;
+        case 1:     /* essential parts in disjoint variables */
+            status |= _keep_vars(A, 0, -1, state, ctx);
+            status |= _keep_vars(B, nvars > 1, -1, state, ctx);
+            break;
+        case 2:     /* univariate, with a common factor */
+            status |= _keep_vars(A, 0, -1, state, ctx);
+            status |= _keep_vars(B, 0, -1, state, ctx);
+            status |= _keep_vars(P, 0, -1, state, ctx);
+            status |= gr_mpoly_mul(A, A, P, ctx);
+            status |= gr_mpoly_mul(B, B, P, ctx);
+            break;
+        case 3:     /* a variable of only one */
+            status |= _keep_vars(B, 1, 2, state, ctx);
+            status |= _keep_vars(P, 1, 2, state, ctx);
+            status |= gr_mpoly_mul(A, A, P, ctx);
+            status |= gr_mpoly_mul(B, B, P, ctx);
+            break;
+        case 4:     /* one divides the other */
+            status |= gr_mpoly_mul(A, B, P, ctx);
+            break;
+        default:    /* a common factor */
+            status |= gr_mpoly_mul(A, A, P, ctx);
+            status |= gr_mpoly_mul(B, B, P, ctx);
+    }
+
+    status |= _mul_term(A, state, ebits, ctx);
+    status |= _mul_term(B, state, ebits, ctx);
+    if (n_randint(state, 2))
+        gr_mpoly_swap(A, B, ctx);
+
+    /* strides, and exponents beyond a word */
+    if (n_randint(state, 3) == 0)
+    {
+        shift = _fmpz_vec_init(2 * nvars);
+        stride = shift + nvars;
+        for (j = 0; j < nvars; j++)
+        {
+            fmpz_set_ui(stride + j, 1 + n_randint(state, 3));
+            if (n_randint(state, 4) == 0)
+            {
+                fmpz_one(shift + j);
+                fmpz_mul_2exp(shift + j, shift + j, FLINT_BITS + n_randint(state, 10));
+            }
+            if (n_randint(state, 4) == 0)
+                fmpz_mul_2exp(stride + j, stride + j, FLINT_BITS + n_randint(state, 10));
+        }
+        status |= gr_mpoly_inflate(A, A, shift, stride, ctx);
+        if (n_randint(state, 2))
+            for (j = 0; j < nvars; j++)
+                fmpz_zero(shift + j);
+        status |= gr_mpoly_inflate(B, B, shift, stride, ctx);
+        _fmpz_vec_clear(shift, 2 * nvars);
+    }
+
+    gr_mpoly_clear(P, ctx);
+
+    return status;
+}
+
 /* G = gcd(A, B) divides A and B with coprime cofactors, gcd(A C, B C) is
    the canonical associate of G C, the method agrees with the generic
    version, and outputs may alias inputs. */
@@ -71,8 +190,15 @@ TEST_FUNCTION_START(gr_mpoly_gcd, state)
         gr_mpoly_init(G, ctx); gr_mpoly_init(H, ctx);
         gr_mpoly_init(Abar, ctx); gr_mpoly_init(Bbar, ctx); gr_mpoly_init(T, ctx);
 
-        status |= gr_mpoly_randtest_bits(A, state, len, ebits, ctx);
-        status |= gr_mpoly_randtest_bits(B, state, len, ebits, ctx);
+        if (n_randint(state, 2))
+        {
+            status |= gr_mpoly_randtest_bits(A, state, len, ebits, ctx);
+            status |= gr_mpoly_randtest_bits(B, state, len, ebits, ctx);
+        }
+        else
+        {
+            status |= _shaped_inputs(A, B, state, len, ebits, ctx);
+        }
         status |= gr_mpoly_randtest_bits(C, state, 1 + n_randint(state, 4), ebits, ctx);
         if (n_randint(state, 8) == 0)
             status |= gr_mpoly_zero(n_randint(state, 2) ? A : B, ctx);
