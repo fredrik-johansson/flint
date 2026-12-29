@@ -313,7 +313,7 @@ int _fmpz_mpoly_mul_dense(fmpz_mpoly_t P,
 
     success = 1;
     success = success && fmpz_mpolyd_set_degbounds(Ad, Abounds);
-    success = success && fmpz_mpolyd_set_degbounds(Bd, Bbounds);
+    success = success && (B == A || fmpz_mpolyd_set_degbounds(Bd, Bbounds));
     success = success && fmpz_mpolyd_set_degbounds(Pd, Pbounds);
     if (!success)
     {
@@ -321,7 +321,8 @@ int _fmpz_mpoly_mul_dense(fmpz_mpoly_t P,
     }
 
     fmpz_mpoly_convert_to_fmpz_mpolyd_degbound(Ad, A, ctx);
-    fmpz_mpoly_convert_to_fmpz_mpolyd_degbound(Bd, B, ctx);
+    if (B != A)     /* B == A: one dense copy, squared */
+        fmpz_mpoly_convert_to_fmpz_mpolyd_degbound(Bd, B, ctx);
 
     /* let Au and Bu borrow Ad and Bd */
     Au->alloc = Ad->coeff_alloc;
@@ -337,7 +338,7 @@ int _fmpz_mpoly_mul_dense(fmpz_mpoly_t P,
     Pu->coeffs = Pd->coeffs;
     Pu->length = 0;
 
-    fmpz_poly_mul(Pu, Au, Bu);
+    fmpz_poly_mul(Pu, Au, (B == A) ? Au : Bu);
 
     /* manually move Pu to P */
     Pd->coeff_alloc = Pu->alloc;

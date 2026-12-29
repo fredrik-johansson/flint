@@ -52,6 +52,23 @@ TEST_FUNCTION_START(fmpz_mpoly_mul_dense, state)
             fmpz_mpoly_randtest_bound(h, state, len, coeff_bits, exp_bound, ctx);
             fmpz_mpoly_randtest_bound(k, state, len, coeff_bits, exp_bound, ctx);
 
+            /* squaring, also aliased */
+            fmpz_mpoly_mul_johnson(h, f, f, ctx);
+            if (fmpz_mpoly_mul_dense(k, f, f, ctx))
+            {
+                fmpz_mpoly_assert_canonical(k, ctx);
+                fmpz_mpoly_set(g, f, ctx);
+                result = fmpz_mpoly_equal(h, k, ctx) &&
+                         (!fmpz_mpoly_mul_dense(g, g, g, ctx) || fmpz_mpoly_equal(h, g, ctx));
+                if (!result)
+                {
+                    flint_printf("FAIL\nCheck mul_dense squaring\ni = %wd, j = %wd\n", i, j);
+                    fflush(stdout);
+                    flint_abort();
+                }
+            }
+            fmpz_mpoly_randtest_bound(g, state, len2, coeff_bits, exp_bound2, ctx);
+
             fmpz_mpoly_mul_johnson(h, f, g, ctx);
             fmpz_mpoly_assert_canonical(h, ctx);
             success = fmpz_mpoly_mul_dense(k, f, g, ctx);

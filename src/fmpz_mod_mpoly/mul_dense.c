@@ -211,13 +211,15 @@ int _fmpz_mod_mpoly_mul_dense_maxfields(
     }
 
     _fmpz_mod_mpoly_init_dense_mock(Ad, A, Abounds, ctx);
-    _fmpz_mod_mpoly_init_dense_mock(Bd, B, Bbounds, ctx);
+    if (B != A)     /* B == A: one dense copy, squared */
+        _fmpz_mod_mpoly_init_dense_mock(Bd, B, Bbounds, ctx);
     fmpz_mod_poly_init(Pd, ctx->ffinfo);
-    fmpz_mod_poly_mul(Pd, Ad, Bd, ctx->ffinfo);
+    fmpz_mod_poly_mul(Pd, Ad, (B == A) ? Ad : Bd, ctx->ffinfo);
     _from_dense(P, FLINT_MAX(A->bits, B->bits), Pbounds, Pd, ctx);
     fmpz_mod_poly_clear(Pd, ctx->ffinfo);
     _fmpz_mod_mpoly_clear_dense_mock(Ad);
-    _fmpz_mod_mpoly_clear_dense_mock(Bd);
+    if (B != A)
+        _fmpz_mod_mpoly_clear_dense_mock(Bd);
 
     success = 1;
 

@@ -69,9 +69,10 @@ int _nmod_mpoly_mul_dense(nmod_mpoly_t P,
     nmod_mpolyd_init(Bd, nvars);
     nmod_mpolyd_init(Pd, nvars);
 
+    /* B == A: one dense copy, squared */
     success = 1;
     success = success && nmod_mpolyd_set_degbounds_perm(Ad, dctx, Abounds);
-    success = success && nmod_mpolyd_set_degbounds_perm(Bd, dctx, Bbounds);
+    success = success && (B == A || nmod_mpolyd_set_degbounds_perm(Bd, dctx, Bbounds));
     success = success && nmod_mpolyd_set_degbounds_perm(Pd, dctx, Pbounds);
     if (!success)
     {
@@ -79,7 +80,8 @@ int _nmod_mpoly_mul_dense(nmod_mpoly_t P,
     }
 
     nmod_mpoly_convert_to_nmod_mpolyd_degbound(Ad, dctx, A, ctx);
-    nmod_mpoly_convert_to_nmod_mpolyd_degbound(Bd, dctx, B, ctx);
+    if (B != A)
+        nmod_mpoly_convert_to_nmod_mpolyd_degbound(Bd, dctx, B, ctx);
 
     /* let Au and Bu borrow Ad and Bd */
     Au->alloc  = Ad->coeff_alloc;
@@ -98,7 +100,7 @@ int _nmod_mpoly_mul_dense(nmod_mpoly_t P,
     Pu->length = 0;
     Pu->mod    = ctx->mod;
 
-    nmod_poly_mul(Pu, Au, Bu);
+    nmod_poly_mul(Pu, Au, (B == A) ? Au : Bu);
 
     /* manually move Pu to P */
     Pd->coeff_alloc = Pu->alloc;
