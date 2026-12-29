@@ -16,6 +16,45 @@ TEST_FUNCTION_START(nmod_mpoly_divides, state)
 {
     int i, j, result, ret, max_threads = 5, tmul = 25;
 
+    /* Composite modulus: the leading coefficient of the divisor is invertible
+       in degrevlex order (x*y^2 > x^2) but not in lex order, so the dense
+       algorithm, which divides univariate images, must not be used. */
+    {
+        nmod_mpoly_ctx_t ctx;
+        nmod_mpoly_t f, g, h, q;
+        const char * vars[] = {"x", "y"};
+        slong a, b;
+
+        nmod_mpoly_ctx_init(ctx, 2, ORD_DEGREVLEX, 6);
+        nmod_mpoly_init(f, ctx);
+        nmod_mpoly_init(g, ctx);
+        nmod_mpoly_init(h, ctx);
+        nmod_mpoly_init(q, ctx);
+
+        if (nmod_mpoly_set_str_pretty(g, "x*y^2 + 2*x^2 + 1", vars, ctx))
+            flint_abort();
+        for (a = 0; a < 30; a++)
+            for (b = 0; b < 30; b++)
+            {
+                ulong e[2];
+                e[0] = a;
+                e[1] = b;
+                nmod_mpoly_push_term_ui_ui(f, 1 + (7 * a + 3 * b) % 5, e, ctx);
+            }
+        nmod_mpoly_sort_terms(f, ctx);
+        nmod_mpoly_combine_like_terms(f, ctx);
+        nmod_mpoly_mul(h, f, g, ctx);
+
+        if (!nmod_mpoly_divides(q, h, g, ctx) || !nmod_mpoly_equal(q, f, ctx))
+            TEST_FUNCTION_FAIL("composite modulus, dense case\n");
+
+        nmod_mpoly_clear(f, ctx);
+        nmod_mpoly_clear(g, ctx);
+        nmod_mpoly_clear(h, ctx);
+        nmod_mpoly_clear(q, ctx);
+        nmod_mpoly_ctx_clear(ctx);
+    }
+
     /* Check f*g/g = f sparse */
     for (i = 0; i < tmul * flint_test_multiplier(); i++)
     {

@@ -10,6 +10,7 @@
 */
 
 #include "longlong.h"
+#include "ulong_extras.h"
 #include "nmod_poly.h"
 #include "mpoly.h"
 #include "nmod_mpoly.h"
@@ -292,6 +293,17 @@ int nmod_mpoly_divides_dense(nmod_mpoly_t Q,
     Qu->mod    = ctx->mod;
 
     nmod_poly_init_mod(Ru, ctx->mod);
+
+    /* The leading coefficient of the dense image is that of the largest term
+       of B in lex order. With a composite modulus it need not be invertible
+       when the leading coefficient of B in the order of ctx is. */
+    if (n_gcd(Bu->coeffs[Bu->length - 1], ctx->mod.n) != 1)
+    {
+        ret = -1;
+        /* Qd still owns its coefficients */
+        goto cleanup_stage3;
+    }
+
     nmod_poly_divrem(Qu, Ru, Au, Bu);
     if (!nmod_poly_is_zero(Ru))
     {

@@ -10,6 +10,7 @@
 */
 
 #include "long_extras.h"
+#include "fmpz_mod.h"
 #include "fmpz_mod_poly.h"
 #include "mpoly.h"
 #include "fmpz_mod_mpoly.h"
@@ -215,6 +216,18 @@ int _fmpz_mod_mpoly_divides_dense_maxfields(
 
     _fmpz_mod_mpoly_init_dense_mock(Ad, A, Abounds, ctx);
     _fmpz_mod_mpoly_init_dense_mock(Bd, B, Bbounds, ctx);
+
+    /* The leading coefficient of the dense image is that of the largest term
+       of B in lex order. With a composite modulus it need not be invertible
+       when the leading coefficient of B in the order of ctx is. */
+    if (!fmpz_mod_is_invertible(Bd->coeffs + Bd->length - 1, ctx->ffinfo))
+    {
+        success = -1;
+        _fmpz_mod_mpoly_clear_dense_mock(Ad);
+        _fmpz_mod_mpoly_clear_dense_mock(Bd);
+        goto cleanup;
+    }
+
     fmpz_mod_poly_init(Qd, ctx->ffinfo);
     fmpz_mod_poly_init(Rd, ctx->ffinfo);
     fmpz_mod_poly_divrem(Qd, Rd, Ad, Bd, ctx->ffinfo);

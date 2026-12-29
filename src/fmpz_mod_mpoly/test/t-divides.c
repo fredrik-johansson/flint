@@ -10,11 +10,54 @@
 */
 
 #include "test_helpers.h"
+#include "fmpz.h"
 #include "fmpz_mod_mpoly.h"
 
 TEST_FUNCTION_START(fmpz_mod_mpoly_divides, state)
 {
     slong i, j, result, ret, max_threads = 5, tmul = 25;
+
+    /* Composite modulus: the leading coefficient of the divisor is invertible
+       in degrevlex order (x*y^2 > x^2) but not in lex order, so the dense
+       algorithm, which divides univariate images, must not be used. */
+    {
+        fmpz_mod_mpoly_ctx_t ctx;
+        fmpz_mod_mpoly_t f, g, h, q;
+        const char * vars[] = {"x", "y"};
+        slong a, b;
+
+        fmpz_t n;
+        fmpz_init_set_ui(n, 6);
+        fmpz_mod_mpoly_ctx_init(ctx, 2, ORD_DEGREVLEX, n);
+        fmpz_clear(n);
+        fmpz_mod_mpoly_init(f, ctx);
+        fmpz_mod_mpoly_init(g, ctx);
+        fmpz_mod_mpoly_init(h, ctx);
+        fmpz_mod_mpoly_init(q, ctx);
+
+        if (fmpz_mod_mpoly_set_str_pretty(g, "x*y^2 + 2*x^2 + 1", vars, ctx))
+            flint_abort();
+        for (a = 0; a < 30; a++)
+            for (b = 0; b < 30; b++)
+            {
+                ulong e[2];
+                e[0] = a;
+                e[1] = b;
+                fmpz_mod_mpoly_push_term_ui_ui(f, 1 + (7 * a + 3 * b) % 5, e, ctx);
+            }
+        fmpz_mod_mpoly_sort_terms(f, ctx);
+        fmpz_mod_mpoly_combine_like_terms(f, ctx);
+        fmpz_mod_mpoly_mul(h, f, g, ctx);
+
+        if (!fmpz_mod_mpoly_divides(q, h, g, ctx) || !fmpz_mod_mpoly_equal(q, f, ctx))
+            TEST_FUNCTION_FAIL("composite modulus, dense case\n");
+
+        fmpz_mod_mpoly_clear(f, ctx);
+        fmpz_mod_mpoly_clear(g, ctx);
+        fmpz_mod_mpoly_clear(h, ctx);
+        fmpz_mod_mpoly_clear(q, ctx);
+        fmpz_mod_mpoly_ctx_clear(ctx);
+    }
 
     /* Check f*g/g = f sparse */
     for (i = 0; i < tmul * flint_test_multiplier(); i++)
