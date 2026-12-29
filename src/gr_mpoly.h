@@ -452,7 +452,8 @@ WARN_UNUSED_RESULT int gr_mpoly_derivative(gr_mpoly_t A, const gr_mpoly_t B, slo
 WARN_UNUSED_RESULT int gr_mpoly_integral(gr_mpoly_t A, const gr_mpoly_t B, slong var, gr_mpoly_ctx_t ctx);
 
 /* Whether elements of cctx are plain data: copied by memcpy, needing no
-   initialisation or clearing, so that unused storage may hold anything.
+   initialisation or clearing, so that unused storage may hold anything,
+   and zero exactly when all bytes are zero.
    Algorithms that move many coefficients use this to avoid a call per
    coefficient and the initialisation of storage they fill anyway. */
 GR_MPOLY_INLINE int
@@ -513,6 +514,10 @@ int gr_mpoly_univar_print_pretty(const gr_mpoly_univar_t A, const char * x, gr_m
 WARN_UNUSED_RESULT int gr_mpoly_to_univar(gr_mpoly_univar_t A, const gr_mpoly_t B, slong var, gr_mpoly_ctx_t ctx);
 WARN_UNUSED_RESULT int _gr_mpoly_from_univar(gr_mpoly_t A, flint_bitcnt_t Abits, const gr_mpoly_univar_t B, slong var, gr_mpoly_ctx_t ctx);
 WARN_UNUSED_RESULT int gr_mpoly_from_univar(gr_mpoly_t A, const gr_mpoly_univar_t B, slong var, gr_mpoly_ctx_t ctx);
+
+/* Evaluation */
+
+WARN_UNUSED_RESULT int gr_mpoly_evaluate_one(gr_mpoly_t A, const gr_mpoly_t B, slong var, gr_srcptr val, gr_mpoly_ctx_t ctx);
 
 /* The same for univariates whose coefficients have the single-alloc
    layout (fmpz_mpoly_univar_struct, fq_zech_mpoly_univar_struct). The

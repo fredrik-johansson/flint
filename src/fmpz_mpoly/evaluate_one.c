@@ -13,6 +13,7 @@
 #include "fmpz_vec.h"
 #include "mpoly.h"
 #include "fmpz_mpoly.h"
+#include "gr_mpoly.h"
 
 void fmpz_pow_cache_init(fmpz_pow_cache_t T, const fmpz_t val)
 {
@@ -84,201 +85,33 @@ int fmpz_pow_cache_mulpow_fmpz(
     return 1;
 }
 
-/* exponents of B are not multiprecision */
-static int _fmpz_mpoly_evaluate_one_fmpz_sp(
-    fmpz_mpoly_t A,
-    const fmpz_mpoly_t B,
-    slong var,
-    fmpz_pow_cache_t cache,
-    const fmpz_mpoly_ctx_t ctx)
-{
-    int success = 1;
-    slong i, N, off, shift;
-    ulong * cmpmask, * one;
-    slong Blen = B->length;
-    const fmpz * Bcoeffs = B->coeffs;
-    const ulong * Bexps = B->exps;
-    flint_bitcnt_t bits = B->bits;
-    slong Alen;
-    fmpz * Acoeffs;
-    ulong * Aexps;
-    ulong mask, k;
-    int need_sort = 0, cmp;
-    TMP_INIT;
-
-    FLINT_ASSERT(B->bits <= FLINT_BITS);
-
-    TMP_START;
-
-    if (A != B)
-        fmpz_mpoly_fit_length_reset_bits(A, Blen, bits, ctx);
-
-    Acoeffs = A->coeffs;
-    Aexps = A->exps;
-
-    mask = (-UWORD(1)) >> (FLINT_BITS - bits);
-    N = mpoly_words_per_exp_sp(bits, ctx->minfo);
-    cmpmask = TMP_ARRAY_ALLOC(2*N, ulong);
-    one = cmpmask + N;
-    mpoly_gen_monomial_offset_shift_sp(one, &off, &shift, var, bits, ctx->minfo);
-    mpoly_get_cmpmask(cmpmask, N, bits, ctx->minfo);
-
-    Alen = 0;
-    for (i = 0; i < Blen; i++)
-    {
-        k = (Bexps[N*i + off] >> shift) & mask;
-        success = fmpz_pow_cache_mulpow_ui(Acoeffs + Alen, Bcoeffs + i, k, cache);
-        if (!success)
-            break;
-        if (fmpz_is_zero(Acoeffs + Alen))
-            continue;
-
-        mpoly_monomial_msub(Aexps + N*Alen, Bexps + N*i, k, one, N);
-        if (Alen < 1)
-        {
-            Alen = 1;
-            continue;
-        }
-        cmp = mpoly_monomial_cmp(Aexps + N*(Alen - 1), Aexps + N*Alen, N, cmpmask);
-        if (cmp != 0)
-        {
-            need_sort |= (cmp < 0);
-            Alen++;
-            continue;
-        }
-        fmpz_add(Acoeffs + Alen - 1, Acoeffs + Alen - 1, Acoeffs + Alen);
-        Alen -= fmpz_is_zero(Acoeffs + Alen - 1);
-    }
-
-    /* from the fmpz_add: at most two junk coeffs past length */
-    for (i = Alen; i < Alen + 2 && i < A->alloc; i++)
-        _fmpz_demote(Acoeffs + i);
-
-    _fmpz_mpoly_set_length(A, Alen, ctx);
-
-    TMP_END;
-
-    if (need_sort)
-    {
-        fmpz_mpoly_sort_terms(A, ctx);
-        fmpz_mpoly_combine_like_terms(A, ctx);
-    }
-
-    FLINT_ASSERT(fmpz_mpoly_is_canonical(A, ctx));
-
-    return success;
-}
-
-/* exponents of B are multiprecision */
-static int _fmpz_mpoly_evaluate_one_fmpz_mp(
-    fmpz_mpoly_t A,
-    const fmpz_mpoly_t B,
-    slong var,
-    fmpz_pow_cache_t cache,
-    const fmpz_mpoly_ctx_t ctx)
-{
-    int success = 1;
-    slong i, N, off;
-    ulong * cmpmask, * one, * tmp;
-    slong Blen = B->length;
-    const fmpz * Bcoeffs = B->coeffs;
-    const ulong * Bexps = B->exps;
-    flint_bitcnt_t bits = B->bits;
-    slong Alen;
-    fmpz * Acoeffs;
-    ulong * Aexps;
-    fmpz_t k;
-    int need_sort = 0, cmp;
-    TMP_INIT;
-
-    FLINT_ASSERT((B->bits % FLINT_BITS) == 0);
-
-    TMP_START;
-
-    fmpz_init(k);
-
-    if (A != B)
-        fmpz_mpoly_fit_length_reset_bits(A, Blen, bits, ctx);
-
-    Acoeffs = A->coeffs;
-    Aexps = A->exps;
-
-    N = mpoly_words_per_exp(bits, ctx->minfo);
-    one = (ulong *) TMP_ALLOC(3*N*sizeof(ulong));
-    cmpmask = one + N;
-    tmp = cmpmask + N;
-    off = mpoly_gen_monomial_offset_mp(one, var, bits, ctx->minfo);
-    mpoly_get_cmpmask(cmpmask, N, bits, ctx->minfo);
-
-    Alen = 0;
-    for (i = 0; i < Blen; i++)
-    {
-        fmpz_set_ui_array(k, Bexps + N*i + off, bits/FLINT_BITS);
-        success = fmpz_pow_cache_mulpow_fmpz(Acoeffs + Alen, Bcoeffs + i, k, cache);
-        if (!success)
-            break;
-        if (fmpz_is_zero(Acoeffs + Alen))
-            continue;
-
-        mpoly_monomial_mul_fmpz(tmp, one, N, k);
-        mpoly_monomial_sub_mp(Aexps + N*Alen, Bexps + N*i, tmp, N);
-        if (Alen < 1)
-        {
-            Alen = 1;
-            continue;
-        }
-        cmp = mpoly_monomial_cmp(Aexps + N*(Alen - 1), Aexps + N*Alen, N, cmpmask);
-        if (cmp != 0)
-        {
-            need_sort |= (cmp < 0);
-            Alen++;
-            continue;
-        }
-        fmpz_add(Acoeffs + Alen - 1, Acoeffs + Alen - 1, Acoeffs + Alen);
-        Alen -= fmpz_is_zero(Acoeffs + Alen - 1);
-    }
-
-    /* from the fmpz_add: at most two junk coeffs past length */
-    for (i = Alen; i < Alen + 2 && i < A->alloc; i++)
-        _fmpz_demote(Acoeffs + i);
-
-    _fmpz_mpoly_set_length(A, Alen, ctx);
-
-    fmpz_clear(k);
-
-    TMP_END;
-
-    if (need_sort)
-    {
-        fmpz_mpoly_sort_terms(A, ctx);
-        fmpz_mpoly_combine_like_terms(A, ctx);
-    }
-
-    FLINT_ASSERT(fmpz_mpoly_is_canonical(A, ctx));
-
-    return success;
-}
-
 int fmpz_mpoly_evaluate_one_fmpz(fmpz_mpoly_t A, const fmpz_mpoly_t B,
                        slong var, const fmpz_t val, const fmpz_mpoly_ctx_t ctx)
 {
-    int success;
-    fmpz_pow_cache_t T;
+    gr_ctx_t cctx;
+    gr_mpoly_ctx_t gctx;
+    gr_mpoly_t a, b;
+    int status;
 
-    if (fmpz_mpoly_is_zero(B, ctx))
+    _gr_mpoly_ctx_view_fmpz_mpoly(gctx, cctx, ctx);
+    gr_mpoly_init(a, gctx);
+    _gr_mpoly_swap_fmpz_mpoly(a, A, gctx);
+
+    if (A == B)
     {
-        fmpz_mpoly_zero(A, ctx);
-        return 1;
+        status = gr_mpoly_evaluate_one(a, a, var, val, gctx);
+    }
+    else
+    {
+        _gr_mpoly_shallow_from_fmpz_mpoly(b, B, gctx);
+        status = gr_mpoly_evaluate_one(a, b, var, val, gctx);
     }
 
-    fmpz_pow_cache_init(T, val);
+    _gr_mpoly_swap_fmpz_mpoly(a, A, gctx);
+    gr_mpoly_clear(a, gctx);
 
-    if (B->bits <= FLINT_BITS)
-        success = _fmpz_mpoly_evaluate_one_fmpz_sp(A, B, var, T, ctx);
-    else
-        success = _fmpz_mpoly_evaluate_one_fmpz_mp(A, B, var, T, ctx);
+    if (status != GR_SUCCESS)
+        fmpz_mpoly_zero(A, ctx);
 
-    fmpz_pow_cache_clear(T);
-
-    return success;
+    return status == GR_SUCCESS;
 }

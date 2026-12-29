@@ -168,6 +168,7 @@ static const gcd_shape_t gcd_shapes[] = {
 #define CTX_CLEANUP(ctx) nmod_mpoly_ctx_clear(ctx)
 #define PUSH_RANDOM_TERM(A, e, ctx) \
     nmod_mpoly_push_term_ui_ui(A, 1 + rnd() % ((ctx)->mod.n - 1), e, ctx)
+#define EVAL_ONE(R, A, v, ctx) nmod_mpoly_evaluate_one_ui(R, A, v, 3, ctx)
 #include "p-ops_template.h"
 #undef BN
 #undef RING
@@ -184,6 +185,7 @@ static const gcd_shape_t gcd_shapes[] = {
 #undef CTX_SETUP
 #undef CTX_CLEANUP
 #undef PUSH_RANDOM_TERM
+#undef EVAL_ONE
 
 /* fmpz, 10-bit and 200-bit coefficients */
 #define MP(f) fmpz_mpoly_ ## f
@@ -192,6 +194,7 @@ static const gcd_shape_t gcd_shapes[] = {
 #define CTX_SETUP(ctx, n) fmpz_mpoly_ctx_init(ctx, n, ORD_DEGREVLEX)
 #define CTX_CLEANUP(ctx) fmpz_mpoly_ctx_clear(ctx)
 static fmpz_t tmp_coeff;
+static fmpz_t eval_point;
 
 /* random nonzero integer of at most b bits, random sign */
 static void
@@ -215,10 +218,12 @@ rnd_fmpz(fmpz_t c, flint_bitcnt_t b)
 
 #define PUSH_RANDOM_TERM(A, e, ctx) \
     (rnd_fmpz(tmp_coeff, 10), fmpz_mpoly_push_term_fmpz_ui(A, tmp_coeff, e, ctx))
+#define EVAL_ONE(R, A, v, ctx) (fmpz_set_ui(eval_point, 3), fmpz_mpoly_evaluate_one_fmpz(R, A, v, eval_point, ctx))
 #include "p-ops_template.h"
 #undef BN
 #undef RING
 #undef PUSH_RANDOM_TERM
+#undef EVAL_ONE
 
 #define BN(f) fmpz200_ ## f
 #define RING "fmpz200"
@@ -231,6 +236,7 @@ rnd_fmpz(fmpz_t c, flint_bitcnt_t b)
 #undef CTX_SETUP
 #undef CTX_CLEANUP
 #undef PUSH_RANDOM_TERM
+#undef EVAL_ONE
 
 /* fmpz_mod, 60-bit and 100-bit primes */
 static fmpz_t fmpz_mod_modulus;
@@ -253,6 +259,7 @@ push_fmpz_mod(fmpz_mod_mpoly_t A, const ulong * e, const fmpz_mod_mpoly_ctx_t ct
 }
 
 #define PUSH_RANDOM_TERM(A, e, ctx) push_fmpz_mod(A, e, ctx)
+#define EVAL_ONE(R, A, v, ctx) (fmpz_set_ui(eval_point, 3), fmpz_mod_mpoly_evaluate_one_fmpz(R, A, v, eval_point, ctx))
 #include "p-ops_template.h"
 #undef BN
 #undef RING
@@ -266,10 +273,21 @@ push_fmpz_mod(fmpz_mod_mpoly_t A, const ulong * e, const fmpz_mod_mpoly_ctx_t ct
 #undef CTX_SETUP
 #undef CTX_CLEANUP
 #undef PUSH_RANDOM_TERM
+#undef EVAL_ONE
 
 /* fq_nmod */
 static ulong fq_p;
 static slong fq_d;
+
+static void
+fq_eval_one(fq_nmod_mpoly_t R, const fq_nmod_mpoly_t A, slong v, const fq_nmod_mpoly_ctx_t ctx)
+{
+    fq_nmod_t c;
+    fq_nmod_init(c, ctx->fqctx);
+    fq_nmod_gen(c, ctx->fqctx);
+    fq_nmod_mpoly_evaluate_one_fq_nmod(R, A, v, c, ctx);
+    fq_nmod_clear(c, ctx->fqctx);
+}
 
 static void
 fq_ctx_setup(fq_nmod_mpoly_ctx_t ctx, slong n)
@@ -303,6 +321,7 @@ push_fq_nmod(fq_nmod_mpoly_t A, const ulong * e, const fq_nmod_mpoly_ctx_t ctx)
 }
 
 #define PUSH_RANDOM_TERM(A, e, ctx) push_fq_nmod(A, e, ctx)
+#define EVAL_ONE(R, A, v, ctx) fq_eval_one(R, A, v, ctx)
 #include "p-ops_template.h"
 #undef BN
 #undef RING
@@ -316,6 +335,7 @@ push_fq_nmod(fq_nmod_mpoly_t A, const ulong * e, const fq_nmod_mpoly_ctx_t ctx)
 #undef CTX_SETUP
 #undef CTX_CLEANUP
 #undef PUSH_RANDOM_TERM
+#undef EVAL_ONE
 
 static int
 wanted(int argc, char ** argv, const char * ring)
@@ -336,6 +356,7 @@ main(int argc, char ** argv)
     only_ops = getenv("P_OPS_ONLY");
     fmpz_init(fmpz_mod_modulus);
     fmpz_init(tmp_coeff);
+    fmpz_init(eval_point);
 
 #define RUN(name, setup, fn)                    \
     if (wanted(argc, argv, name))               \

@@ -74,6 +74,10 @@ BN(bench_shape)(const shape_t * sh)
     if (op_wanted("degrees_si")) { TIME(t, MP(degrees_si)(degs, P, ctx)); report(RING, "degrees_si", sh->name, t); }
     if (op_wanted("total_degree_si")) { TIME(t, sink += MP(total_degree_si)(P, ctx)); report(RING, "total_degree_si", sh->name, t); }
     if (op_wanted("term_content")) { TIME(t, MP(term_content)(C, P, ctx)); report(RING, "term_content", sh->name, t); }
+#ifdef EVAL_ONE
+    if (op_wanted("evaluate_one")) { TIME(t, EVAL_ONE(C, P, 0, ctx)); report(RING, "evaluate_one", sh->name, t); }
+    if (op_wanted("evaluate_one_last")) { TIME(t, EVAL_ONE(C, P, sh->nvars - 1, ctx)); report(RING, "evaluate_one_last", sh->name, t); }
+#endif
     {
         MP(univar_t) U;
         MP(univar_init)(U, ctx);
