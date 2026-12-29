@@ -3391,8 +3391,14 @@ bessel_slack(acb_t res, int kind, int scaled, const acb_t nu, const acb_t z, slo
        times its estimate from 10^5 to 332193 bits, the expansion 19 to 35
        times, the integration 0.6 times; Y_nu(z), nu ~ 2^60, z ~ 2^40 of
        full length, at 2 10^5 bits by the series 16 s for an estimate of
-       6.2 s, the integration 6.8 s) */
-    if (int_ok && !inexact && prec >= BESSEL_BB_PREC)
+       6.2 s, the integration 6.8 s); only for z of many bits, where
+       these were measured: for data of few bits the estimates are within
+       about 2 times of the costs from 8192 to 10^5 bits (geometric means
+       0.65 to 1.3 for the series, the expansion and the integration over
+       J, Y, I, K at nu = 10.25, 2^a 11/8 + 1/4 and complex nu, z from
+       nu / 5 to 16 nu), and I_nu(16 nu), nu = 180224.25, at 65536 bits
+       took 0.45 s by the integration against 0.12 s by the expansion) */
+    if (int_ok && !inexact && prec >= BESSEL_BB_PREC && acb_bits(z) >= 256)
     {
         double pp = (double) prec / 332193.0;
         double f = asymp_first ? ((kind == KIND_K) ? 14.7 : 12.4) * pow(pp, 0.8)
