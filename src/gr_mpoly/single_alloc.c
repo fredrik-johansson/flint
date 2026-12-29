@@ -13,18 +13,7 @@
 #include "gr_vec.h"
 #include "gr_mpoly.h"
 
-/* The layout of fmpz_mpoly_struct and fq_zech_mpoly_struct: coefficients
-   0 to alloc - 1 are initialized, and exps holds alloc * N words, N being
-   the words per exponent at the current bits. */
-typedef struct
-{
-    gr_ptr coeffs;
-    ulong * exps;
-    slong alloc;
-    slong length;
-    flint_bitcnt_t bits;
-}
-_single_alloc_struct;
+typedef _gr_mpoly_single_alloc_struct _single_alloc_struct;
 
 /* How many terms the allocation of A can hold in the single-alloc layout. */
 static slong
@@ -109,4 +98,78 @@ _gr_mpoly_shallow_to_single_alloc(void * res, const gr_mpoly_t A, gr_mpoly_ctx_t
     S->alloc = _single_alloc(A, ctx);
     S->length = A->length;
     S->bits = A->bits;
+}
+
+/* Univariates whose coefficients have the single-alloc layout, as
+   fmpz_mpoly_univar_struct and fq_zech_mpoly_univar_struct. */
+typedef struct
+{
+    _single_alloc_struct * coeffs;
+    fmpz * exps;
+    slong alloc;
+    slong length;
+}
+_single_alloc_univar_struct;
+
+void
+_gr_mpoly_univar_swap_single_alloc(gr_mpoly_univar_t A, void * B, gr_mpoly_ctx_t ctx)
+{
+    _single_alloc_univar_struct * S = (_single_alloc_univar_struct *) B;
+    gr_mpoly_struct * Acoeffs = NULL;
+    _single_alloc_struct * Scoeffs = NULL;
+    slong i;
+
+    if (S->alloc > 0)
+    {
+        Acoeffs = flint_malloc(S->alloc * sizeof(gr_mpoly_struct));
+        for (i = 0; i < S->alloc; i++)
+        {
+            gr_mpoly_init(Acoeffs + i, ctx);
+            _gr_mpoly_swap_single_alloc(Acoeffs + i, S->coeffs + i, ctx);
+        }
+    }
+
+    if (A->alloc > 0)
+    {
+        Scoeffs = flint_malloc(A->alloc * sizeof(_single_alloc_struct));
+        for (i = 0; i < A->alloc; i++)
+        {
+            /* an empty single-alloc polynomial */
+            Scoeffs[i].coeffs = NULL;
+            Scoeffs[i].exps = NULL;
+            Scoeffs[i].alloc = 0;
+            Scoeffs[i].length = 0;
+            Scoeffs[i].bits = MPOLY_MIN_BITS;
+            _gr_mpoly_swap_single_alloc(A->coeffs + i, Scoeffs + i, ctx);
+        }
+    }
+
+    flint_free(A->coeffs);
+    flint_free(S->coeffs);
+
+    A->coeffs = Acoeffs;
+    S->coeffs = Scoeffs;
+    FLINT_SWAP(fmpz *, A->exps, S->exps);
+    FLINT_SWAP(slong, A->alloc, S->alloc);
+    FLINT_SWAP(slong, A->length, S->length);
+}
+
+void
+_gr_mpoly_univar_shallow_from_single_alloc(gr_mpoly_univar_t res, const void * B, gr_mpoly_ctx_t ctx)
+{
+    const _single_alloc_univar_struct * S = (const _single_alloc_univar_struct *) B;
+    slong i;
+
+    res->coeffs = (S->length > 0) ? flint_malloc(S->length * sizeof(gr_mpoly_struct)) : NULL;
+    for (i = 0; i < S->length; i++)
+        _gr_mpoly_shallow_from_single_alloc(res->coeffs + i, S->coeffs + i, ctx);
+    res->exps = S->exps;
+    res->alloc = S->length;
+    res->length = S->length;
+}
+
+void
+_gr_mpoly_univar_shallow_clear(gr_mpoly_univar_t res, gr_mpoly_ctx_t FLINT_UNUSED(ctx))
+{
+    flint_free(res->coeffs);
 }

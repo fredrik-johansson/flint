@@ -196,6 +196,36 @@ BN(run_case)(slong case_id, slong nvars, const ordering_t ord,
     MP(deflate)(C, A, shift, stride, ctx); OUT_POLY("deflate", C);
     MP(inflate)(D, C, shift, stride, ctx); OUT_POLY("inflate", D);
 
+    /* univariate form in each of the first three variables */
+    for (i = 0; i < FLINT_MIN(nvars, 3); i++)
+    {
+        MP(univar_t) U;
+        slong j;
+
+        MP(univar_init)(U, ctx);
+        MP(to_univar)(U, A, i, ctx);
+        h = hash_si(hash_init(), U->length);
+        for (j = 0; j < U->length; j++)
+        {
+            h = hash_fmpz(h, U->exps + j);
+            h = hash_ui(h, BN(hash_poly)(U->coeffs + j, ctx));
+        }
+        OUT_INT("to_univar", h);
+        MP(from_univar)(C, U, i, ctx);
+        OUT_POLY("from_univar", C);
+        if (U->length > 0)
+        {
+            /* coefficients free of the variable, copied out first */
+            MP(set)(D, U->coeffs + U->length - 1, ctx);
+            MP(univar_set_coeff_ui)(U, 1, D, ctx);
+            MP(set)(D, U->coeffs + 0, ctx);
+            MP(univar_set_coeff_ui)(U, 0, D, ctx);
+            MP(from_univar)(C, U, i, ctx);
+            OUT_POLY("univar_set_coeff_ui", C);
+        }
+        MP(univar_clear)(U, ctx);
+    }
+
     OUT_INT("cmp", MP(cmp)(A, B, ctx));
     OUT_INT("equal", MP(equal)(A, B, ctx));
 

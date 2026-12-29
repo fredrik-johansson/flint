@@ -54,6 +54,20 @@ gr_mpoly_vec_struct;
 
 typedef gr_mpoly_vec_struct gr_mpoly_vec_t[1];
 
+/* sparse univariate polynomials with gr_mpoly coefficients, in decreasing
+   order of the exponents; the layout of nmod_mpoly_univar_struct and the
+   other typed univariate structs */
+typedef struct
+{
+    gr_mpoly_struct * coeffs;
+    fmpz * exps;
+    slong alloc;
+    slong length;
+}
+gr_mpoly_univar_struct;
+
+typedef gr_mpoly_univar_struct gr_mpoly_univar_t[1];
+
 typedef struct
 {
     gr_ctx_struct * cctx;
@@ -109,6 +123,29 @@ void _gr_mpoly_ctx_init_view(gr_mpoly_ctx_t ctx, gr_ctx_t cctx, const mpoly_ctx_
 void _gr_mpoly_ctx_view_nmod_mpoly(gr_mpoly_ctx_t ctx, gr_ctx_t cctx, const nmod_mpoly_ctx_struct * tctx);
 void _gr_mpoly_ctx_view_fmpz_mpoly(gr_mpoly_ctx_t ctx, gr_ctx_t cctx, const fmpz_mpoly_ctx_struct * tctx);
 void _gr_mpoly_ctx_view_fmpz_mod_mpoly(gr_mpoly_ctx_t ctx, gr_ctx_t cctx, const fmpz_mod_mpoly_ctx_struct * tctx);
+void _gr_mpoly_ctx_view_fq_nmod_mpoly(gr_mpoly_ctx_t ctx, gr_ctx_t cctx, const fq_nmod_mpoly_ctx_struct * tctx);
+
+/* An fq_nmod_mpoly_struct is a gr_mpoly_struct over the packed fq_nmod
+   ring of degree d once its coeffs_alloc, which counts words, is divided by
+   d. These convert n consecutive structs in place, in each direction. */
+GR_MPOLY_INLINE void
+_gr_mpoly_from_fq_nmod_mpoly_inplace(void * A, slong n, slong d)
+{
+    slong i;
+    for (i = 0; i < n; i++)
+    {
+        FLINT_ASSERT(((gr_mpoly_struct *) A)[i].coeffs_alloc % d == 0);
+        ((gr_mpoly_struct *) A)[i].coeffs_alloc /= d;
+    }
+}
+
+GR_MPOLY_INLINE void
+_gr_mpoly_to_fq_nmod_mpoly_inplace(void * A, slong n, slong d)
+{
+    slong i;
+    for (i = 0; i < n; i++)
+        ((gr_mpoly_struct *) A)[i].coeffs_alloc *= d;
+}
 
 
 /* Memory management */
@@ -206,6 +243,19 @@ gr_mpoly_set_shallow(gr_mpoly_t res, const gr_mpoly_t poly, gr_mpoly_ctx_t FLINT
    or to an fq_zech_mpoly_struct when the coefficient ring is fq_zech.
    The shallow functions make a read-only alias, which must not be
    modified or cleared. */
+
+/* The layout of fmpz_mpoly_struct and fq_zech_mpoly_struct: coefficients
+   0 to alloc - 1 are initialized (and past the length demoted), and exps
+   holds alloc * N words, N being the words per exponent at the bits. */
+typedef struct
+{
+    gr_ptr coeffs;
+    ulong * exps;
+    slong alloc;
+    slong length;
+    flint_bitcnt_t bits;
+}
+_gr_mpoly_single_alloc_struct;
 
 void _gr_mpoly_swap_single_alloc(gr_mpoly_t A, void * B, gr_mpoly_ctx_t ctx);
 void _gr_mpoly_shallow_from_single_alloc(gr_mpoly_t res, const void * A, gr_mpoly_ctx_t ctx);
@@ -400,6 +450,77 @@ WARN_UNUSED_RESULT int gr_mpoly_canonical_associate(gr_mpoly_t res, gr_mpoly_t u
 WARN_UNUSED_RESULT int gr_mpoly_derivative(gr_mpoly_t A, const gr_mpoly_t B, slong var, gr_mpoly_ctx_t ctx);
 
 WARN_UNUSED_RESULT int gr_mpoly_integral(gr_mpoly_t A, const gr_mpoly_t B, slong var, gr_mpoly_ctx_t ctx);
+
+/* Whether elements of cctx are plain data: copied by memcpy, needing no
+   initialisation or clearing, so that unused storage may hold anything.
+   Algorithms that move many coefficients use this to avoid a call per
+   coefficient and the initialisation of storage they fill anyway. */
+GR_MPOLY_INLINE int
+_gr_ctx_has_plain_elements(gr_ctx_t cctx)
+{
+    return cctx->which_ring == GR_CTX_NMOD ||
+           cctx->which_ring == GR_CTX_NMOD8 ||
+           cctx->which_ring == GR_CTX_NMOD32 ||
+           cctx->which_ring == GR_CTX_FQ_NMOD_PACKED;
+}
+
+/* Univariate polynomials with multivariate coefficients */
+
+void gr_mpoly_univar_init(gr_mpoly_univar_t A, gr_mpoly_ctx_t ctx);
+void gr_mpoly_univar_clear(gr_mpoly_univar_t A, gr_mpoly_ctx_t ctx);
+void gr_mpoly_univar_fit_length(gr_mpoly_univar_t A, slong length, gr_mpoly_ctx_t ctx);
+
+GR_MPOLY_INLINE void
+gr_mpoly_univar_zero(gr_mpoly_univar_t A, gr_mpoly_ctx_t FLINT_UNUSED(ctx))
+{
+    A->length = 0;
+}
+
+GR_MPOLY_INLINE void
+gr_mpoly_univar_swap(gr_mpoly_univar_t A, gr_mpoly_univar_t B, gr_mpoly_ctx_t FLINT_UNUSED(ctx))
+{
+    FLINT_SWAP(gr_mpoly_univar_struct, *A, *B);
+}
+
+GR_MPOLY_INLINE slong
+gr_mpoly_univar_length(const gr_mpoly_univar_t A, gr_mpoly_ctx_t FLINT_UNUSED(ctx))
+{
+    return A->length;
+}
+
+WARN_UNUSED_RESULT int gr_mpoly_univar_set_coeff_ui(gr_mpoly_univar_t A, ulong e, const gr_mpoly_t c, gr_mpoly_ctx_t ctx);
+int gr_mpoly_univar_degree_fits_si(const gr_mpoly_univar_t A, gr_mpoly_ctx_t ctx);
+slong gr_mpoly_univar_get_term_exp_si(gr_mpoly_univar_t A, slong i, gr_mpoly_ctx_t ctx);
+
+GR_MPOLY_INLINE WARN_UNUSED_RESULT int
+gr_mpoly_univar_get_term_coeff(gr_mpoly_t c, const gr_mpoly_univar_t A, slong i, gr_mpoly_ctx_t ctx)
+{
+    FLINT_ASSERT((ulong) i < (ulong) A->length);
+    return gr_mpoly_set(c, A->coeffs + i, ctx);
+}
+
+GR_MPOLY_INLINE void
+gr_mpoly_univar_swap_term_coeff(gr_mpoly_t c, gr_mpoly_univar_t A, slong i, gr_mpoly_ctx_t ctx)
+{
+    FLINT_ASSERT((ulong) i < (ulong) A->length);
+    gr_mpoly_swap(c, A->coeffs + i, ctx);
+}
+
+truth_t gr_mpoly_univar_is_canonical(const gr_mpoly_univar_t A, gr_mpoly_ctx_t ctx);
+int gr_mpoly_univar_write_pretty(gr_stream_t out, const gr_mpoly_univar_t A, const char * x, gr_mpoly_ctx_t ctx);
+int gr_mpoly_univar_print_pretty(const gr_mpoly_univar_t A, const char * x, gr_mpoly_ctx_t ctx);
+
+WARN_UNUSED_RESULT int gr_mpoly_to_univar(gr_mpoly_univar_t A, const gr_mpoly_t B, slong var, gr_mpoly_ctx_t ctx);
+WARN_UNUSED_RESULT int _gr_mpoly_from_univar(gr_mpoly_t A, flint_bitcnt_t Abits, const gr_mpoly_univar_t B, slong var, gr_mpoly_ctx_t ctx);
+WARN_UNUSED_RESULT int gr_mpoly_from_univar(gr_mpoly_t A, const gr_mpoly_univar_t B, slong var, gr_mpoly_ctx_t ctx);
+
+/* The same for univariates whose coefficients have the single-alloc
+   layout (fmpz_mpoly_univar_struct, fq_zech_mpoly_univar_struct). The
+   shallow alias allocates an array of its own, freed by
+   _gr_mpoly_univar_shallow_clear. */
+void _gr_mpoly_univar_swap_single_alloc(gr_mpoly_univar_t A, void * B, gr_mpoly_ctx_t ctx);
+void _gr_mpoly_univar_shallow_from_single_alloc(gr_mpoly_univar_t res, const void * B, gr_mpoly_ctx_t ctx);
+void _gr_mpoly_univar_shallow_clear(gr_mpoly_univar_t res, gr_mpoly_ctx_t ctx);
 
 /* Kernel methods (GR_METHOD_MPOLY_ADD etc.) of particular coefficient rings.
    They return the same status as the generic gr_mpoly function, and fall back

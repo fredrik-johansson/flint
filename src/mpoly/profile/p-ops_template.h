@@ -55,22 +55,33 @@ BN(bench_shape)(const shape_t * sh)
     if (MP(is_zero)(B, ctx))
         MP(one)(B, ctx);
 
-    TIME(t, MP(add)(C, A, B, ctx)); report(RING, "add", sh->name, t);
-    TIME(t, MP(mul)(P, A, B, ctx)); report(RING, "mul", sh->name, t);
-    TIME(t, MP(mul)(C, A, A, ctx)); report(RING, "mul_self", sh->name, t);
-    TIME(t, ok &= MP(divides)(Q, P, B, ctx)); report(RING, "divides", sh->name, t);
+    /* inputs of later operations, whichever are timed */
+    MP(mul)(P, A, B, ctx);
+
+    if (op_wanted("add")) { TIME(t, MP(add)(C, A, B, ctx)); report(RING, "add", sh->name, t); }
+    if (op_wanted("mul")) { TIME(t, MP(mul)(P, A, B, ctx)); report(RING, "mul", sh->name, t); }
+    if (op_wanted("mul_self")) { TIME(t, MP(mul)(C, A, A, ctx)); report(RING, "mul_self", sh->name, t); }
+    if (op_wanted("divides")) { TIME(t, ok &= MP(divides)(Q, P, B, ctx)); report(RING, "divides", sh->name, t); }
     MP(add)(C, P, A, ctx);
-    TIME(t, MP(divrem)(Q, R, C, B, ctx)); report(RING, "divrem", sh->name, t);
+    if (op_wanted("divrem")) { TIME(t, MP(divrem)(Q, R, C, B, ctx)); report(RING, "divrem", sh->name, t); }
     if (sh->lenA <= 30 || sh->nvars == 2)
     {
-        TIME(t, ok &= MP(pow_ui)(C, A, 3, ctx)); report(RING, "pow_ui_3", sh->name, t);
+        if (op_wanted("pow_ui_3")) { TIME(t, ok &= MP(pow_ui)(C, A, 3, ctx)); report(RING, "pow_ui_3", sh->name, t); }
     }
     MP(mul)(C, A, A, ctx);
-    TIME(t, ok &= MP(sqrt)(Q, C, ctx)); report(RING, "sqrt", sh->name, t);
-    TIME(t, MP(derivative)(C, P, 0, ctx)); report(RING, "derivative", sh->name, t);
-    TIME(t, MP(degrees_si)(degs, P, ctx)); report(RING, "degrees_si", sh->name, t);
-    TIME(t, sink += MP(total_degree_si)(P, ctx)); report(RING, "total_degree_si", sh->name, t);
-    TIME(t, MP(term_content)(C, P, ctx)); report(RING, "term_content", sh->name, t);
+    if (op_wanted("sqrt")) { TIME(t, ok &= MP(sqrt)(Q, C, ctx)); report(RING, "sqrt", sh->name, t); }
+    if (op_wanted("derivative")) { TIME(t, MP(derivative)(C, P, 0, ctx)); report(RING, "derivative", sh->name, t); }
+    if (op_wanted("degrees_si")) { TIME(t, MP(degrees_si)(degs, P, ctx)); report(RING, "degrees_si", sh->name, t); }
+    if (op_wanted("total_degree_si")) { TIME(t, sink += MP(total_degree_si)(P, ctx)); report(RING, "total_degree_si", sh->name, t); }
+    if (op_wanted("term_content")) { TIME(t, MP(term_content)(C, P, ctx)); report(RING, "term_content", sh->name, t); }
+    {
+        MP(univar_t) U;
+        MP(univar_init)(U, ctx);
+        MP(to_univar)(U, P, 0, ctx);
+        if (op_wanted("to_univar")) { TIME(t, MP(to_univar)(U, P, 0, ctx)); report(RING, "to_univar", sh->name, t); }
+        if (op_wanted("from_univar")) { TIME(t, MP(from_univar)(C, U, 0, ctx)); report(RING, "from_univar", sh->name, t); }
+        MP(univar_clear)(U, ctx);
+    }
 
     MP(mul)(C, A, B, ctx);
     check(RING, sh->name, A->length, B->length, C->length);
@@ -101,15 +112,15 @@ BN(bench_gcd)(const gcd_shape_t * sh)
     MP(mul)(A, A, G, ctx);
     MP(mul)(B, B, G, ctx);
 
-    TIME(t, ok &= MP(gcd)(C, A, B, ctx)); report(RING, "gcd", sh->name, t);
+    if (op_wanted("gcd")) { TIME(t, ok &= MP(gcd)(C, A, B, ctx)); report(RING, "gcd", sh->name, t); }
     check(RING, sh->name, A->length, B->length, C->length);
-    TIME(t, ok &= MP(gcd_cofactors)(C, Abar, Bbar, A, B, ctx)); report(RING, "gcd_cofactors", sh->name, t);
+    if (op_wanted("gcd_cofactors")) { TIME(t, ok &= MP(gcd_cofactors)(C, Abar, Bbar, A, B, ctx)); report(RING, "gcd_cofactors", sh->name, t); }
     if (sh->lenAB <= 10 || sh->nvars == 2)
     {
         BN(randpoly)(A, sh->lenAB, sh->exp_bound, sh->nvars, ctx);
         BN(randpoly)(B, sh->lenAB, sh->exp_bound, sh->nvars, ctx);
-        TIME(t, ok &= MP(resultant)(C, A, B, 0, ctx)); report(RING, "resultant", sh->name, t);
-        TIME(t, ok &= MP(discriminant)(C, A, 0, ctx)); report(RING, "discriminant", sh->name, t);
+        if (op_wanted("resultant")) { TIME(t, ok &= MP(resultant)(C, A, B, 0, ctx)); report(RING, "resultant", sh->name, t); }
+        if (op_wanted("discriminant")) { TIME(t, ok &= MP(discriminant)(C, A, 0, ctx)); report(RING, "discriminant", sh->name, t); }
     }
 
     if (!ok)

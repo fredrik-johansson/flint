@@ -56,3 +56,10 @@ _gr_mpoly_ctx_view_fmpz_mod_mpoly(gr_mpoly_ctx_t ctx, gr_ctx_t cctx, const fmpz_
     _gr_ctx_init_fmpz_mod_from_ref(cctx, tctx->ffinfo);
     _gr_mpoly_ctx_init_view(ctx, cctx, tctx->minfo);
 }
+
+void
+_gr_mpoly_ctx_view_fq_nmod_mpoly(gr_mpoly_ctx_t ctx, gr_ctx_t cctx, const fq_nmod_mpoly_ctx_struct * tctx)
+{
+    _gr_ctx_init_fq_nmod_packed_from_ref(cctx, tctx->fqctx);
+    _gr_mpoly_ctx_init_view(ctx, cctx, tctx->minfo);
+}

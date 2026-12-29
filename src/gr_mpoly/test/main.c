@@ -34,6 +34,7 @@
 #include "t-sqr_commutative_heap.c"
 #include "t-sqr_commutative_heap_threaded.c"
 #include "t-ring.c"
+#include "t-univar.c"
 
 /* Array of test functions ***************************************************/
 
@@ -62,6 +63,7 @@ test_struct tests[] =
     TEST_FUNCTION(gr_mpoly_sqr),
     TEST_FUNCTION(gr_mpoly_sqr_commutative_heap),
     TEST_FUNCTION(gr_mpoly_sqr_commutative_heap_threaded),
+    TEST_FUNCTION(gr_mpoly_univar),
 };
 
 /* main function *************************************************************/

@@ -150,12 +150,15 @@ cleared.
 void _gr_mpoly_ctx_view_nmod_mpoly(gr_mpoly_ctx_t ctx, gr_ctx_t cctx, const nmod_mpoly_ctx_struct * tctx)
 void _gr_mpoly_ctx_view_fmpz_mpoly(gr_mpoly_ctx_t ctx, gr_ctx_t cctx, const fmpz_mpoly_ctx_struct * tctx)
 void _gr_mpoly_ctx_view_fmpz_mod_mpoly(gr_mpoly_ctx_t ctx, gr_ctx_t cctx, const fmpz_mod_mpoly_ctx_struct * tctx)
+void _gr_mpoly_ctx_view_fq_nmod_mpoly(gr_mpoly_ctx_t ctx, gr_ctx_t cctx, const fq_nmod_mpoly_ctx_struct * tctx)
 
 Sets `cctx` to the coefficient ring of the typed context `tctx`, and
 `ctx` to a view of `tctx` over `cctx`. Neither needs clearing; both are
 valid while `tctx` is. An `nmod_mpoly_struct` or `fmpz_mod_mpoly_struct`
 over `tctx` can then be passed to `gr_mpoly` functions as a
-`gr_mpoly_struct`, since the layouts agree.
+`gr_mpoly_struct`, since the layouts agree. The view of an
+`fq_nmod_mpoly` context is over the packed `fq_nmod` ring, and its
+polynomials need the conversion of `coeffs_alloc` below.
 :::
 
 ## Memory management {#memory}
@@ -244,6 +247,26 @@ void _gr_mpoly_shallow_to_fmpz_mpoly(fmpz_mpoly_t res, const gr_mpoly_t A, gr_mp
 
 Sets `res` to a read-only alias of `A` in the other layout, for use as an
 input. It must not be modified or cleared.
+:::
+
+::: function
+void _gr_mpoly_from_fq_nmod_mpoly_inplace(void * A, slong n, slong d)
+void _gr_mpoly_to_fq_nmod_mpoly_inplace(void * A, slong n, slong d)
+
+An `fq_nmod_mpoly_struct` is a `gr_mpoly_struct` over the packed
+`fq_nmod` ring of degree $d$, except that its `coeffs_alloc` counts
+words. These convert the $n$ consecutive structs at `A` in place, from
+the `fq_nmod_mpoly` count to the `gr_mpoly` one and back.
+:::
+
+::: function
+int _gr_ctx_has_plain_elements(gr_ctx_t cctx)
+
+Whether the elements of `cctx` are plain data: copied with `memcpy`,
+needing no initialisation or clearing, so that unused storage may hold
+anything. This holds for the `nmod`, `nmod8`, `nmod32` and packed
+`fq_nmod` rings. Code that moves many coefficients uses it to avoid a
+call per coefficient and the initialisation of storage it fills anyway.
 :::
 
 ## Vectors of polynomials {#vectors}
@@ -613,6 +636,86 @@ Sets `A` to the integral of `B` with respect to the variable with index
 `var`, with zero constant of integration; this divides coefficients by
 the new exponents (`gr_div_ui`), which must be possible in the
 coefficient ring.
+:::
+
+## Univariate form {#univar}
+
+::: type
+gr_mpoly_univar_struct
+gr_mpoly_univar_t
+
+A sparse univariate polynomial in one of the variables, with `gr_mpoly`
+coefficients in the other variables: arrays `coeffs` and `exps` (as
+`fmpz`) of length `length`, with `alloc` entries allocated and
+initialised, and exponents strictly decreasing. The layout is that of
+`nmod_mpoly_univar_struct` and the univariate types of the other mpoly
+modules, so those are cast or converted as their polynomials are.
+:::
+
+::: function
+void gr_mpoly_univar_init(gr_mpoly_univar_t A, gr_mpoly_ctx_t ctx)
+void gr_mpoly_univar_clear(gr_mpoly_univar_t A, gr_mpoly_ctx_t ctx)
+void gr_mpoly_univar_fit_length(gr_mpoly_univar_t A, slong length, gr_mpoly_ctx_t ctx)
+void gr_mpoly_univar_zero(gr_mpoly_univar_t A, gr_mpoly_ctx_t ctx)
+void gr_mpoly_univar_swap(gr_mpoly_univar_t A, gr_mpoly_univar_t B, gr_mpoly_ctx_t ctx)
+slong gr_mpoly_univar_length(const gr_mpoly_univar_t A, gr_mpoly_ctx_t ctx)
+
+Memory management and basic access.
+:::
+
+::: function
+int gr_mpoly_univar_set_coeff_ui(gr_mpoly_univar_t A, ulong e, const gr_mpoly_t c, gr_mpoly_ctx_t ctx)
+
+Sets the coefficient of $x^e$ to `c`, inserting or removing the term as
+needed. `c` must not be a coefficient of `A`.
+:::
+
+::: function
+int gr_mpoly_univar_degree_fits_si(const gr_mpoly_univar_t A, gr_mpoly_ctx_t ctx)
+slong gr_mpoly_univar_get_term_exp_si(gr_mpoly_univar_t A, slong i, gr_mpoly_ctx_t ctx)
+int gr_mpoly_univar_get_term_coeff(gr_mpoly_t c, const gr_mpoly_univar_t A, slong i, gr_mpoly_ctx_t ctx)
+void gr_mpoly_univar_swap_term_coeff(gr_mpoly_t c, gr_mpoly_univar_t A, slong i, gr_mpoly_ctx_t ctx)
+
+Whether the degree fits an `slong`, and the exponent and coefficient of
+term `i`.
+:::
+
+::: function
+truth_t gr_mpoly_univar_is_canonical(const gr_mpoly_univar_t A, gr_mpoly_ctx_t ctx)
+int gr_mpoly_univar_write_pretty(gr_stream_t out, const gr_mpoly_univar_t A, const char * x, gr_mpoly_ctx_t ctx)
+int gr_mpoly_univar_print_pretty(const gr_mpoly_univar_t A, const char * x, gr_mpoly_ctx_t ctx)
+
+Checks the representation (exponents nonnegative and strictly
+decreasing, coefficients canonical and nonzero), and writes `A` with the
+main variable named `x`.
+:::
+
+::: function
+int gr_mpoly_to_univar(gr_mpoly_univar_t A, const gr_mpoly_t B, slong var, gr_mpoly_ctx_t ctx)
+
+Sets `A` to `B` as a polynomial in the variable of index `var`. The
+coefficients have the exponent bits of `B` and do not depend on `var`.
+:::
+
+::: function
+int _gr_mpoly_from_univar(gr_mpoly_t A, flint_bitcnt_t Abits, const gr_mpoly_univar_t B, slong var, gr_mpoly_ctx_t ctx)
+int gr_mpoly_from_univar(gr_mpoly_t A, const gr_mpoly_univar_t B, slong var, gr_mpoly_ctx_t ctx)
+
+Sets `A` to the polynomial represented by `B` in the variable of index
+`var`, whose coefficients must not depend on `var`. The first version
+packs the exponents into `Abits` bits, which must suffice; the second
+chooses the bits.
+:::
+
+::: function
+void _gr_mpoly_univar_swap_single_alloc(gr_mpoly_univar_t A, void * B, gr_mpoly_ctx_t ctx)
+void _gr_mpoly_univar_shallow_from_single_alloc(gr_mpoly_univar_t res, const void * B, gr_mpoly_ctx_t ctx)
+void _gr_mpoly_univar_shallow_clear(gr_mpoly_univar_t res, gr_mpoly_ctx_t ctx)
+
+The layout conversions of [](#memory) for univariates whose coefficients
+are `fmpz_mpoly_struct` or `fq_zech_mpoly_struct`: a swap of contents
+converting every coefficient, and a read-only alias of the coefficients,
+whose array is freed by `_gr_mpoly_univar_shallow_clear`.
 :::
 
 ## Kernel methods {#kernels}

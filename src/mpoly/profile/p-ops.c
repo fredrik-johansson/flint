@@ -17,6 +17,9 @@
     Usage: p-ops [ring ...]   (default: all rings)
     Rings: nmod62 nmod10 fmpz10 fmpz200 fmpz_mod60 fmpz_mod100 fq_nmod_p30_d3 fq_nmod_p3_d5
 
+    With the environment variable P_OPS_ONLY=op1,op2,..., only those
+    operations are timed.
+
     Output: one line per measurement, tab separated:
         ring  operation  shape  seconds
     and lines starting with # (input and result lengths, failures).
@@ -24,6 +27,7 @@
     for operations over 0.1 s, counting the calibration run). One thread.
 */
 
+#include <stdlib.h>
 #include <string.h>
 #include <time.h>
 #include "ulong_extras.h"
@@ -66,7 +70,26 @@ check(const char * ring, const char * shape, slong a, slong b, slong c)
     flint_printf("# check\t%s\t%s\t%wd\t%wd\t%wd\n", ring, shape, a, b, c);
 }
 
-#define TIME(res, stmt)                                                     \
+/* P_OPS_ONLY=name1,name2 times only those operations */
+static const char * only_ops = NULL;
+
+static int
+op_wanted(const char * op)
+{
+    const char * s;
+    size_t n = strlen(op);
+
+    if (only_ops == NULL)
+        return 1;
+    for (s = only_ops; (s = strstr(s, op)) != NULL; s += n)
+        if ((s == only_ops || s[-1] == ',') && (s[n] == ',' || s[n] == '\0'))
+            return 1;
+    return 0;
+}
+
+#define TIME(res, stmt) TIME_OP(res, stmt)
+
+#define TIME_OP(res, stmt)                                                  \
     do {                                                                    \
         double _best = 1e300, _t;                                           \
         slong _reps = 1, _i;                                                \
@@ -310,6 +333,7 @@ int
 main(int argc, char ** argv)
 {
     flint_set_num_threads(1);
+    only_ops = getenv("P_OPS_ONLY");
     fmpz_init(fmpz_mod_modulus);
     fmpz_init(tmp_coeff);
 
