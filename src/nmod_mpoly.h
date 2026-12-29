@@ -38,7 +38,6 @@ ulong * nmod_mpoly_term_coeff_ref(nmod_mpoly_t A, slong i,
     return A->coeffs + i;
 }
 
-
 /* Internal type definitions *************************************************/
 
 FLINT_FORCE_INLINE n_poly_struct *
@@ -52,7 +51,6 @@ evil_const_cast_nmod_poly_to_n_poly(const nmod_poly_struct * a)
 {
     return (const n_poly_struct *) a;
 }
-
 
 /*
     nmod_mpoly_univar_t
@@ -163,7 +161,6 @@ slong nmod_poly_stack_size_poly(const nmod_poly_stack_t S)
 {
     return S->poly_top;
 }
-
 
 FLINT_FORCE_INLINE
 nmod_mpolyun_struct ** nmod_poly_stack_request_mpolyun(nmod_poly_stack_t S, slong k)
@@ -472,15 +469,40 @@ ulong nmod_mpoly_get_term_coeff_ui(const nmod_mpoly_t A, slong i, const nmod_mpo
 
 void nmod_mpoly_set_term_coeff_ui(nmod_mpoly_t A, slong i, ulong c, const nmod_mpoly_ctx_t ctx);
 
-int nmod_mpoly_term_exp_fits_ui(const nmod_mpoly_t A, slong i, const nmod_mpoly_ctx_t ctx);
-int nmod_mpoly_term_exp_fits_si(const nmod_mpoly_t A, slong i, const nmod_mpoly_ctx_t ctx);
+NMOD_MPOLY_INLINE int nmod_mpoly_term_exp_fits_ui(const nmod_mpoly_t A, slong i, const nmod_mpoly_ctx_t ctx)
+{
+    return A->bits <= FLINT_BITS ? 1 : mpoly_term_exp_fits_ui(A->exps, A->bits, i, ctx->minfo);
+}
 
-void nmod_mpoly_get_term_exp_si(slong * exp, const nmod_mpoly_t A, slong i, const nmod_mpoly_ctx_t ctx);
-void nmod_mpoly_get_term_exp_ui(ulong * exp, const nmod_mpoly_t A, slong i, const nmod_mpoly_ctx_t ctx);
-void nmod_mpoly_get_term_exp_fmpz(fmpz ** exp, const nmod_mpoly_t A, slong i, const nmod_mpoly_ctx_t ctx);
+NMOD_MPOLY_INLINE int nmod_mpoly_term_exp_fits_si(const nmod_mpoly_t A, slong i, const nmod_mpoly_ctx_t ctx)
+{
+    return A->bits <= FLINT_BITS ? 1 : mpoly_term_exp_fits_si(A->exps, A->bits, i, ctx->minfo);
+}
 
-slong nmod_mpoly_get_term_var_exp_si(const nmod_mpoly_t A, slong i, slong var, const nmod_mpoly_ctx_t ctx);
-ulong nmod_mpoly_get_term_var_exp_ui(const nmod_mpoly_t A, slong i, slong var, const nmod_mpoly_ctx_t ctx);
+NMOD_MPOLY_INLINE void nmod_mpoly_get_term_exp_si(slong * exp, const nmod_mpoly_t A, slong i, const nmod_mpoly_ctx_t ctx)
+{
+    mpoly_get_term_exp_si(exp, A->exps, A->length, A->bits, i, ctx->minfo);
+}
+
+NMOD_MPOLY_INLINE void nmod_mpoly_get_term_exp_ui(ulong * exp, const nmod_mpoly_t A, slong i, const nmod_mpoly_ctx_t ctx)
+{
+    mpoly_get_term_exp_ui(exp, A->exps, A->length, A->bits, i, ctx->minfo);
+}
+
+NMOD_MPOLY_INLINE void nmod_mpoly_get_term_exp_fmpz(fmpz ** exp, const nmod_mpoly_t A, slong i, const nmod_mpoly_ctx_t ctx)
+{
+    mpoly_get_term_exp_fmpz(exp, A->exps, A->length, A->bits, i, ctx->minfo);
+}
+
+NMOD_MPOLY_INLINE slong nmod_mpoly_get_term_var_exp_si(const nmod_mpoly_t A, slong i, slong var, const nmod_mpoly_ctx_t ctx)
+{
+    return mpoly_get_term_var_exp_si(A->exps, A->length, A->bits, i, var, ctx->minfo);
+}
+
+NMOD_MPOLY_INLINE ulong nmod_mpoly_get_term_var_exp_ui(const nmod_mpoly_t A, slong i, slong var, const nmod_mpoly_ctx_t ctx)
+{
+    return mpoly_get_term_var_exp_ui(A->exps, A->length, A->bits, i, var, ctx->minfo);
+}
 
 void nmod_mpoly_set_term_exp_ui(nmod_mpoly_t A, slong i, const ulong * exp, const nmod_mpoly_ctx_t ctx);
 void nmod_mpoly_set_term_exp_fmpz(nmod_mpoly_t A, slong i, fmpz * const * exp, const nmod_mpoly_ctx_t ctx);
@@ -750,7 +772,6 @@ void nmod_mpoly_deflate(nmod_mpoly_t A, const nmod_mpoly_t B,
 void nmod_mpoly_inflate(nmod_mpoly_t A, const nmod_mpoly_t B,
           const fmpz * shift, const fmpz * stride, const nmod_mpoly_ctx_t ctx);
 
-
 /******************************************************************************
 
    Internal functions (guaranteed to change without notice)
@@ -788,7 +809,6 @@ typedef struct
 
 typedef nmod_mpolyd_ctx_struct nmod_mpolyd_ctx_t[1];
 
-
 /* data is passed to the threaded mul/div functions via a stripe struct */
 
 typedef struct _nmod_mpoly_stripe_struct
@@ -809,7 +829,6 @@ typedef struct _nmod_mpoly_stripe_struct
 } nmod_mpoly_stripe_struct;
 
 typedef nmod_mpoly_stripe_struct nmod_mpoly_stripe_t[1];
-
 
 /* Univariates ***************************************************************/
 
@@ -991,7 +1010,6 @@ void nmod_mpolyd_clear(nmod_mpolyd_t poly);
 void nmod_mpolyd_print(nmod_mpolyd_t poly);
 
 slong nmod_mpolyd_length(const nmod_mpolyd_t A);
-
 
 /* mpolyu ********************************************************************/
 

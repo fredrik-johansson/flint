@@ -81,7 +81,6 @@ fmpz * fmpq_mpoly_zpoly_term_coeff_ref(fmpq_mpoly_t A, slong i, const fmpq_mpoly
     return A->zpoly->coeffs + i;
 }
 
-
 /* Internal type definitions *************************************************/
 
 /*
@@ -97,7 +96,6 @@ typedef struct
 } fmpq_mpoly_univar_struct;
 
 typedef fmpq_mpoly_univar_struct fmpq_mpoly_univar_t[1];
-
 
 /*  Memory management ********************************************************/
 
@@ -123,7 +121,6 @@ void fmpq_mpoly_init3(fmpq_mpoly_t A, slong alloc, flint_bitcnt_t bits,
     fmpq_init(A->content);
     fmpz_mpoly_init3(A->zpoly, alloc, bits, ctx->zctx);
 }
-
 
 FMPQ_MPOLY_INLINE
 void fmpq_mpoly_realloc(fmpq_mpoly_t A, slong alloc,
@@ -152,7 +149,6 @@ void fmpq_mpoly_fit_bits(fmpq_mpoly_t A,
 {
     fmpz_mpoly_fit_bits(A->zpoly, bits, ctx->zctx);
 }
-
 
 /* Input/output **************************************************************/
 
@@ -207,7 +203,6 @@ void fmpq_mpoly_swap(fmpq_mpoly_t A,
 {
     FLINT_SWAP(fmpq_mpoly_struct, *A, *B);
 }
-
 
 /* Constants *****************************************************************/
 
@@ -270,7 +265,6 @@ int fmpq_mpoly_is_one(const fmpq_mpoly_t A, const fmpq_mpoly_ctx_t ctx)
    return fmpq_is_one(A->content)
           && fmpz_mpoly_is_one(A->zpoly, ctx->zctx);
 }
-
 
 /* Degrees *******************************************************************/
 
@@ -350,7 +344,6 @@ void fmpq_mpoly_set_fmpq_poly(fmpq_mpoly_t A, const fmpq_poly_t B,
 int fmpq_mpoly_cmp(const fmpq_mpoly_t A, const fmpq_mpoly_t B,
                                                    const fmpq_mpoly_ctx_t ctx);
 
-
 /* container operations ******************************************************/
 
 int fmpq_mpoly_is_canonical(const fmpq_mpoly_t A,
@@ -375,23 +368,40 @@ void fmpq_mpoly_get_term_coeff_fmpq(fmpq_t c, const fmpq_mpoly_t A,
 void fmpq_mpoly_set_term_coeff_fmpq(fmpq_mpoly_t A,
                           slong i, const fmpq_t c, const fmpq_mpoly_ctx_t ctx);
 
-int fmpq_mpoly_term_exp_fits_ui(const fmpq_mpoly_t A, slong i, const fmpq_mpoly_ctx_t ctx);
-int fmpq_mpoly_term_exp_fits_si(const fmpq_mpoly_t A, slong i, const fmpq_mpoly_ctx_t ctx);
+FMPQ_MPOLY_INLINE int fmpq_mpoly_term_exp_fits_ui(const fmpq_mpoly_t A, slong i, const fmpq_mpoly_ctx_t ctx)
+{
+    return A->zpoly->bits <= FLINT_BITS ? 1 : mpoly_term_exp_fits_ui(A->zpoly->exps, A->zpoly->bits, i, ctx->zctx->minfo);
+}
 
-void fmpq_mpoly_get_term_exp_fmpz(fmpz ** exps, const fmpq_mpoly_t A,
-                                          slong i, const fmpq_mpoly_ctx_t ctx);
+FMPQ_MPOLY_INLINE int fmpq_mpoly_term_exp_fits_si(const fmpq_mpoly_t A, slong i, const fmpq_mpoly_ctx_t ctx)
+{
+    return A->zpoly->bits <= FLINT_BITS ? 1 : mpoly_term_exp_fits_si(A->zpoly->exps, A->zpoly->bits, i, ctx->zctx->minfo);
+}
 
-void fmpq_mpoly_get_term_exp_ui(ulong * exps, const fmpq_mpoly_t A,
-                                          slong i, const fmpq_mpoly_ctx_t ctx);
+FMPQ_MPOLY_INLINE void fmpq_mpoly_get_term_exp_fmpz(fmpz ** exp, const fmpq_mpoly_t A, slong i, const fmpq_mpoly_ctx_t ctx)
+{
+    mpoly_get_term_exp_fmpz(exp, A->zpoly->exps, A->zpoly->length, A->zpoly->bits, i, ctx->zctx->minfo);
+}
 
-void fmpq_mpoly_get_term_exp_si(slong * exps, const fmpq_mpoly_t A,
-                                          slong i, const fmpq_mpoly_ctx_t ctx);
+FMPQ_MPOLY_INLINE void fmpq_mpoly_get_term_exp_ui(ulong * exp, const fmpq_mpoly_t A, slong i, const fmpq_mpoly_ctx_t ctx)
+{
+    mpoly_get_term_exp_ui(exp, A->zpoly->exps, A->zpoly->length, A->zpoly->bits, i, ctx->zctx->minfo);
+}
 
-ulong fmpq_mpoly_get_term_var_exp_ui(const fmpq_mpoly_t A,
-                               slong i, slong var, const fmpq_mpoly_ctx_t ctx);
+FMPQ_MPOLY_INLINE void fmpq_mpoly_get_term_exp_si(slong * exp, const fmpq_mpoly_t A, slong i, const fmpq_mpoly_ctx_t ctx)
+{
+    mpoly_get_term_exp_si(exp, A->zpoly->exps, A->zpoly->length, A->zpoly->bits, i, ctx->zctx->minfo);
+}
 
-slong fmpq_mpoly_get_term_var_exp_si(const fmpq_mpoly_t A,
-                               slong i, slong var, const fmpq_mpoly_ctx_t ctx);
+FMPQ_MPOLY_INLINE ulong fmpq_mpoly_get_term_var_exp_ui(const fmpq_mpoly_t A, slong i, slong var, const fmpq_mpoly_ctx_t ctx)
+{
+    return mpoly_get_term_var_exp_ui(A->zpoly->exps, A->zpoly->length, A->zpoly->bits, i, var, ctx->zctx->minfo);
+}
+
+FMPQ_MPOLY_INLINE slong fmpq_mpoly_get_term_var_exp_si(const fmpq_mpoly_t A, slong i, slong var, const fmpq_mpoly_ctx_t ctx)
+{
+    return mpoly_get_term_var_exp_si(A->zpoly->exps, A->zpoly->length, A->zpoly->bits, i, var, ctx->zctx->minfo);
+}
 
 FMPQ_MPOLY_INLINE
 void fmpq_mpoly_set_term_exp_fmpz(fmpq_mpoly_t A,
@@ -475,7 +485,6 @@ void fmpq_mpoly_assert_canonical(const fmpq_mpoly_t poly,
 void _fmpq_mpoly_push_rescale(fmpq_mpoly_t A,
                                          fmpq_t C, const fmpq_mpoly_ctx_t FLINT_UNUSED(ctx));
 
-
 /* Random generation *********************************************************/
 
 FMPQ_MPOLY_INLINE
@@ -511,7 +520,6 @@ void fmpq_mpoly_randtest_bits(fmpq_mpoly_t A, flint_rand_t state,
     fmpq_mpoly_reduce(A, ctx);
 }
 
-
 /* Basic arithmetic **********************************************************/
 
 void fmpq_mpoly_add_fmpq(fmpq_mpoly_t A, const fmpq_mpoly_t B,
@@ -543,7 +551,6 @@ void fmpq_mpoly_add(fmpq_mpoly_t A, const fmpq_mpoly_t B,
 
 void fmpq_mpoly_sub(fmpq_mpoly_t A, const fmpq_mpoly_t B,
                              const fmpq_mpoly_t C, const fmpq_mpoly_ctx_t ctx);
-
 
 /* Scalar operations *********************************************************/
 
@@ -584,7 +591,6 @@ void fmpq_mpoly_make_monic(fmpq_mpoly_t A, const fmpq_mpoly_t B,
 
 void _fmpq_mpoly_make_monic_inplace(fmpq_mpoly_t A, const fmpq_mpoly_ctx_t FLINT_UNUSED(ctx));
 
-
 /* Differentiation/Integration ***********************************************/
 
 void fmpq_mpoly_derivative(fmpq_mpoly_t A,
@@ -592,7 +598,6 @@ void fmpq_mpoly_derivative(fmpq_mpoly_t A,
 
 void fmpq_mpoly_integral(fmpq_mpoly_t A,
                   const fmpq_mpoly_t B, slong var, const fmpq_mpoly_ctx_t ctx);
-
 
 /* Evaluation ****************************************************************/
 
@@ -617,7 +622,6 @@ int fmpq_mpoly_compose_fmpq_mpoly(fmpq_mpoly_t A,
 void fmpq_mpoly_compose_fmpq_mpoly_gen(fmpq_mpoly_t A,
                      const fmpq_mpoly_t B, const slong * c,
                     const fmpq_mpoly_ctx_t ctxB, const fmpq_mpoly_ctx_t ctxAC);
-
 
 /* Multiplication ************************************************************/
 
@@ -791,7 +795,6 @@ void fmpq_mpoly_univar_swap_term_coeff(fmpq_mpoly_t c,
     FLINT_ASSERT((ulong)i < (ulong)A->length);
     fmpq_mpoly_swap(c, A->coeffs + i, ctx);
 }
-
 
 /******************************************************************************
 

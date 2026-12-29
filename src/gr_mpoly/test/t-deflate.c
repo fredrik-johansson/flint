@@ -31,7 +31,7 @@ TEST_FUNCTION_START(gr_mpoly_deflate, state)
         fmpz * shift, * stride;
         slong j, nvars;
         flint_bitcnt_t ebits;
-        int status = GR_SUCCESS;
+        int status = GR_SUCCESS, one_is_zero;
 
         gr_ctx_init_random(cctx, state);
         gr_mpoly_ctx_init_rand(ctx, state, cctx, 5);
@@ -41,6 +41,10 @@ TEST_FUNCTION_START(gr_mpoly_deflate, state)
         gr_mpoly_init(h, ctx); gr_mpoly_init(m, ctx);
         shift = _fmpz_vec_init(nvars);
         stride = _fmpz_vec_init(nvars);
+
+        /* (where one is provably zero, so are the contents) */
+        status |= gr_mpoly_one(h, ctx);
+        one_is_zero = (h->length == 0);
 
         ebits = n_randint(state, 5) ? 1 + n_randint(state, 10) : 1 + n_randint(state, 100);
         status |= gr_mpoly_randtest_bits(f, state, n_randint(state, 20), ebits, ctx);
@@ -119,11 +123,11 @@ TEST_FUNCTION_START(gr_mpoly_deflate, state)
             gr_mpoly_assert_canonical(m, ctx);
             gr_mpoly_deflation(shift, stride, g, ctx);
             mpoly_get_monomial_ffmpz(e, m->exps, m->bits, GR_MPOLY_MCTX(ctx));
-            if (gr_ctx_is_zero_ring(cctx) == T_TRUE)
+            if (one_is_zero)
             {
                 if (m->length != 0)
                 {
-                    flint_printf("FAIL: monomial content in the zero ring\n");
+                    flint_printf("FAIL: monomial content where one is zero\n");
                     flint_abort();
                 }
             }
@@ -149,7 +153,7 @@ TEST_FUNCTION_START(gr_mpoly_deflate, state)
 
         /* term content: the monomial content times the canonical gcd of
            the coefficients, which needs gcds in the coefficient ring */
-        if (status == GR_SUCCESS && g->length > 0)
+        if (status == GR_SUCCESS && g->length > 0 && !one_is_zero)
         {
             gr_mpoly_t tc, q;
             int s2;

@@ -347,6 +347,56 @@ void _gr_mpoly_push_exp_fmpz(gr_mpoly_t A, const fmpz * exp, gr_mpoly_ctx_t ctx)
 WARN_UNUSED_RESULT int gr_mpoly_push_term_scalar_fmpz(gr_mpoly_t A, gr_srcptr c, const fmpz * exp, gr_mpoly_ctx_t ctx);
 
 void gr_mpoly_sort_terms(gr_mpoly_t A, gr_mpoly_ctx_t ctx);
+
+/* Access to term i; the exponent functions throw if i is out of range,
+   and the setters leave the terms to be sorted by the caller. */
+
+GR_MPOLY_INLINE int
+gr_mpoly_term_exp_fits_ui(const gr_mpoly_t A, slong i, gr_mpoly_ctx_t ctx)
+{
+    return A->bits <= FLINT_BITS ? 1 : mpoly_term_exp_fits_ui(A->exps, A->bits, i, GR_MPOLY_MCTX(ctx));
+}
+
+GR_MPOLY_INLINE int
+gr_mpoly_term_exp_fits_si(const gr_mpoly_t A, slong i, gr_mpoly_ctx_t ctx)
+{
+    return A->bits <= FLINT_BITS ? 1 : mpoly_term_exp_fits_si(A->exps, A->bits, i, GR_MPOLY_MCTX(ctx));
+}
+
+GR_MPOLY_INLINE void
+gr_mpoly_get_term_exp_fmpz(fmpz ** exp, const gr_mpoly_t A, slong i, gr_mpoly_ctx_t ctx)
+{
+    mpoly_get_term_exp_fmpz(exp, A->exps, A->length, A->bits, i, GR_MPOLY_MCTX(ctx));
+}
+
+GR_MPOLY_INLINE void
+gr_mpoly_get_term_exp_ui(ulong * exp, const gr_mpoly_t A, slong i, gr_mpoly_ctx_t ctx)
+{
+    mpoly_get_term_exp_ui(exp, A->exps, A->length, A->bits, i, GR_MPOLY_MCTX(ctx));
+}
+
+GR_MPOLY_INLINE void
+gr_mpoly_get_term_exp_si(slong * exp, const gr_mpoly_t A, slong i, gr_mpoly_ctx_t ctx)
+{
+    mpoly_get_term_exp_si(exp, A->exps, A->length, A->bits, i, GR_MPOLY_MCTX(ctx));
+}
+
+GR_MPOLY_INLINE ulong
+gr_mpoly_get_term_var_exp_ui(const gr_mpoly_t A, slong i, slong var, gr_mpoly_ctx_t ctx)
+{
+    return mpoly_get_term_var_exp_ui(A->exps, A->length, A->bits, i, var, GR_MPOLY_MCTX(ctx));
+}
+
+GR_MPOLY_INLINE slong
+gr_mpoly_get_term_var_exp_si(const gr_mpoly_t A, slong i, slong var, gr_mpoly_ctx_t ctx)
+{
+    return mpoly_get_term_var_exp_si(A->exps, A->length, A->bits, i, var, GR_MPOLY_MCTX(ctx));
+}
+
+void gr_mpoly_set_term_exp_ui(gr_mpoly_t A, slong i, const ulong * exp, gr_mpoly_ctx_t ctx);
+void gr_mpoly_set_term_exp_fmpz(gr_mpoly_t A, slong i, fmpz * const * exp, gr_mpoly_ctx_t ctx);
+WARN_UNUSED_RESULT int gr_mpoly_get_term(gr_mpoly_t M, const gr_mpoly_t A, slong i, gr_mpoly_ctx_t ctx);
+WARN_UNUSED_RESULT int gr_mpoly_get_term_monomial(gr_mpoly_t M, const gr_mpoly_t A, slong i, gr_mpoly_ctx_t ctx);
 WARN_UNUSED_RESULT int gr_mpoly_combine_like_terms(gr_mpoly_t A, gr_mpoly_ctx_t ctx);
 
 truth_t gr_mpoly_is_canonical(const gr_mpoly_t A, gr_mpoly_ctx_t ctx);

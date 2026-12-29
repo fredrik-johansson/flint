@@ -356,6 +356,21 @@ Return whether every exponent of the monomial of index $n$ in the array
 :::
 
 ::: function
+void mpoly_get_term_exp_fmpz(fmpz ** exp, const ulong * exps, slong len, flint_bitcnt_t bits, slong i, const mpoly_ctx_t mctx)
+void mpoly_get_term_exp_ui(ulong * exp, const ulong * exps, slong len, flint_bitcnt_t bits, slong i, const mpoly_ctx_t mctx)
+void mpoly_get_term_exp_si(slong * exp, const ulong * exps, slong len, flint_bitcnt_t bits, slong i, const mpoly_ctx_t mctx)
+ulong mpoly_get_term_var_exp_ui(const ulong * exps, slong len, flint_bitcnt_t bits, slong i, slong var, const mpoly_ctx_t mctx)
+slong mpoly_get_term_var_exp_si(const ulong * exps, slong len, flint_bitcnt_t bits, slong i, slong var, const mpoly_ctx_t mctx)
+
+The exponents of term $i$ of a polynomial with `len` terms whose
+exponents `exps` are packed into `bits` bits: all of them, or that of the
+variable `var`. These throw if $i$ is not in $[0, \mathit{len})$, and
+the `ui` and `si` versions require the exponents to fit. They implement
+the `get_term_exp` and `get_term_var_exp` functions of every mpoly type,
+which are inline, and are declared in `mpoly_types.h` for that reason.
+:::
+
+::: function
 void mpoly_monomial_randbits_fmpz(fmpz * exp, flint_rand_t state, flint_bitcnt_t exp_bits, const mpoly_ctx_t mctx)
 
 Sets `exp` to a random user exponent vector that can be packed into

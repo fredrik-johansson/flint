@@ -451,6 +451,40 @@ monomials or zero coefficients: call `gr_mpoly_sort_terms` and
 :::
 
 ::: function
+int gr_mpoly_term_exp_fits_ui(const gr_mpoly_t A, slong i, gr_mpoly_ctx_t ctx)
+int gr_mpoly_term_exp_fits_si(const gr_mpoly_t A, slong i, gr_mpoly_ctx_t ctx)
+void gr_mpoly_get_term_exp_fmpz(fmpz ** exp, const gr_mpoly_t A, slong i, gr_mpoly_ctx_t ctx)
+void gr_mpoly_get_term_exp_ui(ulong * exp, const gr_mpoly_t A, slong i, gr_mpoly_ctx_t ctx)
+void gr_mpoly_get_term_exp_si(slong * exp, const gr_mpoly_t A, slong i, gr_mpoly_ctx_t ctx)
+ulong gr_mpoly_get_term_var_exp_ui(const gr_mpoly_t A, slong i, slong var, gr_mpoly_ctx_t ctx)
+slong gr_mpoly_get_term_var_exp_si(const gr_mpoly_t A, slong i, slong var, gr_mpoly_ctx_t ctx)
+
+Whether the exponents of term $i$ of `A` fit a `ulong`, respectively an
+`slong`, and the exponents of the term: all of them (the `fmpz`
+version takes an array of pointers) or that of the variable `var`. The
+get functions throw if $i$ is out of range; the `ui` and `si` versions
+require the exponents to fit.
+:::
+
+::: function
+void gr_mpoly_set_term_exp_fmpz(gr_mpoly_t A, slong i, fmpz * const * exp, gr_mpoly_ctx_t ctx)
+void gr_mpoly_set_term_exp_ui(gr_mpoly_t A, slong i, const ulong * exp, gr_mpoly_ctx_t ctx)
+
+Sets the exponents of term $i$ of `A`, repacking the exponents of `A`
+if they need more bits. The terms may then be out of order or have equal
+monomials: call `gr_mpoly_sort_terms` and `gr_mpoly_combine_like_terms`.
+:::
+
+::: function
+int gr_mpoly_get_term(gr_mpoly_t M, const gr_mpoly_t A, slong i, gr_mpoly_ctx_t ctx)
+int gr_mpoly_get_term_monomial(gr_mpoly_t M, const gr_mpoly_t A, slong i, gr_mpoly_ctx_t ctx)
+
+Sets `M` to term $i$ of `A`, respectively to its monomial with
+coefficient one (zero if one is zero in the coefficient ring). These
+throw if $i$ is out of range.
+:::
+
+::: function
 void gr_mpoly_sort_terms(gr_mpoly_t A, gr_mpoly_ctx_t ctx)
 int gr_mpoly_combine_like_terms(gr_mpoly_t A, gr_mpoly_ctx_t ctx)
 

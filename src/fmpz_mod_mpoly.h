@@ -45,7 +45,6 @@ typedef struct
 
 typedef fmpz_mod_mpoly_univar_struct fmpz_mod_mpoly_univar_t[1];
 
-
 /* Context object ************************************************************/
 
 void fmpz_mod_mpoly_ctx_init(fmpz_mod_mpoly_ctx_t ctx,
@@ -87,7 +86,6 @@ void fmpz_mod_mpoly_ctx_get_modulus(fmpz_t m, const fmpz_mod_mpoly_ctx_t ctx)
 }
 
 /*  Memory management ********************************************************/
-
 
 FMPZ_MOD_MPOLY_INLINE
 void fmpz_mod_mpoly_init(fmpz_mod_mpoly_t A, const fmpz_mod_mpoly_ctx_t FLINT_UNUSED(ctx))
@@ -167,7 +165,6 @@ void fmpz_mod_mpoly_truncate(fmpz_mod_mpoly_t A, slong newlen,
         A->length = newlen;
     }
 }
-
 
 /* Input/output **************************************************************/
 
@@ -345,7 +342,6 @@ void fmpz_mod_mpoly_set_fmpz_mod_poly(fmpz_mod_mpoly_t A,
 int fmpz_mod_mpoly_cmp(const fmpz_mod_mpoly_t A,
                      const fmpz_mod_mpoly_t B, const fmpz_mod_mpoly_ctx_t ctx);
 
-
 /* container operations ******************************************************/
 
 int fmpz_mod_mpoly_is_canonical(const fmpz_mod_mpoly_t A,
@@ -373,23 +369,40 @@ void fmpz_mod_mpoly_set_term_coeff_ui(fmpz_mod_mpoly_t A, slong i,
 void fmpz_mod_mpoly_set_term_coeff_si(fmpz_mod_mpoly_t A, slong i,
                                       slong c, const fmpz_mod_mpoly_ctx_t ctx);
 
-int fmpz_mod_mpoly_term_exp_fits_ui(const fmpz_mod_mpoly_t A, slong i, const fmpz_mod_mpoly_ctx_t ctx);
-int fmpz_mod_mpoly_term_exp_fits_si(const fmpz_mod_mpoly_t A, slong i, const fmpz_mod_mpoly_ctx_t ctx);
+FMPZ_MOD_MPOLY_INLINE int fmpz_mod_mpoly_term_exp_fits_ui(const fmpz_mod_mpoly_t A, slong i, const fmpz_mod_mpoly_ctx_t ctx)
+{
+    return A->bits <= FLINT_BITS ? 1 : mpoly_term_exp_fits_ui(A->exps, A->bits, i, ctx->minfo);
+}
 
-void fmpz_mod_mpoly_get_term_exp_fmpz(fmpz ** exp,
-            const fmpz_mod_mpoly_t A, slong i, const fmpz_mod_mpoly_ctx_t ctx);
+FMPZ_MOD_MPOLY_INLINE int fmpz_mod_mpoly_term_exp_fits_si(const fmpz_mod_mpoly_t A, slong i, const fmpz_mod_mpoly_ctx_t ctx)
+{
+    return A->bits <= FLINT_BITS ? 1 : mpoly_term_exp_fits_si(A->exps, A->bits, i, ctx->minfo);
+}
 
-void fmpz_mod_mpoly_get_term_exp_ui(ulong * exp,
-            const fmpz_mod_mpoly_t A, slong i, const fmpz_mod_mpoly_ctx_t ctx);
+FMPZ_MOD_MPOLY_INLINE void fmpz_mod_mpoly_get_term_exp_fmpz(fmpz ** exp, const fmpz_mod_mpoly_t A, slong i, const fmpz_mod_mpoly_ctx_t ctx)
+{
+    mpoly_get_term_exp_fmpz(exp, A->exps, A->length, A->bits, i, ctx->minfo);
+}
 
-void fmpz_mod_mpoly_get_term_exp_si(slong * exp,
-            const fmpz_mod_mpoly_t A, slong i, const fmpz_mod_mpoly_ctx_t ctx);
+FMPZ_MOD_MPOLY_INLINE void fmpz_mod_mpoly_get_term_exp_ui(ulong * exp, const fmpz_mod_mpoly_t A, slong i, const fmpz_mod_mpoly_ctx_t ctx)
+{
+    mpoly_get_term_exp_ui(exp, A->exps, A->length, A->bits, i, ctx->minfo);
+}
 
-ulong fmpz_mod_mpoly_get_term_var_exp_ui(const fmpz_mod_mpoly_t A,
-                           slong i, slong var, const fmpz_mod_mpoly_ctx_t ctx);
+FMPZ_MOD_MPOLY_INLINE void fmpz_mod_mpoly_get_term_exp_si(slong * exp, const fmpz_mod_mpoly_t A, slong i, const fmpz_mod_mpoly_ctx_t ctx)
+{
+    mpoly_get_term_exp_si(exp, A->exps, A->length, A->bits, i, ctx->minfo);
+}
 
-slong fmpz_mod_mpoly_get_term_var_exp_si(const fmpz_mod_mpoly_t A,
-                           slong i, slong var, const fmpz_mod_mpoly_ctx_t ctx);
+FMPZ_MOD_MPOLY_INLINE ulong fmpz_mod_mpoly_get_term_var_exp_ui(const fmpz_mod_mpoly_t A, slong i, slong var, const fmpz_mod_mpoly_ctx_t ctx)
+{
+    return mpoly_get_term_var_exp_ui(A->exps, A->length, A->bits, i, var, ctx->minfo);
+}
+
+FMPZ_MOD_MPOLY_INLINE slong fmpz_mod_mpoly_get_term_var_exp_si(const fmpz_mod_mpoly_t A, slong i, slong var, const fmpz_mod_mpoly_ctx_t ctx)
+{
+    return mpoly_get_term_var_exp_si(A->exps, A->length, A->bits, i, var, ctx->minfo);
+}
 
 void fmpz_mod_mpoly_set_term_exp_fmpz(fmpz_mod_mpoly_t A, slong i,
                            fmpz * const * exp, const fmpz_mod_mpoly_ctx_t ctx);
@@ -454,7 +467,6 @@ void _fmpz_mod_mpoly_push_exp_pfmpz(fmpz_mod_mpoly_t A,
 void _fmpz_mod_mpoly_push_exp_ui(fmpz_mod_mpoly_t A,
                             const ulong * exp, const fmpz_mod_mpoly_ctx_t ctx);
 
-
 /* Random generation *********************************************************/
 
 void fmpz_mod_mpoly_randtest_bounds(fmpz_mod_mpoly_t A,
@@ -468,7 +480,6 @@ void fmpz_mod_mpoly_randtest_bound(fmpz_mod_mpoly_t A,
 void fmpz_mod_mpoly_randtest_bits(fmpz_mod_mpoly_t A,
                     flint_rand_t state, slong length, flint_bitcnt_t exp_bits,
                                                const fmpz_mod_mpoly_ctx_t ctx);
-
 
 /* Addition/Subtraction ******************************************************/
 
@@ -534,12 +545,10 @@ void fmpz_mod_mpoly_scalar_addmul_fmpz(fmpz_mod_mpoly_t A,
 void fmpz_mod_mpoly_make_monic(fmpz_mod_mpoly_t A,
                      const fmpz_mod_mpoly_t B, const fmpz_mod_mpoly_ctx_t ctx);
 
-
 /* Differentiation ************************************************************/
 
 void fmpz_mod_mpoly_derivative(fmpz_mod_mpoly_t A,
           const fmpz_mod_mpoly_t B, slong var, const fmpz_mod_mpoly_ctx_t ctx);
-
 
 /* Evaluation ****************************************************************/
 
@@ -575,7 +584,6 @@ int fmpz_mod_mpoly_compose_fmpz_mod_mpoly(fmpz_mod_mpoly_t A,
 void fmpz_mod_mpoly_compose_fmpz_mod_mpoly_gen(fmpz_mod_mpoly_t A,
             const fmpz_mod_mpoly_t B, const slong * c,
             const fmpz_mod_mpoly_ctx_t ctxB, const fmpz_mod_mpoly_ctx_t ctxAC);
-
 
 /* Multiplication ************************************************************/
 
@@ -671,7 +679,6 @@ void fmpz_mod_mpoly_divrem_ideal_monagan_pearce(
         fmpz_mod_mpoly_struct ** Q, fmpz_mod_mpoly_t R,
         const fmpz_mod_mpoly_t A, fmpz_mod_mpoly_struct * const * B, slong len,
                                                const fmpz_mod_mpoly_ctx_t ctx);
-
 
 /* Square root ***************************************************************/
 
@@ -944,7 +951,6 @@ void fmpz_mod_mpoly_from_mpolyl_perm_inflate(fmpz_mod_mpoly_t A,
                 const fmpz_mod_mpoly_t B, const fmpz_mod_mpoly_ctx_t lctx,
                 const slong * perm, const ulong * shift, const ulong * stride);
 
-
 /* Vectors of multivariate polynomials */
 
 typedef struct
@@ -969,7 +975,6 @@ void fmpz_mod_mpoly_vec_append(fmpz_mod_mpoly_vec_t vec, const fmpz_mod_mpoly_t 
 slong fmpz_mod_mpoly_vec_insert_unique(fmpz_mod_mpoly_vec_t vec, const fmpz_mod_mpoly_t f, const fmpz_mod_mpoly_ctx_t ctx);
 void fmpz_mod_mpoly_vec_set_length(fmpz_mod_mpoly_vec_t vec, slong len, const fmpz_mod_mpoly_ctx_t ctx);
 void fmpz_mod_mpoly_vec_randtest_not_zero(fmpz_mod_mpoly_vec_t vec, flint_rand_t state, slong len, slong poly_len, ulong exp_bound, fmpz_mod_mpoly_ctx_t ctx);
-
 
 /* Ideals and Groenber bases */
 
@@ -1004,7 +1009,6 @@ void fmpz_mod_mpoly_set_fmpz_mpoly(fmpz_mod_mpoly_t res,
 
 void fmpz_mod_mpoly_get_fmpz_mpoly(fmpz_mpoly_t res, 
     const fmpz_mod_mpoly_t f, fmpz_mpoly_ctx_t ctx);
-
 
 /******************************************************************************
 

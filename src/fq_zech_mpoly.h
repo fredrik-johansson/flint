@@ -32,7 +32,6 @@ nmod_t fq_zech_ctx_mod(const fq_zech_ctx_t ctx)
     return ctx->fq_nmod_ctx->mod;
 }
 
-
 /*  Type definitions *********************************************************/
 
 /*
@@ -135,7 +134,6 @@ typedef struct fq_zech_mpoly_geobucket
 
 typedef fq_zech_mpoly_geobucket_struct fq_zech_mpoly_geobucket_t[1];
 
-
 /* Context object ************************************************************/
 
 void fq_zech_mpoly_ctx_init_deg(fq_zech_mpoly_ctx_t ctx, slong nvars,
@@ -154,7 +152,6 @@ ordering_t fq_zech_mpoly_ctx_ord(const fq_zech_mpoly_ctx_t ctx)
 {
     return ctx->minfo->ord;
 }
-
 
 /*  Memory management ********************************************************/
 
@@ -226,7 +223,6 @@ void fq_zech_mpoly_swap(fq_zech_mpoly_t A, fq_zech_mpoly_t B,
     FLINT_SWAP(fq_zech_mpoly_struct, *A, *B);
 }
 
-
 /* Constants *****************************************************************/
 
 int fq_zech_mpoly_is_fq_zech(const fq_zech_mpoly_t A,
@@ -259,7 +255,6 @@ int fq_zech_mpoly_is_zero(const fq_zech_mpoly_t A, const fq_zech_mpoly_ctx_t FLI
 int fq_zech_mpoly_is_one(const fq_zech_mpoly_t A,
                                                 const fq_zech_mpoly_ctx_t ctx);
 
-
 /* Degrees *******************************************************************/
 
 int fq_zech_mpoly_degrees_fit_si(const fq_zech_mpoly_t A, const fq_zech_mpoly_ctx_t ctx);
@@ -288,7 +283,6 @@ FQ_ZECH_MPOLY_INLINE fq_zech_struct * fq_zech_mpoly_leadcoeff(
     return A->coeffs + 0;
 }
 
-
 /* container operations ******************************************************/
 
 int fq_zech_mpoly_is_canonical(const fq_zech_mpoly_t A,
@@ -300,8 +294,15 @@ slong fq_zech_mpoly_length(const fq_zech_mpoly_t A, const fq_zech_mpoly_ctx_t FL
     return A->length;
 }
 
-int fq_zech_mpoly_term_exp_fits_ui(const fq_zech_mpoly_t A, slong i, const fq_zech_mpoly_ctx_t ctx);
-int fq_zech_mpoly_term_exp_fits_si(const fq_zech_mpoly_t A, slong i, const fq_zech_mpoly_ctx_t ctx);
+FQ_ZECH_MPOLY_INLINE int fq_zech_mpoly_term_exp_fits_ui(const fq_zech_mpoly_t A, slong i, const fq_zech_mpoly_ctx_t ctx)
+{
+    return A->bits <= FLINT_BITS ? 1 : mpoly_term_exp_fits_ui(A->exps, A->bits, i, ctx->minfo);
+}
+
+FQ_ZECH_MPOLY_INLINE int fq_zech_mpoly_term_exp_fits_si(const fq_zech_mpoly_t A, slong i, const fq_zech_mpoly_ctx_t ctx)
+{
+    return A->bits <= FLINT_BITS ? 1 : mpoly_term_exp_fits_si(A->exps, A->bits, i, ctx->minfo);
+}
 
 void fq_zech_mpoly_sort_terms(fq_zech_mpoly_t A,
                                                 const fq_zech_mpoly_ctx_t ctx);
@@ -317,7 +318,6 @@ void _fq_zech_mpoly_radix_sort1(fq_zech_mpoly_t A, slong left,
 
 void _fq_zech_mpoly_radix_sort(fq_zech_mpoly_t A, slong left,
                        slong right, flint_bitcnt_t pos, slong N, ulong * cmpmask);
-
 
 /* Addition/Subtraction ******************************************************/
 
@@ -339,7 +339,6 @@ void fq_zech_mpoly_sub(fq_zech_mpoly_t A,
                             const fq_zech_mpoly_t B, const fq_zech_mpoly_t C,
                                                 const fq_zech_mpoly_ctx_t ctx);
 
-
 /* Scalar operations *********************************************************/
 
 void fq_zech_mpoly_neg(fq_zech_mpoly_t A,
@@ -360,7 +359,6 @@ void fq_zech_mpoly_scalar_addmul_fq_zech(fq_zech_mpoly_t A,
 void fq_zech_mpoly_derivative(fq_zech_mpoly_t A,
             const fq_zech_mpoly_t B, slong var, const fq_zech_mpoly_ctx_t ctx);
 
-
 /* Evaluation ****************************************************************/
 
 void fq_zech_mpoly_evaluate_one_fq_zech(fq_zech_mpoly_t A,
@@ -371,7 +369,6 @@ void _fq_zech_mpoly_eval_all_fq_zech(fq_zech_t eval,
                const fq_zech_struct * Acoeffs, const ulong * Aexps, slong Alen,
                     flint_bitcnt_t Abits, fq_zech_struct * const * alphas,
                             const mpoly_ctx_t mctx, const fq_zech_ctx_t fqctx);
-
 
 /* Multiplication ************************************************************/
 
@@ -388,12 +385,10 @@ slong _fq_zech_mpoly_mul_johnson(
              const fq_zech_struct * coeff3, const ulong * exp3, slong len3,
   flint_bitcnt_t bits, slong N, const ulong * cmpmask, const fq_zech_ctx_t fqctx);
 
-
 /* Powering ******************************************************************/
 
 int fq_zech_mpoly_pow_ui(fq_zech_mpoly_t A, const fq_zech_mpoly_t B,
                                        ulong k, const fq_zech_mpoly_ctx_t ctx);
-
 
 /* Division ******************************************************************/
 
@@ -421,7 +416,6 @@ int fq_zech_mpoly_gcd(fq_zech_mpoly_t G, const fq_zech_mpoly_t A,
 int fq_zech_mpoly_gcd_cofactors(fq_zech_mpoly_t G,
           fq_zech_mpoly_t Abar, fq_zech_mpoly_t Bbar, const fq_zech_mpoly_t A,
                        const fq_zech_mpoly_t B, const fq_zech_mpoly_ctx_t ctx);
-
 
 /* Univariates ***************************************************************/
 
@@ -483,13 +477,11 @@ void fq_zech_mpoly_univar_swap_term_coeff(fq_zech_mpoly_t c,
     fq_zech_mpoly_swap(c, A->coeffs + i, ctx);
 }
 
-
 /******************************************************************************
 
    Internal functions (guaranteed to change without notice)
 
 ******************************************************************************/
-
 
 int _fq_zech_mpoly_get_nmod_mpoly(
     nmod_mpoly_t s,
@@ -515,7 +507,6 @@ void fq_zech_mpoly_pow_rmul(fq_zech_mpoly_t A, const fq_zech_mpoly_t B,
 int fq_zech_mpoly_repack_bits_inplace(fq_zech_mpoly_t A,
                          flint_bitcnt_t Abits, const fq_zech_mpoly_ctx_t ctx);
 
-
 void fq_zech_mpoly_ctx_change_modulus(fq_zech_mpoly_ctx_t ctx,
                                                                     slong deg);
 
@@ -530,7 +521,6 @@ void _fq_zech_mpoly_set_fq_nmod_mpoly(
     const fq_zech_mpoly_ctx_t ctxA,
     const fq_nmod_mpoly_t B,
     const fq_nmod_mpoly_ctx_t ctxB);
-
 
 /* mpolyu ********************************************************************/
 

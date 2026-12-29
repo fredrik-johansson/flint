@@ -111,7 +111,6 @@ typedef struct bad_fq_nmod_embed
 
 typedef bad_fq_nmod_embed_struct bad_fq_nmod_embed_t[1];
 
-
 void bad_fq_nmod_embed_clear(bad_fq_nmod_embed_t emb);
 
 void bad_fq_nmod_embed_array_init(bad_fq_nmod_embed_struct * emb,
@@ -170,7 +169,6 @@ bad_fq_nmod_embed_struct * bad_fq_nmod_mpoly_embed_chooser_next(
     const fq_nmod_mpoly_ctx_t ctx,
     flint_rand_t randstate);
 
-
 /* Context object ************************************************************/
 
 void fq_nmod_mpoly_ctx_init_deg(fq_nmod_mpoly_ctx_t ctx, slong nvars,
@@ -196,7 +194,6 @@ ordering_t fq_nmod_mpoly_ctx_ord(const fq_nmod_mpoly_ctx_t ctx)
 {
     return ctx->minfo->ord;
 }
-
 
 /*  Memory management ********************************************************/
 
@@ -282,7 +279,6 @@ void fq_nmod_mpoly_truncate(fq_nmod_mpoly_t A, slong newlen,
     }
 }
 
-
 /* Input/output **************************************************************/
 
 int fq_nmod_mpoly_set_str_pretty(fq_nmod_mpoly_t A, const char * str,
@@ -317,7 +313,6 @@ void fq_nmod_mpoly_swap(fq_nmod_mpoly_t A, fq_nmod_mpoly_t B,
 {
     FLINT_SWAP(fq_nmod_mpoly_struct, *A, *B);
 }
-
 
 /* Constants *****************************************************************/
 
@@ -372,7 +367,6 @@ int fq_nmod_mpoly_is_zero(const fq_nmod_mpoly_t A, const fq_nmod_mpoly_ctx_t FLI
 
 int fq_nmod_mpoly_is_one(const fq_nmod_mpoly_t A,
                                                 const fq_nmod_mpoly_ctx_t ctx);
-
 
 /* Degrees *******************************************************************/
 
@@ -454,7 +448,6 @@ void fq_nmod_mpoly_set_fq_nmod_poly(fq_nmod_mpoly_t A,
 int fq_nmod_mpoly_cmp(const fq_nmod_mpoly_t A, const fq_nmod_mpoly_t B,
                                                 const fq_nmod_mpoly_ctx_t ctx);
 
-
 /* container operations ******************************************************/
 
 int fq_nmod_mpoly_is_canonical(const fq_nmod_mpoly_t A,
@@ -475,23 +468,40 @@ void fq_nmod_mpoly_get_term_coeff_fq_nmod(fq_nmod_t c,
 void fq_nmod_mpoly_set_term_coeff_fq_nmod(fq_nmod_mpoly_t A,
                     slong i, const fq_nmod_t c, const fq_nmod_mpoly_ctx_t ctx);
 
-int fq_nmod_mpoly_term_exp_fits_ui(const fq_nmod_mpoly_t A, slong i, const fq_nmod_mpoly_ctx_t ctx);
-int fq_nmod_mpoly_term_exp_fits_si(const fq_nmod_mpoly_t A, slong i, const fq_nmod_mpoly_ctx_t ctx);
+FQ_NMOD_MPOLY_INLINE int fq_nmod_mpoly_term_exp_fits_ui(const fq_nmod_mpoly_t A, slong i, const fq_nmod_mpoly_ctx_t ctx)
+{
+    return A->bits <= FLINT_BITS ? 1 : mpoly_term_exp_fits_ui(A->exps, A->bits, i, ctx->minfo);
+}
 
-void fq_nmod_mpoly_get_term_exp_fmpz(fmpz ** exp,
-              const fq_nmod_mpoly_t A, slong i, const fq_nmod_mpoly_ctx_t ctx);
+FQ_NMOD_MPOLY_INLINE int fq_nmod_mpoly_term_exp_fits_si(const fq_nmod_mpoly_t A, slong i, const fq_nmod_mpoly_ctx_t ctx)
+{
+    return A->bits <= FLINT_BITS ? 1 : mpoly_term_exp_fits_si(A->exps, A->bits, i, ctx->minfo);
+}
 
-void fq_nmod_mpoly_get_term_exp_ui(ulong * exp,
-              const fq_nmod_mpoly_t A, slong i, const fq_nmod_mpoly_ctx_t ctx);
+FQ_NMOD_MPOLY_INLINE void fq_nmod_mpoly_get_term_exp_fmpz(fmpz ** exp, const fq_nmod_mpoly_t A, slong i, const fq_nmod_mpoly_ctx_t ctx)
+{
+    mpoly_get_term_exp_fmpz(exp, A->exps, A->length, A->bits, i, ctx->minfo);
+}
 
-void fq_nmod_mpoly_get_term_exp_si(slong * exp,
-              const fq_nmod_mpoly_t A, slong i, const fq_nmod_mpoly_ctx_t ctx);
+FQ_NMOD_MPOLY_INLINE void fq_nmod_mpoly_get_term_exp_ui(ulong * exp, const fq_nmod_mpoly_t A, slong i, const fq_nmod_mpoly_ctx_t ctx)
+{
+    mpoly_get_term_exp_ui(exp, A->exps, A->length, A->bits, i, ctx->minfo);
+}
 
-ulong fq_nmod_mpoly_get_term_var_exp_ui(const fq_nmod_mpoly_t A,
-                            slong i, slong var, const fq_nmod_mpoly_ctx_t ctx);
+FQ_NMOD_MPOLY_INLINE void fq_nmod_mpoly_get_term_exp_si(slong * exp, const fq_nmod_mpoly_t A, slong i, const fq_nmod_mpoly_ctx_t ctx)
+{
+    mpoly_get_term_exp_si(exp, A->exps, A->length, A->bits, i, ctx->minfo);
+}
 
-slong fq_nmod_mpoly_get_term_var_exp_si(const fq_nmod_mpoly_t A,
-                            slong i, slong var, const fq_nmod_mpoly_ctx_t ctx);
+FQ_NMOD_MPOLY_INLINE ulong fq_nmod_mpoly_get_term_var_exp_ui(const fq_nmod_mpoly_t A, slong i, slong var, const fq_nmod_mpoly_ctx_t ctx)
+{
+    return mpoly_get_term_var_exp_ui(A->exps, A->length, A->bits, i, var, ctx->minfo);
+}
+
+FQ_NMOD_MPOLY_INLINE slong fq_nmod_mpoly_get_term_var_exp_si(const fq_nmod_mpoly_t A, slong i, slong var, const fq_nmod_mpoly_ctx_t ctx)
+{
+    return mpoly_get_term_var_exp_si(A->exps, A->length, A->bits, i, var, ctx->minfo);
+}
 
 void fq_nmod_mpoly_set_term_exp_fmpz(fq_nmod_mpoly_t A,
                    slong i, fmpz * const * exp, const fq_nmod_mpoly_ctx_t ctx);
@@ -541,7 +551,6 @@ void _fq_nmod_mpoly_push_exp_pfmpz(fq_nmod_mpoly_t A,
 void _fq_nmod_mpoly_push_exp_ui(fq_nmod_mpoly_t A,
                              const ulong * exp, const fq_nmod_mpoly_ctx_t ctx);
 
-
 /* Random generation *********************************************************/
 
 void fq_nmod_mpoly_randtest_bound(fq_nmod_mpoly_t A, flint_rand_t state,
@@ -552,7 +561,6 @@ void fq_nmod_mpoly_randtest_bounds(fq_nmod_mpoly_t A, flint_rand_t state,
 
 void fq_nmod_mpoly_randtest_bits(fq_nmod_mpoly_t A, flint_rand_t state,
             slong length, flint_bitcnt_t exp_bits, const fq_nmod_mpoly_ctx_t ctx);
-
 
 /* Addition/Subtraction ******************************************************/
 
@@ -582,7 +590,6 @@ void fq_nmod_mpoly_sub(fq_nmod_mpoly_t A,
                             const fq_nmod_mpoly_t B, const fq_nmod_mpoly_t C,
                                                 const fq_nmod_mpoly_ctx_t ctx);
 
-
 /* Scalar operations *********************************************************/
 
 void fq_nmod_mpoly_neg(fq_nmod_mpoly_t A,
@@ -605,7 +612,6 @@ void fq_nmod_mpoly_scalar_addmul_fq_nmod(fq_nmod_mpoly_t A,
 
 void fq_nmod_mpoly_derivative(fq_nmod_mpoly_t A,
             const fq_nmod_mpoly_t B, slong var, const fq_nmod_mpoly_ctx_t ctx);
-
 
 /* Evaluation ****************************************************************/
 
@@ -645,7 +651,6 @@ void fq_nmod_mpoly_compose_fq_nmod_mpoly_gen(fq_nmod_mpoly_t A,
                              const fq_nmod_mpoly_t B, const slong * c,
               const fq_nmod_mpoly_ctx_t ctxB, const fq_nmod_mpoly_ctx_t ctxAC);
 
-
 /* Multiplication ************************************************************/
 
 void fq_nmod_mpoly_mul(fq_nmod_mpoly_t A, const fq_nmod_mpoly_t B,
@@ -668,7 +673,6 @@ void _fq_nmod_mpoly_mul_johnson(
     const ulong * cmpmask,
     const fq_nmod_ctx_t ctx);
 
-
 /* Powering ******************************************************************/
 
 int fq_nmod_mpoly_pow_fmpz(fq_nmod_mpoly_t A, const fq_nmod_mpoly_t B,
@@ -676,7 +680,6 @@ int fq_nmod_mpoly_pow_fmpz(fq_nmod_mpoly_t A, const fq_nmod_mpoly_t B,
 
 int fq_nmod_mpoly_pow_ui(fq_nmod_mpoly_t A, const fq_nmod_mpoly_t B,
                                        ulong k, const fq_nmod_mpoly_ctx_t ctx);
-
 
 /* Division ******************************************************************/
 
@@ -707,7 +710,6 @@ void fq_nmod_mpoly_divexact(fq_nmod_mpoly_t Q, const fq_nmod_mpoly_t A,
     flint_throw(FLINT_ERROR, "fq_nmod_mpoly_divexact: nonexact division");
 }
 
-
 int fq_nmod_mpoly_divides_monagan_pearce(fq_nmod_mpoly_t poly1,
                   const fq_nmod_mpoly_t poly2, const fq_nmod_mpoly_t poly3,
                                                 const fq_nmod_mpoly_ctx_t ctx);
@@ -729,7 +731,6 @@ int _fq_nmod_mpoly_divides_monagan_pearce(fq_nmod_mpoly_t A,
              const ulong * coeff2, const ulong * exp2, slong len2,
              const ulong * coeff3, const ulong * exp3, slong len3,
   flint_bitcnt_t bits, slong N, const ulong * cmpmask, const fq_nmod_ctx_t fqctx);
-
 
 /* Square root ***************************************************************/
 
@@ -799,7 +800,6 @@ void fq_nmod_mpoly_deflate(fq_nmod_mpoly_t A, const fq_nmod_mpoly_t B,
 
 void fq_nmod_mpoly_inflate(fq_nmod_mpoly_t A, const fq_nmod_mpoly_t B,
        const fmpz * shift, const fmpz * stride, const fq_nmod_mpoly_ctx_t ctx);
-
 
 /******************************************************************************
 
@@ -874,17 +874,14 @@ void _fq_nmod_mpoly_from_fq_nmod_poly_inflate(fq_nmod_mpoly_t A,
     flint_bitcnt_t Abits, const fq_nmod_poly_t B, slong var, const ulong * Ashift,
                          const ulong * Astride, const fq_nmod_mpoly_ctx_t ctx);
 
-
 int fq_nmod_mpoly_repack_bits(fq_nmod_mpoly_t A, const fq_nmod_mpoly_t B,
                           flint_bitcnt_t Abits, const fq_nmod_mpoly_ctx_t ctx);
 
 int fq_nmod_mpoly_repack_bits_inplace(fq_nmod_mpoly_t A,
                          flint_bitcnt_t Abits, const fq_nmod_mpoly_ctx_t ctx);
 
-
 void fq_nmod_mpoly_ctx_change_modulus(fq_nmod_mpoly_ctx_t ctx,
                                                                     slong deg);
-
 
 /* Univariates ***************************************************************/
 
@@ -1233,7 +1230,6 @@ FQ_NMOD_MPOLY_INLINE n_poly_struct * fq_nmod_mpolyun_leadcoeff_poly(
     FLINT_ASSERT(A->length > 0);
     return fq_nmod_mpolyn_leadcoeff_poly(A->coeffs + 0, ctx);
 }
-
 
 /*** gcd *********************************************************************/
 

@@ -230,6 +230,19 @@ typedef enum {
     nmod_gcds_eval_gcd_deg_too_high
 } nmod_gcds_ret_t;
 
+/* Exponent access for term i of a polynomial with len terms whose
+   exponents exps are packed into bits bits, shared by the inline accessors
+   of the mpoly types (defined in the mpoly module). The get functions throw
+   if i is out of range. */
+
+int mpoly_term_exp_fits_si(ulong * exps, flint_bitcnt_t bits, slong n, const mpoly_ctx_t mctx);
+int mpoly_term_exp_fits_ui(ulong * exps, flint_bitcnt_t bits, slong n, const mpoly_ctx_t mctx);
+void mpoly_get_term_exp_fmpz(fmpz ** exp, const ulong * exps, slong len, flint_bitcnt_t bits, slong i, const mpoly_ctx_t mctx);
+void mpoly_get_term_exp_ui(ulong * exp, const ulong * exps, slong len, flint_bitcnt_t bits, slong i, const mpoly_ctx_t mctx);
+void mpoly_get_term_exp_si(slong * exp, const ulong * exps, slong len, flint_bitcnt_t bits, slong i, const mpoly_ctx_t mctx);
+ulong mpoly_get_term_var_exp_ui(const ulong * exps, slong len, flint_bitcnt_t bits, slong i, slong var, const mpoly_ctx_t mctx);
+slong mpoly_get_term_var_exp_si(const ulong * exps, slong len, flint_bitcnt_t bits, slong i, slong var, const mpoly_ctx_t mctx);
+
 #ifdef __cplusplus
 }
 #endif

@@ -83,7 +83,6 @@ void fmpz_mpoly_ctx_init(fmpz_mpoly_ctx_t ctx,
 
 void fmpz_mpoly_ctx_init_rand(fmpz_mpoly_ctx_t mctx, flint_rand_t state, slong max_nvars);
 
-
 void fmpz_mpoly_ctx_clear(fmpz_mpoly_ctx_t ctx);
 
 FMPZ_MPOLY_INLINE
@@ -97,7 +96,6 @@ ordering_t fmpz_mpoly_ctx_ord(const fmpz_mpoly_ctx_t ctx)
 {
     return ctx->minfo->ord;
 }
-
 
 /*  Memory management ********************************************************/
 
@@ -222,7 +220,6 @@ int fmpz_mpoly_is_one(const fmpz_mpoly_t A, const fmpz_mpoly_ctx_t ctx)
    return fmpz_mpoly_equal_ui(A, UWORD(1), ctx);
 }
 
-
 /* Degrees *******************************************************************/
 
 int fmpz_mpoly_degrees_fit_si(const fmpz_mpoly_t A, const fmpz_mpoly_ctx_t ctx);
@@ -302,15 +299,40 @@ void fmpz_mpoly_set_term_coeff_fmpz(fmpz_mpoly_t A, slong i, const fmpz_t c, con
 void fmpz_mpoly_set_term_coeff_ui(fmpz_mpoly_t A, slong i, ulong c, const fmpz_mpoly_ctx_t FLINT_UNUSED(ctx));
 void fmpz_mpoly_set_term_coeff_si(fmpz_mpoly_t A, slong i, slong c, const fmpz_mpoly_ctx_t FLINT_UNUSED(ctx));
 
-int fmpz_mpoly_term_exp_fits_ui(const fmpz_mpoly_t A, slong i, const fmpz_mpoly_ctx_t ctx);
-int fmpz_mpoly_term_exp_fits_si(const fmpz_mpoly_t A, slong i, const fmpz_mpoly_ctx_t ctx);
+FMPZ_MPOLY_INLINE int fmpz_mpoly_term_exp_fits_ui(const fmpz_mpoly_t A, slong i, const fmpz_mpoly_ctx_t ctx)
+{
+    return A->bits <= FLINT_BITS ? 1 : mpoly_term_exp_fits_ui(A->exps, A->bits, i, ctx->minfo);
+}
 
-void fmpz_mpoly_get_term_exp_si(slong * exp, const fmpz_mpoly_t A, slong i, const fmpz_mpoly_ctx_t ctx);
-void fmpz_mpoly_get_term_exp_ui(ulong * exp, const fmpz_mpoly_t A, slong i, const fmpz_mpoly_ctx_t ctx);
-void fmpz_mpoly_get_term_exp_fmpz(fmpz ** exp, const fmpz_mpoly_t A, slong i, const fmpz_mpoly_ctx_t ctx);
+FMPZ_MPOLY_INLINE int fmpz_mpoly_term_exp_fits_si(const fmpz_mpoly_t A, slong i, const fmpz_mpoly_ctx_t ctx)
+{
+    return A->bits <= FLINT_BITS ? 1 : mpoly_term_exp_fits_si(A->exps, A->bits, i, ctx->minfo);
+}
 
-slong fmpz_mpoly_get_term_var_exp_si(const fmpz_mpoly_t A, slong i, slong var, const fmpz_mpoly_ctx_t ctx);
-ulong fmpz_mpoly_get_term_var_exp_ui(const fmpz_mpoly_t A, slong i, slong var, const fmpz_mpoly_ctx_t ctx);
+FMPZ_MPOLY_INLINE void fmpz_mpoly_get_term_exp_si(slong * exp, const fmpz_mpoly_t A, slong i, const fmpz_mpoly_ctx_t ctx)
+{
+    mpoly_get_term_exp_si(exp, A->exps, A->length, A->bits, i, ctx->minfo);
+}
+
+FMPZ_MPOLY_INLINE void fmpz_mpoly_get_term_exp_ui(ulong * exp, const fmpz_mpoly_t A, slong i, const fmpz_mpoly_ctx_t ctx)
+{
+    mpoly_get_term_exp_ui(exp, A->exps, A->length, A->bits, i, ctx->minfo);
+}
+
+FMPZ_MPOLY_INLINE void fmpz_mpoly_get_term_exp_fmpz(fmpz ** exp, const fmpz_mpoly_t A, slong i, const fmpz_mpoly_ctx_t ctx)
+{
+    mpoly_get_term_exp_fmpz(exp, A->exps, A->length, A->bits, i, ctx->minfo);
+}
+
+FMPZ_MPOLY_INLINE slong fmpz_mpoly_get_term_var_exp_si(const fmpz_mpoly_t A, slong i, slong var, const fmpz_mpoly_ctx_t ctx)
+{
+    return mpoly_get_term_var_exp_si(A->exps, A->length, A->bits, i, var, ctx->minfo);
+}
+
+FMPZ_MPOLY_INLINE ulong fmpz_mpoly_get_term_var_exp_ui(const fmpz_mpoly_t A, slong i, slong var, const fmpz_mpoly_ctx_t ctx)
+{
+    return mpoly_get_term_var_exp_ui(A->exps, A->length, A->bits, i, var, ctx->minfo);
+}
 
 void fmpz_mpoly_get_term(fmpz_mpoly_t M, const fmpz_mpoly_t A, slong i, const fmpz_mpoly_ctx_t ctx);
 
