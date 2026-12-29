@@ -647,14 +647,29 @@ algorithm, see `gr_mpoly_univar_pseudo_gcd`), the variable minimising its
 degree times the number of terms of the leading coefficients.
 
 On random inputs in two to four variables of some 40 terms (see
-`src/gr_mpoly/profile/p-gcd.c`) the generic version takes 0.2 to 0.6 times
-the time of the typed algorithms in two and three variables over `nmod`,
-`fmpz_mod` and the packed `fq_nmod` ring, and 1.8 to 6 times in four
-variables, where the typed modules choose sparse algorithms (Zippel,
-Hensel lifting). Over `nmod` and `fmpz_mod` with prime moduli, `fmpz`,
-`fmpq` (by clearing denominators) and the packed `fq_nmod` ring, the
+`src/gr_mpoly/profile/p-gcd.c`) the generic version takes 0.15 to 0.65
+times the time of the typed algorithms in two and three variables over
+`nmod`, `fmpz_mod` and the packed `fq_nmod` ring, and 1.6 to 4.6 times in
+four variables, where the typed modules choose sparse algorithms (Zippel,
+Hensel lifting). Against the typed Brown algorithm on the dense inputs of
+`src/nmod_mpoly/profile/p-gcd.c` it takes 0.9 to 2.3 times the time. Over
+a field too small for the points needed (such as $\mathbb{F}_3$ in many
+variables) it falls back to the subresultants, where the typed modules
+move to an extension field. Over `nmod` and `fmpz_mod` with prime moduli,
+`fmpz`, `fmpq` (by clearing denominators) and the packed `fq_nmod` ring, the
 methods call the typed modules (`nmod_mpoly_gcd` and so on), which use the
 same reductions with cores of Brown's, Zippel's and Hensel algorithms.
+:::
+
+::: function
+int _gr_mpoly_gcd_brown(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar, const gr_mpoly_t A, const gr_mpoly_t B, const gr_mpoly_gcd_limits_struct * L, gr_mpoly_ctx_t ctx)
+
+Brown's algorithm over a field, as a core for
+`_gr_mpoly_gcd_cofactors_reduce` (whose description says what the inputs
+satisfy): sets `G` and the cofactors (either may be `NULL`), or returns
+`GR_UNABLE` if the field has too few elements for the evaluation points.
+The GCDs of the images are computed by the dispatch with this core; when
+only one variable is left, directly by `_gr_poly_gcd`.
 :::
 
 ::: function
