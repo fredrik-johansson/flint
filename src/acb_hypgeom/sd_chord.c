@@ -1491,20 +1491,6 @@ sdt_bs_node_clear(sdt_bs_node * n)
     fmpz_clear(&n->q);
 }
 
-static void
-sdt_fmpzi_mul_fmpz(fmpzi_t z, const fmpzi_t x, const fmpz_t c)
-{
-    fmpz_mul(fmpzi_realref(z), fmpzi_realref(x), c);
-    fmpz_mul(fmpzi_imagref(z), fmpzi_imagref(x), c);
-}
-
-static void
-sdt_fmpzi_mul_si(fmpzi_t z, const fmpzi_t x, slong c)
-{
-    fmpz_mul_si(fmpzi_realref(z), fmpzi_realref(x), c);
-    fmpz_mul_si(fmpzi_imagref(z), fmpzi_imagref(x), c);
-}
-
 /* the step k: P = M(k), q = D E^3 (k+2)(k+1), R = (q, 0, 0) (the sum
    over [k, k+1) is the first entry of s_k) */
 static void
@@ -1660,13 +1646,6 @@ sdt_bs_par_merge(void * res, void * left, void * right, void * FLINT_UNUSED(args
     }
 }
 
-static void
-sdt_acb_set_fmpzi(acb_t z, const fmpzi_t x)
-{
-    arb_set_fmpz(acb_realref(z), fmpzi_realref(x));
-    arb_set_fmpz(acb_imagref(z), fmpzi_imagref(x));
-}
-
 static slong
 sdt_bs_leaf_bits(const sdt_bs_ctx * ctx, slong k)
 {
@@ -1753,56 +1732,6 @@ sdt_bs_sum(acb_t S, const sdt_bs_ctx * ctx, slong K, slong prec)
     _acb_vec_clear(Z, 3);
     acb_clear(t);
     sdt_bs_node_clear(&C);
-}
-
-/* Gaussian rationals as pairs of fmpq (re, im) */
-static void
-sdt_gq_mul(fmpq * z, const fmpq * x, const fmpq * y)
-{
-    fmpq_t t, u, r;
-    fmpq_init(t); fmpq_init(u); fmpq_init(r);
-    fmpq_mul(t, x, y);
-    fmpq_mul(u, x + 1, y + 1);
-    fmpq_sub(r, t, u);
-    fmpq_mul(t, x, y + 1);
-    fmpq_mul(u, x + 1, y);
-    fmpq_add(z + 1, t, u);
-    fmpq_swap(z, r);
-    fmpq_clear(t); fmpq_clear(u); fmpq_clear(r);
-}
-
-/* z = x / y */
-static void
-sdt_gq_div(fmpq * z, const fmpq * x, const fmpq * y)
-{
-    fmpq_t n;
-    fmpq c[2];
-    fmpq_init(n); fmpq_init(c); fmpq_init(c + 1);
-    fmpq_mul(n, y, y);
-    fmpq_addmul(n, y + 1, y + 1);
-    fmpq_div(c, y, n);
-    fmpq_div(c + 1, y + 1, n);
-    fmpq_neg(c + 1, c + 1);
-    sdt_gq_mul(z, x, c);
-    fmpq_clear(n); fmpq_clear(c); fmpq_clear(c + 1);
-}
-
-static void
-sdt_acb_set_gq(acb_t z, const fmpq * x, slong prec)
-{
-    arb_set_fmpq(acb_realref(z), x, prec);
-    arb_set_fmpq(acb_imagref(z), x + 1, prec);
-}
-
-/* y = Y / E with E > 0 the least common denominator */
-static void
-sdt_gq_get_fmpzi(fmpzi_t Y, fmpz_t E, const fmpq * y)
-{
-    fmpz_lcm(E, fmpq_denref(y), fmpq_denref(y + 1));
-    fmpz_divexact(fmpzi_realref(Y), E, fmpq_denref(y));
-    fmpz_mul(fmpzi_realref(Y), fmpzi_realref(Y), fmpq_numref(y));
-    fmpz_divexact(fmpzi_imagref(Y), E, fmpq_denref(y + 1));
-    fmpz_mul(fmpzi_imagref(Y), fmpzi_imagref(Y), fmpq_numref(y + 1));
 }
 
 int

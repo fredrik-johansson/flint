@@ -561,6 +561,37 @@ In both cases the integrand is evaluated in vectorized
 arithmetic beyond, with the precision lowered at the nodes where the
 integrand is small.
 
+**Taylor chords at high precision.** From 4096 bits, for exact
+parameters, a cell is integrated instead by the power series of the
+antiderivative at its midpoint $m$ where that is estimated to be
+cheaper (`exp_log_chord.c`; the method of the Taylor chords for the
+Bessel functions, [](algorithms/special-functions/steepest-descent)).
+With $\sigma = (t - m)/R$, $R$ a power of two below the distance from
+$m$ to the singular points and the cuts, $d_j$ as above (divided by
+$R$) and $g_1 = R \varphi'(m)$, the antiderivative $I$ of $F =
+e^{\varphi(m + R\sigma) - \varphi(m)}$ satisfies $D I'' = P I'$ with
+$$
+D = \prod_j (d_j + \sigma), \qquad
+P = g_1 D - \sum_j \frac{\mu_j}{d_j}\, \sigma \prod_{i \ne j} (d_i + \sigma),
+$$
+whose coefficients are Gaussian rationals when the data are, so that
+the Taylor coefficients of $I$ satisfy a recurrence with polynomial
+coefficients, of order one more than the number of singular terms. The
+integral $I(y) - I(-y)$ over the cell $|\sigma| \le y \le 1/4$ is summed
+by binary splitting, in chunks of matrix products of about half the
+working precision applied to the state in ball arithmetic. The rest
+follows from Cauchy's estimate with $|F| \le e^{\max \operatorname{Re}
+\log F}$ on a circle $|\sigma| = \rho$, bounded rigorously on arcs. For
+short leaves the base points of the frames are rounded to multiples of
+$2^{-32}$ times the width $|\varphi''|^{-1/2}$ of their saddle points
+and the inner vertices of the path to multiples of $2^{-12}$ times the
+adjacent edges (the cells still verify that the path avoids the cuts),
+which gives leaves of about 200 bits for two singular terms. Against the rule with cached
+nodes, random ${}_1F_1$ and $U$ with exact parameters of the size
+$2^{-6}$–$2^{4}$ times the precision take 0.4–0.9 of the time at 4096
+bits, 0.17–0.3 at 8192 bits and 0.1–0.2 at 16384 bits. Data computed
+inexactly (as for some transformations of ${}_2F_1$) keep the rule.
+
 **Two integrals past a singular point.** Where the integrals above do
 not exist, combinations of two integrals of the same form give the
 functions in the regions where they oscillate. For $\operatorname{Re}

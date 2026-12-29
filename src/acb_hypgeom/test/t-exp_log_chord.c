@@ -15,11 +15,14 @@
 #include "acb.h"
 #include "acb_calc.h"
 #include "acb_hypgeom.h"
+#include "fmpq.h"
 #include "acb_hypgeom/exp_log_chord.h"
+#include "acb_hypgeom/chord_impl.h"
 
-/* Taylor chords for the exp-log integrals (exp_log_chord.c) against the
-   integral of F(s) = exp(g1 s + sum_j mu_j (log(1 + s / d_j) - s / d_j))
-   by acb_calc_integrate, on |s| <= 1/16 with |d_j| > 1 (R = 1). */
+/* Taylor chords for the exp-log integrals by binary splitting
+   (exp_log_chord.c) against the integral of
+   F(s) = exp(g1 s + sum_j mu_j (log(1 + s / d_j) - s / d_j)) by
+   acb_calc_integrate, on |s| <= R/4 with |d_j| > R. */
 
 typedef struct
 {
@@ -61,6 +64,16 @@ elc_integrand(acb_ptr res, const acb_t s, void * param, slong order, slong prec)
     return 0;
 }
 
+static void
+elc_fmpq_set_d(fmpq_t q, double x)
+{
+    arf_t t;
+    arf_init(t);
+    arf_set_d(t, x);
+    arf_get_fmpq(q, t);
+    arf_clear(t);
+}
+
 static double
 elc_rnd(flint_rand_t state)
 {
@@ -97,147 +110,150 @@ TEST_FUNCTION_START(acb_hypgeom_exp_log_chord, state)
 {
     slong iter, planned = 0;
 
-    for (iter = 0; iter < 200 * 0.1 * flint_test_multiplier(); iter++)
+    /* exact data, on [-R y, R y] */
+    for (iter = 0; iter < 100 * 0.1 * flint_test_multiplier(); iter++)
     {
-        acb_ptr mu, d, mu0, d0;
-        acb_t g1, g2, sa, sb, pref, res, ref, g10, t;
-        cd mud[ELC_MAXTERMS], dd[ELC_MAXTERMS], g1d, g2d, sad, sbd;
+        fmpq qmu[2 * ELC_MAXTERMS], qw[2 * ELC_MAXTERMS], qbe[2 * ELC_MAXTERMS], qlam[2], qy[2], qt[2];
+        acb_ptr mu, d;
+        acb_t g1, sa, sb, pref, res, ref, t, R;
+        cd mud[ELC_MAXTERMS], dd[ELC_MAXTERMS], g1d, yd;
         elc_param_t P;
-        elc_plan pl;
-        double top, logtol;
-        slong prec;
-        int nt, j, ball;
-        mag_t r;
+        double top, logtol, cost;
+        slong prec, e;
+        int nt, j, ok;
 
+        for (j = 0; j < 2 * ELC_MAXTERMS; j++)
+        {
+            fmpq_init(qmu + j); fmpq_init(qw + j); fmpq_init(qbe + j);
+        }
+        fmpq_init(qlam); fmpq_init(qlam + 1); fmpq_init(qy); fmpq_init(qy + 1); fmpq_init(qt); fmpq_init(qt + 1);
         mu = _acb_vec_init(ELC_MAXTERMS);
         d = _acb_vec_init(ELC_MAXTERMS);
-        mu0 = _acb_vec_init(ELC_MAXTERMS);
-        d0 = _acb_vec_init(ELC_MAXTERMS);
-        acb_init(g1); acb_init(g2); acb_init(sa); acb_init(sb); acb_init(pref);
-        acb_init(res); acb_init(ref); acb_init(g10); acb_init(t);
-        mag_init(r);
+        acb_init(g1); acb_init(sa); acb_init(sb); acb_init(pref); acb_init(res); acb_init(ref); acb_init(t); acb_init(R);
 
-        prec = 32 + n_randint(state, 400);
+        prec = 32 + n_randint(state, 600);
         nt = n_randint(state, 4);
+        e = (slong) n_randint(state, 7) - 3;
+        acb_one(R);
+        acb_mul_2exp_si(R, R, e);
+
+        /* in the normalized variable: d_j, g1, y; then w_j = d_j be_j R,
+           lambda = (g1 - sum_j mu_j / d_j) / R */
         for (j = 0; j < nt; j++)
         {
             mud[j] = elc_rand_cd(state, -2, 9);
             do
                 dd[j] = elc_rand_cd(state, 0, 2);
             while (!(cd_abs(dd[j]) > 1.01));
+            dd[j] = cd_make(ldexp(round(ldexp(dd[j].re, 12)), -12), ldexp(round(ldexp(dd[j].im, 12)), -12));
+            mud[j] = cd_make(ldexp(round(ldexp(mud[j].re, 8)), -8), ldexp(round(ldexp(mud[j].im, 8)), -8));
+            fmpq_set_si(qbe + 2 * j, n_randint(state, 2) ? 1 : -2 - (slong) n_randint(state, 3), 1);
+            fmpq_set_si(qbe + 2 * j + 1, n_randint(state, 2) ? 0 : 1, 1);
         }
         g1d = n_randint(state, 4) ? elc_rand_cd(state, -2, 10) : cd_make(0.0, 0.0);
-        /* (the quadratic kernel: g2 = -sum_j mu_j / (2 d_j^2)) */
-        g2d = cd_make(0.0, 0.0);
-        for (j = 0; j < nt; j++)
-            g2d = cd_sub(g2d, cd_scale(cd_div(mud[j], cd_mul(dd[j], dd[j])), 0.5));
+        g1d = cd_make(ldexp(round(ldexp(g1d.re, 8)), -8), ldexp(round(ldexp(g1d.im, 8)), -8));
+        yd = cd_make(0.25 * (0.01 + 0.99 * n_randint(state, 1001) / 1000.0), 0.0);
+        yd = cd_mul(yd, cd_expi(3.2 * elc_rnd(state)));
+        yd = cd_make(ldexp(round(ldexp(yd.re, 20)), -20), ldexp(round(ldexp(yd.im, 20)), -20));
+        if (cd_abs(yd) == 0.0)
+            yd = cd_make(0.01, 0.0);
 
-        /* the ends, in |s| <= 1/16 */
-        sad = cd_scale(cd_expi(3.2 * elc_rnd(state)), 0.0625 * n_randint(state, 1001) / 1000.0);
-        sbd = cd_scale(cd_expi(3.2 * elc_rnd(state)), 0.0625 * n_randint(state, 1001) / 1000.0);
-        sad = cd_make(ldexp(round(ldexp(sad.re, 30)), -30), ldexp(round(ldexp(sad.im, 30)), -30));
-        sbd = cd_make(ldexp(round(ldexp(sbd.re, 30)), -30), ldexp(round(ldexp(sbd.im, 30)), -30));
-        if (cd_abs(cd_sub(sbd, sad)) == 0.0)
-            sbd = cd_add(sad, cd_make(0.01, 0.0));
-
-        /* the tolerance relative to the largest of the integrand at the
-           ends and the centre */
-        top = fmax(fmax(elc_re_d(nt, mud, dd, g1d, sad), elc_re_d(nt, mud, dd, g1d, sbd)), 0.0);
-        logtol = -(prec + 4) * 0.6931471805599453 + top + log(cd_abs(cd_sub(sbd, sad)));
-
+        elc_fmpq_set_d(qlam, g1d.re);
+        elc_fmpq_set_d(qlam + 1, g1d.im);
         for (j = 0; j < nt; j++)
         {
+            fmpq dq[2];
+            fmpq_init(dq); fmpq_init(dq + 1);
+            elc_fmpq_set_d(qmu + 2 * j, mud[j].re);
+            elc_fmpq_set_d(qmu + 2 * j + 1, mud[j].im);
+            elc_fmpq_set_d(dq, dd[j].re);
+            elc_fmpq_set_d(dq + 1, dd[j].im);
+            sdt_gq_div(qt, qmu + 2 * j, dq);
+            fmpq_sub(qlam, qlam, qt);
+            fmpq_sub(qlam + 1, qlam + 1, qt + 1);
+            sdt_gq_mul(qw + 2 * j, dq, qbe + 2 * j);
+            if (e >= 0)
+            {
+                fmpq_mul_2exp(qw + 2 * j, qw + 2 * j, e);
+                fmpq_mul_2exp(qw + 2 * j + 1, qw + 2 * j + 1, e);
+            }
+            else
+            {
+                fmpq_div_2exp(qw + 2 * j, qw + 2 * j, -e);
+                fmpq_div_2exp(qw + 2 * j + 1, qw + 2 * j + 1, -e);
+            }
             acb_set_d_d(mu + j, mud[j].re, mud[j].im);
             acb_set_d_d(d + j, dd[j].re, dd[j].im);
+            fmpq_clear(dq); fmpq_clear(dq + 1);
         }
+        if (e >= 0)
+        {
+            fmpq_div_2exp(qlam, qlam, e);
+            fmpq_div_2exp(qlam + 1, qlam + 1, e);
+        }
+        else
+        {
+            fmpq_mul_2exp(qlam, qlam, -e);
+            fmpq_mul_2exp(qlam + 1, qlam + 1, -e);
+        }
+        elc_fmpq_set_d(qy, yd.re);
+        elc_fmpq_set_d(qy + 1, yd.im);
         acb_set_d_d(g1, g1d.re, g1d.im);
-        acb_set_d_d(sa, sad.re, sad.im);
-        acb_set_d_d(sb, sbd.re, sbd.im);
+        acb_set_d_d(sb, yd.re, yd.im);
+        acb_neg(sa, sb);
+
+        top = fmax(fmax(elc_re_d(nt, mud, dd, g1d, yd), elc_re_d(nt, mud, dd, g1d, cd_neg(yd))), 0.0);
+        logtol = -(prec + 4) * 0.6931471805599453 + top + log(2.0 * cd_abs(yd)) + e * 0.6931471805599453;
         acb_one(pref);
-        _acb_vec_set(mu0, mu, nt);
-        _acb_vec_set(d0, d, nt);
-        acb_set(g10, g1);
 
-        /* (sometimes inexact data) */
-        ball = (n_randint(state, 4) == 0);
-        if (ball)
+        ok = _acb_hypgeom_exp_log_chord_bs(res, &cost, nt, qmu, qw, qbe, qlam, e, qy, pref, logtol, INFINITY, prec);
+        if (ok == 1)
         {
-            mag_set_ui_2exp_si(r, 1, -prec - (slong) n_randint(state, 20));
-            for (j = 0; j < nt; j++)
-            {
-                acb_add_error_mag(mu + j, r);
-                acb_add_error_mag(d + j, r);
-            }
-            acb_add_error_mag(g1, r);
-        }
-
-        /* g2 from the data */
-        acb_zero(g2);
-        for (j = 0; j < nt; j++)
-        {
-            acb_sqr(t, d + j, prec + 64);
-            acb_div(t, mu + j, t, prec + 64);
-            acb_sub(g2, g2, t, prec + 64);
-        }
-        acb_mul_2exp_si(g2, g2, -1);
-
-        if (_acb_hypgeom_exp_log_chord_plan(&pl, nt, mud, dd, g1d, g2d, sad, sbd, 1.0, 0.0, logtol, 4 * prec + 256))
-        {
-            int ok;
-
             planned++;
-            ok = _acb_hypgeom_exp_log_chord(res, &pl, nt, mu, d, g1, g2, sa, sb, pref);
-
-            /* the reference, at the point data */
             P.nt = nt;
-            P.mu = mu0;
-            P.d = d0;
-            P.g1 = g10;
+            P.mu = mu;
+            P.d = d;
+            P.g1 = g1;
             {
                 mag_t tol;
                 mag_init(tol);
-                mag_set_d(tol, exp(logtol - 20.0));
+                mag_set_d(tol, exp(logtol - 20.0 - e * 0.6931471805599453));
                 acb_calc_integrate(ref, elc_integrand, &P, sa, sb, prec + 30, tol, NULL, prec + 60);
                 mag_clear(tol);
             }
+            acb_mul(ref, ref, R, prec + 60);
 
-            if (ok && !acb_overlaps(res, ref))
+            if (!acb_overlaps(res, ref))
             {
                 flint_printf("FAIL (overlap)\n\n");
-                flint_printf("prec = %wd, nt = %d, mode = %d, K = %wd, ball = %d\n", prec, nt, pl.mode, pl.K, ball);
-                for (j = 0; j < nt; j++)
-                    flint_printf("mu = %g %g, d = %g %g\n", mud[j].re, mud[j].im, dd[j].re, dd[j].im);
-                flint_printf("g1 = %g %g, sa = %g %g, sb = %g %g\n", g1d.re, g1d.im, sad.re, sad.im, sbd.re, sbd.im);
+                flint_printf("prec = %wd, nt = %d, e = %wd\n", prec, nt, e);
                 flint_printf("res = "); acb_printd(res, 30); flint_printf("\n\n");
                 flint_printf("ref = "); acb_printd(ref, 30); flint_printf("\n\n");
                 flint_abort();
             }
-
-            /* the error within the tolerance (with a margin for the ball) */
-            if (ok && acb_is_finite(ref))
             {
-                mag_t e;
-                mag_init(e);
-                mag_hypot(e, arb_radref(acb_realref(res)), arb_radref(acb_imagref(res)));
-                if (mag_get_d_log2_approx(e) > (logtol / 0.6931471805599453) + 4 + (ball ? 30 : 0))
+                mag_t er;
+                mag_init(er);
+                mag_hypot(er, arb_radref(acb_realref(res)), arb_radref(acb_imagref(res)));
+                if (mag_get_d_log2_approx(er) > (logtol / 0.6931471805599453) + 4)
                 {
                     flint_printf("FAIL (accuracy)\n\n");
-                    flint_printf("prec = %wd, nt = %d, mode = %d, K = %wd, ball = %d\n", prec, nt, pl.mode, pl.K, ball);
-                    flint_printf("log2 err = %g, log2 tol = %g\n", mag_get_d_log2_approx(e), logtol / 0.6931471805599453);
-                    flint_printf("res = "); acb_printd(res, 30); flint_printf("\n\n");
+                    flint_printf("prec = %wd, nt = %d, e = %wd\n", prec, nt, e);
+                    flint_printf("log2 err = %g, log2 tol = %g\n", mag_get_d_log2_approx(er), logtol / 0.6931471805599453);
                     flint_abort();
                 }
-                mag_clear(e);
+                mag_clear(er);
             }
         }
 
+        for (j = 0; j < 2 * ELC_MAXTERMS; j++)
+        {
+            fmpq_clear(qmu + j); fmpq_clear(qw + j); fmpq_clear(qbe + j);
+        }
+        fmpq_clear(qlam); fmpq_clear(qlam + 1); fmpq_clear(qy); fmpq_clear(qy + 1); fmpq_clear(qt); fmpq_clear(qt + 1);
         _acb_vec_clear(mu, ELC_MAXTERMS);
         _acb_vec_clear(d, ELC_MAXTERMS);
-        _acb_vec_clear(mu0, ELC_MAXTERMS);
-        _acb_vec_clear(d0, ELC_MAXTERMS);
-        acb_clear(g1); acb_clear(g2); acb_clear(sa); acb_clear(sb); acb_clear(pref);
-        acb_clear(res); acb_clear(ref); acb_clear(g10); acb_clear(t);
-        mag_clear(r);
+        acb_clear(g1); acb_clear(sa); acb_clear(sb); acb_clear(pref); acb_clear(res); acb_clear(ref); acb_clear(t); acb_clear(R);
     }
 
     if (planned < 1)
