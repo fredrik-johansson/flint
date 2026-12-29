@@ -733,10 +733,12 @@ bessel_0f1_loss_eval(int kind, const acb_t nu, const acb_t z, double fallback)
     the tail), (z/2)^(nu_0 + e) = (z/2)^nu_0 exp(e log(z/2)).  The working
     precision has the cancellation of the series on top: about
     (|z| - |Im z|) / log 2 bits for J, (|z| - |Re z|) / log 2 for I.
-    Returns 0 where that exceeds 4 prec.
+    Returns 0 where that exceeds 4 prec.  G, if not NULL, is the jet of
+    1/Gamma(nu + 1 + e) to len terms (nu + 1 not a pole), which the sum
+    then takes in place of its own.
 */
 static int
-bessel_ji_0f1_jet(acb_ptr res, int kind, const acb_t nu, const acb_t z, slong len, slong prec)
+_bessel_ji_0f1_jet(acb_ptr res, int kind, const acb_t nu, const acb_t z, acb_srcptr G0, slong len, slong prec)
 {
     acb_poly_struct b[2];
     acb_poly_t w, F;
@@ -825,7 +827,10 @@ bessel_ji_0f1_jet(acb_ptr res, int kind, const acb_t nu, const acb_t z, slong le
             {
                 acb_set(bb + 2, bb);
                 acb_one(bb + 3);
-                _acb_poly_rgamma_series(G, bb + 2, 2, len, wp);
+                if (G0 != NULL)
+                    _acb_vec_set(G, G0, len);
+                else
+                    _acb_poly_rgamma_series(G, bb + 2, 2, len, wp);
                 acb_poly_fit_length(F, len);
                 _acb_poly_mullow(F->coeffs, E, len, G, len, len, wp);
                 _acb_poly_set_length(F, len);
@@ -842,6 +847,19 @@ bessel_ji_0f1_jet(acb_ptr res, int kind, const acb_t nu, const acb_t z, slong le
                 acb_poly_fit_length(F, 1);
                 acb_indeterminate(F->coeffs);
                 _acb_poly_set_length(F, 1);
+            }
+            else if (G0 != NULL)
+            {
+                acb_poly_t U;
+                acb_poly_init(U);
+                acb_hypgeom_pfq_series_direct(U, NULL, 0, b, 2, w, 0, -1, len, wp);
+                acb_poly_fit_length(F, len);
+                acb_poly_fit_length(U, len);
+                _acb_vec_zero(U->coeffs + U->length, len - U->length);
+                _acb_poly_mullow(F->coeffs, U->coeffs, len, G0, len, len, wp);
+                _acb_poly_set_length(F, len);
+                _acb_poly_normalise(F);
+                acb_poly_clear(U);
             }
             else
                 acb_hypgeom_pfq_series_direct(F, NULL, 0, b, 2, w, 1, -1, len, wp);
@@ -875,6 +893,12 @@ bessel_ji_0f1_jet(acb_ptr res, int kind, const acb_t nu, const acb_t z, slong le
     _acb_vec_clear(E, len);
     acb_clear(t); acb_clear(u);
     return ok;
+}
+
+static int
+bessel_ji_0f1_jet(acb_ptr res, int kind, const acb_t nu, const acb_t z, slong len, slong prec)
+{
+    return _bessel_ji_0f1_jet(res, kind, nu, z, NULL, len, prec);
 }
 
 /*
@@ -963,7 +987,68 @@ bessel_yk_0f1_jet(acb_ptr res, int kind, const acb_t nu, const acb_t z, slong le
     acb_init(mnu);
 
     acb_neg(mnu, nu);
-    if (!bessel_ji_0f1_jet(A, kj, nu, z, L, wp) || !bessel_ji_0f1_jet(B, kj, mnu, z, L, wp))
+
+    /* At a noninteger order, the jets of 1/Gamma(1 + nu + e) and of
+       1/Gamma(1 - nu + e) (for the series at -nu) from one by the
+       reflection 1/Gamma(1 - x) = Gamma(1 + x) sin(pi x) / (pi x),
+       x = nu - e: the second Gamma series costs as much as the first
+       (at 10^5 bits, length 3, 0.16 to 0.27 s each, by the trigamma
+       function, against 0.2 ms for the value; Y_22.25(22.25 / 16) 0.51
+       -> 0.29 s) */
+    if (!acb_contains_int(nu) && L >= 2)
+    {
+        acb_ptr Gp = _acb_vec_init(2 * L), Gm = Gp + L, U, V;
+        slong gwp = wp + 20;
+
+        U = _acb_vec_init(2 * L);
+        V = U + L;
+        {
+            double an = hypot(arf_get_d(arb_midref(acb_realref(nu)), ARF_RND_NEAR),
+                              arf_get_d(arb_midref(acb_imagref(nu)), ARF_RND_NEAR));
+            if (an > 1.0 && an < 1e300)
+                gwp += (slong) log2(an * (log(an) + 4.0));
+        }
+
+        /* Gp = 1/Gamma(1 + nu + e) */
+        acb_add_ui(U, nu, 1, gwp);
+        acb_one(U + 1);
+        _acb_poly_rgamma_series(Gp, U, 2, L, gwp);
+
+        /* Gamma(1 + nu - e) = 1 / Gp(-e) */
+        for (k = 0; k < L; k++)
+            if (k % 2) acb_neg(U + k, Gp + k); else acb_set(U + k, Gp + k);
+        _acb_poly_inv_series(V, U, L, L, gwp);
+
+        /* sin(pi (nu - e)) / (pi (nu - e)) */
+        acb_sin_cos_pi(S, C, nu, gwp);
+        acb_const_pi(t, gwp);
+        for (k = 1; k < L; k++)
+        {
+            /* d/de: S' = -pi C, C' = pi S */
+            acb_mul(S + k, C + k - 1, t, gwp);
+            acb_neg(S + k, S + k);
+            acb_div_ui(S + k, S + k, k, gwp);
+            acb_mul(C + k, S + k - 1, t, gwp);
+            acb_div_ui(C + k, C + k, k, gwp);
+        }
+        _acb_poly_mullow(Gm, V, L, S, L, L, gwp);
+        acb_mul(U, nu, t, gwp);
+        acb_neg(U + 1, t);
+        _acb_vec_zero(U + 2, L - 2);
+        _acb_poly_div_series(V, Gm, L, U, 2, L, gwp);
+        _acb_vec_set(Gm, V, L);
+
+        ok = _acb_vec_is_finite(Gp, 2 * L)
+            && _bessel_ji_0f1_jet(A, kj, nu, z, Gp, L, wp)
+            && _bessel_ji_0f1_jet(B, kj, mnu, z, Gm, L, wp);
+
+        _acb_vec_clear(Gp, 2 * L);
+        _acb_vec_clear(U, 2 * L);
+        if (!ok)
+            goto cleanup;
+        ok = 0;
+    }
+    else if (!bessel_ji_0f1_jet(A, kj, nu, z, L, wp) || !bessel_ji_0f1_jet(B, kj, mnu, z, L, wp))
         goto cleanup;
     for (k = 1; k < L; k += 2)
         acb_neg(B + k, B + k);
