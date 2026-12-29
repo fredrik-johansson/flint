@@ -571,7 +571,12 @@ _sd_series_sum_cost(slong K, slong wp, int real)
     return sds_cost0(K, wp, real);
 }
 
-/* a lower bound for _sd_series_cost, at no cost */
+/* a lower bound for _sd_series_cost, at no cost (with the factor 0.7
+   in place of 0.55 it was above _sd_series_cost by up to 18 percent for
+   |nu| / |A| < 0.3, |A| from 10 to 10^4 times the precision: from 256
+   to 10^5 bits, 0.82 to 0.88 times it with the factor 0.7 at
+   |nu| / |A| = 0.001, from 1024 bits; J_nu(13 nu), nu ~ 2^17 11/8, at
+   8192 bits took the expansion, 28 ms, for 17 ms by the integration) */
 double
 _sd_series_cost_lower(double absA, int real, slong prec)
 {
@@ -579,7 +584,7 @@ _sd_series_cost_lower(double absA, int real, slong prec)
 
     if (!(absA > 0.0) || !(4.0 * absA > 0.3 * prec))
         return INFINITY;
-    K = 0.7 * 6.0 * prec * SD_LN2 / log(fmax(4.0 * absA / prec, 7.4));
+    K = 0.55 * 6.0 * prec * SD_LN2 / log(fmax(4.0 * absA / prec, 7.4));
     return sds_cost((slong) K, prec + 40, real);
 }
 
