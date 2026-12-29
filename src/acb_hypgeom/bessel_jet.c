@@ -747,6 +747,7 @@ _bessel_ji_0f1_jet(acb_ptr res, int kind, const acb_t nu, const acb_t z, acb_src
     double loss;
     slong wp, k;
     int ok = 0, pass, rs = 0;
+    acb_ptr Gloc = NULL;
 
     if (kind != ACB_HYPGEOM_KIND_BESSEL_J && kind != ACB_HYPGEOM_KIND_BESSEL_I)
         return 0;
@@ -785,6 +786,24 @@ _bessel_ji_0f1_jet(acb_ptr res, int kind, const acb_t nu, const acb_t z, acb_src
     acb_poly_init(b); acb_poly_init(b + 1); acb_poly_init(w); acb_poly_init(F);
     E = _acb_vec_init(len);
     acb_init(t); acb_init(u);
+
+    /* 1/Gamma(nu + 1 + e) at the precision without the cancellation of
+       the sum, which concerns only the sum (unless nu + 1 is at a pole:
+       there the regularized sum), where that is large: J_nu(1.5 nu), nu =
+       3 2^18, len 2, at 170000 bits, 1/Gamma at 1.5 10^6 bits took most
+       of 260 s, now 5.3 s (the value 5.4 s) */
+    if (G0 == NULL && loss > 0.25 * prec && acb_is_exact(nu) && (arf_sgn(arb_midref(acb_realref(nu))) >= 0
+            || !arb_is_zero(acb_imagref(nu))))
+    {
+        acb_struct bb[2];
+        Gloc = _acb_vec_init(len);
+        acb_init(bb); acb_init(bb + 1);
+        acb_add_ui(bb, nu, 1, ARF_PREC_EXACT);
+        acb_one(bb + 1);
+        _acb_poly_rgamma_series(Gloc, bb, 2, len, wp - (slong) loss + 10 * len);
+        acb_clear(bb); acb_clear(bb + 1);
+        G0 = Gloc;
+    }
 
     /* b = (nu + 1 + e, 1) (the second for the k! of pFq), w = -+z^2/4 */
     acb_poly_one(b + 1);
@@ -892,6 +911,8 @@ _bessel_ji_0f1_jet(acb_ptr res, int kind, const acb_t nu, const acb_t z, acb_src
     acb_poly_clear(b); acb_poly_clear(b + 1); acb_poly_clear(w); acb_poly_clear(F);
     _acb_vec_clear(E, len);
     acb_clear(t); acb_clear(u);
+    if (Gloc != NULL)
+        _acb_vec_clear(Gloc, len);
     return ok;
 }
 
@@ -1950,7 +1971,7 @@ bessel_jet_nu(acb_ptr res, int kind, const acb_t nu, const acb_t z, slong len, s
     bessel_jet_param p;
     acb_t m, mz, b;
     mag_t R, d, rho, M, Dz, Dnu, t, u, Rd;
-    int ok, i, small_z;
+    int ok, i, small_z, vroute;
     slong k;
 
     if (len == 1)
@@ -2058,6 +2079,38 @@ bessel_jet_nu(acb_ptr res, int kind, const acb_t nu, const acb_t z, slong len, s
             acb_clear(mn);
         }
     }
+    /* (high precision, exact data of few bits: the route of the values
+       where their estimates (bessel.c) prefer the series or the
+       expansion to the integration, whose jets cost about as much more
+       than their values; the rules above missed the series where it
+       cancels by more than 2 prec: J_nu(13 nu / 16), nu ~ 180224, len
+       3, at 33220 bits took 45 s by the integration (cubic pieces at 2.4
+       prec), 0.7 s by the series; and the expansion where its terms grow
+       first: J_nu(1.5 nu), nu = 3 2^18, len 2, at 170000 bits 96 s by
+       the integration, the value 5.4 s by the expansion) */
+    vroute = 0;
+    if (prec >= 8192 && acb_bits(m) <= 64 && acb_bits(mz) <= 64 && !small_z)
+    {
+        double cf, ci;
+        int af;
+        if (_acb_hypgeom_bessel_costs(&cf, &af, &ci, kind, m, mz, prec) && 4.0 * cf < ci)
+        {
+            /* (the expansion where the dispatch or the methods without
+               the integration take it, as in bessel_j.c; only for J and
+               Y: the jets of I and K by the expansion fell short for
+               complex orders, where the terms with e^(+-nu pi i) cancel,
+               and were left to the DFT: I_nu(13 nu), nu ~ 2^17 (11 + 3i) /
+               8, len 3, at 33220 bits 48 s against 1.3 s by the
+               integration) */
+            acb_get_mag(t, mz);
+            if (af || ((mag_cmp_2exp_si(t, 64) >= 0 || 2 * mag_get_d(t) >= prec)
+                    && _acb_hypgeom_bessel_asymp_converges(m, mz, prec)))
+                vroute = (kind == ACB_HYPGEOM_KIND_BESSEL_J || kind == ACB_HYPGEOM_KIND_BESSEL_Y) ? 2 : 0;
+            else
+                small_z = 1;
+        }
+    }
+
     /* (high precision, z of many bits, short nu: the bit-burst algorithm.
        Its Taylor steps cost the same for all nu and z (0.65 s at 33220
        bits, len 3, against 0.155 s for the value), and it adds the jets
@@ -2079,6 +2132,7 @@ bessel_jet_nu(acb_ptr res, int kind, const acb_t nu, const acb_t z, slong len, s
             && (bessel_bb_jet_pays(m, mz, prec)
                 || _acb_hypgeom_bessel_bb_better(kind, m, mz, prec, 1.5))
             && _acb_hypgeom_bessel_bb_jet(res, kind, m, mz, len, prec))
+        || (vroute == 2 && bessel_asymp_jet(res, kind, m, mz, len, prec))
         || bessel_yk_large_order_jet(res, kind, m, mz, len, prec)
         || (small_z && (bessel_ji_0f1_jet(res, kind, m, mz, len, prec)
                     || bessel_yk_0f1_jet(res, kind, m, mz, len, prec)))

@@ -456,6 +456,8 @@ int _acb_hypgeom_bessel_bb(acb_t res, int kind, int scaled, const acb_t nu, cons
    Y, I, K at exact nu and exact z of many bits, with the estimated costs
    of the other methods multiplied by fother (bessel.c) */
 int _acb_hypgeom_bessel_bb_better(int kind, const acb_t nu, const acb_t z, slong prec, double fother);
+int _acb_hypgeom_bessel_costs(double * c_first, int * asymp_first, double * c_int,
+    int kind, const acb_t nu, const acb_t z, slong prec);
 
 /* The same for the jets in the order: nu + e, e^k for k < len (exact nu
    of few bits, exact z of many bits); returns 0 if not applicable or not

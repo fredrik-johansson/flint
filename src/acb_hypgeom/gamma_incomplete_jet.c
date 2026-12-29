@@ -432,10 +432,17 @@ gjet_series(acb_ptr res, int upper, int regularized, const acb_t s, const acb_t 
            other methods compute as 1 - Q, and by binary splitting where
            that costs less than 1.5 times the estimate of the other
            methods, some microseconds a unit: Gamma(s + e, z) at the s
-           above, z = s - 2 s^(1/3), 33220 bits, 9.9 s by the integration) */
+           above, z = s - 2 s^(1/3), 33220 bits, 9.9 s by the integration;
+           6 times for |z| <= 1.1 |s|, where the jets of the integration
+           cost far more than its values, which the estimate is for:
+           complex s ~ 2^20 (11 + 3i) / 8, z ~ s + 2 s^(1/3), len 3,
+           33220 bits, 13.7 s by the integration (the start piece step by
+           step), 1.9 s by the series, the value 0.4 s; but at z ~ 1.6 s,
+           s ~ 2^17, 0.24 against 1.0 s) */
         if (!(nt <= 4.0 * prec + 100.0)
             && !(!upper && nt <= 64.0 * prec + 1000.0 && gjet_lower_small(s, z))
-            && !(bs && nt < 1e8 && nt * tt <= 1.5 * _acb_hypgeom_gamma_upper_cost(s, z, prec)))
+            && !(bs && nt < 1e8 && nt * tt <= ((zabs <= 1.1 * sabs) ? 6.0 : 1.5)
+                    * _acb_hypgeom_gamma_upper_cost(s, z, prec)))
             return 0;
         /* (for z of many bits, where each term costs a product with a
            long number, about 2.8 + 0.0015 wp units: only if that is below

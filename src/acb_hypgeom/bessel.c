@@ -2981,6 +2981,40 @@ _acb_hypgeom_bessel_bb_better(int kind, const acb_t nu, const acb_t z, slong pre
         kind, bessel_bb_rfac(kind, nu, z), fother);
 }
 
+/* The estimates of the dispatch below for exact nu, z, for the jets
+   (bessel_jet.c), which take the route the values would take: the cost
+   of the series or the expansion (*c_first; *asymp_first if the
+   expansion), and of the integration (*c_int, infinite where it does not
+   apply); 0 if there are none */
+int
+_acb_hypgeom_bessel_costs(double * c_first, int * asymp_first, double * c_int,
+    int kind, const acb_t nu, const acb_t z, slong prec)
+{
+    bessel_model B;
+    double zn, num;
+    int intorder, series_plausible;
+
+    if (!acb_is_exact(nu) || !acb_is_exact(z)
+        || acb_contains_zero(z) || !acb_is_finite(nu) || !acb_is_finite(z))
+        return 0;
+
+    zn = hypot(arf_get_d(arb_midref(acb_realref(z)), ARF_RND_NEAR),
+               arf_get_d(arb_midref(acb_imagref(z)), ARF_RND_NEAR));
+    num = hypot(arf_get_d(arb_midref(acb_realref(nu)), ARF_RND_NEAR),
+                arf_get_d(arb_midref(acb_imagref(nu)), ARF_RND_NEAR));
+    if (!isfinite(zn) || !isfinite(num) || zn > 1e300 || num > 1e300 || zn < 1e-300)
+        return 0;
+
+    intorder = (kind == KIND_Y || kind == KIND_K) && acb_contains_int(nu);
+    bessel_model_init(&B, kind, nu, z, bessel_real_case(kind, nu, z), intorder, prec);
+    series_plausible = (B.nser <= 10.0 * (16.0 * (double) prec + 480.0))
+                        && ((intorder ? num : 0.0) <= 20.0 * (double) prec + 20000.0);
+    *c_first = first_cost(asymp_first, kind, &B, series_plausible, prec);
+    *c_int = integration_applicable(nu, z) ? integration_cost(kind, &B, saddle_curvature(kind, nu, z),
+        prec, *c_first, acb_is_real(z) && arb_is_positive(acb_realref(z)), 0) : INFINITY;
+    return 1;
+}
+
 static void
 bessel_slack(acb_t res, int kind, int scaled, const acb_t nu, const acb_t z, slong prec, slong slack);
 
