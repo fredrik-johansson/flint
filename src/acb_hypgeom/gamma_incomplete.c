@@ -1502,6 +1502,20 @@ static void gamma_incomplete_core_u(acb_t res, const acb_t s, const acb_t z,
     int upper, slong prec, slong uprec);
 
 /* (the cheapest of the other methods, for exact s and z) */
+/* log2 |Gamma(s)| - log2 |Gamma(s, z)|, with Gamma(s, z) ~ z^(s-1) e^-z
+   (|z| beyond |s|) */
+static double
+_lower_by_upper_dl(const acb_t s, double zn, const acb_t z)
+{
+    double sre = arf_get_d(arb_midref(acb_realref(s)), ARF_RND_NEAR);
+    double sim = arf_get_d(arb_midref(acb_imagref(s)), ARF_RND_NEAR);
+    double zre = arf_get_d(arb_midref(acb_realref(z)), ARF_RND_NEAR);
+    double zim = arf_get_d(arb_midref(acb_imagref(z)), ARF_RND_NEAR);
+    double lu = (sre - 1.0) * log(zn) - sim * atan2(zim, zre) - zre;
+    double d = (_acb_hypgeom_d_lgamma_re(sre, sim, 0) - lu) * 1.4426950408889634;
+    return isfinite(d) ? d : 0.0;
+}
+
 static double
 gamma_upper_other_cost(const acb_t s, const acb_t z, slong prec)
 {
@@ -1825,10 +1839,20 @@ gamma_incomplete_core_u(acb_t res, const acb_t s, const acb_t z, int upper,
        = 1.7 to 3, c = 100 0.70 to 0.74, c = 300 0.55 to 0.95 at 4096 bits,
        c = 1000 0.40 to 0.71 at 8192, c = 2500 0.25 to 0.5 at 16384; c = 30
        0.93 to 0.96 */
-    if (upper && !inexact && !acb_is_real(z)
+    /* (the lower function as Gamma(s) - Gamma(s, z) where these differ in
+       size by 8 bits or more, each to the bits it needs, unless Gamma(s, z)
+       is below Gamma(s) by more than prec / 4 bits (the other methods then
+       cost less: gamma(1/2 + 10i, 1000 pi e^(0.5i)) at 8192 bits 6.7
+       against 22 ms): s = 1/2, 1/2 + 10i, 13/4 + 10i, at z = 300 pi e^(i
+       theta), 4096 bits, theta = 2 to 3: 6.1 to 25 -> 5.1 to 9.3 ms; z =
+       1000 pi e^(i theta), 8192 bits, theta = 1.5 to 3: 26 to 133 -> 16 to
+       30 ms) */
+    if (!inexact && !acb_is_real(z)
         && acb_bits(s) <= 64 && num <= 256.0 && prec >= 4096
         && zn >= (arb_is_positive(acb_realref(z)) ? 600.0 : 300.0) && zn < 0.69 * prec && goal >= prec
-        && !(acb_is_int(s) && arb_is_nonpositive(acb_realref(s))))
+        && !(acb_is_int(s) && arb_is_nonpositive(acb_realref(s)))
+        && (upper || (zn >= 2.0 * num + 8.0 && fabs(_lower_by_upper_dl(s, zn, z)) >= 8.0
+            && _lower_by_upper_dl(s, zn, z) < 0.25 * prec)))
     {
         fmpq_t x, y;
         fmpqi_t a;
@@ -1849,9 +1873,32 @@ gamma_incomplete_core_u(acb_t res, const acb_t s, const acb_t z, int upper,
         fmpz_divexact(fmpzi_imagref(fmpqi_numref(a)), fmpqi_denref(a), fmpq_denref(y));
         fmpz_mul(fmpzi_imagref(fmpqi_numref(a)), fmpzi_imagref(fmpqi_numref(a)), fmpq_numref(y));
         fmpqi_canonicalise(a);
-        ok = _acb_hypgeom_gamma_upper_bb_cz(u, a, z, prec);
-        if (ok)
-            acb_set(res, u);
+        if (upper)
+        {
+            ok = _acb_hypgeom_gamma_upper_bb_cz(u, a, z, prec);
+            if (ok)
+                acb_set(res, u);
+        }
+        else
+        {
+            /* gamma = Gamma(s) - Gamma(s, z), |Gamma(s)| ~ 2^dl |Gamma(s, z)| */
+            double dl = _lower_by_upper_dl(s, zn, z);
+            slong pu = prec + 10 - (slong) FLINT_MAX(0.0, dl) + 4;
+            slong pg = prec + 10 + (slong) FLINT_MIN(0.0, dl) + 4;
+            acb_t g;
+
+            acb_init(g);
+            ok = _acb_hypgeom_gamma_upper_bb_cz(u, a, z, FLINT_MAX(pu, 64));
+            if (ok)
+            {
+                acb_hypgeom_gamma_fmpqi(g, a, FLINT_MAX(pg, 64));
+                acb_sub(g, g, u, prec + 10);
+                ok = acb_is_finite(g) && acb_rel_accuracy_bits(g) >= prec - 2;
+                if (ok)
+                    acb_set_round(res, g, prec);
+            }
+            acb_clear(g);
+        }
         fmpq_clear(x); fmpq_clear(y);
         fmpqi_clear(a);
         acb_clear(u);
