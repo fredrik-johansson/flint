@@ -355,7 +355,10 @@ void fmpz_mpoly_mul(
 
     success = 0;
     Bcbits = FLINT_ABS(_fmpz_vec_max_bits(B->coeffs, B->length));
-    Ccbits = (B == C) ? Bcbits : FLINT_ABS(_fmpz_vec_max_bits(C->coeffs, C->length));
+    if (B == C)
+        Ccbits = Bcbits;
+    else
+        Ccbits = FLINT_ABS(_fmpz_vec_max_bits(C->coeffs, C->length));
     if (_try_dense(try_array, ctx->minfo->ord == ORD_LEX, B == C, Bcbits + Ccbits,
                             Bdegs, Cdegs, B->length, C->length, nvars))
     {
