@@ -658,7 +658,7 @@ bessel_y_quad_first(int kind, const acb_t nu, const acb_t z, slong prec)
         return 0;
     nr = arf_get_d(arb_midref(acb_realref(nu)), ARF_RND_NEAR);
     zr = arf_get_d(arb_midref(acb_realref(z)), ARF_RND_NEAR);
-    if (!(nr > 0.0 && zr > 0.0 && zr < 2.0 * nr && fabs(zr - nr) > 0.1 * nr))
+    if (!(nr > 0.0 && zr > 0.0 && zr < 2.0 * nr))
         return 0;
     return 1.4426950408889634 * zr > 4.0 * (double) prec;
 }

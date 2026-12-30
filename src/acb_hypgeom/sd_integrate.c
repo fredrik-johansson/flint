@@ -750,14 +750,26 @@ sdq_get_cc(acb_t cc, const sdq_ctx * ctx, cd c)
         acb_set_cd(cc, c);
 }
 
-/* the rule on the chord between the vertices i and j of the piece;
-   lmax is an estimate of the maximum of Re(phi - c) on the chord */
+/* a point of the frame (a double), or the exact starting vertex pc->v0
+   if va0 */
 static void
-sdq_chord(acb_ptr res, sdq_ctx * ctx, const sd_piece * pc, int i, int j, int gi, double lmax)
+sdq_vertex_ab(acb_t w, const sd_piece * pc, cd a, int va0)
+{
+    if (va0)
+        acb_sub(w, pc->v0, &pc->fr->base, ARF_PREC_EXACT);
+    else
+        acb_set_d_d(w, a.re, a.im);
+}
+
+/* the rule on the chord [a, b] between two points of the frame (the
+   first pc->v0 if va0); lmax is an estimate of the maximum of
+   Re(phi - c) on the chord */
+static void
+sdq_chord_ab(acb_ptr res, sdq_ctx * ctx, const sd_piece * pc, cd a, cd b, int va0, int gi, double lmax)
 {
     const void * x, * w;
     slong n = sdq_steps[gi];
-    cd c = pc->c, a = pc->pts[i], b = pc->pts[j];
+    cd c = pc->c;
     int N;
 
     if (ctx->N == 0)
@@ -766,8 +778,8 @@ sdq_chord(acb_ptr res, sdq_ctx * ctx, const sd_piece * pc, int i, int j, int gi,
         acb_init(aa);
         acb_init(bb);
         acb_init(cc);
-        sdq_vertex(aa, pc, i);
-        sdq_vertex(bb, pc, j);
+        sdq_vertex_ab(aa, pc, a, va0);
+        sdq_vertex_ab(bb, pc, b, 0);
         sdq_get_cc(cc, ctx, c);
         sdq_chord_acb(res, ctx, cc, pc->top, aa, bb, a, b, gi);
         acb_clear(aa);
@@ -799,7 +811,7 @@ sdq_chord(acb_ptr res, sdq_ctx * ctx, const sd_piece * pc, int i, int j, int gi,
             tb *= z2 / ((2.0 * J + 1.0) * (2.0 * J + 2.0));
         }
 
-        if (ctx->N != 0 && ctx->jm <= 1 && wmax < 0.125 && 2 * J + 2 <= SDQ_REL_NC && !(i == 0 && pc->v0 != NULL))
+        if (ctx->N != 0 && ctx->jm <= 1 && wmax < 0.125 && 2 * J + 2 <= SDQ_REL_NC && !va0)
         {
             mag_t t, u, v;
             acb_t c0;
@@ -839,8 +851,8 @@ sdq_chord(acb_ptr res, sdq_ctx * ctx, const sd_piece * pc, int i, int j, int gi,
             acb_init(aa);
             acb_init(bb);
             acb_init(cc);
-            sdq_vertex(aa, pc, i);
-            sdq_vertex(bb, pc, j);
+            sdq_vertex_ab(aa, pc, a, va0);
+            sdq_vertex_ab(bb, pc, b, 0);
             sdq_get_cc(cc, ctx, c);
             sdq_chord_acb(res, ctx, cc, pc->top, aa, bb, a, b, gi);
             acb_clear(aa);
@@ -867,6 +879,13 @@ sdq_chord(acb_ptr res, sdq_ctx * ctx, const sd_piece * pc, int i, int j, int gi,
         else if (N == 3) sdq_panel_d3(res, len, &ctx->par[2].d3, ctx->sym, c, a, b, x, w, n, ctx->scratch);
         else sdq_panel_d4(res, len, &ctx->par[3].d4, ctx->sym, c, a, b, x, w, n, ctx->scratch);
     }
+}
+
+/* the same between the vertices i and j of the piece */
+static void
+sdq_chord(acb_ptr res, sdq_ctx * ctx, const sd_piece * pc, int i, int j, int gi, double lmax)
+{
+    sdq_chord_ab(res, ctx, pc, pc->pts[i], pc->pts[j], i == 0 && pc->v0 != NULL, gi, lmax);
 }
 
 /* the chord from the starting point (a ball) to its approximation, the
@@ -932,6 +951,73 @@ sdq_start_chord(acb_ptr res, mag_t D, sdq_ctx * ctx, const sd_piece * pc, double
     return ok;
 }
 
+/* (the panel [a, b] in parts, see sdq_piece_integrate: the halves of
+   a part without a rule, each with half its tolerance, up to 2^10
+   parts) */
+static int
+sdq_split(acb_ptr res, mag_t D, sdq_ctx * ctx, const sd_piece * pc, cd a, cd b,
+    double top, double logtol, int depth)
+{
+    const sd_problem * P = ctx->P;
+    slong len = FLINT_MAX(ctx->jm, 1);
+    double X, nreq, lmax;
+    acb_t c, m, hb;
+    mag_t ah, err, zero;
+    cd phi, d1, d2, md;
+    int gi, ok;
+
+    gi = sdq_choose_chord(&X, &nreq, ctx, a, b, top, logtol);
+    md = cd_scale(cd_add(a, b), 0.5);
+
+    if (gi < 0)
+    {
+        acb_ptr t;
+
+        if (depth >= 10 || (md.re == a.re && md.im == a.im) || (md.re == b.re && md.im == b.im))
+            return 0;
+        t = _acb_vec_init(len);
+        ok = sdq_split(res, D, ctx, pc, a, md, top, logtol - SD_LN2, depth + 1)
+            && sdq_split(t, D, ctx, pc, md, b, top, logtol - SD_LN2, depth + 1);
+        if (ok)
+            _acb_vec_add(res, res, t, len, ctx->wp);
+        _acb_vec_clear(t, len);
+        return ok;
+    }
+
+    ctx->budget -= sdq_steps[gi];
+    if (ctx->budget < 0)
+        return 0;
+
+    /* (the size of the integrand at the ends and the midpoint, for the
+       precision of the chord) */
+    _sd_phi(&phi, &d1, &d2, P, pc->fr, a);
+    lmax = phi.re - top;
+    _sd_phi(&phi, &d1, &d2, P, pc->fr, b);
+    lmax = fmax(lmax, phi.re - top);
+    _sd_phi(&phi, &d1, &d2, P, pc->fr, md);
+    lmax = fmax(lmax, phi.re - top);
+
+    sdq_chord_ab(res, ctx, pc, a, b, 0, gi, lmax);
+
+    acb_init(c); acb_init(m); acb_init(hb);
+    mag_init(ah); mag_init(err); mag_init(zero);
+    _sd_piece_c(c, pc);
+    acb_set_d_d(m, a.re, a.im);
+    acb_set_d_d(hb, b.re, b.im);
+    acb_sub(hb, hb, m, P->bprec);
+    acb_mul_2exp_si(hb, hb, -1);
+    acb_get_mag(ah, hb);
+    acb_add(m, m, hb, P->bprec);
+    /* (in absolute terms in a frame with rel = 1, as _sd_piece_vertex) */
+    if (pc->fr->rel)
+        acb_add(m, m, &pc->fr->base, P->bprec);
+    sdq_gl_error(err, ctx, c, m, ah, zero, X, sdq_steps[gi]);
+    mag_add(D, D, err);
+    acb_clear(c); acb_clear(m); acb_clear(hb);
+    mag_clear(ah); mag_clear(err); mag_clear(zero);
+    return 1;
+}
+
 /* The quadrature along a piece: res (relative to exp(c)), and the
    bounds for the tails and the quadrature errors added to D (for a jet,
    the sup over the disk in nu, of the jet as a function of e); returns 0
@@ -947,14 +1033,16 @@ sdq_piece_integrate(acb_ptr res, mag_t D, sdq_ctx * ctx, const sd_piece * pc, do
     int npts = pc->npts, i, j, gi, gj, k, ok = 1, i0, i1;
     double * rephi, * mb, X, X2, nreq, nreq2, g[2], top = pc->top, sum;
     slong bprec = P->bprec, len = FLINT_MAX(ctx->jm, 1);
-    mag_t err, ah, zero;
+    mag_t err, ah, zero, big;
     acb_t c, m;
     acb_ptr t;
+    int split = 0;
 
     _acb_vec_zero(res, len);
     mag_init(err);
     mag_init(ah);
     mag_init(zero);
+    mag_init(big);
     t = _acb_vec_init(len);
     acb_init(c);
     acb_init(m);
@@ -1018,11 +1106,24 @@ sdq_piece_integrate(acb_ptr res, mag_t D, sdq_ctx * ctx, const sd_piece * pc, do
         gi = sdq_choose_chord(&X, &nreq, ctx, pts[i], pts[j], top, logtol);
         if (gi < 0)
         {
-            /* No rule is found for this panel.  This only happens
-               for input balls so wide that the result would have no
-               accuracy; the integration fails. */
-            ok = 0;
-            break;
+            /* No rule is found for this panel: for input balls so wide
+               that the result would have no accuracy, or for a long
+               panel (with the rules up to 256 nodes of dfloat, or for
+               the pair of saddles near a turning point, whose polygon
+               has few vertices: Y_10000.5(0.95 nu), len 2, at 128 bits);
+               the panel is halved until each part has a rule, or else
+               the integration fails. */
+            ok = !(i == 0 && pc->v0 != NULL)
+                && sdq_split(t, D, ctx, pc, pts[i], pts[j], top, logtol, 0);
+            if (ok)
+            {
+                acb_get_mag(err, t);
+                mag_max(big, big, err);
+                _acb_vec_add(res, res, t, len, ctx->wp);
+            }
+            split = 1;
+            i = j;
+            continue;
         }
 
         /* extend the chord over the following panels while this lowers
@@ -1076,15 +1177,30 @@ sdq_piece_integrate(acb_ptr res, mag_t D, sdq_ctx * ctx, const sd_piece * pc, do
         }
         sdq_gl_error(err, ctx, c, m, ah, zero, X, sdq_steps[gi]);
         mag_add(D, D, err);
+        acb_get_mag(err, t);
+        mag_max(big, big, err);
         _acb_vec_add(res, res, t, len, ctx->wp);
 
         i = j;
+    }
+
+    /* (a panel in parts: not where the parts cancel, which the polygon
+       of a pair of close saddles can do where the integral is that of
+       the lower one: J_2000.5(0.9 nu) at 64 bits, 2^-95 of the parts
+       and 29 bits, where the other methods give the full accuracy) */
+    if (ok && split)
+    {
+        acb_get_mag_lower(err, res);
+        mag_mul_2exp_si(err, err, 20);
+        if (mag_cmp(err, big) < 0)
+            ok = 0;
     }
 
     flint_free(rephi);
     mag_clear(err);
     mag_clear(ah);
     mag_clear(zero);
+    mag_clear(big);
     _acb_vec_clear(t, len);
     acb_clear(c);
     acb_clear(m);
