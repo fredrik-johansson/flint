@@ -258,7 +258,7 @@ bessel_integral(acb_t res, bessel_ctx * B, sd_end a, sd_end b)
     if (!bessel_ctx_prepare(B))
         return 0;
     ok = bessel_integral_plan(res, B, &B->P, &B->W, a, b);
-    if (ok >= 0)
+    if (ok > 0)
         return ok;
 
     /* (if the planning in double precision finds no contour: once more
@@ -266,7 +266,14 @@ bessel_integral(acb_t res, bessel_ctx * B, sd_end a, sd_end b)
        the width, and then with frames, whose saddles are computed in ball
        arithmetic; with pairs up to 32 widths instead of 8, Y_nu(z), nu =
        2^32 + 1/4, z = nu - 256 2^(32/3) at 33220 bits gave no contour,
-       and the result was nan) */
+       and the result was nan.  Also where the integration along the
+       contour fails: J of real order just below the turning point at
+       low precision, where the polygon of the pair passes between the
+       saddles and the integral is that of the lower one (the parts
+       cancel), J_4000.5(0.95 nu) at 64 bits: the 0F1 series at the
+       working precision, 6 10^349 +- 10^351 in 5 ms, now 62 bits in
+       0.26 ms by the saddles apart; Y_10000.5(0.95 nu) at 256 bits 74
+       -> 2.3 ms) */
     {
         sd_problem P2;
         sd_work W2;
@@ -926,7 +933,7 @@ bessel_integral_jet(acb_ptr res, bessel_ctx * B, sd_end a, sd_end b, slong len, 
     if (!bessel_ctx_prepare(B))
         return 0;
     ok = bessel_integral_jet_plan(res, B, &B->P, &B->W, a, b, len, re);
-    if (ok >= 0)
+    if (ok > 0)
         return ok;
 
     /* (no contour: once more with the narrow pair threshold, then with
