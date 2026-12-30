@@ -1507,13 +1507,18 @@ gamma_incomplete_core_u(acb_t res, const acb_t s, const acb_t z, int upper,
        z ~ 4 s, 1.05 against 1.7 ms); and at a nonpositive integer s also
        from 128 bits for |z| >= 20, as in the terms of approximate
        functional equations at decreasing precision (Gamma(-1, 47) at 128
-       bits: 0.25 times the cost of the other methods) */
+       bits: 0.25 times the cost of the other methods).  Not where the
+       expansion at z converges, which then costs less: Gamma(1/4, z) at
+       256 bits, z = 300 pi and 1000 pi, 0.45 and 0.36 of the time; 0.53
+       to 0.73 at 512 and 1024 bits for z = 1000 pi, 3000 pi, 0.55 to 0.86
+       at 4096 bits. */
     if (upper && !inexact
         && (prec >= 256 || (prec >= 128 && zn >= 20.0 && acb_is_int(s) && arb_is_nonpositive(acb_realref(s))))
         && acb_is_real(s) && acb_is_real(z)
         && arb_is_positive(acb_realref(z)) && acb_bits(s) <= 64 && acb_bits(z) > 128
         && zn >= _acb_hypgeom_gamma_upper_bb_fmpq_zmin(s, prec) && zn < 1e15 && num < 1e9
-        && (num <= 256.0 || zn < 0.95 * num) && goal >= prec)
+        && (num <= 256.0 || zn < 0.95 * num) && goal >= prec
+        && !isfinite(asymp_terms(arf_get_d(arb_midref(acb_realref(s)), ARF_RND_NEAR), 0.0, zn, goal + 8, 0.0)))
     {
         fmpq_t a;
         acb_t u;
@@ -2079,7 +2084,15 @@ gamma_incomplete_core_u(acb_t res, const acb_t s, const acb_t z, int upper,
         {
             /* (with an inexact z, the cancellation of the series
                inflates the radius regardless of the precision) */
-            if (easy || !(inexact && acb_is_exact(s) && cancel >= 4.0 && !asymp_ok))
+            /* (as for an inexact z with exact s, also for a narrow ball
+               s with exact z, Re z > 0, which goes to the midpoint below
+               where the series cancels: on the ball s it falls short and
+               it cannot take the bit-burst kernels; Gamma(1/4 +- 2^-258,
+               30 pi) at 256 bits 7.4 times the exact s) */
+            int narrow_s = inexact && !acb_is_exact(s) && acb_is_exact(z) && prec >= 128
+                && acc_in >= prec - 64 && arb_is_positive(acb_realref(z));
+
+            if (easy || !(inexact && (acb_is_exact(s) || narrow_s) && cancel >= 4.0 && !asymp_ok))
             {
                 /* (guard bits for the rounding errors: a few more at
                    high precision, where the sums are longer) */
@@ -2181,7 +2194,14 @@ gamma_incomplete_core_u(acb_t res, const acb_t s, const acb_t z, int upper,
                     goto done;
                 }
             }
-            else if (2.0 * ((acb_is_real(s) && acb_is_real(z)) ? 1.0 : 3.0) * c_first < c_int)
+            /* (also for a narrow ball s and exact z regardless of the
+               estimates, which are for the input balls: the evaluation at
+               the midpoint is one with an exact s, which can take the
+               bit-burst kernels; Gamma(1/4 +- 2^-258, 30 pi) at 256 bits
+               cost 7.4 times the exact s by the series, the expansion and
+               the integration on the balls) */
+            else if (2.0 * ((acb_is_real(s) && acb_is_real(z)) ? 1.0 : 3.0) * c_first < c_int
+                || (acb_is_exact(z) && acc_in >= prec - 64))
             {
                 int status = midpoint_route_cauchy(t, s, z, upper, num, zn, mprec);
 
