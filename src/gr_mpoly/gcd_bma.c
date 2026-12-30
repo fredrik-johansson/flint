@@ -379,6 +379,21 @@ _bma_list_add(_bma_list_struct * L, const gr_mpoly_t P, const _bma_info_struct *
     L->pointcount++;
 }
 
+/* whether the sequences can give the polynomial: the leading one of the
+   right key and length, each determined by the points (2 t + 2 <= count) */
+static int
+_bma_list_plausible(const _bma_list_struct * L, ulong key, slong lclen)
+{
+    slong i;
+    if (L->length == 0 || L->keys[0] != key ||
+        nmod_poly_degree(L->bma[0].V1) != lclen)
+        return 0;
+    for (i = 0; i < L->length; i++)
+        if (2 * nmod_poly_degree(L->bma[i].V1) + 2 > L->pointcount)
+            return 0;
+    return 1;
+}
+
 /* whether some sequence changed */
 static int
 _bma_list_reduce(_bma_list_struct * L)
@@ -1216,6 +1231,15 @@ _bma_phase_mp(_hpoly_struct * H, int * target, ulong * bound, ulong * expect,
                 continue;
             for (i = 0; i < L[k].length; i++)
                 changed |= fmpz_mod_berlekamp_massey_reduce(L[k].bma + i, fctx);
+            if (!changed)
+            {
+                if (L[k].length == 0 || L[k].keys[0] != expect[k] ||
+                    fmpz_mod_poly_degree(L[k].bma[0].V1, fctx) != siglen[k])
+                    changed = 1;
+                for (i = 0; i < L[k].length && !changed; i++)
+                    if (2 * fmpz_mod_poly_degree(L[k].bma[i].V1, fctx) + 2 > L[k].pointcount)
+                        changed = 1;
+            }
             if (changed || !_bma_get_mp(H, L + k, shift, dlog, I, fctx) ||
                 H->ngroups == 0 || H->gkey[0] != expect[k] ||
                 H->gstart[1] - H->gstart[0] != siglen[k])
@@ -1607,6 +1631,7 @@ _bma_core(gr_mpoly_t Gp, gr_mpoly_t QA, gr_mpoly_t QB,
             for (k = 0; k < I->ntargets && target < 0; k++)
             {
                 if (L[k].pointcount / 2 < siglen[k] || _bma_list_reduce(L + k) ||
+                    !_bma_list_plausible(L + k, expect[k], siglen[k]) ||
                     !_bma_get(H, L + k, shift, dlog, I, mod) ||
                     H->ngroups == 0 || H->gkey[0] != expect[k] ||
                     H->gstart[1] - H->gstart[0] != siglen[k])
@@ -1883,21 +1908,28 @@ cleanup:
 }
 
 /*
-    For a minor variable v: *bound = an upper bound for deg_v gcd(A, B)
-    and *lcdeg = deg_v of the leading coefficient in X, Y of the gcd (with
-    high probability), from the trivariate image gcd in X, Y, v at random
-    values of the other variables modulo a word-size prime, keeping the
-    leading coefficients in X, Y and the degrees in v of A and B (the
-    image of the gcd divides that gcd). min(dA, dB) and 0 if none does.
+    For each minor variable v = mv[k]: bound[k] = an upper bound for
+    deg_v gcd(A, B) and lcdeg[k] = deg_v of the leading coefficient in X, Y
+    of the gcd (with high probability), from the trivariate image gcds in
+    X, Y, v at random values of the other variables modulo a word-size
+    prime, keeping the degrees in v of A and B (the image of the gcd
+    divides that gcd). The values of the other variables are those of a
+    common point, the products over all minor variables divided by the
+    powers of v. min(dA, dB) and 0 if no image keeps the degrees. Without
+    trivariate, from univariate images in v (X, Y evaluated too), and
+    lcdeg is not set.
 */
 static void
 _var_bounds(slong * bound, slong * lcdeg, const gr_mpoly_t A, const gr_mpoly_t B,
-            slong v, slong dA, slong dB, const _bma_info_struct * I,
-            flint_rand_t state, gr_mpoly_ctx_t ctx)
+            const slong * dA, const slong * dB, const _bma_info_struct * I,
+            int trivariate, flint_rand_t state, gr_mpoly_ctx_t ctx)
 {
     mpoly_ctx_struct * mctx = GR_MPOLY_MCTX(ctx);
-    slong n = mctx->nvars, i, l, tries;
-    ulong * x, * e, e3[3], p;
+    slong n = mctx->nvars, m = I->m, i, k, l, tries;
+    ulong * e, e3[3], p, * x, * xinv, ** pw, ** pwinv, * val[2];
+    ulong ** ex[2];
+    const gr_mpoly_struct * P[2];
+    int * done;
     nmod_t mod;
     gr_ctx_t pcctx;
     gr_mpoly_ctx_t ctx3;
@@ -1905,10 +1937,16 @@ _var_bounds(slong * bound, slong * lcdeg, const gr_mpoly_t A, const gr_mpoly_t B
     flint_bitcnt_t bits3;
     slong N3;
 
-    *bound = FLINT_MAX(FLINT_MIN(dA, dB), 0);
-    *lcdeg = 0;
-    if (*bound == 0)
-        return;
+    P[0] = A;
+    P[1] = B;
+    done = flint_calloc(m, sizeof(int));
+    for (k = 0; k < m; k++)
+    {
+        slong v = I->mv[k];
+        bound[k] = FLINT_MAX(FLINT_MIN(dA[v], dB[v]), 0);
+        lcdeg[k] = 0;
+        done[k] = (bound[k] == 0);
+    }
 
     p = n_nextprime(UWORD(1) << (FLINT_BITS - 2), 1);
     nmod_init(&mod, p);
@@ -1918,84 +1956,179 @@ _var_bounds(slong * bound, slong * lcdeg, const gr_mpoly_t A, const gr_mpoly_t B
     gr_mpoly_init(a3, ctx3);
     gr_mpoly_init(b3, ctx3);
     gr_mpoly_init(g3, ctx3);
-    x = flint_malloc(2 * n * sizeof(ulong));
-    e = x + n;
     bits3 = FLINT_MAX(A->bits, B->bits);
     N3 = mpoly_words_per_exp(bits3, GR_MPOLY_MCTX(ctx3));
+    e = flint_malloc(n * sizeof(ulong));
+    x = flint_malloc(2 * (m + 1) * sizeof(ulong));
+    xinv = x + m + 1;
+    pw = flint_malloc(2 * m * sizeof(ulong *));
+    pwinv = pw + m;
+    for (k = 0; k < m; k++)
+    {
+        pw[k] = flint_malloc((I->maxdeg[k] + 1) * sizeof(ulong));
+        pwinv[k] = flint_malloc((I->maxdeg[k] + 1) * sizeof(ulong));
+    }
+
+    /* the unpacked exponents (X, Y, then the minor variables) */
+    for (l = 0; l < 2; l++)
+    {
+        slong N = mpoly_words_per_exp(P[l]->bits, mctx);
+        ex[l] = flint_malloc(P[l]->length * sizeof(ulong *));
+        val[l] = flint_malloc(P[l]->length * sizeof(ulong));
+        for (i = 0; i < P[l]->length; i++)
+        {
+            ex[l][i] = flint_malloc((m + 2) * sizeof(ulong));
+            mpoly_get_monomial_ui(e, P[l]->exps + N * i, P[l]->bits, mctx);
+            ex[l][i][0] = e[I->X];
+            ex[l][i][1] = e[I->Y];
+            for (k = 0; k < m; k++)
+                ex[l][i][2 + k] = e[I->mv[k]];
+        }
+    }
 
     for (tries = 0; tries < 4; tries++)
     {
-        int ok = 1;
+        int left = 0;
 
-        for (l = 0; l < n; l++)
-            x[l] = n_urandint(state, mod.n - 1) + 1;
+        for (k = 0; k < m; k++)
+            left |= !done[k];
+        if (!left)
+            break;
 
-        for (l = 0; l < 2 && ok; l++)
+        for (k = 0; k < m; k++)
         {
-            const gr_mpoly_struct * P = (l == 0) ? A : B;
-            gr_mpoly_struct * r = (l == 0) ? a3 : b3;
-            slong N = mpoly_words_per_exp(P->bits, mctx), k;
-
-            gr_mpoly_fit_length_reset_bits(r, P->length, bits3, ctx3);
-            for (i = 0; i < P->length; i++)
-            {
-                ulong c = fmpz_get_nmod(ZC(P) + i, mod);
-                mpoly_get_monomial_ui(e, P->exps + N * i, P->bits, mctx);
-                for (k = 0; k < n; k++)
-                    if (k != v && k != I->X && k != I->Y && e[k] != 0)
-                        c = nmod_mul(c, nmod_pow_ui(x[k], e[k], mod), mod);
-                e3[0] = e[I->X];
-                e3[1] = e[I->Y];
-                e3[2] = e[v];
-                mpoly_set_monomial_ui(r->exps + N3 * i, e3, bits3, GR_MPOLY_MCTX(ctx3));
-                ((ulong *) r->coeffs)[i] = c;
-            }
-            _gr_mpoly_set_length(r, P->length, ctx3);
-            gr_mpoly_sort_terms(r, ctx3);
-            if (gr_mpoly_combine_like_terms(r, ctx3) != GR_SUCCESS)
-                ok = 0;
+            x[k] = n_urandint(state, mod.n - 1) + 1;
+            xinv[k] = nmod_inv(x[k], mod);
         }
-        if (!ok)
-            continue;
+        _powers(pw, x, I, mod);
+        _powers(pwinv, xinv, I, mod);
+        x[m] = n_urandint(state, mod.n - 1) + 1;
+        xinv[m] = n_urandint(state, mod.n - 1) + 1;
+        for (l = 0; l < 2; l++)
+            for (i = 0; i < P[l]->length; i++)
+            {
+                ulong c = fmpz_get_nmod(ZC(P[l]) + i, mod);
+                for (k = 0; k < m; k++)
+                    if (ex[l][i][2 + k] != 0)
+                        c = nmod_mul(c, pw[k][ex[l][i][2 + k]], mod);
+                if (!trivariate)
+                {
+                    c = nmod_mul(c, nmod_pow_ui(x[m], ex[l][i][0], mod), mod);
+                    c = nmod_mul(c, nmod_pow_ui(xinv[m], ex[l][i][1], mod), mod);
+                }
+                val[l][i] = c;
+            }
 
-        /* the leading monomials in X, Y and the degrees in v must stay */
+        if (!trivariate)
         {
-            slong dd[3];
+            nmod_poly_t ua, ub, ug;
+            nmod_poly_init_mod(ua, mod);
+            nmod_poly_init_mod(ub, mod);
+            nmod_poly_init_mod(ug, mod);
+            for (k = 0; k < m; k++)
+            {
+                slong v = I->mv[k];
+                if (done[k])
+                    continue;
+                for (l = 0; l < 2; l++)
+                {
+                    nmod_poly_struct * r = (l == 0) ? ua : ub;
+                    slong dv = (l == 0) ? dA[v] : dB[v];
+                    nmod_poly_fit_length(r, dv + 1);
+                    _nmod_vec_zero(r->coeffs, dv + 1);
+                    for (i = 0; i < P[l]->length; i++)
+                    {
+                        ulong d = ex[l][i][2 + k];
+                        ulong c = (d == 0) ? val[l][i] : nmod_mul(val[l][i], pwinv[k][d], mod);
+                        r->coeffs[d] = nmod_add(r->coeffs[d], c, mod);
+                    }
+                    r->length = dv + 1;
+                    _nmod_poly_normalise(r);
+                }
+                if (nmod_poly_degree(ua) != dA[v] || nmod_poly_degree(ub) != dB[v])
+                    continue;
+                nmod_poly_gcd(ug, ua, ub);
+                bound[k] = FLINT_MIN(bound[k], nmod_poly_degree(ug));
+                done[k] = 1;
+            }
+            nmod_poly_clear(ua);
+            nmod_poly_clear(ub);
+            nmod_poly_clear(ug);
+            continue;
+        }
+
+        for (k = 0; k < m; k++)
+        {
+            slong v = I->mv[k], dd[3];
             ulong lead[3];
-            if (a3->length == 0 || b3->length == 0)
+            int ok = 1;
+
+            if (done[k])
                 continue;
-            mpoly_get_monomial_ui(lead, a3->exps, a3->bits, GR_MPOLY_MCTX(ctx3));
+
+            for (l = 0; l < 2 && ok; l++)
+            {
+                gr_mpoly_struct * r = (l == 0) ? a3 : b3;
+                gr_mpoly_fit_length_reset_bits(r, P[l]->length, bits3, ctx3);
+                for (i = 0; i < P[l]->length; i++)
+                {
+                    ulong d = ex[l][i][2 + k];
+                    e3[0] = ex[l][i][0];
+                    e3[1] = ex[l][i][1];
+                    e3[2] = d;
+                    mpoly_set_monomial_ui(r->exps + N3 * i, e3, bits3, GR_MPOLY_MCTX(ctx3));
+                    ((ulong *) r->coeffs)[i] = (d == 0) ? val[l][i] :
+                                        nmod_mul(val[l][i], pwinv[k][d], mod);
+                }
+                _gr_mpoly_set_length(r, P[l]->length, ctx3);
+                gr_mpoly_sort_terms(r, ctx3);
+                if (gr_mpoly_combine_like_terms(r, ctx3) != GR_SUCCESS || r->length == 0)
+                    ok = 0;
+            }
+            if (!ok)
+                continue;
+
+            /* the degrees in v must stay */
             mpoly_degrees_si(dd, a3->exps, a3->length, a3->bits, GR_MPOLY_MCTX(ctx3));
-            if (dd[2] != dA)
+            if (dd[2] != dA[v])
                 continue;
             mpoly_degrees_si(dd, b3->exps, b3->length, b3->bits, GR_MPOLY_MCTX(ctx3));
-            if (dd[2] != dB)
+            if (dd[2] != dB[v])
                 continue;
-            (void) lead;
-        }
 
-        if (gr_mpoly_gcd(g3, a3, b3, ctx3) != GR_SUCCESS || g3->length == 0)
-            continue;
+            if (gr_mpoly_gcd(g3, a3, b3, ctx3) != GR_SUCCESS || g3->length == 0)
+                continue;
 
-        {
-            slong dd[3];
-            ulong lead[3], t[3];
             mpoly_degrees_si(dd, g3->exps, g3->length, g3->bits, GR_MPOLY_MCTX(ctx3));
-            *bound = FLINT_MIN(*bound, FLINT_MAX(dd[2], 0));
+            bound[k] = FLINT_MIN(bound[k], FLINT_MAX(dd[2], 0));
             /* the leading coefficient in X, Y: the first terms */
             mpoly_get_monomial_ui(lead, g3->exps, g3->bits, GR_MPOLY_MCTX(ctx3));
-            *lcdeg = lead[2];
-            (void) t;
+            lcdeg[k] = lead[2];
+            done[k] = 1;
         }
-        break;
     }
 
+    for (l = 0; l < 2; l++)
+    {
+        for (i = 0; i < P[l]->length; i++)
+            flint_free(ex[l][i]);
+        flint_free(ex[l]);
+        flint_free(val[l]);
+    }
+    for (k = 0; k < m; k++)
+    {
+        flint_free(pw[k]);
+        flint_free(pwinv[k]);
+    }
+    flint_free(pw);
+    flint_free(x);
+    flint_free(e);
+    flint_free(done);
     gr_mpoly_clear(a3, ctx3);
     gr_mpoly_clear(b3, ctx3);
     gr_mpoly_clear(g3, ctx3);
     gr_mpoly_ctx_clear(ctx3);
     gr_ctx_clear(pcctx);
-    flint_free(x);
 }
 
 /* whether prod (d_k + 1) < 2^(FLINT_BITS - 1) */
@@ -2140,23 +2273,46 @@ _gr_mpoly_gcd_bma(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
     if (!_range_fits(I->degbound, I->m))
     {
         slong * dgam = flint_malloc(n * sizeof(slong));
-        slong bG, lG;
+        slong * bG = flint_malloc(2 * I->m * sizeof(slong) + 1), * lG = bG + I->m;
         flint_rand_t state;
 
         /* deg H = deg G + deg gamma - deg lc(G), the degrees of G and of
            its leading coefficient from trivariate images */
         flint_rand_init(state);
         mpoly_degrees_si(dgam, gamma->exps, gamma->length, gamma->bits, mctx);
-        I->ntargets = 1;
+        ulong * full = flint_malloc(I->m * sizeof(ulong) + 1);
+
         for (k = 0; k < I->m; k++)
+            full[k] = I->degbound[k];
+
+        /* deg G from univariate images: if its range is beyond a word, the
+           multiprecision path for all targets (the cofactors may be
+           sparser) */
+        _var_bounds(bG, lG, Ap, Bp, dA, dB, I, 0, state, ctx);
+        for (k = 0; k < I->m; k++)
+            I->degbound[k] = bG[k];
+        if (_range_fits(I->degbound, I->m))
         {
-            slong v = I->mv[k];
-            _var_bounds(&bG, &lG, Ap, Bp, v, dA[v], dB[v], I, state, ctx);
-            I->degbound[k] = FLINT_MIN(FLINT_MIN(dA[v], dB[v]),
-                                bG + FLINT_MAX(FLINT_MAX(dgam[v], 0) - lG, 0));
-            I->subdeg[k] = I->degbound[k] + 1;
+            I->ntargets = 1;
+            _var_bounds(bG, lG, Ap, Bp, dA, dB, I, 1, state, ctx);
+            for (k = 0; k < I->m; k++)
+            {
+                slong v = I->mv[k];
+                I->degbound[k] = FLINT_MIN(FLINT_MIN(dA[v], dB[v]),
+                            bG[k] + FLINT_MAX(FLINT_MAX(dgam[v], 0) - lG[k], 0));
+            }
         }
+        if (!_range_fits(I->degbound, I->m))
+        {
+            I->ntargets = 3;
+            for (k = 0; k < I->m; k++)
+                I->degbound[k] = full[k];
+        }
+        for (k = 0; k < I->m; k++)
+            I->subdeg[k] = I->degbound[k] + 1;
+        flint_free(full);
         flint_rand_clear(state);
+        flint_free(bG);
         flint_free(dgam);
         /* beyond a word: the multiprecision path */
     }

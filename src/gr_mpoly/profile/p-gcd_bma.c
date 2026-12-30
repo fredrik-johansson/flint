@@ -26,6 +26,8 @@
         sparse16     16 variables, G of 200 terms, P, Q of 10, degree <= 8
         sparse24     24 variables, G of 100 terms, P, Q of 10, degree <= 3
         sparse32     32 variables, G of 200 terms, P, Q of 10, degree <= 2
+        sparse32d3   32 variables, G of 100 terms, P, Q of 10, degree <= 3
+                     (the Kronecker range of G beyond a word)
 
 
     All compute the cofactors. Output, tab separated:
@@ -112,13 +114,13 @@ rand_poly(gr_mpoly_t A, flint_rand_t st, slong len, ulong deg, gr_mpoly_ctx_t ct
     } while (A->length < 2);
 }
 
-#define NSHAPES 11
+#define NSHAPES 12
 static const char * shapes[NSHAPES] = {"common3", "common4", "sparse5", "sparse7", "sparse4big",
-                    "sparse8", "sparse8g", "sparse12", "sparse16", "sparse24", "sparse32"};
-static const slong shape_nvars[NSHAPES] = {3, 4, 5, 7, 4, 8, 8, 12, 16, 24, 32};
-static const slong shape_lenG[NSHAPES] = {6, 6, 20, 30, 40, 100, 400, 50, 200, 100, 200};
-static const slong shape_lenPQ[NSHAPES] = {6, 6, 20, 30, 40, 30, 20, 50, 10, 10, 10};
-static const ulong shape_deg[NSHAPES] = {4, 4, 6, 4, 10, 12, 15, 6, 8, 3, 2};
+                    "sparse8", "sparse8g", "sparse12", "sparse16", "sparse24", "sparse32", "sparse32d3"};
+static const slong shape_nvars[NSHAPES] = {3, 4, 5, 7, 4, 8, 8, 12, 16, 24, 32, 32};
+static const slong shape_lenG[NSHAPES] = {6, 6, 20, 30, 40, 100, 400, 50, 200, 100, 200, 100};
+static const slong shape_lenPQ[NSHAPES] = {6, 6, 20, 30, 40, 30, 20, 50, 10, 10, 10, 10};
+static const ulong shape_deg[NSHAPES] = {4, 4, 6, 4, 10, 12, 15, 6, 8, 3, 2, 3};
 
 int main(void)
 {
