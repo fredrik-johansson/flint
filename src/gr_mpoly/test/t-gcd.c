@@ -247,7 +247,7 @@ _shaped_inputs(gr_mpoly_t A, gr_mpoly_t B, flint_rand_t state, slong len,
    version, and outputs may alias inputs. */
 TEST_FUNCTION_START(gr_mpoly_gcd, state)
 {
-    slong iter, tested = 0;
+    slong iter, tested = 0, hensel_ok, hensel_tried;
 
     for (iter = 0; iter < 300 * flint_test_multiplier(); iter++)
     {
@@ -416,6 +416,7 @@ TEST_FUNCTION_START(gr_mpoly_gcd, state)
         flint_abort();
     }
 
+    hensel_ok = hensel_tried = 0;
     /* sparse gcds in 3 to 6 variables over finite fields (Zippel's images
        in the generic version): the gcd is a multiple of the common factor,
        divides both with the cofactors returned, and agrees with the method */
@@ -510,6 +511,32 @@ TEST_FUNCTION_START(gr_mpoly_gcd, state)
                 gr_ctx_println(cctx);
                 flint_abort();
             }
+
+            /* Hensel lifting directly */
+            if (_gr_mpoly_gcd_hensel(G2, Abar, Bbar, A, B, n_randint(state, 2), ctx) == GR_SUCCESS)
+            {
+                status |= gr_mpoly_mul(T, G2, Abar, ctx);
+                if (status == GR_SUCCESS && gr_mpoly_equal(T, A, ctx) == T_FALSE)
+                {
+                    flint_printf("FAIL: hensel, A != G Abar\n");
+                    flint_abort();
+                }
+                status |= gr_mpoly_mul(T, G2, Bbar, ctx);
+                if (status == GR_SUCCESS && gr_mpoly_equal(T, B, ctx) == T_FALSE)
+                {
+                    flint_printf("FAIL: hensel, B != G Bbar\n");
+                    flint_abort();
+                }
+                status |= gr_mpoly_canonical_associate(G2, NULL, G2, ctx);
+                if (status == GR_SUCCESS && gr_mpoly_equal(G, G2, ctx) == T_FALSE)
+                {
+                    flint_printf("FAIL: hensel and generic differ\n");
+                    gr_ctx_println(cctx);
+                    flint_abort();
+                }
+                hensel_ok++;
+            }
+            hensel_tried++;
         }
 
         gr_mpoly_clear(A, ctx); gr_mpoly_clear(B, ctx); gr_mpoly_clear(F, ctx);
@@ -518,6 +545,12 @@ TEST_FUNCTION_START(gr_mpoly_gcd, state)
         gr_mpoly_clear(T, ctx);
         gr_mpoly_ctx_clear(ctx);
         gr_ctx_clear(cctx);
+    }
+
+    if (hensel_ok < hensel_tried / 4)
+    {
+        flint_printf("FAIL: hensel succeeded only %wd times of %wd\n", hensel_ok, hensel_tried);
+        flint_abort();
     }
 
     TEST_FUNCTION_END(state);

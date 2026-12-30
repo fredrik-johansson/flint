@@ -641,11 +641,18 @@ monomials, until the interpolant is stable and its primitive part divides
 both inputs. The points are $1, 2, 3, \ldots$ and then, in small
 characteristic, random elements. Over finite fields (of at least 16
 elements) degree bounds by evaluation come first, which find a GCD $1$,
-or one input dividing the other, at once; over finite fields of fewer
-than 4096 elements, for larger inputs or when Brown's algorithm runs out
-of points, the GCD is computed over an extension $GF(q^k)$ of at least
-$2^{20}$ elements (packed, with an embedding where $q$ is not prime) and
-mapped back. Over other unique factorization domains, the core takes the
+or one input dividing the other, at once. Over finite fields of at least
+$2^{16}$ elements, sparse inputs (filling less than 1/16 of their degree
+boxes) whose leading coefficients in the main variable have constant
+terms go to Hensel lifting at the point zero, which keeps them sparse:
+the GCD of the images in the main variable is lifted one variable at a
+time against a multiple of one input, or of a combination of the two
+(see `_gr_mpoly_gcd_hensel`). Over finite fields of fewer than 4096
+elements, for larger inputs or when Brown's algorithm runs out of
+points, the GCD is computed over an extension $GF(q^k)$ and mapped back:
+of at least 4096 elements and 64 times the degrees, with Zech logarithms
+up to $2^{16}$ elements for inputs of 64 terms or more, else packed (of
+at least $2^{20}$ elements, with an embedding, where $q$ is not prime). Over other unique factorization domains, the core takes the
 GCD of the contents with respect to one variable (recursively) times the
 primitive part of the subresultant pseudo-GCD of the primitive parts
 (Ducos's algorithm, see `gr_mpoly_univar_pseudo_gcd`), the variable
@@ -654,10 +661,10 @@ coefficients.
 
 On random inputs (see `src/gr_mpoly/profile/p-gcd.c`) the generic version
 takes 0.2 to 1.1 times the time of the typed algorithms over `nmod`,
-`fmpz_mod` and the packed `fq_nmod` ring with large fields, and 0.1 to
-1.6 times over small ones such as $\mathbb{F}_3$, $\mathbb{F}_{17}$ and
-$\mathbb{F}_{27}$. Against the typed Brown algorithm on the dense inputs
-of `src/nmod_mpoly/profile/p-gcd.c` it takes 0.8 to 1.2 times the time.
+`fmpz_mod` and the packed `fq_nmod` ring with large fields, and 0.02 to
+1.4 times over small ones such as $\mathbb{F}_3$, $\mathbb{F}_{17}$ and
+$\mathbb{F}_{27}$. On the inputs of `src/nmod_mpoly/profile/p-gcd.c` it
+takes 0.4 to 1.4 times the time of the typed GCD.
 Over `nmod` and `fmpz_mod` with prime moduli, `fmpz`, `fmpq` (by clearing
 denominators) and the packed `fq_nmod` ring, the methods call the typed
 modules (`nmod_mpoly_gcd` and so on), which use the
@@ -677,6 +684,25 @@ when the first image GCD is sparse (in at least two variables), later
 images are found from its support by Zippel's sparse interpolation
 (univariate GCDs at powers of a random point and transposed Vandermonde
 systems), falling back to the full image when that fails.
+:::
+
+::: function
+int _gr_mpoly_gcd_hensel(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar, const gr_mpoly_t A, const gr_mpoly_t B, int only_zero, gr_mpoly_ctx_t ctx)
+
+The GCD by Hensel lifting over a field with enough elements for random
+points, for `A` and `B` with the same variables (at least two). The main
+variable $X$ is the one of largest $\min(\deg A, \deg B)$, the others are
+lifted in order of increasing degree; the contents in $X$ are removed
+first (their GCD computed recursively). With a point $\alpha$ keeping the
+degrees in $X$, the univariate GCD $g$ of the images, a multiple $H$ of
+`A`, `B` or `A` + $\mu$ `B` whose image cofactor is prime to $g$, and
+$\gamma$ the GCD of the leading coefficients in $X$, the factorization of
+$\gamma H$ at $\alpha$ is lifted with the leading coefficients $\gamma$ and
+$\mathrm{lc}_X(H)$ imposed (multivariate partial fractions by expansion in
+$x_i - \alpha_i$), and `G` is the primitive part of the first factor,
+checked by division. With `only_zero`, only the point zero is tried, which
+keeps sparse inputs sparse in the expansions. Sets `G` (not canonical) and
+the cofactors, or returns `GR_UNABLE`.
 :::
 
 ::: function

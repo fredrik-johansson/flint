@@ -3155,7 +3155,11 @@ cleanup:
 #define EXT_SMALL_FIELD 4096            /* q below this: use E ... */
 #define EXT_MIN_TERMS 200               /* ... for this many terms; else
                                            only if Brown over F fails */
-#define EXT_MIN_CARDINALITY 1048576     /* q^k at least this */
+#define EXT_MIN_CARDINALITY 4096        /* q^k at least this, and ... */
+#define EXT_POINTS_PER_DEGREE 64        /* ... this times the degrees */
+#define EXT_ZECH_MAX 65536              /* Zech logarithms up to this size */
+#define EXT_ZECH_MIN_TERMS 64
+#define EXT_PACKED_MIN 1048576          /* the packed embeddings at least this */
 
 static int
 _ext_map_mpoly(gr_mpoly_t B, gr_mpoly_ctx_t Bctx, const gr_mpoly_t A,
@@ -3310,10 +3314,11 @@ _ext_embed_clear(_ext_embed_struct * X, gr_ctx_t E, gr_ctx_t F)
     nmod_mat_clear(X->TEinv);
 }
 
-/* E = GF(p^(dk)) packed with the embedding, for F = GF(p^d) with the finite
-   field methods; GR_UNABLE where that does not work */
+/* E = GF(p^(dk)) packed (or with Zech logarithms) with the embedding, for
+   F = GF(p^d) with the finite field methods; GR_UNABLE where that does not
+   work */
 static int
-_ext_embed_init(_ext_embed_struct * X, gr_ctx_t E, gr_ctx_t F, slong k)
+_ext_embed_init(_ext_embed_struct * X, gr_ctx_t E, gr_ctx_t F, slong k, int zech)
 {
     slong i, d, sz = F->sizeof_elem;
     fmpz_t p;
@@ -3336,7 +3341,10 @@ _ext_embed_init(_ext_embed_struct * X, gr_ctx_t E, gr_ctx_t F, slong k)
 
     nmod_init(&X->mod, pu);
     X->d = d;
-    gr_ctx_init_fq_nmod_packed(E, pu, d * k, "z");
+    if (zech)
+        gr_ctx_init_fq_zech(E, pu, d * k, "z");
+    else
+        gr_ctx_init_fq_nmod_packed(E, pu, d * k, "z");
 
     X->zpow = gr_heap_init_vec(d, F);
     X->rpow = gr_heap_init_vec(d, E);
@@ -3462,12 +3470,27 @@ _gr_mpoly_gcd_extension(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
     slong k, d;
     fmpz_t qk;
     _ext_embed_struct X;
-    int prime, embed = 0, status = GR_SUCCESS;
+    int prime, embed = 0, zech, status = GR_SUCCESS;
 
     /* k minimal with q^k >= EXT_MIN_CARDINALITY */
     fmpz_init_set(qk, q);
-    for (k = 1; fmpz_cmp_ui(qk, EXT_MIN_CARDINALITY) < 0; k++)
-        fmpz_mul(qk, qk, q);
+    {
+        /* enough points for the degrees, at least EXT_MIN_CARDINALITY */
+        slong j, nvars = GR_MPOLY_NVARS(ctx), * dA, * dB;
+        ulong need = EXT_MIN_CARDINALITY;
+        dA = flint_malloc(2 * nvars * sizeof(slong));
+        dB = dA + nvars;
+        gr_mpoly_degrees_si(dA, A, ctx);
+        gr_mpoly_degrees_si(dB, B, ctx);
+        for (j = 0; j < nvars; j++)
+            need = FLINT_MAX(need, (ulong) EXT_POINTS_PER_DEGREE * (ulong) (dA[j] + dB[j] + 1));
+        flint_free(dA);
+        for (k = 1; fmpz_cmp_ui(qk, need) < 0; k++)
+            fmpz_mul(qk, qk, q);
+    }
+    /* Zech logarithms pay for their tables only on larger inputs */
+    zech = (fmpz_cmp_ui(qk, EXT_ZECH_MAX) <= 0 &&
+            A->length + B->length >= EXT_ZECH_MIN_TERMS);
     fmpz_clear(qk);
     if (k == 1)
         return GR_UNABLE;
@@ -3476,7 +3499,10 @@ _gr_mpoly_gcd_extension(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
 
     if (prime)
     {
-        gr_ctx_init_fq_nmod_packed(E, fmpz_get_ui(q), k, "z");
+        if (zech)
+            gr_ctx_init_fq_zech(E, fmpz_get_ui(q), k, "z");
+        else
+            gr_ctx_init_fq_nmod_packed(E, fmpz_get_ui(q), k, "z");
     }
     else
     {
@@ -3485,14 +3511,33 @@ _gr_mpoly_gcd_extension(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
            arithmetic makes F[x]/(m) the cheaper extension */
         fmpz_t pp;
         fmpz_init(pp);
-        if (cctx->which_ring != GR_CTX_FQ_ZECH &&
-            gr_ctx_fq_degree(&d, cctx) == GR_SUCCESS && d > 1 &&
+        if (gr_ctx_fq_degree(&d, cctx) == GR_SUCCESS && d > 1 &&
             gr_ctx_fq_prime(pp, cctx) == GR_SUCCESS && fmpz_abs_fits_ui(pp))
         {
+            ulong pu = fmpz_get_ui(pp);
             slong ke = k;
-            while (ke % fmpz_get_ui(pp) == 0)
+            int ezech;
+
+            while (ke % pu == 0)
                 ke++;
-            embed = (_ext_embed_init(&X, E, cctx, ke) == GR_SUCCESS);
+            ezech = zech && n_pow(pu, d * ke) <= EXT_ZECH_MAX;
+
+            if (!ezech)
+            {
+                /* packed, of at least EXT_PACKED_MIN elements */
+                fmpz_t t;
+                fmpz_init(t);
+                fmpz_pow_ui(t, q, ke);
+                while (fmpz_cmp_ui(t, EXT_PACKED_MIN) < 0 || ke % pu == 0)
+                {
+                    ke++;
+                    fmpz_pow_ui(t, q, ke);
+                }
+                fmpz_clear(t);
+            }
+
+            if (ezech || cctx->which_ring != GR_CTX_FQ_ZECH)
+                embed = (_ext_embed_init(&X, E, cctx, ke, ezech) == GR_SUCCESS);
         }
         fmpz_clear(pp);
     }
@@ -3772,6 +3817,80 @@ _gcd_by_estimates(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
     return status;
 }
 
+/*
+    Hensel lifting suits inputs filling less than 1/HENSEL_SPARSITY of their
+    degree boxes (in two or more variables), over fields of at least
+    HENSEL_MIN_CARDINALITY elements (q as set by the caller, finite fields
+    only).
+*/
+#define HENSEL_SPARSITY 16
+#define HENSEL_MIN_CARDINALITY 65536
+
+/* whether A has the term X^d (d = deg_X A), i.e. its leading coefficient
+   in X has a constant term */
+static int
+_lc_has_constant(const gr_mpoly_t A, slong X, ulong d, gr_mpoly_ctx_t ctx)
+{
+    mpoly_ctx_struct * mctx = GR_MPOLY_MCTX(ctx);
+    slong i, j, nvars = mctx->nvars, N = mpoly_words_per_exp(A->bits, mctx);
+    ulong * e;
+    int r = 0;
+
+    e = flint_malloc(nvars * sizeof(ulong));
+    for (i = 0; i < A->length && !r; i++)
+    {
+        mpoly_get_monomial_ui(e, A->exps + N * i, A->bits, mctx);
+        r = (e[X] == d);
+        for (j = 0; j < nvars && r; j++)
+            if (j != X && e[j] != 0)
+                r = 0;
+    }
+    flint_free(e);
+    return r;
+}
+
+static int
+_hensel_suits(const gr_mpoly_t A, const gr_mpoly_t B,
+        const gr_mpoly_gcd_limits_struct * L, const fmpz_t q, gr_mpoly_ctx_t ctx)
+{
+    slong j, nvars = GR_MPOLY_NVARS(ctx), present = 0;
+    double boxA = 1, boxB = 1;
+
+    if (gr_ctx_is_finite(GR_MPOLY_CCTX(ctx)) != T_TRUE ||
+        gr_ctx_cardinality_fmpz((fmpz *) q, GR_MPOLY_CCTX(ctx)) != GR_SUCCESS ||
+        fmpz_cmp_ui(q, HENSEL_MIN_CARDINALITY) < 0)
+        return 0;
+
+    for (j = 0; j < nvars; j++)
+    {
+        if (L->Amax[j] == 0 && L->Bmax[j] == 0)
+            continue;
+        present++;
+        boxA *= (double) L->Amax[j] + 1;
+        boxB *= (double) L->Bmax[j] + 1;
+    }
+
+    if (present < 2 ||
+        (double) A->length * HENSEL_SPARSITY >= boxA ||
+        (double) B->length * HENSEL_SPARSITY >= boxB)
+        return 0;
+
+    /* the point zero must keep the degrees in the main variable X of
+       _gr_mpoly_gcd_hensel (largest min(deg A, deg B)): the leading
+       coefficients in X need constant terms */
+    {
+        slong X = -1;
+        for (j = 0; j < nvars; j++)
+            if (L->Amax[j] > 0 && L->Bmax[j] > 0 &&
+                (X < 0 || FLINT_MIN(L->Amax[j], L->Bmax[j]) > FLINT_MIN(L->Amax[X], L->Bmax[X])))
+                X = j;
+        if (X < 0)
+            return 0;
+        return _lc_has_constant(A, X, L->Amax[X], ctx) &&
+               _lc_has_constant(B, X, L->Bmax[X], ctx);
+    }
+}
+
 /* the generic core, with the cofactors by division */
 static int
 _gcd_core_generic(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
@@ -3799,6 +3918,22 @@ _gcd_core_generic(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
             A->bits <= FLINT_BITS && B->bits <= FLINT_BITS)
         {
             status = _gcd_by_estimates(G, Abar, Bbar, A, B, L, ctx);
+            if (status != GR_UNABLE)
+            {
+                fmpz_clear(q);
+                return status;
+            }
+        }
+
+        /* Hensel lifting for sparse inputs over large enough fields */
+        if (_hensel_suits(A, B, L, q, ctx))
+        {
+            status = _gr_mpoly_gcd_hensel(G, Abar, Bbar, A, B, 1, ctx);
+            if (status == GR_SUCCESS)
+            {
+                fmpz_clear(q);
+                return _canonicalise(G, Abar, Bbar, ctx);
+            }
             if (status != GR_UNABLE)
             {
                 fmpz_clear(q);
