@@ -16,7 +16,7 @@
 #include "nmod_mpoly.h"
 #include "gr_mpoly.h"
 
-static int _try_dense(int try_array, slong * Bdegs, slong * Cdegs,
+static int _try_dense(int try_array, int lex, int sqr, slong * Bdegs, slong * Cdegs,
                                            slong Blen, slong Clen, slong nvars)
 {
     const int max_bit_size = FLINT_MIN(FLINT_BITS/3 + 16, FLINT_BITS - 3);
@@ -46,12 +46,17 @@ static int _try_dense(int try_array, slong * Bdegs, slong * Cdegs,
     /*
         Assume that the running time of the dense method is linear
         in "dense_size" and that the running time of the array|heap
-        method is linear in "product_count".
-        Assume further that the array method is 4x faster than heap.
+        method is linear in "product_count". Against the array method in
+        lex order the dense one wins from about product_count/dense_size =
+        32 (measured at 30 and 62 bit moduli in 2 to 5 variables), or 16
+        when squaring, as the dense squaring is cheaper and the array
+        method has none. In degree orders the array covers only the
+        simplex of the total degree, where the dense method packs a box,
+        so the old bound 128 stays.
     */
 
     if (try_array)
-        return dense_size < product_count/128;
+        return dense_size < product_count/(!lex ? 128 : sqr ? 16 : 32);
     else
         return dense_size < product_count/32;
 }
@@ -221,7 +226,8 @@ void nmod_mpoly_mul(
     }
 
     success = 0;
-    if (_try_dense(try_array, Bdegs, Cdegs, B->length, C->length, nvars))
+    if (_try_dense(try_array, ctx->minfo->ord == ORD_LEX, B == C,
+                            Bdegs, Cdegs, B->length, C->length, nvars))
     {
         success = _nmod_mpoly_mul_dense(A, B, maxBfields, C, maxCfields, ctx);
         if (success)

@@ -18,8 +18,8 @@
 #include "fmpz_mpoly.h"
 #include "gr_mpoly.h"
 
-static int _try_dense(int try_array, slong * Bdegs, slong * Cdegs,
-                                           slong Blen, slong Clen, slong nvars)
+static int _try_dense(int try_array, int lex, int sqr, flint_bitcnt_t coeffbits,
+            slong * Bdegs, slong * Cdegs, slong Blen, slong Clen, slong nvars)
 {
     const int max_bit_size = FLINT_MIN(FLINT_BITS/3 + 16, FLINT_BITS - 3);
     slong i, product_count, dense_size;
@@ -48,12 +48,28 @@ static int _try_dense(int try_array, slong * Bdegs, slong * Cdegs,
     /*
         Assume that the running time of the dense method is linear
         in "dense_size" and that the running time of the array|heap
-        method is linear in "product_count".
-        Assume further that the array method is 4x faster than heap.
+        method is linear in "product_count". Against the array method in
+        lex order the dense one wins from product_count/dense_size about
+        64 when the
+        coefficients of B and C have at most a word together, 48 within
+        two words and 12 beyond (whose array method works with fmpz
+        accumulators); half that when squaring, as the dense squaring is
+        cheaper and the array method has none. In degree orders the array
+        covers only the simplex of the total degree, where the dense
+        method packs a box, so the old bound 128 stays. Assume further
+        that the array method is 4x faster than heap.
     */
 
     if (try_array)
-        return dense_size < product_count/128;
+    {
+        slong T = (coeffbits <= FLINT_BITS) ? 64 :
+                  (coeffbits <= 2 * FLINT_BITS) ? 48 : 12;
+        if (sqr)
+            T /= 2;
+        if (!lex)
+            T = 128;
+        return dense_size < product_count/T;
+    }
     else
         return dense_size < product_count/32;
 }
@@ -232,6 +248,7 @@ void fmpz_mpoly_mul(
     slong nvars = ctx->minfo->nvars;
     int success, try_array;
     slong * Bdegs, * Cdegs;
+    flint_bitcnt_t Bcbits, Ccbits;
     fmpz * maxBfields, * maxCfields;
     thread_pool_handle * handles;
     slong num_handles;
@@ -337,7 +354,10 @@ void fmpz_mpoly_mul(
     }
 
     success = 0;
-    if (_try_dense(try_array, Bdegs, Cdegs, B->length, C->length, nvars))
+    Bcbits = FLINT_ABS(_fmpz_vec_max_bits(B->coeffs, B->length));
+    Ccbits = (B == C) ? Bcbits : FLINT_ABS(_fmpz_vec_max_bits(C->coeffs, C->length));
+    if (_try_dense(try_array, ctx->minfo->ord == ORD_LEX, B == C, Bcbits + Ccbits,
+                            Bdegs, Cdegs, B->length, C->length, nvars))
     {
         success = _fmpz_mpoly_mul_dense(A, B, maxBfields, C, maxCfields, ctx);
         if (success)
