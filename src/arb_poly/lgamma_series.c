@@ -67,7 +67,9 @@ _arb_poly_lgamma_series(arb_ptr res, arb_srcptr h, slong hlen, slong len, slong 
             }
         }
     }
-    else if (len <= 2 || _arb_hypgeom_lgamma_jet_use(len, prec))
+    /* (half-integers: closed forms, arb_hypgeom_lgamma_jet) */
+    else if (len <= 2 || _arb_hypgeom_lgamma_jet_use(len, prec)
+        || (arb_is_exact(h) && arf_is_int_2exp_si(arb_midref(h), -1) && arf_cmpabs_2exp_si(arb_midref(h), 20) < 0))
     {
         arb_hypgeom_lgamma_jet(u, h, 0, len, wp);
     }

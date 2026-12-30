@@ -117,42 +117,6 @@ TEST_FUNCTION_START(arb_hypgeom_gamma_upper_fmpq_jet, state)
         _arb_vec_clear(h, 2);
     }
 
-    /* integer and half-integer a (from the zeta values), larger precision */
-    for (iter = 0; iter < 200 * 0.1 * flint_test_multiplier(); iter++)
-    {
-        fmpq_t a;
-        arb_ptr r1, r2, h;
-        slong len, prec;
-        arb_t z;
-
-        len = 1 + n_randint(state, 14);
-        prec = 2 + n_randint(state, 2000);
-
-        fmpq_init(a);
-        arb_init(z);
-        r1 = _arb_vec_init(len);
-        r2 = _arb_vec_init(len);
-        h = _arb_vec_init(2);
-
-        do {
-            fmpq_set_si(a, (slong) n_randint(state, 401) - 200, 1 + n_randint(state, 2));
-        } while (fmpz_is_one(fmpq_denref(a)) && fmpz_sgn(fmpq_numref(a)) <= 0);
-
-        _arb_hypgeom_gamma_fmpq_jet(r1, a, len, prec);
-        arb_set_fmpq(h, a, prec + 30);
-        arb_one(h + 1);
-        _arb_poly_gamma_series(r2, h, 2, len, prec + 30);
-
-        if (!_vec_overlaps(r1, r2, len))
-            _fail("gamma (half)", a, z, r1, r2, len);
-
-        fmpq_clear(a);
-        arb_clear(z);
-        _arb_vec_clear(r1, len);
-        _arb_vec_clear(r2, len);
-        _arb_vec_clear(h, 2);
-    }
-
     /* asymptotic series, lower series and bit-burst step */
     for (iter = 0; iter < 1000 * 0.1 * flint_test_multiplier(); iter++)
     {

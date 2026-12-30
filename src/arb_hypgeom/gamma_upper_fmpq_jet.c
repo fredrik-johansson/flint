@@ -326,14 +326,6 @@ _arb_poly_set_linear_fmpz(arb_poly_t f, const fmpz_t c0, const fmpz_t c1)
     _arb_poly_normalise(f);
 }
 
-static void
-_arb_vec_add_error_mag(arb_ptr res, slong len, const mag_t err)
-{
-    slong j;
-    for (j = 0; j < len; j++)
-        arb_add_error_mag(res + j, err);
-}
-
 /* Asymptotic series at infinity *****************************************/
 
 /*
@@ -788,143 +780,24 @@ _arb_hypgeom_gamma_lower_fmpq_0_bsplit_jet(arb_ptr res, const fmpq_t a, const ar
 /* Gamma function jet *****************************************************/
 
 /*
-    Gamma(a+eps) for rational a which is not a nonpositive integer, via
-    gamma(a+eps,Z) + Gamma(a+eps,Z) with an integer Z, as in
-    arb_hypgeom_gamma_fmpq: the lower series at Z needs about
-    (1-alpha)/W((1-alpha)/(alpha e)) Z/alpha terms and the asymptotic series
-    about (alpha-1)/W_{-1}((alpha-1)/(alpha e)) Z/alpha terms, at reduced
-    precision since Gamma(a,Z) ~ Z^(a-1) e^(-Z) is small, where
-    Z = alpha log(2) p. The asymptotic series can reach the tolerance
-    2^-p |Gamma(a)| only if Z is at least about log(2) p / 2.
-
-    If the asymptotic series does not converge to the tolerance (small
-    precision, or large a), Z is increased; for large enough Z, the
-    upper incomplete gamma function is negligible: its coefficients are
-    int_Z^inf t^(a-1) log(t)^j/j! e^(-t) dt <= int_Z^inf t^a e^(-t) dt
-    = Gamma(a+1, Z) <= 2 Z^a e^(-Z) for Z >= max(1, 2a).
+    Gamma(a + eps) for rational a which is not a nonpositive integer:
+    Gamma(a) exp(sum_(j>=1) [eps^j] log Gamma(a + eps) eps^j), with the
+    coefficients of arb_hypgeom_lgamma_fmpq_jet (closed forms from the
+    zeta values at integers and half-integers, else the Stirling or the
+    factorial series).  This replaces gamma(a + eps, Z) + Gamma(a + eps, Z)
+    by the series at 0 and at infinity at an integer Z ~ 0.38 prec, which
+    cost 1.1 to 4.4 times as much at 1/5, 2/7, -17/6, 13/3 for len 3 to 8
+    at 4096 and 16384 bits, 3 to 14 times at 64 and 1024 bits, up to 500
+    times for len 2 (psi alone), 4 to 3000 times at 100001/7, and 1000 times
+    for Gamma(1 + eps) (len 3, 4096 bits: 4.4 ms against 5 us); only for
+    a = 1/5, 2/7 at 16384 bits and len 2 it was 1.08 times faster.
 */
-
-#ifndef GAMMA_JET_ALPHA
-#define GAMMA_JET_ALPHA 0.55
-#endif
-
-/*
-    Gamma(a+eps) for an integer or half-integer a from the zeta values:
-    log Gamma(1+eps) = -gamma eps + sum_{k>=2} (-1)^k zeta(k) eps^k / k, and
-    by the duplication formula log Gamma(1/2+eps) = log sqrt(pi)
-    - 2 log(2) eps + log Gamma(1+2eps) - log Gamma(1+eps); then the rising
-    factorial to a. The constants are cached, so this costs far less than
-    the incomplete gamma functions below (for Gamma(1+eps) at 4096 bits,
-    about 1/100).
-*/
-static void
-_arb_hypgeom_gamma_half_jet(arb_ptr res, const fmpq_t a, slong len, slong prec)
-{
-    arb_ptr u, v, w;
-    arb_t t;
-    slong k, m, wp;
-    int half;
-
-    half = fmpz_equal_ui(fmpq_denref(a), 2);
-    /* a = m + 1 or a = m + 1/2 */
-    if (half)
-        m = (fmpz_get_si(fmpq_numref(a)) - 1) / 2;   /* the numerator is odd */
-    else
-        m = fmpz_get_si(fmpq_numref(a)) - 1;
-
-    wp = prec + 10 + 2 * FLINT_BIT_COUNT(len) + FLINT_BIT_COUNT(FLINT_ABS(m));
-
-    u = _arb_vec_init(len);
-    v = _arb_vec_init(len);
-    w = _arb_vec_init(len + 1);
-    arb_init(t);
-
-    /* u = log Gamma(1+eps), or log Gamma(1/2+eps) - log sqrt(pi) */
-    arb_zero(u);
-    if (len > 1)
-        arb_const_euler(u + 1, wp);
-    /* zeta(3) is a cached constant, which arb_zeta_ui_vec does not use */
-    if (len > 2 && len <= 12)
-        for (k = 2; k < len; k++)
-            arb_zeta_ui(u + k, k, wp);
-    else if (len > 2)
-        arb_zeta_ui_vec(u + 2, 2, len - 2, wp);
-    for (k = 2; k < len; k++)
-        arb_div_ui(u + k, u + k, k, wp);
-    for (k = 1; k < len; k += 2)
-        arb_neg(u + k, u + k);
-
-    if (half)
-    {
-        for (k = 1; k < len; k++)
-        {
-            /* (2^k - 1) u_k */
-            arb_mul_2exp_si(t, u + k, k);
-            arb_sub(u + k, t, u + k, wp);
-        }
-        if (len > 1)
-        {
-            arb_const_log2(t, wp);
-            arb_mul_2exp_si(t, t, 1);
-            arb_sub(u + 1, u + 1, t, wp);
-        }
-    }
-
-    _arb_poly_exp_series(v, u, len, len, wp);
-
-    if (half)
-    {
-        arb_const_sqrt_pi(t, wp);
-        _arb_vec_scalar_mul(v, v, len, t, wp);
-    }
-
-    if (m != 0)
-    {
-        /* (the rising factorial writes min(len, |m| + 1) coefficients) */
-        _arb_vec_zero(u, len);
-
-        /* c + eps with c = 1 or 1/2 */
-        arb_one(w);
-        if (half)
-            arb_mul_2exp_si(w, w, -1);
-        arb_one(w + 1);
-
-        if (m > 0)
-        {
-            /* times (c+eps)(c+1+eps)...(c+m-1+eps) */
-            _arb_poly_rising_ui_series(u, w, FLINT_MIN(2, len), m, len, wp);
-            _arb_poly_mullow(res, v, len, u, len, len, wp);
-        }
-        else
-        {
-            /* divided by (c+m+eps)...(c-1+eps) */
-            arb_add_si(w, w, m, wp);
-            _arb_poly_rising_ui_series(u, w, FLINT_MIN(2, len), -m, len, wp);
-            _arb_poly_div_series(res, v, len, u, len, len, wp);
-        }
-    }
-    else
-    {
-        _arb_vec_set(res, v, len);
-    }
-
-    _arb_vec_set_round(res, res, len, prec);
-
-    _arb_vec_clear(u, len);
-    _arb_vec_clear(v, len);
-    _arb_vec_clear(w, len + 1);
-    arb_clear(t);
-}
-
 void
 _arb_hypgeom_gamma_fmpq_jet(arb_ptr res, const fmpq_t a, slong len, slong prec)
 {
-    double ad, lg, target, umag;
-    slong Z, Zmin, N1, N2, wp, wp2;
-    arb_t z, logz;
-    arb_ptr U;
-    mag_t tol, err, err2, T;
-    fmpz_t ac;
+    arb_ptr L;
+    arb_t g;
+    slong wp;
 
     if (len <= 0)
         return;
@@ -941,115 +814,18 @@ _arb_hypgeom_gamma_fmpq_jet(arb_ptr res, const fmpq_t a, slong len, slong prec)
         return;
     }
 
-    ad = fmpq_get_d(a);
-
-    if (!(fabs(ad) < 1e15))
-    {
-        _arb_vec_indeterminate(res, len);
-        return;
-    }
-
-    /* integer or half-integer a of moderate size: from the zeta values */
-    if (fmpz_cmp_ui(fmpq_denref(a), 2) <= 0 && fabs(ad) <= 1000 + prec / 4.0)
-    {
-        _arb_hypgeom_gamma_half_jet(res, a, len, prec);
-        return;
-    }
-
-    arb_init(z);
-    arb_init(logz);
-    mag_init(tol);
-    mag_init(err);
-    mag_init(err2);
-    mag_init(T);
-    fmpz_init(ac);
-    U = _arb_vec_init(len);
-
-    /* log2 |Gamma(a)| (approximate) */
-    lg = lgamma(ad) * 1.4426950408889634;
-    if (!(lg > -1e15 && lg < 1e15))
-        lg = 0;
-
-    /* absolute tolerance for each of the two parts */
-    target = floor(lg) - prec - 6;
-    mag_one(tol);
-    mag_mul_2exp_si(tol, tol, (slong) target);
-
-    fmpz_cdiv_q(ac, fmpq_numref(a), fmpq_denref(a));
-
-    Zmin = FLINT_MAX(2, 2 * (slong) ceil(fabs(ad)) + 1);
-    Z = FLINT_MAX(Zmin, (slong) (GAMMA_JET_ALPHA * 0.693147 * (-target)) + 1);
-
-    /* find Z for which the asymptotic series converges, or for which
-       the upper incomplete gamma function is negligible */
-    N2 = -1;
-    while (1)
-    {
-        /* tail bound 2 Z^ceil(a) e^(-Z) */
-        mag_set_ui_lower(T, Z);
-        mag_expinv(T, T);
-        mag_mul_2exp_si(T, T, 1);
-        mag_set_ui(err, Z);
-        mag_pow_fmpz(err, err, ac);
-        mag_mul(T, T, err);
-
-        if (mag_cmp(T, tol) <= 0)
-            break;
-
-        arb_set_ui(z, Z);
-        N2 = _arb_hypgeom_gamma_upper_fmpq_inf_choose_N_jet(err2, a, z, tol, len);
-
-        if (N2 >= 0)
-            break;
-
-        Z += Z / 16 + 1;
-    }
-
-    arb_set_ui(z, Z);
     wp = prec + 10 + 2 * FLINT_BIT_COUNT(len);
-    arb_log_ui(logz, Z, wp);
 
-    N1 = _arb_hypgeom_gamma_lower_fmpq_0_choose_N_jet(err, a, z, tol, len);
+    L = _arb_vec_init(len);
+    arb_init(g);
 
-    if (N1 < 0)
-    {
-        _arb_vec_indeterminate(res, len);
-    }
-    else
-    {
-        _arb_hypgeom_gamma_lower_fmpq_0_bsplit_jet(res, a, z, logz, N1, len, wp);
+    arb_hypgeom_lgamma_fmpq_jet(L + 1, a, 1, len - 1, wp);
+    _arb_poly_exp_series(res, L, len, len, wp);
+    arb_gamma_fmpq(g, a, wp);
+    _arb_vec_scalar_mul(res, res, len, g, prec);
 
-        if (N2 >= 0)
-        {
-            /* log2 of a bound for the coefficients of Gamma(a+eps, Z):
-               Z^(a-1) e^(-Z) times exp(log(Z) eps) / (1 - eps/Z) */
-            umag = (ad - 1) * log(Z) * 1.4426950408889634 - Z * 1.4426950408889634
-                + len * 1.4426950408889634 * log(1 + log(Z)) + 2;
-            wp2 = (slong) (umag - target) + 10 + 2 * FLINT_BIT_COUNT(len);
-            wp2 = FLINT_MIN(wp2, wp);
-            wp2 = FLINT_MAX(wp2, 30);
-
-            _arb_hypgeom_gamma_upper_fmpq_inf_bsplit_jet(U, a, z, logz, N2, len, wp2);
-            _arb_vec_add(res, res, U, len, wp);
-            mag_add(err, err, err2);
-        }
-        else
-        {
-            mag_add(err, err, T);
-        }
-
-        _arb_vec_add_error_mag(res, len, err);
-        _arb_vec_set_round(res, res, len, prec);
-    }
-
-    arb_clear(z);
-    arb_clear(logz);
-    mag_clear(tol);
-    mag_clear(err);
-    mag_clear(err2);
-    mag_clear(T);
-    fmpz_clear(ac);
-    _arb_vec_clear(U, len);
+    _arb_vec_clear(L, len);
+    arb_clear(g);
 }
 
 /* Singular series ********************************************************/

@@ -269,7 +269,9 @@ _arb_poly_gamma_series(arb_ptr res, arb_srcptr h, slong hlen, slong len, slong p
             _arb_poly_mullow(v, t, len, u, rflen, len, wp);
         }
     }
-    else if (!(arb_contains_int(h) && !arb_is_positive(h)) && _arb_hypgeom_lgamma_jet_use(len, prec))
+    /* (half-integers: closed forms, arb_hypgeom_lgamma_jet) */
+    else if (!(arb_contains_int(h) && !arb_is_positive(h)) && (_arb_hypgeom_lgamma_jet_use(len, prec)
+        || (arb_is_exact(h) && arf_is_int_2exp_si(arb_midref(h), -1) && arf_cmpabs_2exp_si(arb_midref(h), 20) < 0)))
     {
         /* gamma(h + eps) = gamma(h) exp(sum_(j>=1) [eps^j] log Gamma(h + eps) eps^j) */
         arb_zero(t);

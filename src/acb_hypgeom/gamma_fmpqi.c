@@ -731,6 +731,29 @@ acb_hypgeom_gamma_fmpqi_jet(acb_ptr res, const fmpqi_t s, slong len, slong prec)
     fmpqi_set(t, s);
     fmpqi_canonicalise(t);
 
+    /* real s with denominator 1 or 2 (or 4, len <= 4), not a pole: the
+       coefficients of log Gamma in closed form (_arb_hypgeom_gamma_fmpq_jet;
+       Gamma(1/2 + e), len 3, at 16384 bits: 0.06 against 20 ms) */
+    if (len >= 2 && fmpqi_is_real(t)
+        && (fmpz_cmp_ui(fmpqi_denref(t), 2) <= 0 || (fmpz_equal_ui(fmpqi_denref(t), 4) && len <= 4))
+        && !(fmpz_is_one(fmpqi_denref(t)) && fmpz_sgn(fmpzi_realref(fmpqi_numref(t))) <= 0))
+    {
+        fmpq_t x;
+        arb_ptr r;
+        slong k;
+
+        fmpq_init(x);
+        r = _arb_vec_init(len);
+        fmpq_set_fmpz_frac(x, fmpzi_realref(fmpqi_numref(t)), fmpqi_denref(t));
+        _arb_hypgeom_gamma_fmpq_jet(r, x, len, prec);
+        for (k = 0; k < len; k++)
+            acb_set_arb(res + k, r + k);
+        _arb_vec_clear(r, len);
+        fmpq_clear(x);
+        fmpqi_clear(t);
+        return;
+    }
+
     if (!gq_dispatch(res, t, len, prec))
     {
         acb_struct h[2];

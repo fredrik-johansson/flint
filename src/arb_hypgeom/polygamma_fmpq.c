@@ -754,6 +754,26 @@ arb_hypgeom_polygamma_fmpq_ui(arb_t res, ulong m, const fmpq_t x, slong prec)
         return;
     }
 
+    /* closed forms at integers and half-integers (zeta values), and
+       quarter integers for m <= 2 */
+    if (m < (ulong) prec && fmpz_cmp_ui(fmpq_denref(x), 4) <= 0)
+    {
+        arb_t t;
+        int ok;
+        arb_init(t);
+        arb_set_fmpq(t, x, 64);
+        ok = _arb_hypgeom_lgamma_jet_closed(res, t, m + 1, 1, prec + 2 * FLINT_BIT_COUNT(m));
+        if (ok)
+        {
+            /* psi^(m)(x) = (m+1)! [eps^(m+1)] log Gamma(x + eps) */
+            arb_fac_ui(t, m + 1, prec + 2 * FLINT_BIT_COUNT(m));
+            arb_mul(res, res, t, prec);
+        }
+        arb_clear(t);
+        if (ok)
+            return;
+    }
+
     if (m < (ulong) prec && _arb_hypgeom_factorial_series_fmpq_use(x, m, prec))
     {
         arb_ptr F;
@@ -837,6 +857,30 @@ arb_hypgeom_lgamma_fmpq_jet(arb_ptr res, const fmpq_t x, slong j0, slong len, sl
     }
 
     jtop = j0 + len - 1;
+
+    /* closed forms at integers and half-integers (zeta values), and
+       quarter integers for j <= 3 */
+    if (fmpz_cmp_ui(fmpq_denref(x), 4) <= 0 && (j0 >= 1 || len >= 2))
+    {
+        arb_t t;
+        int ok;
+        arb_init(t);
+        arb_set_fmpq(t, x, 64);
+        if (j0 >= 1)
+            ok = _arb_hypgeom_lgamma_jet_closed(res, t, j0, len, prec);
+        else
+            ok = _arb_hypgeom_lgamma_jet_closed(res + 1, t, 1, len - 1, prec);
+        if (ok && j0 == 0)
+        {
+            if (fmpq_sgn(x) > 0)
+                arb_hypgeom_lgamma_fmpq(res, x, prec);
+            else
+                arb_indeterminate(res);
+        }
+        arb_clear(t);
+        if (ok)
+            return;
+    }
 
     /* coefficients of index >= 2 from the factorial series when faster */
     if (_arb_hypgeom_factorial_series_fmpq_use_jet(x, j0, len, prec))

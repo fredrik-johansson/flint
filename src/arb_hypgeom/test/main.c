@@ -55,6 +55,7 @@
 #include "t-legendre_p_ui_zero.c"
 #include "t-lgamma.c"
 #include "t-lgamma_jet.c"
+#include "t-lgamma_jet_closed.c"
 #include "t-polygamma_fmpq.c"
 #include "t-polygamma_ui.c"
 #include "t-rising_ui.c"
@@ -115,6 +116,7 @@ test_struct tests[] =
     TEST_FUNCTION(arb_hypgeom_legendre_p_ui_zero),
     TEST_FUNCTION(arb_hypgeom_lgamma),
     TEST_FUNCTION(arb_hypgeom_lgamma_jet),
+    TEST_FUNCTION(arb_hypgeom_lgamma_jet_closed),
     TEST_FUNCTION(arb_hypgeom_polygamma_fmpq),
     TEST_FUNCTION(arb_hypgeom_polygamma_ui),
     TEST_FUNCTION(arb_hypgeom_rising_ui),

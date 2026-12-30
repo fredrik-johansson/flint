@@ -75,7 +75,9 @@ _arb_poly_digamma_series(arb_ptr res, arb_srcptr h, slong hlen, slong len, slong
             _arb_vec_add(u, u, t, len, wp);
         }
     }
-    else if (_arb_hypgeom_lgamma_jet_use(len + 1, prec))
+    /* (half-integers: closed forms, arb_hypgeom_lgamma_jet) */
+    else if (_arb_hypgeom_lgamma_jet_use(len + 1, prec)
+        || (arb_is_exact(h) && arf_is_int_2exp_si(arb_midref(h), -1) && arf_cmpabs_2exp_si(arb_midref(h), 20) < 0))
     {
         /* psi(h + eps) = sum_i (i + 1) [eps^(i+1)] log Gamma(h + eps) eps^i */
         arb_hypgeom_lgamma_jet(u, h, 1, len, wp);

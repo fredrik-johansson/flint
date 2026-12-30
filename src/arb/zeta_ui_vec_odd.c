@@ -17,6 +17,20 @@ arb_zeta_ui_vec_odd(arb_ptr x, ulong start, slong num, slong prec)
     slong i, num_borwein;
     ulong cutoff;
 
+    /* zeta(3), and zeta(5) from 400 bits, are cached constants, computed
+       faster than by the Borwein algorithm (arb_zeta_ui): the digamma
+       series at an integer, len 3, at 16384 bits took 11 ms */
+    while (num > 0 && (start == 3 || (start == 5 && prec >= 400)))
+    {
+        arb_zeta_ui(x, start, prec);
+        x++;
+        start += 2;
+        num--;
+    }
+
+    if (num <= 0)
+        return;
+
     cutoff = 40 + 0.3 * prec;
 
     if (cutoff > start)
