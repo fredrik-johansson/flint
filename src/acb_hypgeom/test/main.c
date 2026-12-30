@@ -31,6 +31,7 @@
 #include "t-bessel_j.c"
 #include "t-bessel_j_deriv_bound.c"
 #include "t-bessel_k.c"
+#include "t-bessel_large.c"
 #include "t-bessel_y.c"
 #include "t-bessel_yk_int_order.c"
 #include "t-jet_dft.c"
@@ -141,6 +142,7 @@ test_struct tests[] =
     TEST_FUNCTION(acb_hypgeom_bessel_j),
     TEST_FUNCTION(acb_hypgeom_bessel_j_deriv_bound),
     TEST_FUNCTION(acb_hypgeom_bessel_k),
+    TEST_FUNCTION(acb_hypgeom_bessel_large),
     TEST_FUNCTION(acb_hypgeom_bessel_y),
     TEST_FUNCTION(acb_hypgeom_bessel_yk_int_order),
     TEST_FUNCTION(acb_hypgeom_jet_dft),
