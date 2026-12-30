@@ -2180,11 +2180,12 @@ gamma_incomplete_core_u(acb_t res, const acb_t s, const acb_t z, int upper,
                        end of the last limb: the expansion loses some 3
                        bits, against the 5 accepted, and a further limb
                        costs it 1.5 times as much; Gamma(1 + 1.5i, 30 pi)
-                       at 128 bits 37 -> 23 us; not for |Im s| > 4, where
-                       the expansion loses more to the wrapping effect,
-                       8 bits for Gamma(1/2 + 30i, 300 pi) at 256 bits,
-                       which then took a second attempt) */
-                    if (!inexact && prec <= 4 * FLINT_BITS && fabs(sim) <= 4.0)
+                       at 128 bits 37 -> 23 us, Gamma(10.5 + 10i, 30 pi)
+                       1.9 -> 1.05 times the reference; not for |Im s| >
+                       16, where the expansion loses more to the wrapping
+                       effect, 8 bits for Gamma(1/2 + 30i, 300 pi) at 256
+                       bits, which then took a second attempt) */
+                    if (!inexact && prec <= 4 * FLINT_BITS && fabs(sim) <= 16.0)
                     {
                         slong B = ((prec + FLINT_BITS - 1) / FLINT_BITS) * FLINT_BITS;
                         if (p0 > B)
