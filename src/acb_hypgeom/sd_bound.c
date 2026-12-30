@@ -971,3 +971,201 @@ _sd_contour_bounds(mag_ptr L, const sd_contour * C, const sd_problem * P,
     mag_clear(f); mag_clear(f2);
     return ok;
 }
+
+/* The contour as a chain (R1).  The planning (sd_plan.c) is heuristic;
+   since the integrand is entire, a contour is valid whatever its shape
+   if, as a formal sum of the oriented polygons of its pieces (with
+   their signs), it runs from the end vs to the end ve: its boundary,
+   the sum of sign ([last end] - [first end]) over the pieces, must be
+   [ve] - [vs].  An end of a piece is its valley if it has one (the tail
+   into it is certified with its index by _sd_bound_tail when the
+   integral is bounded), and otherwise its first or last vertex as an
+   exact number (in a frame with rel = 1, the base plus the double; the
+   exact first vertex v0 where there is one), so that polygons which
+   are meant to join must meet exactly.  For the pieces flagged geom,
+   which are divided by 1 - q, q = e^(-2 pi i sigma nu), the boundary
+   of the geom part must be a combination of the differences
+   [V(k + sigma)] - [V(k)] of valleys of one family, each of which, by
+   the sum over the periodic copies, stands for [linear valley] - [V(k)]
+   (see sd_route_linear in sd_plan.c).  With a starting point, the
+   first vertex of its descent path stands for it (the segment from the
+   starting point itself to that vertex is added by the integration).
+   Returns 1 if the contour passes these checks. */
+
+#define SDC_MAXNODES (2 * SD_MAXPIECES + 4)
+
+typedef struct
+{
+    int valley;              /* 1: the valley v; 0: the point x */
+    sd_end v;
+    acb_struct x;
+    slong coef[2];           /* plain, geom */
+}
+sdc_node;
+
+static int
+sdc_add(sdc_node * nodes, int * n, int valley, sd_end v, const acb_t x, int geom, slong c)
+{
+    int i;
+
+    if (valley && v.type == SD_LINEAR)
+        v.k = 0;
+
+    for (i = 0; i < *n; i++)
+    {
+        if (nodes[i].valley != valley)
+            continue;
+        if (valley ? (nodes[i].v.type == v.type && nodes[i].v.k == v.k)
+                   : acb_equal(&nodes[i].x, x))
+            break;
+    }
+
+    if (i == *n)
+    {
+        if (*n >= SDC_MAXNODES)
+            return 0;
+        nodes[i].valley = valley;
+        nodes[i].v = v;
+        acb_init(&nodes[i].x);
+        if (!valley)
+            acb_set(&nodes[i].x, x);
+        nodes[i].coef[0] = nodes[i].coef[1] = 0;
+        (*n)++;
+    }
+
+    nodes[i].coef[geom != 0] += c;
+    return 1;
+}
+
+static int
+sdc_is_valley(sd_end v)
+{
+    return v.type == SD_PLUS || v.type == SD_MINUS || v.type == SD_LINEAR;
+}
+
+int
+_sd_contour_check(const sd_contour * C, const sd_problem * P, const sd_work * W,
+    sd_end vs, sd_end ve)
+{
+    sdc_node nodes[SDC_MAXNODES];
+    slong cp[SDC_MAXNODES], lc = 0;
+    int n = 0, i, j, side, ok = 1;
+    acb_t x;
+    sd_end none = sd_end_make(0, 0), lin = sd_end_make(SD_LINEAR, 0);
+    int sigma = (P->lin_dir.im > 0.0) ? 1 : -1;
+
+    acb_init(x);
+
+    if (C->npieces <= 0)
+        ok = 0;
+
+    /* the boundary, the plain and the geom parts */
+    for (i = 0; i < C->npieces && ok; i++)
+    {
+        const sd_piece * pc = C->piece + i;
+
+        if (pc->npts < 1 || (pc->sign != 1 && pc->sign != -1))
+        {
+            ok = 0;
+            break;
+        }
+
+        for (side = 0; side < 2 && ok; side++)
+        {
+            sd_end e = pc->end[side];
+            slong c = side ? pc->sign : -pc->sign;
+
+            if (sdc_is_valley(e))
+                ok = sdc_add(nodes, &n, 1, e, NULL, pc->geom, c);
+            else
+            {
+                _sd_piece_vertex(x, pc, side ? pc->npts - 1 : 0);
+                ok = acb_is_exact(x) && sdc_add(nodes, &n, 0, none, x, pc->geom, c);
+            }
+        }
+    }
+
+    /* the geom part: sum_k c'_k ([V(k + sigma)] - [V(k)]), which stands
+       for sum_k c'_k ([lin] - [V(k)]), with c'_m minus the sum of the
+       coefficients of [V(j)] of the family for j <= m (sigma = 1) or
+       j >= m (sigma = -1); the total of each family must vanish, and
+       there must be no point and no linear valley in it */
+    for (i = 0; i < n && ok; i++)
+    {
+        cp[i] = 0;
+        if (nodes[i].coef[1] != 0 && (!nodes[i].valley || nodes[i].v.type == SD_LINEAR))
+            ok = 0;
+    }
+    for (i = 0; i < n && ok; i++)
+    {
+        slong tot = 0;
+
+        if (!nodes[i].valley || nodes[i].v.type == SD_LINEAR)
+            continue;
+
+        for (j = 0; j < n; j++)
+        {
+            if (!nodes[j].valley || nodes[j].v.type != nodes[i].v.type)
+                continue;
+            tot += nodes[j].coef[1];
+            if (sigma > 0 ? nodes[j].v.k <= nodes[i].v.k : nodes[j].v.k >= nodes[i].v.k)
+                cp[i] -= nodes[j].coef[1];
+        }
+        if (tot != 0)
+            ok = 0;
+    }
+    for (i = 0; i < n && ok; i++)
+    {
+        nodes[i].coef[0] -= cp[i];
+        lc += cp[i];
+    }
+    /* (the cumulative sums are over the valleys present; a gap between
+       them, V(k) to V(k + 2 sigma) say, would leave c' at the valleys
+       in between, which are not nodes: such a part is not of this form) */
+    for (i = 0; i < n && ok; i++)
+    {
+        if (cp[i] == 0 || !nodes[i].valley)
+            continue;
+        for (j = 0; j < n; j++)
+            if (nodes[j].valley && nodes[j].v.type == nodes[i].v.type
+                && nodes[j].v.k == nodes[i].v.k + sigma)
+                break;
+        if (j == n)
+            ok = 0;
+    }
+    if (ok && lc != 0)
+        ok = sdc_add(nodes, &n, 1, lin, NULL, 0, lc);
+
+    /* the plain boundary must be [ve] - [vs] (a starting point: the
+       first vertex of its descent path, the starting point of the work) */
+    if (ok)
+    {
+        for (side = 0; side < 2 && ok; side++)
+        {
+            sd_end e = side ? ve : vs;
+            slong c = side ? -1 : 1;
+
+            if (sdc_is_valley(e))
+                ok = sdc_add(nodes, &n, 1, e, NULL, 0, c);
+            else if (e.type == SD_START && W->nsaddles > 0 && W->saddles[0].kind == 1)
+            {
+                const sd_saddle * S = W->saddles;
+                acb_set_d_d(x, S->d0.re, S->d0.im);
+                if (S->fr->rel)
+                    acb_add(x, x, &S->fr->base, ARF_PREC_EXACT);
+                ok = sdc_add(nodes, &n, 0, none, x, 0, c);
+            }
+            else
+                ok = 0;
+        }
+
+        for (i = 0; i < n && ok; i++)
+            if (nodes[i].coef[0] != 0)
+                ok = 0;
+    }
+
+    acb_clear(x);
+    for (i = 0; i < n; i++)
+        acb_clear(&nodes[i].x);
+    return ok;
+}

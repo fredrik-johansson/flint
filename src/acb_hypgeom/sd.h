@@ -338,6 +338,13 @@ int _sd_bound_end(mag_t res, const acb_t alpha, int sym, const acb_t nu,
 int _sd_contour_bounds(mag_ptr L, const sd_contour * C, const sd_problem * P,
     const acb_t alpha, int sym, const acb_t nu, const acb_t start);
 
+/* 1 if the contour, as a sum of oriented polygons with their signs (and
+   the pieces flagged geom standing for their periodic sums), runs from
+   vs to ve, with exact joins (see sd_bound.c); used by _sd_plan to
+   reject a wrong plan */
+int _sd_contour_check(const sd_contour * C, const sd_problem * P, const sd_work * W,
+    sd_end vs, sd_end ve);
+
 /* nu and alpha are given; beta = -alpha if sym, otherwise beta = 0.
    Returns 0 if the midpoints are too large or too small for the
    planning (they must be doubles).  The balls must stay valid while the

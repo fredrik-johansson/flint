@@ -32,7 +32,10 @@
     the tails along rays from the ends of the polygons into the valleys
     (where it is also verified that a ray stays in the valley claimed
     here), all for parameters in the input balls, in arb and mag
-    arithmetic.  The quantities called bounds below (the estimates of
+    arithmetic; and before a contour is returned, it is checked to run
+    as a chain from the one end to the other with exact joins
+    (_sd_contour_check, sd_bound.c), so that a wrong plan is rejected,
+    never used.  The quantities called bounds below (the estimates of
     the L1 norms logL, logtail and the panel estimates) are the double
     precision counterparts of those bounds; they are used to decide
     where a path can end, to choose between routes, and to set the
@@ -1856,6 +1859,11 @@ _sd_plan(sd_contour * C, sd_work * W, const sd_problem * P, sd_end vs, sd_end ve
             {
                 if (found)
                     sd_route_clear(&R);
+                if (!_sd_contour_check(C, P, W, vs, ve))
+                {
+                    _sd_contour_clear(C);
+                    return 0;
+                }
                 return 1;
             }
 
@@ -1894,6 +1902,12 @@ _sd_plan(sd_contour * C, sd_work * W, const sd_problem * P, sd_end vs, sd_end ve
         for (k = 0; k < 3; k++)
             C->logL[k] = _sd_logaddexp(C->logL[k], L + ((k == 0) ? 0.0
                 : (k == 1) ? log(sd_weight(P, F, w.re - r, w.re + r)) : log(sd_absw(F, w) + r)));
+    }
+
+    if (!_sd_contour_check(C, P, W, vs, ve))
+    {
+        _sd_contour_clear(C);
+        return 0;
     }
 
     return 1;

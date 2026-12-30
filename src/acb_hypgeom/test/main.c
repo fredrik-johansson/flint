@@ -106,6 +106,7 @@
 #include "t-sd_chord.c"
 #include "t-exp_log_chord.c"
 #include "t-exp_log_series.c"
+#include "t-sd_contour_check.c"
 #include "t-sd_frames.c"
 #include "t-sd_series.c"
 #include "t-shi_series.c"
@@ -215,6 +216,7 @@ test_struct tests[] =
     TEST_FUNCTION(acb_hypgeom_sd_chord),
     TEST_FUNCTION(acb_hypgeom_exp_log_chord),
     TEST_FUNCTION(acb_hypgeom_exp_log_series),
+    TEST_FUNCTION(acb_hypgeom_sd_contour_check),
     TEST_FUNCTION(acb_hypgeom_sd_frames),
     TEST_FUNCTION(acb_hypgeom_sd_series),
     TEST_FUNCTION(acb_hypgeom_shi_series),
