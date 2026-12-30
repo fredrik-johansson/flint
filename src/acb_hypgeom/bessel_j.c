@@ -653,12 +653,15 @@ _acb_hypgeom_bessel_j_0f1_rg(acb_t res, const acb_t nu, const acb_t z, slong pre
     {
         slong wp = _BESSEL_ORDER_WP(prec, nu, z);
 
-        acb_add_ui(b + 0, nu, 1, wp);
+        /* (nu + 1 exactly for exact nu: near a pole of Gamma, nu ~ -n
+           (1 + 2^-128) at 128 bits, the rounding of nu + 1 lost the bits
+           of the distance to the pole) */
+        acb_add_ui(b + 0, nu, 1, FLINT_MAX(wp, acb_bits(nu) + 2));
         acb_mul_2exp_si(c, z, -1);
         acb_pow(c, c, nu, wp);
         _bessel_rgamma1(t, b + 0, nu, wp, rg);
         acb_mul(c, t, c, prec);
-        acb_add_ui(b + 0, nu, 1, FLINT_MAX(prec2, wp));
+        acb_add_ui(b + 0, nu, 1, FLINT_MAX(FLINT_MAX(prec2, wp), acb_bits(nu) + 2));
     }
 
     /* -z^2/4 */

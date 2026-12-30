@@ -639,6 +639,23 @@ bessel_jet_quad_first(int kind, slong prec)
     return 0;
 }
 
+/* (the reflection for the jets of J and I also at a real negative
+   non-integer order, see bessel_jet_nu: below the turning point for
+   |nu| >= 64, where the direct methods cost much more, near the integers
+   and elsewhere: len 3 at 128 bits, J_nu(n/2), nu = -n - f, n = 10^4, f =
+   2^-100 to 2^-200, 104 to 176 ms against 1.0 to 2.2 ms (the DFT), I
+   for n = 1000, 7 to 11 against 1.3 to 3.4 ms, J for n = 100 1.6
+   against 0.8 ms; at and above the turning point 2 to 3 times slower) */
+static int
+bessel_jet_reflect_noninteger(const acb_t m, const acb_t z)
+{
+    double x, az;
+    x = fabs(arf_get_d(arb_midref(acb_realref(m)), ARF_RND_NEAR));
+    az = hypot(arf_get_d(arb_midref(acb_realref(z)), ARF_RND_NEAR),
+               arf_get_d(arb_midref(acb_imagref(z)), ARF_RND_NEAR));
+    return acb_is_exact(m) && x >= 64.0 && x < 1e300 && az <= 0.75 * x;
+}
+
 /* (Y of real order nu and argument 0 < z < 2 nu, where the jet by the
    integration needs the quadrature for a piece without a series (in
    series arithmetic, up to 1200 bits): before the 0F1 series, whose
@@ -2202,19 +2219,24 @@ bessel_jet_nu(acb_ptr res, int kind, const acb_t nu, const acb_t z, slong len, s
        bits for J_(-113664)(0.32)) and went to the DFT at that precision,
        which did not finish) */
     if ((kind == ACB_HYPGEOM_KIND_BESSEL_J || kind == ACB_HYPGEOM_KIND_BESSEL_I)
-        && acb_is_real(m) && acb_is_int(m) && arf_cmp_si(arb_midref(acb_realref(m)), -1) <= 0)
+        && acb_is_real(m) && arf_cmp_si(arb_midref(acb_realref(m)), -1) <= 0
+        && (acb_is_int(m) || bessel_jet_reflect_noninteger(m, mz)))
     {
         acb_ptr A = _acb_vec_init(len), B = _acb_vec_init(len), C = _acb_vec_init(len),
             S = _acb_vec_init(len), T = _acb_vec_init(len);
-        acb_t n1, pi;
+        acb_t n1, pi, ca, sa;
         slong wp = prec + 10, j2;
-        int ok2, odd;
+        int ok2, odd, integer = acb_is_int(m);
 
-        acb_init(n1); acb_init(pi);
+        acb_init(n1); acb_init(pi); acb_init(ca); acb_init(sa);
         acb_neg(n1, m);
         /* (any size: J_(-n), n = 1.4 10^58 (a double), at z = 9.2 10^57
            came out as 0 +- 10^(1.5 10^57), the scale of Y_n) */
-        odd = !arf_is_int_2exp_si(arb_midref(acb_realref(n1)), 1);
+        odd = integer && !arf_is_int_2exp_si(arb_midref(acb_realref(n1)), 1);
+        /* (otherwise cos(pi a), sin(pi a), the exact argument reduced
+           exactly) */
+        if (!integer)
+            arb_sin_cos_pi(acb_realref(sa), acb_realref(ca), acb_realref(n1), wp);
         ok2 = bessel_jet_nu(A, kind, n1, mz, len, wp)
             && bessel_jet_nu(B, (kind == ACB_HYPGEOM_KIND_BESSEL_J) ? ACB_HYPGEOM_KIND_BESSEL_Y
                 : ACB_HYPGEOM_KIND_BESSEL_K, n1, mz, len, wp);
@@ -2244,6 +2266,19 @@ bessel_jet_nu(acb_ptr res, int kind, const acb_t nu, const acb_t z, slong len, s
                         acb_neg(S + j2, S + j2);
                     acb_zero(C + j2);
                 }
+            }
+            /* cos(pi (a + d)) = ca C - sa S, sin(pi (a + d)) = sa C + ca S */
+            if (!integer)
+            {
+                acb_ptr C2 = _acb_vec_init(len), S2 = _acb_vec_init(len);
+                _acb_vec_scalar_mul(C2, C, len, ca, wp);
+                _acb_vec_scalar_submul(C2, S, len, sa, wp);
+                _acb_vec_scalar_mul(S2, C, len, sa, wp);
+                _acb_vec_scalar_addmul(S2, S, len, ca, wp);
+                _acb_vec_swap(C, C2, len);
+                _acb_vec_swap(S, S2, len);
+                _acb_vec_clear(C2, len);
+                _acb_vec_clear(S2, len);
             }
             if (kind == ACB_HYPGEOM_KIND_BESSEL_J)
             {
@@ -2276,7 +2311,7 @@ bessel_jet_nu(acb_ptr res, int kind, const acb_t nu, const acb_t z, slong len, s
         }
         _acb_vec_clear(A, len); _acb_vec_clear(B, len); _acb_vec_clear(C, len);
         _acb_vec_clear(S, len); _acb_vec_clear(T, len);
-        acb_clear(n1); acb_clear(pi);
+        acb_clear(n1); acb_clear(pi); acb_clear(ca); acb_clear(sa);
     }
 
     if (!ok && ((intrec && _acb_hypgeom_bessel_yk_int_rec_jet(res, kind, m, mz, len, prec))
@@ -2435,6 +2470,97 @@ bessel_jet_nu(acb_ptr res, int kind, const acb_t nu, const acb_t z, slong len, s
     return ok;
 }
 
+/* (exact order within 2^-L of an integer n, L > 8, real or complex:
+   with L more bits, the methods lose about that many where they take nu
+   at the working precision (Y and K by the limit formulas, J and I at
+   negative orders); beyond L = 4 prec, from the jet at n of length len +
+   2, moved by d = nu - n: c_k(nu) = c_k(n) + (k + 1) c_(k+1)(n) d + at
+   most 2 binom(k + 2, 2) M R^-k (|d| / R)^2, M >= sup |F| on |nu - n| <=
+   R = 1/4 (|d| / R < 2^-(4 prec + 8)).  K_d(1.55), d = 2^-518, len 3, at
+   117 bits: the coefficient of e was 2.7 10^155 +- 8 10^267) */
+static int
+bessel_jet_nu_ni(acb_ptr res, int kind, const acb_t nu, const acb_t z, slong len, slong prec)
+{
+    fmpz_t f;
+    acb_t d;
+    slong L;
+    int ok;
+
+    if (len < 2 || !acb_is_exact(nu) || acb_is_int(nu)
+        || arf_cmpabs_2exp_si(arb_midref(acb_realref(nu)), FLINT_MIN(prec, 1000)) >= 0)
+        return bessel_jet_nu(res, kind, nu, z, len, prec);
+
+    fmpz_init(f);
+    acb_init(d);
+    arf_get_fmpz(f, arb_midref(acb_realref(nu)), ARF_RND_NEAR);
+    acb_sub_fmpz(d, nu, f, ARF_PREC_EXACT);
+    {
+        slong er = arf_is_zero(arb_midref(acb_realref(d))) ? -WORD_MAX : arf_abs_bound_lt_2exp_si(arb_midref(acb_realref(d)));
+        slong ei = arf_is_zero(arb_midref(acb_imagref(d))) ? -WORD_MAX : arf_abs_bound_lt_2exp_si(arb_midref(acb_imagref(d)));
+        L = -FLINT_MAX(er, ei);
+    }
+
+    if (L <= 8)
+        ok = bessel_jet_nu(res, kind, nu, z, len, prec);
+    else if (L <= 4 * prec + 10)
+    {
+        ok = bessel_jet_nu(res, kind, nu, z, len, prec + L + 10);
+        _acb_vec_set_round(res, res, len, prec);
+    }
+    else
+    {
+        acb_ptr c = _acb_vec_init(len + 2);
+        acb_t n, b;
+        mag_t R, M, Dz, Dnu, t, u, dm;
+        slong k;
+
+        acb_init(n); acb_init(b);
+        mag_init(R); mag_init(M); mag_init(Dz); mag_init(Dnu); mag_init(t); mag_init(u); mag_init(dm);
+        acb_set_fmpz(n, f);
+        mag_set_ui_2exp_si(R, 1, -2);
+
+        ok = bessel_jet_nu(c, kind, n, z, len + 2, prec + 10);
+        if (ok)
+        {
+            acb_set(b, n);
+            mag_set(arb_radref(acb_realref(b)), R);
+            mag_set(arb_radref(acb_imagref(b)), R);
+            ok = _acb_hypgeom_bessel_integration_bounds(M, Dz, Dnu, kind, b, z) && mag_is_finite(M);
+        }
+        acb_get_mag(dm, d);
+        for (k = 0; ok && k < len; k++)
+        {
+            acb_mul(res + k, c + k + 1, d, prec + 10);
+            acb_mul_ui(res + k, res + k, k + 1, prec + 10);
+            acb_add(res + k, res + k, c + k, prec + 10);
+            mag_div(t, dm, R);
+            mag_mul(t, t, t);
+            mag_mul(t, t, M);
+            mag_mul_ui(t, t, (k + 2) * (k + 1));
+            mag_pow_ui_lower(u, R, k);
+            mag_div(t, t, u);
+            acb_add_error_mag(res + k, t);
+            acb_set_round(res + k, res + k, prec);
+        }
+        ok = ok && _acb_vec_is_finite(res, len);
+        /* (real for real nu and z > 0) */
+        if (ok && acb_is_real(nu) && acb_is_real(z) && arb_is_positive(acb_realref(z)))
+            for (k = 0; k < len; k++)
+                arb_zero(acb_imagref(res + k));
+        /* (else as given) */
+        if (!ok)
+            ok = bessel_jet_nu(res, kind, nu, z, len, prec);
+
+        _acb_vec_clear(c, len + 2);
+        acb_clear(n); acb_clear(b);
+        mag_clear(R); mag_clear(M); mag_clear(Dz); mag_clear(Dnu); mag_clear(t); mag_clear(u); mag_clear(dm);
+    }
+
+    fmpz_clear(f);
+    acb_clear(d);
+    return ok;
+}
+
 static void
 bessel_jet(acb_ptr res, int kind, const acb_t nu, const acb_t z, slong nu_len, slong z_len, slong prec)
 {
@@ -2450,7 +2576,7 @@ bessel_jet(acb_ptr res, int kind, const acb_t nu, const acb_t z, slong nu_len, s
 
     if (z_len == 1)
     {
-        if (!bessel_jet_nu(res, kind, nu, z, nu_len, prec))
+        if (!bessel_jet_nu_ni(res, kind, nu, z, nu_len, prec))
             _acb_vec_indeterminate(res, nu_len);
         return;
     }
@@ -2521,11 +2647,11 @@ bessel_jet(acb_ptr res, int kind, const acb_t nu, const acb_t z, slong nu_len, s
     acb_init(zinv);
     acb_init(z2);
 
-    ok = bessel_jet_nu(a, kind, nu, z, m, wp);
+    ok = bessel_jet_nu_ni(a, kind, nu, z, m, wp);
     if (ok)
     {
         acb_add_ui(t, nu, 1, xp + wp - prec);
-        ok = bessel_jet_nu(F1, kind, t, z, m, wp);
+        ok = bessel_jet_nu_ni(F1, kind, t, z, m, wp);
     }
 
     if (!ok)

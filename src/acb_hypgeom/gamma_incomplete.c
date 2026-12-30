@@ -2745,6 +2745,26 @@ gamma_incomplete_x(acb_t res, const acb_t s, const acb_t z, int upper,
         goto finish;
     }
 
+    /* P(s, z) = 1 and gamma*(s, z) = z^-s at a nonpositive integer s
+       (where Q = Gamma(s, z) / Gamma(s) = 0): the general code took the
+       quotient of the poles and gave nan for s = -100 and -1000, z = 100,
+       at 64 and 128 bits */
+    if (!upper && (regularized == 1 || regularized == 2) && acb_is_exact(s) && acb_is_int(s)
+        && arb_is_nonpositive(acb_realref(s)))
+    {
+        if (regularized == 1)
+            acb_one(res);
+        else
+        {
+            arb_t n;
+            arb_init(n);
+            arb_neg(n, acb_realref(s));
+            acb_pow_arb(res, z, n, prec);
+            arb_clear(n);
+        }
+        goto finish;
+    }
+
     /* Gamma(s, z) for s = 1, 2, 3: the elementary closed forms
        e^(-z) (1, z + 1, z^2 + 2 z + 2), before any estimates (unless
        the polynomial has lost bits close to one of its roots). */

@@ -109,6 +109,31 @@ gjet_bound_z(mag_t M, const acb_t s, const acb_t z, int upper, int regularized)
     mag_init(Ds); mag_init(t);
     acb_init(u);
 
+    /* (P and gamma* of the lower function by 1 + |Q|, which is entire in
+       s: the bound of gamma(s, z) is infinite at the poles) */
+    if (!upper && (regularized == 1 || regularized == 2))
+    {
+        ok = gjet_bound_z(M, s, z, 1, 1);
+        if (ok)
+        {
+            mag_add_ui(M, M, 1);
+            if (regularized == 2)
+            {
+                acb_neg(u, s);
+                acb_pow(u, z, u, 32);
+                acb_get_mag(t, u);
+                mag_mul(M, M, t);
+            }
+            ok = mag_is_finite(M);
+        }
+        if (ok)
+        {
+            mag_clear(Ds); mag_clear(t);
+            acb_clear(u);
+            return 1;
+        }
+    }
+
     ok = _acb_hypgeom_gamma_incomplete_integration_bounds(M, Ds, s, z, upper)
             && mag_is_finite(M);
     /* 1 / Gamma(s) for Q, P and gamma* (not for z^(-s) Gamma(s, z)) */
@@ -569,7 +594,10 @@ have_loss:
     /* sum_k z^k / Gamma(s + 1 + e + k), or (Kummer) sum_k (s + e)_k (-z)^k
        / (Gamma(s + 1 + e + k) k!) (the regularized pFq divides by
        Gamma(b + k) for the lower parameters b = s + 1 + e and 1) */
-    acb_add_ui(t, s, 1, wp);
+    /* (s + 1 exactly for exact s: near a pole, s = -10^4 - 2^-158 at 128
+       bits, the rounding lost the distance to it, and the jet of
+       gamma* was nan) */
+    acb_add_ui(t, s, 1, FLINT_MAX(wp, acb_bits(s) + 2));
     acb_poly_set_coeff_acb(b, 0, t);
     acb_poly_set_coeff_si(b, 1, 1);
     /* The sum without the regularization, times R = 1 / Gamma(s + 1 + e):
@@ -599,7 +627,7 @@ have_loss:
         }
         else
         {
-            acb_add_ui(h, s, 1, wp);
+            acb_add_ui(h, s, 1, FLINT_MAX(wp, acb_bits(s) + 2));
             _acb_poly_rgamma_series(R, h, 2, len1, wp);
         }
 
@@ -1439,7 +1467,7 @@ cleanup:
 
 /* the jet in s at the midpoints, with the variation over the input balls */
 static int
-gjet_s(acb_ptr res, int upper, int regularized, const acb_t s, const acb_t z,
+gjet_s_impl(acb_ptr res, int upper, int regularized, const acb_t s, const acb_t z,
     slong len, slong prec)
 {
     acb_t m, mz, b;
@@ -1803,6 +1831,108 @@ cleanup:
     mag_clear(R); mag_clear(d); mag_clear(rho); mag_clear(M); mag_clear(Dz);
     mag_clear(t); mag_clear(u); mag_clear(Rd); mag_clear(S);
     return ok;
+}
+
+/* (exact real s within 2^-L of an integer n <= 0, L > 8: with L more
+   bits, the methods lose about that many where they take s at the
+   working precision (the series and 1 / Gamma(s + e) near the pole):
+   gamma*(s, 100), s = -10^4 - 2^-100, len 3, at 128 bits fell 61 bits
+   short, and was nan at s = -10^4 - 2^-158, as Q(s, 100)) */
+static int
+gjet_s(acb_ptr res, int upper, int regularized, const acb_t s, const acb_t z,
+    slong len, slong prec)
+{
+    slong extra = 0;
+
+    if (acb_is_exact(s) && arb_is_zero(acb_imagref(s))
+        && arf_cmp_2exp_si(arb_midref(acb_realref(s)), -1) < 0 && !acb_is_int(s))
+    {
+        fmpz_t f;
+        arf_t d;
+        slong L;
+
+        fmpz_init(f);
+        arf_init(d);
+        arf_get_fmpz(f, arb_midref(acb_realref(s)), ARF_RND_NEAR);
+        arf_sub_fmpz(d, arb_midref(acb_realref(s)), f, ARF_PREC_EXACT, ARF_RND_DOWN);
+        L = -arf_abs_bound_lt_2exp_si(d);
+        /* (beyond 4 prec: at the integer, with the variation over the
+           ball [n +- d] by Cauchy, as for inexact s) */
+        if (fmpz_sgn(f) <= 0 && L > 4 * prec + 10)
+        {
+            /* the jet at n of length len + 2, moved by d: c_k(s) = c_k(n)
+               + (k + 1) c_(k+1)(n) d + the rest, at most
+               sum_(j>=2) binom(k + j, j) M R^-(k+j) |d|^j
+               <= 2 binom(k + 2, 2) M R^-k (|d| / R)^2 for |d| / R
+               <= 1 / (4 (k + 3)), M >= sup |F| on |s - n| <= R */
+            acb_t b, dd;
+            acb_ptr c;
+            mag_t R, M, t, u;
+            slong k;
+            int ok;
+
+            acb_init(b); acb_init(dd);
+            mag_init(R); mag_init(M); mag_init(t); mag_init(u);
+            c = _acb_vec_init(len + 2);
+            acb_set_fmpz(b, f);
+            arb_set_arf(acb_realref(dd), d);
+
+            gjet_scale(R, b, z);
+            ok = gjet_s_impl(c, upper, regularized, b, z, len + 2, prec + 10);
+            if (ok)
+            {
+                acb_t bb;
+                acb_init(bb);
+                acb_set(bb, b);
+                mag_set(arb_radref(acb_realref(bb)), R);
+                mag_set(arb_radref(acb_imagref(bb)), R);
+                ok = gjet_bound_z(M, bb, z, upper, regularized);
+                acb_clear(bb);
+            }
+            /* (|d| / R tiny: |d| < 2^-(4 prec + 10), R >= 2^-60) */
+            for (k = 0; ok && k < len; k++)
+            {
+                acb_mul(res + k, c + k + 1, dd, prec + 10);
+                acb_mul_ui(res + k, res + k, k + 1, prec + 10);
+                acb_add(res + k, res + k, c + k, prec + 10);
+                /* 2 binom(k + 2, 2) M R^-k (d / R)^2 */
+                arf_get_mag(t, d);
+                mag_div(t, t, R);
+                mag_mul(t, t, t);
+                mag_mul(t, t, M);
+                mag_mul_ui(t, t, (k + 2) * (k + 1));
+                mag_pow_ui_lower(u, R, k);
+                mag_div(t, t, u);
+                acb_add_error_mag(res + k, t);
+                acb_set_round(res + k, res + k, prec);
+            }
+            ok = ok && _acb_vec_is_finite(res, len);
+            /* (real for real s and z > 0) */
+            if (ok && acb_is_real(z) && arb_is_positive(acb_realref(z)))
+                for (k = 0; k < len; k++)
+                    arb_zero(acb_imagref(res + k));
+
+            _acb_vec_clear(c, len + 2);
+            acb_clear(b); acb_clear(dd);
+            mag_clear(R); mag_clear(M); mag_clear(t); mag_clear(u);
+            fmpz_clear(f);
+            arf_clear(d);
+            return ok;
+        }
+        if (fmpz_sgn(f) <= 0 && L > 8)
+            extra = L + 10;
+        fmpz_clear(f);
+        arf_clear(d);
+    }
+
+    if (extra == 0)
+        return gjet_s_impl(res, upper, regularized, s, z, len, prec);
+    else
+    {
+        int ok = gjet_s_impl(res, upper, regularized, s, z, len, prec + extra);
+        _acb_vec_set_round(res, res, len, prec);
+        return ok;
+    }
 }
 
 static void

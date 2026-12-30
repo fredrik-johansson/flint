@@ -87,6 +87,7 @@
 #include "t-log_rising_ui.c"
 #include "t-log_rising_ui_jet.c"
 #include "t-m.c"
+#include "t-near_integer.c"
 #include "t-pfq.c"
 #include "t-pfq_bound_factor.c"
 #include "t-pfq_series_direct.c"
@@ -198,6 +199,7 @@ test_struct tests[] =
     TEST_FUNCTION(acb_hypgeom_log_rising_ui),
     TEST_FUNCTION(acb_hypgeom_log_rising_ui_jet),
     TEST_FUNCTION(acb_hypgeom_m),
+    TEST_FUNCTION(acb_hypgeom_near_integer),
     TEST_FUNCTION(acb_hypgeom_pfq),
     TEST_FUNCTION(acb_hypgeom_pfq_bound_factor),
     TEST_FUNCTION(acb_hypgeom_pfq_series_direct),
