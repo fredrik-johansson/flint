@@ -3745,7 +3745,7 @@ _gr_mpoly_gcd_extension(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
         flint_rand_clear(state);
     }
 
-    gr_mpoly_ctx_init(Ectx, E, GR_MPOLY_NVARS(ctx), GR_MPOLY_MCTX(ctx)->ord);
+    _gr_mpoly_ctx_init_same_monomials(Ectx, E, ctx);
     gr_mpoly_init(AE, Ectx);
     gr_mpoly_init(BE, Ectx);
     gr_mpoly_init(GE, Ectx);
@@ -4140,7 +4140,7 @@ _gcd_degree_bounds_small(slong * bound, const gr_mpoly_t A, const gr_mpoly_t B,
         pk *= p;
 
     gr_ctx_init_fq_nmod_packed(E, p, k, "z");
-    gr_mpoly_ctx_init(Ectx, E, GR_MPOLY_NVARS(ctx), GR_MPOLY_MCTX(ctx)->ord);
+    _gr_mpoly_ctx_init_same_monomials(Ectx, E, ctx);
     gr_mpoly_init(AE, Ectx);
     gr_mpoly_init(BE, Ectx);
 
@@ -4692,7 +4692,7 @@ _gr_mpoly_gcd_multimod(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
 
     gr_ctx_init_nmod(pcctx, 2);
     /* one context for all primes: the base ring is set in place */
-    gr_mpoly_ctx_init(pctx, pcctx, mctx->nvars, mctx->ord);
+    _gr_mpoly_ctx_init_same_monomials(pctx, pcctx, ctx);
     p = UWORD(1) << (FLINT_BITS - 2);
     flint_rand_init(state);
     _form_init(&F);

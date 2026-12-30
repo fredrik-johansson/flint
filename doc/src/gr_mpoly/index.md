@@ -147,6 +147,14 @@ cleared.
 :::
 
 ::: function
+void _gr_mpoly_ctx_init_same_monomials(gr_mpoly_ctx_t ctx, gr_ctx_t base_ring, const gr_mpoly_ctx_t other)
+
+Initialises *ctx* over *base_ring* with the variables and ordering of
+*other*, copying its monomial data instead of building it again (which
+costs as much as a small GCD).
+:::
+
+::: function
 void _gr_mpoly_ctx_update_base(gr_mpoly_ctx_t ctx)
 
 After the base ring of *ctx* was initialised again in place as the same

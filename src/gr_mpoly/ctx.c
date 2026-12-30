@@ -395,9 +395,11 @@ gr_method_tab_input _gr_mpoly_methods_input[] =
     {0,                     (gr_funcptr) NULL},
 };
 
-/* todo: first arg as gr_mpoly_ctx_t */
-void
-gr_mpoly_ctx_init(gr_mpoly_ctx_t ctx, gr_ctx_t base_ring, slong nvars, const ordering_t ord)
+/* the context with the monomial data copied from minfo, or initialised
+   for nvars and ord when minfo is NULL */
+static void
+_gr_mpoly_ctx_init_minfo(gr_mpoly_ctx_t ctx, gr_ctx_t base_ring,
+        const mpoly_ctx_struct * minfo, slong nvars, const ordering_t ord)
 {
     ctx->which_ring = GR_CTX_GR_MPOLY;
     ctx->sizeof_elem = sizeof(gr_mpoly_struct);
@@ -427,7 +429,11 @@ gr_mpoly_ctx_init(gr_mpoly_ctx_t ctx, gr_ctx_t base_ring, slong nvars, const ord
         GR_MPOLY_MCTX(ctx) = flint_malloc(sizeof(mpoly_ctx_struct));
     }
 
-    mpoly_ctx_init(GR_MPOLY_MCTX(ctx), nvars, ord);
+    /* mpoly_ctx_t holds no pointers; copying it skips building its tables */
+    if (minfo != NULL)
+        *GR_MPOLY_MCTX(ctx) = *minfo;
+    else
+        mpoly_ctx_init(GR_MPOLY_MCTX(ctx), nvars, ord);
 
     GR_MPOLY_VARS(ctx) = NULL;
 
@@ -438,6 +444,20 @@ gr_mpoly_ctx_init(gr_mpoly_ctx_t ctx, gr_ctx_t base_ring, slong nvars, const ord
         gr_method_tab_init(_gr_mpoly_methods, _gr_mpoly_methods_input);
         _gr_mpoly_methods_initialized = 1;
     }
+}
+
+/* todo: first arg as gr_mpoly_ctx_t */
+void
+gr_mpoly_ctx_init(gr_mpoly_ctx_t ctx, gr_ctx_t base_ring, slong nvars, const ordering_t ord)
+{
+    _gr_mpoly_ctx_init_minfo(ctx, base_ring, NULL, nvars, ord);
+}
+
+void
+_gr_mpoly_ctx_init_same_monomials(gr_mpoly_ctx_t ctx, gr_ctx_t base_ring, const gr_mpoly_ctx_t other)
+{
+    const mpoly_ctx_struct * m = GR_MPOLY_MCTX(other);
+    _gr_mpoly_ctx_init_minfo(ctx, base_ring, m, m->nvars, m->ord);
 }
 
 /* after the base ring was set again in place (the same kind of ring, such
