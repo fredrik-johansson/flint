@@ -670,15 +670,21 @@ bessel_jet_reflect_noninteger(const acb_t m, const acb_t z)
 static int
 bessel_y_quad_first(int kind, const acb_t nu, const acb_t z, slong prec)
 {
-    double nr, zr;
+    double nr, ni, zr, zi, az;
 
-    if (kind != ACB_HYPGEOM_KIND_BESSEL_Y || prec > 1200 || !acb_is_real(nu) || !acb_is_real(z))
+    if (kind != ACB_HYPGEOM_KIND_BESSEL_Y || prec > 1200)
         return 0;
     nr = arf_get_d(arb_midref(acb_realref(nu)), ARF_RND_NEAR);
+    ni = arf_get_d(arb_midref(acb_imagref(nu)), ARF_RND_NEAR);
     zr = arf_get_d(arb_midref(acb_realref(z)), ARF_RND_NEAR);
-    if (!(nr > 0.0 && zr > 0.0 && zr < 2.0 * nr))
+    zi = arf_get_d(arb_midref(acb_imagref(z)), ARF_RND_NEAR);
+    az = hypot(zr, zi);
+    /* (also complex data, the cancellation of J_-nu (|z| - |Im z|) / log 2
+       bits: Y_nu(3300), nu = 3000.5 + 30i, len 3, at 256 bits 95 against
+       11 ms) */
+    if (!(nr > 0.0 && fabs(ni) <= nr && zr > 0.0 && az < 2.0 * hypot(nr, ni)))
         return 0;
-    return 1.4426950408889634 * zr > 4.0 * (double) prec;
+    return 1.4426950408889634 * (az - fabs(zi)) > 4.0 * (double) prec;
 }
 
 /* The same, evaluated: the largest term of 0F1(nu + 1; -+z^2/4) (in
