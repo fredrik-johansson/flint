@@ -1487,7 +1487,7 @@ gjet_s(acb_ptr res, int upper, int regularized, const acb_t s, const acb_t z,
             && arb_is_positive(acb_realref(mz)) && acb_bits(m) <= 64
             && (zr >= _acb_hypgeom_gamma_upper_bb_fmpq_zmin(m, prec) || prec < 512
                 || acb_bits(mz) <= 128 || (acb_is_int(m) && arb_is_nonpositive(acb_realref(m))))
-            && zr < 1e15 && sa < 1e9 && (sa <= 256.0 || zr < 1.2 * sa);
+            && zr < 1e15 && sa < 1e9 && (sa <= 256.0 || (zr < 1.2 * sa && sa <= 4.0 * prec));
 
         /* (regularized: Q(s + e, z) = Gamma(s + e, z) / Gamma(s + e) is
            close to 1 for z < s, and the coefficients of its jet cancel by
