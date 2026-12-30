@@ -1,0 +1,127 @@
+/*
+    Copyright (C) 2026 Fredrik Johansson
+    Developed using Claude Opus 5.5
+
+    This file is part of FLINT.
+
+    FLINT is free software: you can redistribute it and/or modify it under
+    the terms of the GNU Lesser General Public License (LGPL) as published
+    by the Free Software Foundation; either version 3 of the License, or
+    (at your option) any later version.  See <https://www.gnu.org/licenses/>.
+*/
+
+#include "test_helpers.h"
+#include "fmpq.h"
+#include "fmpzi.h"
+#include "arb.h"
+#include "acb.h"
+#include "arb_hypgeom.h"
+#include "acb_hypgeom.h"
+
+/* Gamma(s, z) and its jets at rational s (and s in Q(i)) against the
+   general functions with s as a ball */
+TEST_FUNCTION_START(arb_hypgeom_gamma_upper_rational, state)
+{
+    slong iter;
+
+    for (iter = 0; iter < 300 * 0.1 * flint_test_multiplier(); iter++)
+    {
+        fmpq_t s;
+        fmpqi_t si;
+        arb_t sb, z;
+        acb_t sc, zc;
+        arb_ptr r1, r2;
+        acb_ptr c1, c2;
+        slong prec, s_len, z_len, n, k, q;
+        int regularized;
+
+        fmpq_init(s);
+        fmpqi_init(si);
+        arb_init(sb); arb_init(z);
+        acb_init(sc); acb_init(zc);
+
+        prec = 2 + n_randint(state, n_randint(state, 4) == 0 ? 3000 : 900);
+        s_len = 1 + n_randint(state, 3);
+        z_len = (n_randint(state, 6) == 0) ? 2 : 1;
+        n = s_len * z_len;
+        regularized = n_randint(state, 3);
+
+        q = 1 + n_randint(state, 12);
+        fmpq_set_si(s, (slong) n_randint(state, 60 * q + 1) - 30 * q, q);
+
+        /* z > 0, exact or not, from 2^-6 to 2^12 */
+        arb_urandom(z, state, 2 + n_randint(state, prec + 20));
+        arb_add_ui(z, z, 1, prec + 20);
+        arb_mul_2exp_si(z, z, (slong) n_randint(state, 19) - 6);
+        if (n_randint(state, 2))
+            mag_zero(arb_radref(z));
+        else
+            mag_set_ui_2exp_si(arb_radref(z), 1, -(slong) n_randint(state, prec + 10));
+
+        r1 = _arb_vec_init(n);
+        r2 = _arb_vec_init(n);
+        c1 = _acb_vec_init(n);
+        c2 = _acb_vec_init(n);
+
+        arb_hypgeom_gamma_upper_fmpq_jet(r1, s, z, s_len, z_len, regularized, prec);
+
+        arb_set_fmpq(sb, s, prec + 100);
+        arb_hypgeom_gamma_upper_jet(r2, sb, z, s_len, z_len, regularized, prec + 30);
+
+        for (k = 0; k < n; k++)
+        {
+            if (!arb_overlaps(r1 + k, r2 + k) ||
+                (arb_is_exact(z) && prec > 64 && !arb_contains_zero(r2 + k)
+                    && arb_rel_accuracy_bits(r2 + k) > prec
+                    && arb_rel_accuracy_bits(r1 + k) < prec - 30))
+            {
+                flint_printf("FAIL (real)\n\n");
+                flint_printf("prec = %wd, s_len = %wd, z_len = %wd, regularized = %d, k = %wd\n\n", prec, s_len, z_len, regularized, k);
+                flint_printf("s = "); fmpq_print(s); flint_printf("\n\n");
+                flint_printf("z = "); arb_printd(z, 30); flint_printf("\n\n");
+                flint_printf("r1 = "); arb_printd(r1 + k, 30); flint_printf("\n\n");
+                flint_printf("r2 = "); arb_printd(r2 + k, 30); flint_printf("\n\n");
+                flint_abort();
+            }
+        }
+
+        /* Q(i): the real part as s, an imaginary part sometimes */
+        fmpz_set(fmpzi_realref(fmpqi_numref(si)), fmpq_numref(s));
+        fmpz_set(fmpqi_denref(si), fmpq_denref(s));
+        if (n_randint(state, 2))
+            fmpz_set_si(fmpzi_imagref(fmpqi_numref(si)), (slong) n_randint(state, 41) - 20);
+        fmpqi_canonicalise(si);
+
+        acb_set_arb(zc, z);
+        acb_hypgeom_gamma_upper_fmpqi_jet(c1, si, zc, s_len, z_len, regularized, prec);
+
+        arb_set_fmpz(acb_realref(sc), fmpzi_realref(fmpqi_numref(si)));
+        arb_set_fmpz(acb_imagref(sc), fmpzi_imagref(fmpqi_numref(si)));
+        acb_div_fmpz(sc, sc, fmpqi_denref(si), prec + 100);
+        acb_hypgeom_gamma_upper_jet(c2, sc, zc, s_len, z_len, regularized, prec + 30);
+
+        for (k = 0; k < n; k++)
+        {
+            if (!acb_overlaps(c1 + k, c2 + k))
+            {
+                flint_printf("FAIL (complex)\n\n");
+                flint_printf("prec = %wd, s_len = %wd, z_len = %wd, regularized = %d, k = %wd\n\n", prec, s_len, z_len, regularized, k);
+                flint_printf("z = "); arb_printd(z, 30); flint_printf("\n\n");
+                flint_printf("c1 = "); acb_printd(c1 + k, 30); flint_printf("\n\n");
+                flint_printf("c2 = "); acb_printd(c2 + k, 30); flint_printf("\n\n");
+                flint_abort();
+            }
+        }
+
+        _arb_vec_clear(r1, n);
+        _arb_vec_clear(r2, n);
+        _acb_vec_clear(c1, n);
+        _acb_vec_clear(c2, n);
+        fmpq_clear(s);
+        fmpqi_clear(si);
+        arb_clear(sb); arb_clear(z);
+        acb_clear(sc); acb_clear(zc);
+    }
+
+    TEST_FUNCTION_END(state);
+}

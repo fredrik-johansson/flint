@@ -734,6 +734,23 @@ take the real parts; the result is indeterminate unless $z > 0$.
 :::
 
 ::: function
+void arb_hypgeom_gamma_upper_fmpq(arb_t res, const fmpq_t s, const arb_t z, int regularized, slong prec)
+void arb_hypgeom_gamma_upper_fmpq_jet(arb_ptr res, const fmpq_t s, const arb_t z, slong s_len, slong z_len, int regularized, slong prec)
+
+The same as `arb_hypgeom_gamma_upper` and `arb_hypgeom_gamma_upper_jet`
+for an exact rational $s$. For $z > 0$ these use the binary splitting
+kernels of `arb_hypgeom` with $s$ as a rational (the expansion at
+infinity, Legendre's continued fraction or the series at 0 at a short
+truncation of $z$, then Taylor steps to $z$; the error from the radius of
+$z$ is propagated by a bound for $\partial_z \Gamma(s,z) =
+-z^{s-1} e^{-z}$) where these cost less than the general methods, which
+would otherwise take a non-dyadic $s$ as inexact input. Repeated
+evaluations at the same $s$ (as in approximate functional equations)
+reuse $\Gamma(s)$ and its jet. A dyadic $s$ is passed to the general
+functions, which choose the same kernels where they pay.
+:::
+
+::: function
 void arb_hypgeom_gamma_lower_inv(arb_t res, const arb_t s, const arb_t p, slong prec)
 void arb_hypgeom_gamma_upper_inv(arb_t res, const arb_t s, const arb_t q, slong prec)
 

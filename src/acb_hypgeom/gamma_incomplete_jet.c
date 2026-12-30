@@ -1489,8 +1489,33 @@ gjet_s(acb_ptr res, int upper, int regularized, const acb_t s, const acb_t z,
                 || acb_bits(mz) <= 128 || (acb_is_int(m) && arb_is_nonpositive(acb_realref(m))))
             && zr < 1e15 && sa < 1e9 && (sa <= 256.0 || zr < 1.2 * sa);
 
-        if ((rbb && gjet_bb_fmpq(res, m, mz, len, prec))
-            || (bb_first && _acb_hypgeom_gamma_upper_bb_jet(res, m, mz, len, prec))
+        /* (regularized: Q(s + e, z) = Gamma(s + e, z) / Gamma(s + e) is
+           close to 1 for z < s, and the coefficients of its jet cancel by
+           about -log2 P(s, z) ~ -log2 (z^s e^-z / Gamma(s + 1)) bits;
+           z^(-s-e) Gamma(s + e, z) by about the size of log(z)^k: the
+           unregularized jet with these bits more; Q(11 + e, 0.022), len 2,
+           at 490 bits lost 70 bits) */
+        slong rwp = prec;
+        if (rbb && regularized != 0)
+        {
+            double lz = log(zr);
+            rwp += 10 + (slong) (2 * len * (2.0 + log2(1.0 + fabs(lz)) + log2(1.0 + sa)));
+            if (regularized == 1 && zr < sa + 1)
+            {
+                double sr = arf_get_d(arb_midref(acb_realref(m)), ARF_RND_NEAR);
+                double lp = (sr * lz - zr - lgamma(sr + 1.0)) * 1.4426950408889634;
+                if (sr > 0 && lp < 0)
+                    rwp += (slong) FLINT_MIN(-lp, 4.0 * prec);
+            }
+        }
+
+        if (rbb && gjet_bb_fmpq(res, m, mz, len, rwp))
+        {
+            have_series = 1;
+            gjet_regularize_upper(res, regularized, m, mz, len, rwp);
+            _acb_vec_set_round(res, res, len, prec);
+        }
+        else if ((bb_first && _acb_hypgeom_gamma_upper_bb_jet(res, m, mz, len, prec))
             || (hypot(zr, zi) > fmax(2.0 * sa, 0.5 * prec) && gjet_asymp(res, m, mz, len, prec))
             || (bb_ok && _acb_hypgeom_gamma_upper_bb_jet(res, m, mz, len, prec)))
         {

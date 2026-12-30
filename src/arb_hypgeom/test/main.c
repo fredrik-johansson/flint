@@ -42,6 +42,7 @@
 #include "t-gamma_taylor_tab.c"
 #include "t-gamma_upper_fmpq.c"
 #include "t-gamma_upper_fmpq_jet.c"
+#include "t-gamma_upper_rational.c"
 #include "t-gamma_upper_integration.c"
 #include "t-gamma_upper_sum_rs.c"
 #include "t-integrate_exp_log.c"
@@ -103,6 +104,7 @@ test_struct tests[] =
     TEST_FUNCTION(arb_hypgeom_gamma_taylor_tab),
     TEST_FUNCTION(arb_hypgeom_gamma_upper_fmpq),
     TEST_FUNCTION(arb_hypgeom_gamma_upper_fmpq_jet),
+    TEST_FUNCTION(arb_hypgeom_gamma_upper_rational),
     TEST_FUNCTION(arb_hypgeom_gamma_upper_integration),
     TEST_FUNCTION(arb_hypgeom_gamma_upper_sum_rs),
     TEST_FUNCTION(arb_hypgeom_integrate_exp_log),

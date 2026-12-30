@@ -849,6 +849,16 @@ all $s$ and $z$ in the input balls.
 :::
 
 ::: function
+void acb_hypgeom_gamma_upper_fmpqi(acb_t res, const fmpqi_t s, const acb_t z, int regularized, slong prec)
+void acb_hypgeom_gamma_upper_fmpqi_jet(acb_ptr res, const fmpqi_t s, const acb_t z, slong s_len, slong z_len, int regularized, slong prec)
+
+The same as `acb_hypgeom_gamma_upper` and `acb_hypgeom_gamma_upper_jet`
+for an exact $s \in \mathbb{Q}(i)$: for real $s$ and real $z > 0$ by
+`arb_hypgeom_gamma_upper_fmpq_jet`, otherwise by the general functions
+with $s$ as a ball (exact where $s$ is dyadic).
+:::
+
+::: function
 void acb_hypgeom_beta_lower(acb_t res, const acb_t a, const acb_t b, const acb_t z, int regularized, slong prec)
 
 Sets `res` to the incomplete beta function $B(a,b;z) = \int_0^z
