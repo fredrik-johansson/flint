@@ -187,7 +187,8 @@ _acb_hypgeom_0f1_bessel(acb_t res, const acb_t a, const acb_t z, int regularized
 
     if (acb_is_exact(a) && acb_bits(a) < xp + 64
         && (arf_is_zero(arb_midref(acb_realref(a)))
-            || arf_cmpabs_2exp_si(arb_midref(acb_realref(a)), -xp - 64) > 0)
+            || (arf_cmpabs_2exp_si(arb_midref(acb_realref(a)), -xp - 64) > 0
+                && arf_cmpabs_2exp_si(arb_midref(acb_realref(a)), xp + 64) < 0))
         && (arf_is_zero(arb_midref(acb_imagref(a)))
             || arf_cmpabs_2exp_si(arb_midref(acb_imagref(a)), -xp - 64) > 0))
         acb_sub_ui(nu, a, 1, ARF_PREC_EXACT);
