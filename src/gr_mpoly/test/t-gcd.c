@@ -416,5 +416,88 @@ TEST_FUNCTION_START(gr_mpoly_gcd, state)
         flint_abort();
     }
 
+    /* sparse gcds in 3 to 6 variables over finite fields (Zippel's images
+       in the generic version): the gcd is a multiple of the common factor,
+       divides both with the cofactors returned, and agrees with the method */
+    for (iter = 0; iter < 30 * flint_test_multiplier(); iter++)
+    {
+        gr_ctx_t cctx;
+        gr_mpoly_ctx_t ctx;
+        gr_mpoly_t A, B, F, P, Q, G, G2, Abar, Bbar, T;
+        fmpz_t p;
+        slong nvars = 3 + n_randint(state, 4);
+        int status = GR_SUCCESS;
+
+        switch (n_randint(state, 5))
+        {
+            case 0:
+                gr_ctx_init_nmod(cctx, n_randprime(state, 7 + n_randint(state, 6), 1));
+                break;
+            case 4:     /* small: unlucky points and wrong supports */
+                gr_ctx_init_nmod(cctx, n_randprime(state, 5 + n_randint(state, 2), 1));
+                break;
+            case 1:
+                gr_ctx_init_nmod(cctx, n_randprime(state, 20 + n_randint(state, 43), 1));
+                break;
+            case 2:
+                fmpz_init(p);
+                fmpz_randprime(p, state, 70, 0);
+                gr_ctx_init_fmpz_mod(cctx, p);
+                GR_MUST_SUCCEED(gr_ctx_set_is_field(cctx, T_TRUE));
+                fmpz_clear(p);
+                break;
+            default:
+                gr_ctx_init_fq_nmod(cctx, 1048583, 1 + n_randint(state, 3), "a");
+        }
+        gr_mpoly_ctx_init(ctx, cctx, nvars, n_randint(state, 3) == 0 ? ORD_DEGREVLEX : ORD_LEX);
+
+        gr_mpoly_init(A, ctx); gr_mpoly_init(B, ctx); gr_mpoly_init(F, ctx);
+        gr_mpoly_init(P, ctx); gr_mpoly_init(Q, ctx); gr_mpoly_init(G, ctx);
+        gr_mpoly_init(G2, ctx); gr_mpoly_init(Abar, ctx); gr_mpoly_init(Bbar, ctx);
+        gr_mpoly_init(T, ctx);
+
+        status |= gr_mpoly_randtest_bits(F, state, 2 + n_randint(state, 8), 3, ctx);
+        status |= gr_mpoly_randtest_bits(P, state, 2 + n_randint(state, 8), 3, ctx);
+        status |= gr_mpoly_randtest_bits(Q, state, 2 + n_randint(state, 8), 3, ctx);
+        status |= gr_mpoly_mul(A, F, P, ctx);
+        status |= gr_mpoly_mul(B, F, Q, ctx);
+
+        if (status == GR_SUCCESS && gr_mpoly_is_zero(A, ctx) == T_FALSE &&
+            gr_mpoly_is_zero(B, ctx) == T_FALSE &&
+            gr_mpoly_gcd_cofactors_generic(G, Abar, Bbar, A, B, ctx) == GR_SUCCESS)
+        {
+            status |= gr_mpoly_mul(T, G, Abar, ctx);
+            if (status == GR_SUCCESS && gr_mpoly_equal(T, A, ctx) == T_FALSE)
+            {
+                flint_printf("FAIL: sparse, A != G Abar\n");
+                flint_abort();
+            }
+            status |= gr_mpoly_mul(T, G, Bbar, ctx);
+            if (status == GR_SUCCESS && gr_mpoly_equal(T, B, ctx) == T_FALSE)
+            {
+                flint_printf("FAIL: sparse, B != G Bbar\n");
+                flint_abort();
+            }
+            if (gr_mpoly_divides(T, G, F, ctx) == GR_DOMAIN)
+            {
+                flint_printf("FAIL: sparse, F does not divide G\n");
+                flint_abort();
+            }
+            if (gr_mpoly_gcd(G2, A, B, ctx) == GR_SUCCESS && gr_mpoly_equal(G, G2, ctx) == T_FALSE)
+            {
+                flint_printf("FAIL: sparse, generic and method differ\n");
+                gr_ctx_println(cctx);
+                flint_abort();
+            }
+        }
+
+        gr_mpoly_clear(A, ctx); gr_mpoly_clear(B, ctx); gr_mpoly_clear(F, ctx);
+        gr_mpoly_clear(P, ctx); gr_mpoly_clear(Q, ctx); gr_mpoly_clear(G, ctx);
+        gr_mpoly_clear(G2, ctx); gr_mpoly_clear(Abar, ctx); gr_mpoly_clear(Bbar, ctx);
+        gr_mpoly_clear(T, ctx);
+        gr_mpoly_ctx_clear(ctx);
+        gr_ctx_clear(cctx);
+    }
+
     TEST_FUNCTION_END(state);
 }

@@ -669,7 +669,11 @@ Brown's algorithm over a field, as a core for
 satisfy): sets `G` and the cofactors (either may be `NULL`), or returns
 `GR_UNABLE` if the field has too few elements for the evaluation points.
 The GCDs of the images are computed by the dispatch with this core; when
-only one variable is left, directly by `_gr_poly_gcd`.
+only one variable is left, directly by `_gr_poly_gcd`. Over finite fields,
+when the first image GCD is sparse (in at least two variables), later
+images are found from its support by Zippel's sparse interpolation
+(univariate GCDs at powers of a random point and transposed Vandermonde
+systems), falling back to the full image when that fails.
 :::
 
 ::: function

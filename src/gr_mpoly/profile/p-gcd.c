@@ -16,6 +16,8 @@
 
         common2, common3, common4   random A = P G, B = Q G in 2, 3 and 4
                                     variables with P, Q, G of few terms
+        sparse5, sparse7, sparse4big  the same with 20, 30 and 40 terms in
+                                    5, 7 and 4 variables
         univar                      a univariate gcd of degree 40 inputs,
                                     with monomial factors
         missing                     a variable of only A
@@ -126,6 +128,15 @@ make_shape(gr_mpoly_t A, gr_mpoly_t B, int shape, flint_rand_t st, gr_mpoly_ctx_
         keep_vars(Q, 0, -1, st, ctx);
         keep_vars(G, 0, -1, st, ctx);
     }
+    else if (shape >= 7)
+    {
+        /* larger sparse: sparse5, sparse7, sparse4big */
+        slong len = (shape == 7) ? 20 : (shape == 8) ? 30 : 40;
+        ulong deg = (shape == 7) ? 6 : (shape == 8) ? 4 : 10;
+        rand_poly(P, st, len, deg, ctx);
+        rand_poly(Q, st, len, deg, ctx);
+        rand_poly(G, st, len, deg, ctx);
+    }
     else
     {
         rand_poly(P, st, 6, 4, ctx);
@@ -163,7 +174,8 @@ make_shape(gr_mpoly_t A, gr_mpoly_t B, int shape, flint_rand_t st, gr_mpoly_ctx_
 
 int main(void)
 {
-    const char * shapes[] = {"common2", "common3", "common4", "univar", "missing", "moncof", "divides"};
+    const char * shapes[] = {"common2", "common3", "common4", "univar", "missing", "moncof", "divides",
+                             "sparse5", "sparse7", "sparse4big"};
     const char * rings[] = {"nmod62", "fmpz", "fmpq", "fmpz_mod100", "fq_nmod_packed(3^3)", "fq_zech(3^3)", "mpn_mod100"};
     int ring, shape;
     flint_rand_t st;
@@ -195,12 +207,13 @@ int main(void)
         else if (ring == 5) gr_ctx_init_fq_zech(cctx, 3, 3, "a");
         else { GR_MUST_SUCCEED(gr_ctx_init_mpn_mod(cctx, p)); GR_MUST_SUCCEED(gr_ctx_set_is_field(cctx, T_TRUE)); }
 
-        for (shape = 0; shape < 7; shape++)
+        for (shape = 0; shape < 10; shape++)
         for (seed = 0; seed < nseeds; seed++)
         {
             gr_mpoly_ctx_t ctx;
             gr_mpoly_t A, B, G;
-            slong nvars = (shape <= 2) ? shape + 2 : 3;
+            slong nvars = (shape <= 2) ? shape + 2 : (shape == 7) ? 5 :
+                          (shape == 8) ? 7 : (shape == 9) ? 4 : 3;
             double tg, tm;
 
             snprintf(name, sizeof(name), "%s %s", rings[ring], shapes[shape]);
