@@ -1651,6 +1651,50 @@ gamma_incomplete_core_u(acb_t res, const acb_t s, const acb_t z, int upper,
             return;
     }
 
+    /* Exact complex z with Re(z) > 0 of many bits, s of few bits: the same
+       pipeline with a complex z (gamma_upper_bb_cz.c), for |z| >= 600 from
+       4096 bits, where its Taylor steps cost less than the series and the
+       expansion at z: s = 1/2, (1 + 20i)/2, (13 + 20i)/4, (1 + 200i)/2, z =
+       pi c e^(i theta), theta = 0.3 to 1.3: c = 300 0.53 to 0.86 at 4096
+       bits, 0.66 to 0.73 at 8192, 0.74 to 0.79 at 16384; c = 1000 0.56
+       at 8192, 0.61 to 0.65 at 16384, c = 3000 0.27 at 16384; up to |z| ~
+       prec / 1.44, where the expansion at z takes over: c = 600, 800 0.53
+       to 0.66 at 4096 bits, c = 1500 0.56 at 8192, c = 2500 0.44 at
+       16384; but c = 100 to 150 0.96 to 1.06, c <= 30 1.2 to 2.8 */
+    if (upper && !inexact && !acb_is_real(z) && arb_is_positive(acb_realref(z))
+        && acb_bits(s) <= 64 && num <= 256.0 && prec >= 4096
+        && zn >= 600.0 && zn < 0.69 * prec && goal >= prec
+        && !(acb_is_int(s) && arb_is_nonpositive(acb_realref(s))))
+    {
+        fmpq_t x, y;
+        fmpqi_t a;
+        acb_t u;
+        int ok;
+
+        fmpq_init(x); fmpq_init(y);
+        fmpqi_init(a);
+        acb_init(u);
+        arf_get_fmpq(x, arb_midref(acb_realref(s)));
+        arf_get_fmpq(y, arb_midref(acb_imagref(s)));
+        if (fmpz_cmp(fmpq_denref(x), fmpq_denref(y)) >= 0)
+            fmpz_set(fmpqi_denref(a), fmpq_denref(x));
+        else
+            fmpz_set(fmpqi_denref(a), fmpq_denref(y));
+        fmpz_divexact(fmpzi_realref(fmpqi_numref(a)), fmpqi_denref(a), fmpq_denref(x));
+        fmpz_mul(fmpzi_realref(fmpqi_numref(a)), fmpzi_realref(fmpqi_numref(a)), fmpq_numref(x));
+        fmpz_divexact(fmpzi_imagref(fmpqi_numref(a)), fmpqi_denref(a), fmpq_denref(y));
+        fmpz_mul(fmpzi_imagref(fmpqi_numref(a)), fmpzi_imagref(fmpqi_numref(a)), fmpq_numref(y));
+        fmpqi_canonicalise(a);
+        ok = _acb_hypgeom_gamma_upper_bb_cz(u, a, z, prec);
+        if (ok)
+            acb_set(res, u);
+        fmpq_clear(x); fmpq_clear(y);
+        fmpqi_clear(a);
+        acb_clear(u);
+        if (ok)
+            return;
+    }
+
     /* the lower function in the same way (gamma_upper_bb_fmpq.c: from
        Gamma(s) - Gamma(s, z) beyond the transition, else from gamma(s, z_0)
        by the Taylor steps of the upper function), from the same |z| and

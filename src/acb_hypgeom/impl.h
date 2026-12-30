@@ -492,6 +492,11 @@ int _acb_hypgeom_gamma_lower_bb_fmpq_jet(arb_ptr res, const fmpq_t a, const arb_
 /* Gamma(s, z) for s in Q(i) \ Q and exact real z > 0 by the same pipeline with
    complex coefficients (gamma_upper_bb_fmpqi.c); 0 if not applicable */
 int _acb_hypgeom_gamma_upper_bb_fmpqi(acb_t res, const fmpqi_t s, const arb_t z, slong prec);
+
+/* Gamma(s, z) for s in Q(i) of few bits, not a nonpositive integer, and
+   exact complex z with Re(z) > 0, Im(z) != 0, by the same pipeline with a
+   complex z (gamma_upper_bb_cz.c); 0 if not applicable */
+int _acb_hypgeom_gamma_upper_bb_cz(acb_t res, const fmpqi_t s, const acb_t z, slong prec);
 int _acb_hypgeom_gamma_lower_bb(acb_t res, const acb_t s, const acb_t z, slong prec);
 /* the bits added to the precision of the series and expansions for
    arguments beyond the range of doubles (bessel.c) */

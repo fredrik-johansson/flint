@@ -208,6 +208,51 @@ TEST_FUNCTION_START(acb_hypgeom_gamma_upper_bb_fmpq, state)
             acb_clear(c1); acb_clear(c2); acb_clear(sb);
         }
 
+        /* complex z with Re z > 0 (gamma_upper_bb_cz.c) */
+        {
+            fmpqi_t sc;
+            acb_t c1, c2, sb, zc;
+            slong cprec = 64 + n_randint(state, 1500);
+
+            fmpqi_init(sc);
+            acb_init(c1); acb_init(c2); acb_init(sb); acb_init(zc);
+
+            fmpz_set_si(fmpqi_denref(sc), 1 + n_randint(state, 8));
+            fmpz_set_si(fmpzi_realref(fmpqi_numref(sc)), (slong) n_randint(state, 81) - 40);
+            fmpz_set_si(fmpzi_imagref(fmpqi_numref(sc)), n_randint(state, 2) ? 0 : (slong) n_randint(state, 401) - 200);
+            fmpqi_canonicalise(sc);
+
+            acb_set_arb(zc, z);
+            arb_urandom(acb_imagref(zc), state, 2 + n_randint(state, 2 * cprec));
+            arb_mul_2exp_si(acb_imagref(zc), acb_imagref(zc), (slong) n_randint(state, 16) - 4);
+            mag_zero(arb_radref(acb_imagref(zc)));
+            if (n_randint(state, 2))
+                arb_neg(acb_imagref(zc), acb_imagref(zc));
+
+            if (_acb_hypgeom_gamma_upper_bb_cz(c1, sc, zc, cprec))
+            {
+                succ_bb++;
+                arb_set_fmpz(acb_realref(sb), fmpzi_realref(fmpqi_numref(sc)));
+                arb_set_fmpz(acb_imagref(sb), fmpzi_imagref(fmpqi_numref(sc)));
+                acb_div_fmpz(sb, sb, fmpqi_denref(sc), cprec + 100);
+                acb_get_mid(sb, sb);
+                arb_add_error_2exp_si(acb_realref(sb), -cprec - 100);
+                acb_hypgeom_gamma_upper(c2, sb, zc, 0, cprec + 20);
+                if (!acb_overlaps(c1, c2) || acb_rel_accuracy_bits(c1) < cprec - 4)
+                {
+                    flint_printf("FAIL: complex z\n\n");
+                    flint_printf("prec = %wd, s = ", cprec); fmpqi_print(sc); flint_printf("\n\n");
+                    flint_printf("z = "); acb_printd(zc, 30); flint_printf("\n\n");
+                    flint_printf("c1 = "); acb_printd(c1, 30); flint_printf("\n\n");
+                    flint_printf("c2 = "); acb_printd(c2, 30); flint_printf("\n\n");
+                    flint_abort();
+                }
+            }
+
+            fmpqi_clear(sc);
+            acb_clear(c1); acb_clear(c2); acb_clear(sb); acb_clear(zc);
+        }
+
         _arb_vec_clear(J1, len);
         _acb_vec_clear(J2, len);
         fmpq_clear(a);
