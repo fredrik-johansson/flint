@@ -339,7 +339,21 @@ method_series(acb_t res, const acb_t s, const acb_t z, int upper,
         && !((!acb_is_exact(s) || !acb_is_exact(z))
             && acb_is_finite(s) && acb_is_finite(z) && mag_series_ok(s, z)))
     {
-        acb_hypgeom_gamma_upper_nointegration(res, s, z, 0, wp);
+        /* (the series of acb_hypgeom_gamma_upper_nointegration, not its
+           choice of the expansion, which is the other route: Gamma(1/2 +
+           300i, 100 pi) at 128 bits took the expansion, short, at each
+           working precision before the series) */
+        if (acb_is_finite(s) && acb_is_finite(z) && !acb_contains_zero(z)
+            && !(acb_is_int(s) && arf_cmpabs_2exp_si(arb_midref(acb_realref(s)), 30) < 0
+                    && arf_sgn(arb_midref(acb_realref(s))) <= 0))
+        {
+            if (arf_sgn(arb_midref(acb_realref(z))) > 0)
+                acb_hypgeom_gamma_upper_1f1b(res, s, z, 0, wp);
+            else
+                acb_hypgeom_gamma_upper_1f1a(res, s, z, 0, wp);
+        }
+        else
+            acb_hypgeom_gamma_upper_nointegration(res, s, z, 0, wp);
         return;
     }
 
@@ -1227,8 +1241,30 @@ upper_loss(double sre, double sim, double zn, double zre, double zim)
     if (sim == 0.0 && sre > 0.0)
         return fmax(0.0, 1.45 * (lgamma(fmax(sre, 1.0)) - (sre - 1.0) * log(zn) + zre));
 
-    return fmax(0.0, 1.45 * (_acb_hypgeom_d_lgamma_re(sre, sim, 0)
-        - ((sre - 1.0) * log(zn) - sim * atan2(zim, zre) - zre)));
+    {
+        /* (the subtracted term z^s e^-z / s sum_k z^k / (s+1)_k is about
+           Gamma(s) in size for real s, but for complex s its largest term
+           can exceed Gamma(s) by far, the sum cancelling: at k ~ sqrt(|z|^2
+           - (Im s)^2) - Re s - 1, where the ratio |z| / |s + 1 + k| falls
+           below 1; Gamma(1/2 + 300i, 300 pi) at 1024 bits fell 30 bits
+           short and took a second attempt) */
+        double top = _acb_hypgeom_d_lgamma_re(sre, sim, 0), lz = log(zn), kk;
+
+        if (zn > fabs(sim) && zn < 1e15)
+        {
+            kk = sqrt((zn - sim) * (zn + sim)) - sre - 1.0;
+            if (kk > 0.0)
+            {
+                double lmax = kk * lz - (_acb_hypgeom_d_lgamma_re(sre + 1.0 + kk, sim, 0)
+                    - _acb_hypgeom_d_lgamma_re(sre + 1.0, sim, 0));
+                double pre = sre * lz - sim * atan2(zim, zre) - zre - log(hypot(sre, sim));
+                if (isfinite(lmax) && isfinite(pre))
+                    top = fmax(top, lmax + pre);
+            }
+        }
+
+        return fmax(0.0, 1.45 * (top - ((sre - 1.0) * lz - sim * atan2(zim, zre) - zre)));
+    }
 }
 
 static double
@@ -2144,8 +2180,11 @@ gamma_incomplete_core_u(acb_t res, const acb_t s, const acb_t z, int upper,
                        end of the last limb: the expansion loses some 3
                        bits, against the 5 accepted, and a further limb
                        costs it 1.5 times as much; Gamma(1 + 1.5i, 30 pi)
-                       at 128 bits 37 -> 23 us) */
-                    if (!inexact && prec <= 4 * FLINT_BITS)
+                       at 128 bits 37 -> 23 us; not for |Im s| > 4, where
+                       the expansion loses more to the wrapping effect,
+                       8 bits for Gamma(1/2 + 30i, 300 pi) at 256 bits,
+                       which then took a second attempt) */
+                    if (!inexact && prec <= 4 * FLINT_BITS && fabs(sim) <= 4.0)
                     {
                         slong B = ((prec + FLINT_BITS - 1) / FLINT_BITS) * FLINT_BITS;
                         if (p0 > B)
