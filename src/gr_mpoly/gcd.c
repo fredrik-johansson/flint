@@ -1787,18 +1787,23 @@ _univar_image_gcd(gr_mpoly_t G, gr_poly_t pa, gr_poly_t pb, gr_poly_t g,
     return status;
 }
 
-/* c = the monic gcd of the coefficients of V */
+/* c = the monic gcd of the coefficients of V, from the shortest one */
 static int
 _vpoly_content(gr_poly_t c, const _vpoly_struct * V, gr_ctx_t cctx)
 {
     gr_poly_t t;
-    slong i;
+    slong i, i0 = 0;
     int status;
 
+    for (i = 1; i < V->length; i++)
+        if (V->coeffs[i].length < V->coeffs[i0].length)
+            i0 = i;
+
     gr_poly_init(t, cctx);
-    status = gr_poly_set(c, V->coeffs + 0, cctx);
-    for (i = 1; i < V->length && status == GR_SUCCESS && !_poly_is_unit(c, cctx); i++)
-        status |= _poly_gcd_inplace(c, t, V->coeffs + i, cctx);
+    status = gr_poly_set(c, V->coeffs + i0, cctx);
+    for (i = 0; i < V->length && status == GR_SUCCESS && !_poly_is_unit(c, cctx); i++)
+        if (i != i0)
+            status |= _poly_gcd_inplace(c, t, V->coeffs + i, cctx);
     if (status == GR_SUCCESS)
         status |= gr_poly_make_monic(c, c, cctx);
     gr_poly_clear(t, cctx);
