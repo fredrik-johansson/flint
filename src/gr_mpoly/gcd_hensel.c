@@ -24,6 +24,7 @@
     G = the primitive part of the lift of g, checked by division.
 */
 
+#include "longlong.h"
 #include "fmpz.h"
 #include "mpoly.h"
 #include "gr_vec.h"
@@ -89,6 +90,120 @@ _set_lc_var(gr_mpoly_t R, const gr_mpoly_t A, const gr_mpoly_t lc, slong var,
     return status;
 }
 
+/* sort perm (of the keys) in decreasing order, stably */
+static void
+_sort_keys_desc(slong * perm, slong * tmp, slong len, const ulong * keys,
+                                        slong N, const ulong * cmpmask)
+{
+    slong width, i;
+
+    for (width = 1; width < len; width *= 2)
+    {
+        for (i = 0; i < len; i += 2 * width)
+        {
+            slong a = i;
+            slong b = FLINT_MIN(i + width, len);
+            slong mid = b, right = FLINT_MIN(i + 2 * width, len);
+            slong k = i;
+
+            while (a < mid && b < right)
+                tmp[k++] = mpoly_monomial_gt(keys + N * perm[b],
+                            keys + N * perm[a], N, cmpmask) ? perm[b++] : perm[a++];
+            while (a < mid)
+                tmp[k++] = perm[a++];
+            while (b < right)
+                tmp[k++] = perm[b++];
+        }
+
+        for (i = 0; i < len; i++)
+            perm[i] = tmp[i];
+    }
+}
+
+/*
+    The Taylor shift of the terms of a polynomial in var with
+    coefficients in the other variables, by sorting: the terms (key_t, k_t)
+    stand for coeff_t key_t var^(k_t), with keys of N words (bits <=
+    FLINT_BITS). For each key the univariate polynomial sum_t coeff_t x^(k_t)
+    (of length len, its k_t distinct) is shifted to sum_j c_j (x - c)^j,
+    and c_j key goes to V[j] (in decreasing order of the keys) or, with
+    out != NULL, c_j key var^j to out (unsorted).
+*/
+static int
+_shift_terms(gr_mpoly_struct * V, gr_mpoly_t out, slong len, ulong * keys,
+        const ulong * ks, gr_ptr coeffs, slong n, gr_srcptr c,
+        flint_bitcnt_t bits, slong var, gr_mpoly_ctx_t ctx)
+{
+    mpoly_ctx_struct * mctx = GR_MPOLY_MCTX(ctx);
+    gr_ctx_struct * cctx = GR_MPOLY_CCTX(ctx);
+    slong N = mpoly_words_per_exp(bits, mctx), sz = cctx->sizeof_elem;
+    slong i, g, j;
+    slong * perm, * tmp;
+    ulong * cmpmask, * unit;
+    gr_ptr p, q;
+    int status = GR_SUCCESS;
+
+    perm = flint_malloc(2 * n * sizeof(slong));
+    tmp = perm + n;
+    cmpmask = flint_malloc(2 * N * sizeof(ulong));
+    unit = cmpmask + N;
+    mpoly_get_cmpmask(cmpmask, N, bits, mctx);
+    mpoly_gen_monomial_sp(unit, var, bits, mctx);
+    for (i = 0; i < n; i++)
+        perm[i] = i;
+    _sort_keys_desc(perm, tmp, n, keys, N, cmpmask);
+
+    GR_TMP_INIT_VEC(p, 2 * len, cctx);
+    q = GR_ENTRY(p, len, sz);
+
+    if (out == NULL)
+        for (j = 0; j < len; j++)
+        {
+            gr_mpoly_fit_length_reset_bits(V + j, 1, bits, ctx);
+            _gr_mpoly_set_length(V + j, 0, ctx);
+        }
+    else
+    {
+        gr_mpoly_fit_length_reset_bits(out, n, bits, ctx);
+        _gr_mpoly_set_length(out, 0, ctx);
+    }
+
+    for (i = 0; i < n && status == GR_SUCCESS; i = g)
+    {
+        const ulong * key = keys + N * perm[i];
+
+        for (g = i + 1; g < n && mpoly_monomial_equal(keys + N * perm[g], key, N); g++)
+            ;
+
+        status |= _gr_vec_zero(p, len, cctx);
+        for (j = i; j < g; j++)
+            status |= gr_set(GR_ENTRY(p, ks[perm[j]], sz), GR_ENTRY(coeffs, perm[j], sz), cctx);
+        status |= _gr_poly_taylor_shift(q, p, len, c, cctx);
+
+        for (j = 0; j < len; j++)
+        {
+            gr_mpoly_struct * W;
+            gr_srcptr qj = GR_ENTRY(q, j, sz);
+
+            if (gr_is_zero(qj, cctx) == T_TRUE)
+                continue;
+            W = (out == NULL) ? V + j : out;
+            gr_mpoly_fit_length(W, W->length + 1, ctx);
+            if (out == NULL)
+                mpoly_monomial_set(W->exps + N * W->length, key, N);
+            else
+                mpoly_monomial_madd(W->exps + N * W->length, key, j, unit, N);
+            status |= gr_set(GR_ENTRY(W->coeffs, W->length, sz), qj, cctx);
+            W->length++;
+        }
+    }
+
+    GR_TMP_CLEAR_VEC(p, 2 * len, cctx);
+    flint_free(cmpmask);
+    flint_free(perm);
+    return status;
+}
+
 /*
     V[j] (j < len) = the coefficients of A in powers of (var - alpha),
     without var; GR_UNABLE if A has degree len or more in var.
@@ -101,6 +216,42 @@ _taylor(gr_mpoly_struct * V, slong len, const gr_mpoly_t A, slong var,
     slong i, k, d;
     gr_mpoly_t t;
     int status;
+
+    if (A->length > 0 && A->bits <= FLINT_BITS &&
+            gr_is_zero(alpha, GR_MPOLY_CCTX(ctx)) != T_TRUE)
+    {
+        mpoly_ctx_struct * mctx = GR_MPOLY_MCTX(ctx);
+        slong N = mpoly_words_per_exp(A->bits, mctx), off, sh;
+        ulong mask = (-UWORD(1)) >> (FLINT_BITS - A->bits), * keys, * ks, * unit;
+
+        status = GR_SUCCESS;
+        keys = flint_malloc((N * A->length + A->length + N) * sizeof(ulong));
+        ks = keys + N * A->length;
+        unit = ks + A->length;
+        mpoly_gen_monomial_offset_shift_sp(unit, &off, &sh, var, A->bits, mctx);
+        d = 0;
+        for (i = 0; i < A->length; i++)
+        {
+            ks[i] = (A->exps[N * i + off] >> sh) & mask;
+            d = FLINT_MAX(d, (slong) ks[i]);
+            mpoly_monomial_msub(keys + N * i, A->exps + N * i, ks[i], unit, N);
+        }
+        if (d >= len)
+        {
+            for (k = 0; k < len; k++)
+                status |= gr_mpoly_zero(V + k, ctx);
+            status = GR_UNABLE;
+        }
+        else
+        {
+            status = _shift_terms(V, NULL, d + 1, keys, ks, A->coeffs,
+                                    A->length, alpha, A->bits, var, ctx);
+            for (k = d + 1; k < len; k++)
+                status |= gr_mpoly_zero(V + k, ctx);
+        }
+        flint_free(keys);
+        return status;
+    }
 
     gr_mpoly_univar_init(U, ctx);
     gr_mpoly_init(t, ctx);
@@ -170,6 +321,69 @@ _from_taylor(gr_mpoly_t A, const gr_mpoly_struct * V, slong len, slong var,
         return status;
     }
 
+    /* by sorting, when the exponents fit a word */
+    {
+        mpoly_ctx_struct * mctx = GR_MPOLY_MCTX(ctx);
+        gr_ctx_struct * cctx = GR_MPOLY_CCTX(ctx);
+        flint_bitcnt_t bits = 1 + FLINT_BIT_COUNT(FLINT_MAX(len - 1, 1));
+        slong n = 0, N, i, m, sz = cctx->sizeof_elem;
+
+        for (j = 0; j < len; j++)
+        {
+            bits = FLINT_MAX(bits, V[j].bits);
+            n += V[j].length;
+        }
+        /* one more bit for the degree fields of key var^j */
+        bits = mpoly_fix_bits(bits + 1, mctx);
+
+        if (n == 0)
+            return gr_mpoly_zero(A, ctx);
+
+        if (bits <= FLINT_BITS)
+        {
+            ulong * keys, * ks;
+            gr_ptr coeffs, c;
+
+            N = mpoly_words_per_exp(bits, mctx);
+            keys = flint_malloc((N + 1) * n * sizeof(ulong));
+            ks = keys + N * n;
+            coeffs = flint_malloc(n * sz);
+            GR_TMP_INIT(c, cctx);
+
+            /* the terms of all V[j], as shallow copies of the coefficients */
+            i = 0;
+            for (j = 0; j < len; j++)
+            {
+                if (V[j].length == 0)
+                    continue;
+                if (V[j].bits == bits)
+                    memcpy(keys + N * i, V[j].exps, N * V[j].length * sizeof(ulong));
+                else if (!mpoly_repack_monomials(keys + N * i, bits, V[j].exps,
+                                                V[j].bits, V[j].length, mctx))
+                    status = GR_UNABLE;
+                memcpy(GR_ENTRY(coeffs, i, sz), V[j].coeffs, V[j].length * sz);
+                for (m = 0; m < V[j].length; m++)
+                    ks[i + m] = j;
+                i += V[j].length;
+            }
+
+            status |= gr_neg(c, alpha, cctx);
+            if (status == GR_SUCCESS)
+            {
+                gr_mpoly_init(t, ctx);
+                status |= _shift_terms(NULL, t, len, keys, ks, coeffs, n, c, bits, var, ctx);
+                gr_mpoly_sort_terms(t, ctx);
+                gr_mpoly_swap(A, t, ctx);
+                gr_mpoly_clear(t, ctx);
+            }
+
+            GR_TMP_CLEAR(c, cctx);
+            flint_free(coeffs);
+            flint_free(keys);
+            return status;
+        }
+    }
+
     gr_mpoly_init(xa, ctx);
     gr_mpoly_init(t, ctx);
     status |= gr_mpoly_gen(xa, var, ctx);
@@ -232,6 +446,85 @@ _set_poly(gr_mpoly_t A, const gr_poly_t p, slong X, gr_mpoly_ctx_t ctx)
     return status;
 }
 
+/* sums of many terms: a geobucket, level k holding at most 4^(k+1) terms */
+#define GB_LEVELS 32
+
+typedef struct
+{
+    gr_mpoly_struct p[GB_LEVELS];
+    gr_mpoly_t t;
+}
+_gb_struct;
+
+static void
+_gb_init(_gb_struct * G, gr_mpoly_ctx_t ctx)
+{
+    slong k;
+    for (k = 0; k < GB_LEVELS; k++)
+        gr_mpoly_init(G->p + k, ctx);
+    gr_mpoly_init(G->t, ctx);
+}
+
+static void
+_gb_clear(_gb_struct * G, gr_mpoly_ctx_t ctx)
+{
+    slong k;
+    for (k = 0; k < GB_LEVELS; k++)
+        gr_mpoly_clear(G->p + k, ctx);
+    gr_mpoly_clear(G->t, ctx);
+}
+
+static slong
+_gb_level(slong len)
+{
+    slong k = 0;
+    while (k < GB_LEVELS - 1 && len > (WORD(4) << (2 * k)))
+        k++;
+    return k;
+}
+
+/* G += A (subtract: G -= A); A is destroyed */
+static int
+_gb_add(_gb_struct * G, gr_mpoly_t A, int subtract, gr_mpoly_ctx_t ctx)
+{
+    slong k = _gb_level(A->length);
+    int status;
+
+    if (subtract)
+        status = gr_mpoly_sub(G->t, G->p + k, A, ctx);
+    else
+        status = gr_mpoly_add(G->t, G->p + k, A, ctx);
+    gr_mpoly_swap(G->p + k, G->t, ctx);
+
+    while (status == GR_SUCCESS && k < GB_LEVELS - 1 &&
+                                    _gb_level(G->p[k].length) > k)
+    {
+        status |= gr_mpoly_add(G->t, G->p + k + 1, G->p + k, ctx);
+        gr_mpoly_swap(G->p + k + 1, G->t, ctx);
+        status |= gr_mpoly_zero(G->p + k, ctx);
+        k++;
+    }
+    return status;
+}
+
+/* R = the sum, G emptied */
+static int
+_gb_empty(gr_mpoly_t R, _gb_struct * G, gr_mpoly_ctx_t ctx)
+{
+    slong k;
+    int status = gr_mpoly_zero(R, ctx);
+
+    for (k = 0; k < GB_LEVELS && status == GR_SUCCESS; k++)
+    {
+        if (G->p[k].length == 0)
+            continue;
+        status |= gr_mpoly_add(G->t, R, G->p + k, ctx);
+        gr_mpoly_swap(R, G->t, ctx);
+        status |= gr_mpoly_zero(G->p + k, ctx);
+    }
+    return status;
+}
+
 /* partial fractions for two factors *************************************/
 
 /*
@@ -240,6 +533,8 @@ _set_poly(gr_mpoly_t A, const gr_poly_t p, slong X, gr_mpoly_ctx_t ctx)
     vars[l] bounded by degs[l], level by level: at level l the expansion in
     (vars[l] - alpha[l - 1]).
 */
+#define PFRAC_PREINV_MIN_DEG 32
+
 typedef struct
 {
     slong w;
@@ -248,6 +543,7 @@ typedef struct
     slong * plen;                   /* (w + 1) * 2 lengths */
     gr_poly_t dbeta[2];
     gr_poly_t inv[2];               /* inv_i b_(1-i) = 1 mod b_i */
+    gr_poly_t binv[2];              /* 1 / rev(b_i) mod x^n, or empty */
     const slong * vars;
     gr_srcptr alpha;
     const slong * degs;
@@ -276,6 +572,7 @@ _pfrac_init(_pfrac_struct * I, const gr_mpoly_struct * betas, slong w,
     {
         gr_poly_init(I->dbeta[j], cctx);
         gr_poly_init(I->inv[j], cctx);
+        gr_poly_init(I->binv[j], cctx);
     }
 
     for (j = 0; j < 2; j++)
@@ -324,6 +621,17 @@ _pfrac_init(_pfrac_struct * I, const gr_mpoly_struct * betas, slong w,
             status = GR_UNABLE;
         gr_poly_clear(tmp, cctx);
     }
+
+    /* for larger degrees, the inverses for the divisions of _pfrac, whose
+       quotients have fewer than deg b0 + deg b1 terms */
+    for (j = 0; j < 2 && status == GR_SUCCESS; j++)
+    {
+        slong n = I->dbeta[0]->length + I->dbeta[1]->length - 2;
+        if (I->dbeta[j]->length - 1 < PFRAC_PREINV_MIN_DEG || n <= 0)
+            continue;
+        status |= gr_poly_reverse(g, I->dbeta[j], I->dbeta[j]->length, cctx);
+        status |= gr_poly_inv_series(I->binv[j], g, n, cctx);
+    }
     gr_poly_clear(g, cctx);
 
     return status;
@@ -349,7 +657,28 @@ _pfrac_clear(_pfrac_struct * I, gr_mpoly_ctx_t ctx)
     {
         gr_poly_clear(I->dbeta[j], cctx);
         gr_poly_clear(I->inv[j], cctx);
+        gr_poly_clear(I->binv[j], cctx);
     }
+}
+
+/* r = t mod b, with the precomputed binv (if nonempty) */
+static int
+_rem_pre(gr_poly_t r, const gr_poly_t t, const gr_poly_t b, const gr_poly_t binv,
+                                                    gr_poly_t q, gr_ctx_t cctx)
+{
+    slong lenQ = t->length - b->length + 1;
+    int status;
+
+    if (binv->length == 0 || lenQ <= 0 || lenQ > binv->length)
+        return gr_poly_rem(r, t, b, cctx);
+
+    gr_poly_fit_length(q, lenQ, cctx);
+    gr_poly_fit_length(r, b->length - 1, cctx);
+    status = _gr_poly_divrem_newton_n_preinv(q->coeffs, r->coeffs, t->coeffs,
+                t->length, b->coeffs, b->length, binv->coeffs, binv->length, cctx);
+    _gr_poly_set_length(r, b->length - 1, cctx);
+    _gr_poly_normalise(r, cctx);
+    return status;
 }
 
 /* d0, d1 with t = d0 b1 + d1 b0 at level l; GR_UNABLE if the degree
@@ -368,23 +697,25 @@ _pfrac(gr_mpoly_t d0, gr_mpoly_t d1, const gr_mpoly_t t, slong l,
 
     if (l == 0)
     {
-        gr_poly_t tp, r, q;
+        gr_poly_t tp, r, q, u;
         slong j;
         gr_poly_init(tp, cctx);
         gr_poly_init(r, cctx);
         gr_poly_init(q, cctx);
+        gr_poly_init(u, cctx);
         status |= _get_poly(tp, t, I->vars[0], ctx);
         for (j = 0; j < 2 && status == GR_SUCCESS; j++)
         {
             /* d_j = t inv_j mod b_j */
-            status |= gr_poly_rem(r, tp, I->dbeta[j], cctx);
+            status |= _rem_pre(r, tp, I->dbeta[j], I->binv[j], q, cctx);
             status |= gr_poly_mul(q, r, I->inv[j], cctx);
-            status |= gr_poly_rem(r, q, I->dbeta[j], cctx);
+            status |= _rem_pre(r, q, I->dbeta[j], I->binv[j], u, cctx);
             status |= _set_poly(d[j], r, I->vars[0], ctx);
         }
         gr_poly_clear(tp, cctx);
         gr_poly_clear(r, cctx);
         gr_poly_clear(q, cctx);
+        gr_poly_clear(u, cctx);
         return status;
     }
     else
@@ -392,6 +723,7 @@ _pfrac(gr_mpoly_t d0, gr_mpoly_t d1, const gr_mpoly_t t, slong l,
         slong len = I->degs[l] + 1, k, j, i;
         gr_mpoly_struct * T, * D[2], * P[2];
         gr_mpoly_t s, u, nd0, nd1;
+        _gb_struct GB;
         gr_srcptr a = GR_ENTRY(I->alpha, l - 1, sz);
 
         T = flint_malloc(3 * len * sizeof(gr_mpoly_struct));
@@ -403,6 +735,7 @@ _pfrac(gr_mpoly_t d0, gr_mpoly_t d1, const gr_mpoly_t t, slong l,
         gr_mpoly_init(u, ctx);
         gr_mpoly_init(nd0, ctx);
         gr_mpoly_init(nd1, ctx);
+        _gb_init(&GB, ctx);
         P[0] = I->pcoeffs + (2 * l + 0) * maxlen;
         P[1] = I->pcoeffs + (2 * l + 1) * maxlen;
 
@@ -412,14 +745,16 @@ _pfrac(gr_mpoly_t d0, gr_mpoly_t d1, const gr_mpoly_t t, slong l,
         {
             /* s = T_k - sum_{i < k} D_j[i] P_j[k - i] */
             status |= gr_mpoly_set(s, T + k, ctx);
+            status |= _gb_add(&GB, s, 0, ctx);
             for (i = 0; i < k; i++)
                 for (j = 0; j < 2; j++)
                 {
                     if (k - i >= I->plen[2 * l + j] || gr_mpoly_is_zero(D[j] + i, ctx) == T_TRUE)
                         continue;
                     status |= gr_mpoly_mul(u, D[j] + i, P[j] + k - i, ctx);
-                    status |= gr_mpoly_sub(s, s, u, ctx);
+                    status |= _gb_add(&GB, u, 1, ctx);
                 }
+            status |= _gb_empty(s, &GB, ctx);
             if (gr_mpoly_is_zero(s, ctx) == T_TRUE)
                 continue;
 
@@ -454,6 +789,7 @@ _pfrac(gr_mpoly_t d0, gr_mpoly_t d1, const gr_mpoly_t t, slong l,
         gr_mpoly_clear(u, ctx);
         gr_mpoly_clear(nd0, ctx);
         gr_mpoly_clear(nd1, ctx);
+        _gb_clear(&GB, ctx);
         return status;
     }
 }
@@ -471,6 +807,7 @@ _hlift2(gr_mpoly_t f0, gr_mpoly_t f1, const gr_mpoly_t A, slong m,
     slong len = degs[m] + 1, i, j, sz = cctx->sizeof_elem, l0, l1;
     gr_mpoly_struct * B0, * B1, * Aq, betas[2];
     gr_mpoly_t t, u, d0, d1;
+    _gb_struct GB;
     _pfrac_struct I;
     gr_srcptr a = GR_ENTRY(alpha, m - 1, sz);
     int status = GR_SUCCESS, have_I = 0;
@@ -484,6 +821,7 @@ _hlift2(gr_mpoly_t f0, gr_mpoly_t f1, const gr_mpoly_t A, slong m,
     gr_mpoly_init(u, ctx);
     gr_mpoly_init(d0, ctx);
     gr_mpoly_init(d1, ctx);
+    _gb_init(&GB, ctx);
 
     status |= _taylor(B0, len, f0, vars[m], a, ctx);
     status |= _taylor(B1, len, f1, vars[m], a, ctx);
@@ -505,13 +843,15 @@ _hlift2(gr_mpoly_t f0, gr_mpoly_t f1, const gr_mpoly_t A, slong m,
     {
         /* t = A_j - sum_i B0[i] B1[j - i] */
         status |= gr_mpoly_set(t, Aq + j, ctx);
+        status |= _gb_add(&GB, t, 0, ctx);
         for (i = 0; i <= j; i++)
         {
             if (i >= l0 || j - i >= l1)
                 continue;
             status |= gr_mpoly_mul(u, B0 + i, B1 + j - i, ctx);
-            status |= gr_mpoly_sub(t, t, u, ctx);
+            status |= _gb_add(&GB, u, 1, ctx);
         }
+        status |= _gb_empty(t, &GB, ctx);
         if (gr_mpoly_is_zero(t, ctx) == T_TRUE)
             continue;
 
@@ -545,6 +885,7 @@ cleanup:
     gr_mpoly_clear(u, ctx);
     gr_mpoly_clear(d0, ctx);
     gr_mpoly_clear(d1, ctx);
+    _gb_clear(&GB, ctx);
     return status;
 }
 
@@ -796,8 +1137,10 @@ _gcd_hensel_pp(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
 /*
     The gcd by Hensel lifting over a field with enough random elements,
     for A and B with the same variables present (at least two); the main
-    variable is the one of largest degree, the others lifted in order of
-    increasing degree. The contents in X are handled recursively. G is not
+    variable X is the one of smallest degree (the univariate partial
+    fractions in X, which every lifting step solves, then cost the least:
+    on sparse bivariate inputs of degrees 400 the largest degree took up to
+    50 times as long), the others lifted in order of increasing degree. The contents in X are handled recursively. G is not
     canonicalised. With only_zero, only the point zero is tried (which
     keeps sparse inputs sparse in the expansions): GR_UNABLE if it fails.
 */
@@ -822,7 +1165,7 @@ _gr_mpoly_gcd_hensel(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
     {
         if (degA[i] <= 0 || degB[i] <= 0)
             continue;
-        if (X < 0 || FLINT_MIN(degA[i], degB[i]) > FLINT_MIN(degA[X], degB[X]))
+        if (X < 0 || FLINT_MIN(degA[i], degB[i]) < FLINT_MIN(degA[X], degB[X]))
             X = i;
     }
     if (X < 0 || status != GR_SUCCESS)

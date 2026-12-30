@@ -1339,8 +1339,11 @@ _gcd_core(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
 }
 
 /* The reductions (monomial and univariate cases, monomial cofactors,
-   missing variables, deflation) are those of the generic gr_mpoly gcd,
-   with the core above. The modulus is assumed prime. */
+   missing variables, deflation) are those of the generic gr_mpoly gcd.
+   With MPOLY_GCD_USE_ALL and a modulus of more than one word, the generic
+   gcd of gr_mpoly does the rest; the core above serves word-size moduli
+   (through nmod_mpoly) and the functions for a single algorithm. The
+   modulus is assumed prime. */
 int _fmpz_mod_mpoly_gcd_algo(
     fmpz_mod_mpoly_t G,
     fmpz_mod_mpoly_t Abar,
@@ -1359,6 +1362,12 @@ int _fmpz_mod_mpoly_gcd_algo(
 
     _gr_mpoly_ctx_view_fmpz_mod_mpoly(gctx, cctx, ctx);
     GR_MUST_SUCCEED(gr_ctx_set_is_field(cctx, T_TRUE));
+
+    if (algo == MPOLY_GCD_USE_ALL &&
+            !fmpz_abs_fits_ui(fmpz_mod_ctx_modulus(ctx->ffinfo)))
+        return GR_SUCCESS == gr_mpoly_gcd_cofactors_generic((gr_mpoly_struct *) G,
+                (gr_mpoly_struct *) Abar, (gr_mpoly_struct *) Bbar,
+                (const gr_mpoly_struct *) A, (const gr_mpoly_struct *) B, gctx);
 
     d.ctx = ctx;
     d.algo = algo;

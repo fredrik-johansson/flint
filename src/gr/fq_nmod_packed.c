@@ -414,7 +414,14 @@ _gr_fq_nmod_packed_inv(ulong * res, const ulong * x, gr_ctx_t ctx)
     if (_n_fq_is_zero(x, DEG(ctx)))
         return GR_DOMAIN;
 
-    n_fq_inv(res, x, FQ_CTX(ctx));
+    {
+        /* _n_fq_inv does not allow aliasing */
+        slong d = DEG(ctx);
+        SCRATCH_INIT(t, 2 * d);
+        _n_fq_set(t + d, x, d);
+        _n_fq_inv(res, t + d, FQ_CTX(ctx), t);
+        SCRATCH_CLEAR(t);
+    }
     return GR_SUCCESS;
 }
 

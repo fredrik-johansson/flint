@@ -2318,6 +2318,16 @@ _skel_image(gr_mpoly_t G, const gr_mpoly_t A, const gr_mpoly_t B,
         nmax = FLINT_MAX(nmax, F->gstart[k + 1] - F->gstart[k]);
     S = nmax + 1;
     top = F->edeg[0];
+
+    /* with several monomials in x0^top, the scales need the conditions of
+       all groups, sum_k (S - n_k) = ngroups S - length of them, at least
+       S (one to spare); a single group cannot fix them */
+    if (F->gstart[1] - F->gstart[0] > 1)
+    {
+        if (F->ngroups < 2)
+            return GR_UNABLE;
+        S = FLINT_MAX(S, (F->length + F->ngroups - 2) / (F->ngroups - 1));
+    }
     if (top > FLINT_MIN(degA, degB))
         return GR_UNABLE;
 
@@ -3631,8 +3641,67 @@ _gr_mpoly_gcd_extension(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
 #define EST_MIN_CARDINALITY 16
 #define EST_ATTEMPTS 4
 
+/* a = A with every variable but x_j at the point whose powers are pw (as in
+   _monomial_values), for e the unpacked exponents of A (nvars per term),
+   dA = deg_j A and dmax[l] = deg_l A: the terms sorted by their degree in
+   x_j, the values by one vector product per variable and the coefficients
+   of a by sums of runs. The sorted coefficients and powers are read-only
+   aliases (raw copies), in sc and sg of A->length entries; u has as many
+   initialised entries, perm and cnt A->length and dA + 2 slongs. */
+static int
+_eval_except(gr_poly_t a, const gr_mpoly_t A, const ulong * e, slong j,
+        slong dA, const ulong * dmax, gr_ptr const * pw, gr_ptr u, void * sc,
+        void * sg, slong * perm, slong * cnt, gr_mpoly_ctx_t ctx)
+{
+    gr_ctx_struct * cctx = GR_MPOLY_CCTX(ctx);
+    slong nvars = GR_MPOLY_NVARS(ctx), sz = cctx->sizeof_elem;
+    slong t, l, d, len = A->length;
+    int status = GR_SUCCESS, first = 1;
+
+    /* counting sort by the degree in x_j */
+    for (d = 0; d <= dA + 1; d++)
+        cnt[d] = 0;
+    for (t = 0; t < len; t++)
+        cnt[e[nvars * t + j] + 1]++;
+    for (d = 1; d <= dA + 1; d++)
+        cnt[d] += cnt[d - 1];
+    for (t = 0; t < len; t++)
+        perm[cnt[e[nvars * t + j]]++] = t;
+    /* now cnt[d] is the end of the run of degree d */
+
+    for (t = 0; t < len; t++)
+        memcpy((char *) sc + sz * t, GR_ENTRY(A->coeffs, perm[t], sz), sz);
+
+    for (l = 0; l < nvars && status == GR_SUCCESS; l++)
+    {
+        if (l == j || dmax[l] == 0)
+            continue;
+        for (t = 0; t < len; t++)
+            memcpy((char *) sg + sz * t, GR_ENTRY(pw[l], e[nvars * perm[t] + l], sz), sz);
+        status |= _gr_vec_mul(u, first ? (gr_srcptr) sc : u, sg, len, cctx);
+        first = 0;
+    }
+    if (first)
+        status |= _gr_vec_set(u, sc, len, cctx);
+
+    gr_poly_fit_length(a, dA + 1, cctx);
+    for (d = 0; d <= dA; d++)
+    {
+        slong lo = (d == 0) ? 0 : cnt[d - 1];
+        status |= _gr_vec_sum(GR_ENTRY(a->coeffs, d, sz),
+                                GR_ENTRY(u, lo, sz), cnt[d] - lo, cctx);
+    }
+    _gr_poly_set_length(a, dA + 1, cctx);
+    _gr_poly_normalise(a, cctx);
+
+    return status;
+}
+
 /* sets bound[j] for the variables in both (the rest 0); returns 0 if it
-   gave up on some variable, whose bound is then min(Amax, Bmax) */
+   gave up on some variable, whose bound is then min(Amax, Bmax), or as
+   soon as the bounds rule out a gcd 1, A | B and B | A alike (the only
+   uses of the bounds). The variables share the random points: one per
+   round, EST_ATTEMPTS rounds at most. */
 static int
 _gcd_degree_bounds(slong * bound, const gr_mpoly_t A, const gr_mpoly_t B,
                     const gr_mpoly_gcd_limits_struct * L, gr_mpoly_ctx_t ctx)
@@ -3641,25 +3710,36 @@ _gcd_degree_bounds(slong * bound, const gr_mpoly_t A, const gr_mpoly_t B,
     gr_ctx_struct * cctx = GR_MPOLY_CCTX(ctx);
     slong nvars = mctx->nvars, sz = cctx->sizeof_elem, j, l, t, maxd = 0;
     slong NA = mpoly_words_per_exp(A->bits, mctx), NB = mpoly_words_per_exp(B->bits, mctx);
-    gr_ptr s, uA, uB, tmp;
+    slong n = FLINT_MAX(A->length, B->length), attempt, left;
+    gr_ptr s, u, tmp;
     gr_ptr * pw;
     gr_poly_t a, b, g;
-    ulong * ev;
+    ulong * eA, * eB, * dmaxA, * dmaxB;
+    slong * perm, * cnt;
+    char * done;
+    void * sc, * sg;
     flint_rand_t state;
-    int status = GR_SUCCESS, all = 1;
+    int status = GR_SUCCESS, maybe_one = 1, maybe_a = 1, maybe_b = 1;
 
     for (j = 0; j < nvars; j++)
         maxd = FLINT_MAX(maxd, FLINT_MAX(L->Amax[j], L->Bmax[j]));
 
     flint_rand_init(state);
     GR_TMP_INIT_VEC(s, nvars, cctx);
-    GR_TMP_INIT_VEC(uA, A->length, cctx);
-    GR_TMP_INIT_VEC(uB, B->length, cctx);
+    GR_TMP_INIT_VEC(u, n, cctx);
     GR_TMP_INIT(tmp, cctx);
     gr_poly_init(a, cctx);
     gr_poly_init(b, cctx);
     gr_poly_init(g, cctx);
-    ev = flint_malloc(nvars * sizeof(ulong));
+    eA = flint_malloc((nvars * (A->length + B->length) + 2 * nvars) * sizeof(ulong));
+    eB = eA + nvars * A->length;
+    dmaxA = eB + nvars * B->length;
+    dmaxB = dmaxA + nvars;
+    perm = flint_malloc((n + maxd + 2) * sizeof(slong));
+    cnt = perm + n;
+    done = flint_malloc(nvars);
+    sc = flint_malloc(2 * n * sz);
+    sg = (char *) sc + n * sz;
     pw = flint_malloc(nvars * sizeof(gr_ptr));
     for (l = 0; l < nvars; l++)
     {
@@ -3667,65 +3747,71 @@ _gcd_degree_bounds(slong * bound, const gr_mpoly_t A, const gr_mpoly_t B,
         _gr_vec_init(pw[l], maxd + 1, cctx);
     }
 
-    for (j = 0; j < nvars && status == GR_SUCCESS; j++)
+    for (t = 0; t < A->length; t++)
+        mpoly_get_monomial_ui(eA + nvars * t, A->exps + NA * t, A->bits, mctx);
+    for (t = 0; t < B->length; t++)
+        mpoly_get_monomial_ui(eB + nvars * t, B->exps + NB * t, B->bits, mctx);
+
+    left = 0;
+    for (j = 0; j < nvars; j++)
     {
-        slong attempt, dA = L->Amax[j], dB = L->Bmax[j];
-
+        dmaxA[j] = L->Amax[j];
+        dmaxB[j] = L->Bmax[j];
         bound[j] = 0;
-        if (dA <= 0 || dB <= 0)
+        done[j] = 1;
+        if (L->Amax[j] <= 0 || L->Bmax[j] <= 0)
             continue;
-        bound[j] = FLINT_MIN(dA, dB);
+        bound[j] = FLINT_MIN(L->Amax[j], L->Bmax[j]);
+        done[j] = 0;
+        left++;
+    }
 
-        for (attempt = 0; attempt < EST_ATTEMPTS && status == GR_SUCCESS; attempt++)
+    for (attempt = 0; attempt < EST_ATTEMPTS && left > 0 && status == GR_SUCCESS; attempt++)
+    {
+        for (l = 0; l < nvars; l++)
         {
-            for (l = 0; l < nvars; l++)
-            {
-                slong m;
-                gr_ptr sl = GR_ENTRY(s, l, sz);
-                if (l == j)
-                    continue;
-                status |= gr_randtest_not_zero(sl, state, cctx);
-                status |= gr_set_ui(tmp, n_randlimb(state), cctx);
-                status |= gr_add(sl, sl, tmp, cctx);
-                status |= gr_one(pw[l], cctx);
-                for (m = 1; m <= FLINT_MAX(L->Amax[l], L->Bmax[l]); m++)
-                    status |= gr_mul(GR_ENTRY(pw[l], m, sz), GR_ENTRY(pw[l], m - 1, sz), sl, cctx);
-            }
-            status |= _monomial_values(uA, A->exps, A->length, A->bits, j, pw, ctx);
-            status |= _monomial_values(uB, B->exps, B->length, B->bits, j, pw, ctx);
-            if (status != GR_SUCCESS)
-                break;
+            slong m;
+            gr_ptr sl = GR_ENTRY(s, l, sz);
+            if (L->Amax[l] == 0 && L->Bmax[l] == 0)
+                continue;
+            status |= gr_randtest_not_zero(sl, state, cctx);
+            status |= gr_set_ui(tmp, n_randlimb(state), cctx);
+            status |= gr_add(sl, sl, tmp, cctx);
+            status |= gr_one(pw[l], cctx);
+            for (m = 1; m <= FLINT_MAX(L->Amax[l], L->Bmax[l]); m++)
+                status |= gr_mul(GR_ENTRY(pw[l], m, sz), GR_ENTRY(pw[l], m - 1, sz), sl, cctx);
+        }
 
-            gr_poly_fit_length(a, dA + 1, cctx);
-            gr_poly_fit_length(b, dB + 1, cctx);
-            status |= _gr_vec_zero(a->coeffs, dA + 1, cctx);
-            status |= _gr_vec_zero(b->coeffs, dB + 1, cctx);
-            for (t = 0; t < A->length; t++)
-            {
-                gr_ptr c = GR_ENTRY(a->coeffs, mpoly_get_monomial_var_exp_si(A->exps + NA * t, j, A->bits, mctx), sz);
-                status |= gr_addmul(c, GR_ENTRY(A->coeffs, t, sz), GR_ENTRY(uA, t, sz), cctx);
-            }
-            for (t = 0; t < B->length; t++)
-            {
-                gr_ptr c = GR_ENTRY(b->coeffs, mpoly_get_monomial_var_exp_si(B->exps + NB * t, j, B->bits, mctx), sz);
-                status |= gr_addmul(c, GR_ENTRY(B->coeffs, t, sz), GR_ENTRY(uB, t, sz), cctx);
-            }
-            _gr_poly_set_length(a, dA + 1, cctx);
-            _gr_poly_set_length(b, dB + 1, cctx);
-            _gr_poly_normalise(a, cctx);
-            _gr_poly_normalise(b, cctx);
-            if (a->length != dA + 1 || b->length != dB + 1)
+        for (j = 0; j < nvars && status == GR_SUCCESS; j++)
+        {
+            slong dA = L->Amax[j], dB = L->Bmax[j];
+
+            if (done[j])
+                continue;
+
+            status |= _eval_except(a, A, eA, j, dA, dmaxA, pw, u, sc, sg, perm, cnt, ctx);
+            if (status != GR_SUCCESS || a->length != dA + 1)
                 continue;       /* a leading coefficient vanished */
+            status |= _eval_except(b, B, eB, j, dB, dmaxB, pw, u, sc, sg, perm, cnt, ctx);
+            if (status != GR_SUCCESS || b->length != dB + 1)
+                continue;
 
             status |= gr_poly_gcd(g, a, b, cctx);
             if (status == GR_SUCCESS)
             {
                 bound[j] = g->length - 1;
-                break;
+                done[j] = 1;
+                left--;
+                maybe_one = maybe_one && bound[j] == 0;
+                maybe_a = maybe_a && bound[j] == dA;
+                maybe_b = maybe_b && bound[j] == dB;
+                if (!maybe_one && !maybe_a && !maybe_b)
+                    break;
             }
         }
-        if (attempt == EST_ATTEMPTS)
-            all = 0;
+
+        if (!maybe_one && !maybe_a && !maybe_b)
+            break;
     }
 
     for (l = 0; l < nvars; l++)
@@ -3734,27 +3820,81 @@ _gcd_degree_bounds(slong * bound, const gr_mpoly_t A, const gr_mpoly_t B,
         flint_free(pw[l]);
     }
     flint_free(pw);
-    flint_free(ev);
+    flint_free(sc);
+    flint_free(done);
+    flint_free(perm);
+    flint_free(eA);
     gr_poly_clear(a, cctx);
     gr_poly_clear(b, cctx);
     gr_poly_clear(g, cctx);
     GR_TMP_CLEAR(tmp, cctx);
-    GR_TMP_CLEAR_VEC(uB, B->length, cctx);
-    GR_TMP_CLEAR_VEC(uA, A->length, cctx);
+    GR_TMP_CLEAR_VEC(u, n, cctx);
     GR_TMP_CLEAR_VEC(s, nvars, cctx);
     flint_rand_clear(state);
 
-    return status == GR_SUCCESS && all;
+    return status == GR_SUCCESS && left == 0;
+}
+
+/*
+    The bounds over a small prime field GF(p): by evaluation in GF(p^k), for
+    the least k with p^k >= EST_EXT_CARDINALITY (the field itself has too
+    few points to keep the degrees).
+*/
+#define EST_EXT_CARDINALITY 1024
+
+static int
+_gcd_degree_bounds_small(slong * bound, const gr_mpoly_t A, const gr_mpoly_t B,
+                    const gr_mpoly_gcd_limits_struct * L, gr_mpoly_ctx_t ctx)
+{
+    ulong p, pk;
+    slong k;
+    gr_ctx_t E;
+    gr_mpoly_ctx_t Ectx;
+    gr_mpoly_t AE, BE;
+    int ok = 0;
+
+    {
+        fmpz_t q;
+        fmpz_init(q);
+        if (GR_MPOLY_CCTX(ctx)->which_ring != GR_CTX_NMOD ||
+            gr_ctx_cardinality_fmpz(q, GR_MPOLY_CCTX(ctx)) != GR_SUCCESS ||
+            !fmpz_abs_fits_ui(q) || !n_is_prime(fmpz_get_ui(q)))
+        {
+            fmpz_clear(q);
+            return 0;
+        }
+        p = fmpz_get_ui(q);
+        fmpz_clear(q);
+    }
+    for (k = 1, pk = p; pk < EST_EXT_CARDINALITY; k++)
+        pk *= p;
+
+    gr_ctx_init_fq_nmod_packed(E, p, k, "z");
+    gr_mpoly_ctx_init(Ectx, E, GR_MPOLY_NVARS(ctx), GR_MPOLY_MCTX(ctx)->ord);
+    gr_mpoly_init(AE, Ectx);
+    gr_mpoly_init(BE, Ectx);
+
+    if (_ext_map_mpoly(AE, Ectx, A, ctx, 1, 0) == GR_SUCCESS &&
+        _ext_map_mpoly(BE, Ectx, B, ctx, 1, 0) == GR_SUCCESS)
+        ok = _gcd_degree_bounds(bound, AE, BE, L, Ectx);
+
+    gr_mpoly_clear(AE, Ectx);
+    gr_mpoly_clear(BE, Ectx);
+    gr_mpoly_ctx_clear(Ectx);
+    gr_ctx_clear(E);
+
+    return ok;
 }
 
 /*
     With the degree bounds: GR_SUCCESS with the gcd 1, or A or B when it
-    divides the other; GR_UNABLE otherwise (nothing is changed then).
+    divides the other; GR_UNABLE otherwise (nothing is changed then). With
+    small, the bounds come from _gcd_degree_bounds_small.
 */
 static int
 _gcd_by_estimates(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
             const gr_mpoly_t A, const gr_mpoly_t B,
-            const gr_mpoly_gcd_limits_struct * L, gr_mpoly_ctx_t ctx)
+            const gr_mpoly_gcd_limits_struct * L, int small, gr_mpoly_ctx_t ctx)
 {
     slong j, nvars = GR_MPOLY_NVARS(ctx);
     slong * bound;
@@ -3762,7 +3902,8 @@ _gcd_by_estimates(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
     gr_mpoly_t Q;
 
     bound = flint_malloc(nvars * sizeof(slong));
-    if (!_gcd_degree_bounds(bound, A, B, L, ctx))
+    if (!(small ? _gcd_degree_bounds_small(bound, A, B, L, ctx)
+                : _gcd_degree_bounds(bound, A, B, L, ctx)))
     {
         flint_free(bound);
         return GR_UNABLE;
@@ -3876,19 +4017,102 @@ _hensel_suits(const gr_mpoly_t A, const gr_mpoly_t B,
         return 0;
 
     /* the point zero must keep the degrees in the main variable X of
-       _gr_mpoly_gcd_hensel (largest min(deg A, deg B)): the leading
+       _gr_mpoly_gcd_hensel (smallest min(deg A, deg B)): the leading
        coefficients in X need constant terms */
     {
         slong X = -1;
         for (j = 0; j < nvars; j++)
             if (L->Amax[j] > 0 && L->Bmax[j] > 0 &&
-                (X < 0 || FLINT_MIN(L->Amax[j], L->Bmax[j]) > FLINT_MIN(L->Amax[X], L->Bmax[X])))
+                (X < 0 || FLINT_MIN(L->Amax[j], L->Bmax[j]) < FLINT_MIN(L->Amax[X], L->Bmax[X])))
                 X = j;
         if (X < 0)
             return 0;
         return _lc_has_constant(A, X, L->Amax[X], ctx) &&
                _lc_has_constant(B, X, L->Bmax[X], ctx);
     }
+}
+
+/*
+    As the typed GCDs decide: over small finite fields, Hensel lifting at a
+    random point first when some degree exceeds q/2 (Brown's algorithm in
+    the field itself has too few points then) and the inputs are not too
+    sparse: A, B fill more than HENSEL_SMALL_DENSITY of their degree boxes,
+    or of their total-degree simplices. Only for fewer than EXT_MIN_TERMS
+    terms; larger inputs go to the extension directly.
+*/
+#define HENSEL_SMALL_DENSITY 0.001
+
+static double
+_simplex_fill(const gr_mpoly_t A, slong present, gr_mpoly_ctx_t ctx)
+{
+    mpoly_ctx_struct * mctx = GR_MPOLY_MCTX(ctx);
+    slong i, j, nvars = mctx->nvars, N = mpoly_words_per_exp(A->bits, mctx);
+    ulong * e, t, tdeg = 0;
+    double v;
+
+    e = flint_malloc(nvars * sizeof(ulong));
+    for (i = 0; i < A->length; i++)
+    {
+        mpoly_get_monomial_ui(e, A->exps + N * i, A->bits, mctx);
+        for (t = 0, j = 0; j < nvars; j++)
+            t += e[j];
+        tdeg = FLINT_MAX(tdeg, t);
+    }
+    flint_free(e);
+
+    /* binomial(tdeg + present, present) */
+    for (v = 1, j = 1; j <= present; j++)
+        v = v * (double) (tdeg + j) / (double) j;
+
+    return (double) A->length / v;
+}
+
+static int
+_hensel_small_suits(const gr_mpoly_t A, const gr_mpoly_t B,
+        const gr_mpoly_gcd_limits_struct * L, gr_mpoly_ctx_t ctx)
+{
+    slong j, nvars = GR_MPOLY_NVARS(ctx), present = 0;
+    double boxA = 1, boxB = 1, density;
+    int big_degree = 0;
+    fmpz_t q;
+    ulong qq;
+
+    if (A->length + B->length >= EXT_MIN_TERMS ||
+            A->bits > FLINT_BITS || B->bits > FLINT_BITS ||
+            gr_ctx_is_finite(GR_MPOLY_CCTX(ctx)) != T_TRUE)
+        return 0;
+
+    fmpz_init(q);
+    if (gr_ctx_cardinality_fmpz(q, GR_MPOLY_CCTX(ctx)) != GR_SUCCESS ||
+        fmpz_cmp_ui(q, HENSEL_MIN_CARDINALITY) >= 0)
+    {
+        fmpz_clear(q);
+        return 0;
+    }
+    qq = fmpz_get_ui(q);
+    fmpz_clear(q);
+
+    for (j = 0; j < nvars; j++)
+    {
+        if (L->Amax[j] == 0 && L->Bmax[j] == 0)
+            continue;
+        present++;
+        boxA *= (double) L->Amax[j] + 1;
+        boxB *= (double) L->Bmax[j] + 1;
+        if (FLINT_MAX(L->Amax[j], L->Bmax[j]) > qq / 2)
+            big_degree = 1;
+    }
+
+    if (present < 2 || !big_degree)
+        return 0;
+
+    density = A->length / boxA + B->length / boxB;
+    if (density > HENSEL_SMALL_DENSITY)
+        return 1;
+
+    density = FLINT_MAX(density, _simplex_fill(A, present, ctx) +
+                                 _simplex_fill(B, present, ctx));
+    return density > HENSEL_SMALL_DENSITY;
 }
 
 /* the generic core, with the cofactors by division */
@@ -3914,10 +4138,12 @@ _gcd_core_generic(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
         /* the gcd 1, or a divisor, by the degree estimates */
         if (gr_ctx_is_finite(GR_MPOLY_CCTX(ctx)) == T_TRUE &&
             gr_ctx_cardinality_fmpz(q, GR_MPOLY_CCTX(ctx)) == GR_SUCCESS &&
-            fmpz_cmp_ui(q, EST_MIN_CARDINALITY) >= 0 &&
+            (fmpz_cmp_ui(q, EST_MIN_CARDINALITY) >= 0 ||
+                GR_MPOLY_CCTX(ctx)->which_ring == GR_CTX_NMOD) &&
             A->bits <= FLINT_BITS && B->bits <= FLINT_BITS)
         {
-            status = _gcd_by_estimates(G, Abar, Bbar, A, B, L, ctx);
+            status = _gcd_by_estimates(G, Abar, Bbar, A, B, L,
+                            fmpz_cmp_ui(q, EST_MIN_CARDINALITY) < 0, ctx);
             if (status != GR_UNABLE)
             {
                 fmpz_clear(q);
@@ -3929,6 +4155,22 @@ _gcd_core_generic(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
         if (_hensel_suits(A, B, L, q, ctx))
         {
             status = _gr_mpoly_gcd_hensel(G, Abar, Bbar, A, B, 1, ctx);
+            if (status == GR_SUCCESS)
+            {
+                fmpz_clear(q);
+                return _canonicalise(G, Abar, Bbar, ctx);
+            }
+            if (status != GR_UNABLE)
+            {
+                fmpz_clear(q);
+                return status;
+            }
+        }
+
+        /* Hensel lifting at a random point over small fields */
+        if (_hensel_small_suits(A, B, L, ctx))
+        {
+            status = _gr_mpoly_gcd_hensel(G, Abar, Bbar, A, B, 0, ctx);
             if (status == GR_SUCCESS)
             {
                 fmpz_clear(q);

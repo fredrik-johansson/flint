@@ -73,7 +73,9 @@ _gr_fmpz_mod_mpoly_gcd(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
 {
     int ok;
 
-    if (gr_ctx_is_field(GR_MPOLY_CCTX(ctx)) != T_TRUE)
+    /* only word-size moduli, which the typed code computes over nmod */
+    if (gr_ctx_is_field(GR_MPOLY_CCTX(ctx)) != T_TRUE ||
+        !fmpz_abs_fits_ui(fmpz_mod_ctx_modulus(NCTX(ctx)->ffinfo)))
         return gr_mpoly_gcd_cofactors_generic(G, Abar, Bbar, A, B, ctx);
 
     if (Abar == NULL && Bbar == NULL)

@@ -639,15 +639,21 @@ one variable fewer) are scaled by the GCD of the leading coefficients
 and interpolated, unlucky points being recognised by their leading
 monomials, until the interpolant is stable and its primitive part divides
 both inputs. The points are $1, 2, 3, \ldots$ and then, in small
-characteristic, random elements. Over finite fields (of at least 16
-elements) degree bounds by evaluation come first, which find a GCD $1$,
-or one input dividing the other, at once. Over finite fields of at least
+characteristic, random elements. Over finite fields degree bounds by
+evaluation come first (over prime fields of fewer than 16 elements with
+the evaluations in $GF(p^k)$ of at least 1024 elements, otherwise for at
+least 16 elements), which find a GCD $1$, or one input dividing the
+other, at once; they stop at the first variable that rules out both. Over finite fields of at least
 $2^{16}$ elements, sparse inputs (filling less than 1/16 of their degree
 boxes) whose leading coefficients in the main variable have constant
 terms go to Hensel lifting at the point zero, which keeps them sparse:
 the GCD of the images in the main variable is lifted one variable at a
 time against a multiple of one input, or of a combination of the two
-(see `_gr_mpoly_gcd_hensel`). Over finite fields of fewer than 4096
+(see `_gr_mpoly_gcd_hensel`). Over smaller finite fields, inputs of
+fewer than 200 terms with a degree above $q/2$ in some variable, filling
+more than 1/1000 of their degree boxes or total-degree simplices, go to
+Hensel lifting at random points first (as in the typed modules). Over
+finite fields of fewer than 4096
 elements, for larger inputs or when Brown's algorithm runs out of
 points, the GCD is computed over an extension $GF(q^k)$ and mapped back:
 of at least 4096 elements and 64 times the degrees, with Zech logarithms
@@ -665,10 +671,12 @@ takes 0.2 to 1.1 times the time of the typed algorithms over `nmod`,
 1.4 times over small ones such as $\mathbb{F}_3$, $\mathbb{F}_{17}$ and
 $\mathbb{F}_{27}$. On the inputs of `src/nmod_mpoly/profile/p-gcd.c` it
 takes 0.4 to 1.4 times the time of the typed GCD.
-Over `nmod` and `fmpz_mod` with prime moduli, `fmpz`, `fmpq` (by clearing
-denominators) and the packed `fq_nmod` ring, the methods call the typed
-modules (`nmod_mpoly_gcd` and so on), which use the
+Over `nmod` and word-size `fmpz_mod` with prime moduli, `fmpz`, `fmpq`
+(by clearing denominators) and the packed `fq_nmod` ring, the methods
+call the typed modules (`nmod_mpoly_gcd` and so on), which use the
 same reductions with cores of Brown's, Zippel's and Hensel algorithms.
+Over `fmpz_mod` with larger moduli, `fmpz_mod_mpoly_gcd` itself is this
+generic GCD.
 :::
 
 ::: function
@@ -691,8 +699,9 @@ int _gr_mpoly_gcd_hensel(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar, const g
 
 The GCD by Hensel lifting over a field with enough elements for random
 points, for `A` and `B` with the same variables (at least two). The main
-variable $X$ is the one of largest $\min(\deg A, \deg B)$, the others are
-lifted in order of increasing degree; the contents in $X$ are removed
+variable $X$ is the one of smallest $\min(\deg A, \deg B)$, which makes
+the univariate partial fractions that every lifting step solves cheapest,
+and the others are lifted in order of increasing degree; the contents in $X$ are removed
 first (their GCD computed recursively). With a point $\alpha$ keeping the
 degrees in $X$, the univariate GCD $g$ of the images, a multiple $H$ of
 `A`, `B` or `A` + $\mu$ `B` whose image cofactor is prime to $g$, and
@@ -1082,7 +1091,10 @@ int _gr_fmpq_mpoly_gcd(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar, const gr_
 
 The kernel methods of the `nmod`, `fmpz_mod`, `fmpz` and `fmpq` rings,
 which call the typed modules (`fmpq` only for the GCD, through
-`fmpz_mpoly_gcd` on the polynomials with denominators cleared). They return what the generic function returns and fall
+`fmpz_mpoly_gcd` on the polynomials with denominators cleared; `fmpz_mod`
+for the GCD only with a word-size modulus, which `fmpz_mod_mpoly`
+computes over `nmod`, while for larger moduli `fmpz_mod_mpoly_gcd` calls
+the generic GCD). They return what the generic function returns and fall
 back on it where the typed code does not apply: a zero divisor, a leading
 coefficient that is not invertible, or the zero ring. They also leave to
 the generic code what it does faster: small squares (and over `fmpz_mod`
