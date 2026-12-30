@@ -1534,11 +1534,16 @@ gamma_incomplete_core_u(acb_t res, const acb_t s, const acb_t z, int upper,
        bits 0.72 to 0.99 for c = 100 and 300, 1.0 to 1.9 for c <= 30, 1.4 to
        2.1 for c = 1000; at 1024 bits 1.03 to 3.6 (against 0.78 to 0.83
        before the series of 0F1 type with complex parameters took
-       pfq_sum_bgs) */
+       pfq_sum_bgs).  For z of at most 128 bits, the start at z itself
+       without steps: 0.23 to 0.52 at 4096 bits, 0.49 to 0.96 at 1024 bits
+       (z = 3, 99/8, 30, 100, 1001/4, 300), 0.63 to 1.04 at 512 bits for z
+       >= 10 (1.45 for z = 3), 0.48 to 1.16 at 256 bits, up to 4.8 at 128
+       bits. */
     if (upper && !inexact && acb_is_real(z) && !arb_is_zero(acb_imagref(s))
-        && arb_is_positive(acb_realref(z)) && acb_bits(s) <= 64 && acb_bits(z) > 128
+        && arb_is_positive(acb_realref(z)) && acb_bits(s) <= 64
         && num <= 256.0 && zn < 0.4 * prec && zn < 1e15 && goal >= prec
-        && (prec >= 4096 || (prec >= 2048 && zn >= 200.0)))
+        && ((acb_bits(z) > 128 && (prec >= 4096 || (prec >= 2048 && zn >= 200.0)))
+            || (acb_bits(z) <= 128 && (prec >= 1024 || (prec >= 512 && zn >= 10.0)))))
     {
         fmpq_t x, y;
         fmpqi_t a;

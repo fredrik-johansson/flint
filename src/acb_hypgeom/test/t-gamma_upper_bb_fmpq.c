@@ -181,6 +181,10 @@ TEST_FUNCTION_START(acb_hypgeom_gamma_upper_bb_fmpq, state)
                 arb_set_fmpz(acb_realref(sb), fmpzi_realref(fmpqi_numref(sc)));
                 arb_set_fmpz(acb_imagref(sb), fmpzi_imagref(fmpqi_numref(sc)));
                 acb_div_fmpz(sb, sb, fmpqi_denref(sc), cprec + 100);
+                /* (inexact, so that the reference does not take the
+                   kernel itself) */
+                acb_get_mid(sb, sb);
+                arb_add_error_2exp_si(acb_realref(sb), -cprec - 100);
                 acb_set_arb(zz, z);
                 acb_hypgeom_gamma_upper(c2, sb, zz, 0, cprec + 20);
                 if (!acb_overlaps(c1, c2) || acb_rel_accuracy_bits(c1) < cprec - 4)

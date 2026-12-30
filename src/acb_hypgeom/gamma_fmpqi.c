@@ -821,8 +821,11 @@ gamma_incomplete_fmpqi_jet(acb_ptr res, const fmpqi_t s, const acb_t z,
         double sd = hypot(fmpz_get_d(fmpzi_realref(fmpqi_numref(s))), fmpz_get_d(fmpzi_imagref(fmpqi_numref(s))))
             / fmpz_get_d(fmpqi_denref(s));
 
+        slong zb = arf_bits(arb_midref(acb_realref(z)));
+
         if (sd <= 256.0 && zd < 0.4 * prec
-            && (prec >= 4096 || (prec >= 2048 && zd >= 200.0)))
+            && ((zb > 128 && (prec >= 4096 || (prec >= 2048 && zd >= 200.0)))
+                || (zb <= 128 && (prec >= 1024 || (prec >= 512 && zd >= 10.0)))))
         {
             fmpqi_t sc;
             arb_t zm, t, u;
