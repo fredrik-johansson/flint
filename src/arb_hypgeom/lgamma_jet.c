@@ -651,7 +651,8 @@ _arb_hypgeom_exact_fmpq_use(fmpq_t q, const arb_t x, slong j0, slong len, slong 
         return 0;
 
     arf_get_fmpq(q, arb_midref(x));
-    return _arb_hypgeom_factorial_series_fmpq_use_jet(q, j0, len, prec);
+    return _arb_hypgeom_factorial_series_fmpq_use_jet(q, j0, len, prec)
+        || _arb_hypgeom_lgamma_fmpq_jet_use_incomplete(q, j0 + len - 1, prec);
 }
 
 void

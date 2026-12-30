@@ -739,6 +739,117 @@ _arb_hypgeom_digamma_fmpq_factorial(arb_t res, const fmpq_t x, slong prec)
     arb_clear(t);
 }
 
+/*
+    At very high precision, the coefficients [eps^j] log Gamma(a + eps),
+    2 <= jtop, cost less as the logarithm of the jet of Gamma(a + eps) from
+    the incomplete gamma functions at an integer Z ~ 0.38 prec
+    (_arb_hypgeom_gamma_fmpq_jet_incomplete: binary splitting, with no
+    elementary functions or constants beyond log Z) than by the factorial
+    series or the closed forms with zeta(k), k >= 7.  Measured, the time of
+    this against the others (with psi by arb_hypgeom_digamma_fmpq; the
+    second call, the constants cached), j = 1, ..., jtop:
+    - 1/5, 2/7, 13/3: jtop 2 to 4: 1.5 to 2.8 at 16384 bits, 1.0 to 2.4 at
+      65536, 0.8 to 1.17 at 262144, 0.44 to 0.67 at 10^6, 0.31 at
+      3.3 10^6 bits; jtop 7: 1.2 to 1.3, 0.9 to 0.97, 0.7, 0.45 to 0.5;
+    - integers and half-integers (the Gamma jet of length jtop + 1): 100
+      times or more for jtop <= 6 at all precisions; with odd zeta(k),
+      k >= 7 (jtop >= 7), 6, 2.3, 1.3, 0.77, 0.17 at 8192, 32768, 65536,
+      131072 and 10^6 bits;
+    - psi alone: arb_hypgeom_digamma_fmpq always (psi(1/5) at 262144 bits
+      0.03 against 0.47 s);
+    - 100001/7 at 16384 bits: 5 to 10 (the cost of the incomplete gamma
+      functions grows with |a|, through Z >= 2 |a| + 1: only for
+      |a| <= prec / 8).
+*/
+int
+_arb_hypgeom_lgamma_fmpq_jet_use_incomplete(const fmpq_t a, slong jtop, slong prec)
+{
+    ulong q;
+
+    if (jtop < 2 || prec < 100000 || !fmpz_fits_si(fmpq_denref(a))
+        || fmpz_bits(fmpq_numref(a)) > 64 || !(fabs(fmpq_get_d(a)) <= prec / 8.0))
+        return 0;
+
+    if (fmpz_is_one(fmpq_denref(a)) && fmpz_sgn(fmpq_numref(a)) <= 0)
+        return 0;
+
+    q = fmpz_get_ui(fmpq_denref(a));
+
+    if (q <= 2)
+        return jtop >= 7;
+
+    if (q == 4 && jtop <= 3)
+        return 0;
+
+    if (jtop >= 7)
+        return 1;
+    if (jtop >= 4)
+        return prec >= 200000;
+    return prec >= 300000;
+}
+
+void
+_arb_hypgeom_lgamma_fmpq_jet_incomplete(arb_ptr res, const fmpq_t a, slong j0, slong len, slong prec)
+{
+    arb_ptr G, L;
+    arb_t t;
+    slong J, wp, i, acc, attempt;
+
+    J = j0 + len;
+
+    /* (the coefficients of log decrease like |a|^(1-j), those of the jet
+       of Gamma(a + eps) / Gamma(a) like log(|a| + 2)^j / j!; psi cancels
+       near its zero 1.4616...: one more attempt with the bits found short) */
+    wp = prec + 10 + 2 * FLINT_BIT_COUNT(J) + (slong) (J * (log2(2.0 + fabs(fmpq_get_d(a))) + 1));
+
+    G = _arb_vec_init(FLINT_MAX(J, 2));
+    L = _arb_vec_init(J);
+    arb_init(t);
+
+    for (attempt = 0; attempt < 2; attempt++)
+    {
+        _arb_hypgeom_gamma_fmpq_jet_incomplete(G, a, FLINT_MAX(J, 2), wp);
+
+        if (j0 == 0)
+        {
+            if (fmpq_sgn(a) > 0)
+                arb_log(t, G, prec);
+            else
+                arb_indeterminate(t);
+        }
+
+        if (J > 1)
+        {
+            /* log(G / G_0) */
+            arb_inv(L, G, wp);
+            _arb_vec_scalar_mul(G + 1, G + 1, J - 1, L, wp);
+            arb_one(G);
+            _arb_poly_log_series(L, G, J, J, wp);
+        }
+
+        acc = WORD_MAX;
+        for (i = FLINT_MAX(j0, 1); i < J; i++)
+            acc = FLINT_MIN(acc, arb_rel_accuracy_bits(L + i));
+
+        if (acc >= prec || attempt == 1 || acc < -prec)
+            break;
+
+        wp += prec - acc + 10;
+    }
+
+    for (i = 0; i < len; i++)
+    {
+        if (j0 + i == 0)
+            arb_swap(res + i, t);
+        else
+            arb_set_round(res + i, L + j0 + i, prec);
+    }
+
+    _arb_vec_clear(G, FLINT_MAX(J, 2));
+    _arb_vec_clear(L, J);
+    arb_clear(t);
+}
+
 void
 arb_hypgeom_polygamma_fmpq_ui(arb_t res, ulong m, const fmpq_t x, slong prec)
 {
@@ -772,6 +883,17 @@ arb_hypgeom_polygamma_fmpq_ui(arb_t res, ulong m, const fmpq_t x, slong prec)
         arb_clear(t);
         if (ok)
             return;
+    }
+
+    if (_arb_hypgeom_lgamma_fmpq_jet_use_incomplete(x, m + 1, prec))
+    {
+        arb_t t;
+        arb_init(t);
+        _arb_hypgeom_lgamma_fmpq_jet_incomplete(res, x, m + 1, 1, prec + 2 * FLINT_BIT_COUNT(m));
+        arb_fac_ui(t, m + 1, prec + 2 * FLINT_BIT_COUNT(m));
+        arb_mul(res, res, t, prec);
+        arb_clear(t);
+        return;
     }
 
     if (m < (ulong) prec && _arb_hypgeom_factorial_series_fmpq_use(x, m, prec))
@@ -882,6 +1004,13 @@ arb_hypgeom_lgamma_fmpq_jet(arb_ptr res, const fmpq_t x, slong j0, slong len, sl
             return;
     }
 
+    /* at very high precision, from the jet of Gamma */
+    if (_arb_hypgeom_lgamma_fmpq_jet_use_incomplete(x, jtop, prec))
+    {
+        _arb_hypgeom_lgamma_fmpq_jet_incomplete(res, x, j0, len, prec);
+        return;
+    }
+
     /* coefficients of index >= 2 from the factorial series when faster */
     if (_arb_hypgeom_factorial_series_fmpq_use_jet(x, j0, len, prec))
     {
@@ -927,10 +1056,16 @@ arb_hypgeom_lgamma_fmpq_jet(arb_ptr res, const fmpq_t x, slong j0, slong len, sl
 
         ulong q = fmpz_fits_si(fmpq_denref(x)) ? fmpz_get_ui(fmpq_denref(x)) : 0;
 
-        if (j0 <= 1 && (q == 1 || q == 2 || q == 3 || q == 4 || q == 6))
+        if (j0 <= 1 && (q == 1 || q == 2 || q == 3 || q == 4 || q == 6
+            || fabs(fmpq_get_d(x)) < 4096 || prec >= 16384))
         {
             /* the special methods for log Gamma and psi at rationals with
-               these denominators are much cheaper than the Stirling jet */
+               these denominators are much cheaper than the Stirling jet;
+               so is arb_hypgeom_digamma_fmpq (Gauss's digamma theorem) at
+               the others, except for large x at low precision: psi(1/5) at
+               256, 4096, 65536, 262144 bits in 17 us, 54 us, 5.1 ms, 30 ms
+               against 52 us, 0.95 ms, 0.22 s, 3.1 s by the Stirling jet,
+               psi(100001/7) at 1024 bits 36 against 18 us */
             for (i = 0; i < len && j0 + i <= 1; i++)
             {
                 if (j0 + i == 0)

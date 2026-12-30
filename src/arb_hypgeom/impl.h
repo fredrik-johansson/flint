@@ -111,6 +111,12 @@ int _arb_hypgeom_lgamma_jet_use(slong len, slong prec);
 /* [eps^j] log Gamma(x + eps), j >= j0 >= 1, in closed form at integers and
    half-integers (all j) and quarter integers (j <= 3); 0 if not applicable */
 int _arb_hypgeom_lgamma_jet_closed(arb_ptr res, const arb_t x, slong j0, slong len, slong prec);
+/* Gamma(a + eps) from gamma(a + eps, Z) + Gamma(a + eps, Z) (gamma_upper_fmpq_jet.c),
+   and [eps^j] log Gamma(a + eps), j0 <= j < j0 + len, from it (polygamma_fmpq.c),
+   where that costs less than the other methods (at very high precision) */
+void _arb_hypgeom_gamma_fmpq_jet_incomplete(arb_ptr res, const fmpq_t a, slong len, slong prec);
+int _arb_hypgeom_lgamma_fmpq_jet_use_incomplete(const fmpq_t a, slong jtop, slong prec);
+void _arb_hypgeom_lgamma_fmpq_jet_incomplete(arb_ptr res, const fmpq_t a, slong j0, slong len, slong prec);
 void _arb_hypgeom_factorial_series_fmpq(arb_ptr res, const fmpz_t Aa, const fmpz_t Az, const fmpz_t b, slong len, slong prec);
 void _arb_hypgeom_psi_diff_fmpq_jet(arb_ptr res, const fmpq_t x, slong len, slong prec);
 void _arb_hypgeom_power_sums_fmpq(arb_ptr res, const fmpz_t a, const fmpz_t b, ulong r, slong len, slong prec);

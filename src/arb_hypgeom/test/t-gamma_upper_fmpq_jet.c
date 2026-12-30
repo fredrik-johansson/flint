@@ -13,6 +13,7 @@
 #include "fmpq.h"
 #include "arb_poly.h"
 #include "arb_hypgeom.h"
+#include "arb_hypgeom/impl.h"
 
 static void
 _vec_add_error(arb_ptr v, slong len, const mag_t err)
@@ -109,6 +110,59 @@ TEST_FUNCTION_START(arb_hypgeom_gamma_upper_fmpq_jet, state)
 
         if (!_vec_overlaps(r1, r2, len))
             _fail("gamma", a, z, r1, r2, len);
+
+        fmpq_clear(a);
+        arb_clear(z);
+        _arb_vec_clear(r1, len);
+        _arb_vec_clear(r2, len);
+        _arb_vec_clear(h, 2);
+    }
+
+    /* the jets of Gamma and of log Gamma by the incomplete gamma functions
+       (taken at very high precision), directly at modest precision against
+       the other methods */
+    for (iter = 0; iter < 300 * 0.1 * flint_test_multiplier(); iter++)
+    {
+        fmpq_t a;
+        arb_ptr r1, r2, h;
+        slong len, prec, j0, k;
+        arb_t z;
+
+        len = 2 + n_randint(state, 8);
+        j0 = n_randint(state, 3);
+        prec = 2 + n_randint(state, 1000);
+
+        fmpq_init(a);
+        arb_init(z);
+        r1 = _arb_vec_init(len);
+        r2 = _arb_vec_init(len);
+        h = _arb_vec_init(2);
+
+        do {
+            fmpq_set_si(a, (slong) n_randint(state, 201) - 100, 1 + n_randint(state, 12));
+        } while (fmpz_is_one(fmpq_denref(a)) && fmpz_sgn(fmpq_numref(a)) <= 0);
+
+        _arb_hypgeom_gamma_fmpq_jet_incomplete(r1, a, len, prec);
+        arb_set_fmpq(h, a, prec + 30);
+        arb_one(h + 1);
+        _arb_poly_gamma_series(r2, h, 2, len, prec + 30);
+
+        if (!_vec_overlaps(r1, r2, len))
+            _fail("gamma (incomplete)", a, z, r1, r2, len);
+
+        if (fmpq_sgn(a) < 0 && j0 == 0)
+            j0 = 1;
+        _arb_hypgeom_lgamma_fmpq_jet_incomplete(r1, a, j0, len, prec);
+        arb_hypgeom_lgamma_fmpq_jet(r2, a, j0, len, prec);
+
+        for (k = 0; k < len; k++)
+        {
+            if (!arb_overlaps(r1 + k, r2 + k) || (prec > 100 && !arb_contains_zero(r2 + k) && arb_rel_accuracy_bits(r1 + k) < prec - 10))
+            {
+                flint_printf("FAIL: lgamma (incomplete), j0 = %wd, k = %wd, prec = %wd\n", j0, k, prec);
+                _fail("lgamma (incomplete)", a, z, r1, r2, len);
+            }
+        }
 
         fmpq_clear(a);
         arb_clear(z);
