@@ -19,6 +19,7 @@
 #include "gr_vec.h"
 #include "gr_poly.h"
 #include "gr_mat.h"
+#include "nmod_vec.h"
 #include "nmod_poly.h"
 #include "fq_nmod.h"
 #include "gr_mpoly.h"
@@ -4146,6 +4147,354 @@ _hensel_small_suits(const gr_mpoly_t A, const gr_mpoly_t B,
     return density > HENSEL_SMALL_DENSITY;
 }
 
+/*
+    The GCD over Z by images modulo word-size primes (Brown's modular
+    algorithm, with the coefficients by the Chinese remainder theorem):
+    with A, B primitive and gamma = gcd(lc(A), lc(B)), the generic GCD over
+    Z/pZ gives the monic image of G; scaled to leading coefficient gamma
+    and combined by CRT over the primes whose images have the smallest
+    leading monomial, it is G up to a constant once the coefficients are
+    stable, which division over Z confirms.
+*/
+
+#define MULTIMOD_MAX_PRIMES 2000
+#define ZC(A) ((fmpz *) (A)->coeffs)
+
+/* Ap = A mod p (zero terms dropped), in the bits of A */
+static void
+_reduce_mod(gr_mpoly_t Ap, gr_mpoly_ctx_t pctx, const gr_mpoly_t A,
+                                        nmod_t mod, gr_mpoly_ctx_t ctx)
+{
+    slong i, k, N = mpoly_words_per_exp(A->bits, GR_MPOLY_MCTX(ctx));
+    const fmpz * c = A->coeffs;
+    ulong * d;
+
+    gr_mpoly_fit_length_reset_bits(Ap, A->length, A->bits, pctx);
+    d = Ap->coeffs;
+    k = 0;
+    for (i = 0; i < A->length; i++)
+    {
+        d[k] = fmpz_get_nmod(c + i, mod);
+        if (d[k] == 0)
+            continue;
+        mpoly_monomial_set(Ap->exps + N * k, A->exps + N * i, N);
+        k++;
+    }
+    _gr_mpoly_set_length(Ap, k, pctx);
+}
+
+/*
+    H = the combination by CRT of H (mod m) and Gp (mod p, exponents in
+    H->bits), symmetric; m *= p; returns whether H changed.
+*/
+static int
+_crt_merge(gr_mpoly_t H, fmpz_t m, const gr_mpoly_t Gp, ulong p,
+                            gr_mpoly_t T, const ulong * cmpmask, slong N,
+                            gr_mpoly_ctx_t ctx)
+{
+    slong i = 0, j = 0, k = 0;
+    const fmpz * hc = H->coeffs;
+    const ulong * gc = Gp->coeffs;
+    fmpz * tc;
+    fmpz_t zero;
+    int changed = 0, cmp;
+
+    fmpz_init(zero);
+    gr_mpoly_fit_length_reset_bits(T, H->length + Gp->length, H->bits, ctx);
+    tc = T->coeffs;
+
+    while (i < H->length || j < Gp->length)
+    {
+        if (i >= H->length)
+            cmp = -1;
+        else if (j >= Gp->length)
+            cmp = 1;
+        else
+            cmp = mpoly_monomial_cmp(H->exps + N * i, Gp->exps + N * j, N, cmpmask);
+
+        if (cmp > 0)
+        {
+            fmpz_CRT_ui(tc + k, hc + i, m, 0, p, 1);
+            changed |= !fmpz_equal(tc + k, hc + i);
+            mpoly_monomial_set(T->exps + N * k, H->exps + N * i, N);
+            i++;
+        }
+        else if (cmp < 0)
+        {
+            fmpz_CRT_ui(tc + k, zero, m, gc[j], p, 1);
+            changed |= !fmpz_is_zero(tc + k);
+            mpoly_monomial_set(T->exps + N * k, Gp->exps + N * j, N);
+            j++;
+        }
+        else
+        {
+            fmpz_CRT_ui(tc + k, hc + i, m, gc[j], p, 1);
+            changed |= !fmpz_equal(tc + k, hc + i);
+            mpoly_monomial_set(T->exps + N * k, H->exps + N * i, N);
+            i++;
+            j++;
+        }
+
+        if (!fmpz_is_zero(tc + k))
+            k++;
+    }
+    _gr_mpoly_set_length(T, k, ctx);
+    gr_mpoly_swap(H, T, ctx);
+    fmpz_mul_ui(m, m, p);
+    fmpz_clear(zero);
+
+    return changed;
+}
+
+/*
+    G = gcd(A, B) over Z with the cofactors (either may be NULL), for A, B
+    nonzero with exponents of at most FLINT_BITS bits; G canonical
+    (positive leading coefficient). GR_UNABLE if no good primes are found.
+*/
+int
+_gr_mpoly_gcd_multimod(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
+            const gr_mpoly_t A, const gr_mpoly_t B, gr_mpoly_ctx_t ctx)
+{
+    gr_ctx_struct * cctx = GR_MPOLY_CCTX(ctx);
+    mpoly_ctx_struct * mctx = GR_MPOLY_MCTX(ctx);
+    flint_bitcnt_t bits = FLINT_MAX(A->bits, B->bits);
+    slong N = mpoly_words_per_exp(bits, mctx), nprimes;
+    gr_mpoly_t Ap, Bp, H, T, Gt, Qa, Qb;
+    gr_mpoly_t Am, Bm, Gm;
+    gr_ctx_t pcctx;
+    gr_mpoly_ctx_t pctx;
+    fmpz_t cA, cB, g, gamma, m, t;
+    ulong p, * cmpmask, * lmH;
+    int status = GR_SUCCESS, have_H = 0, done = 0, have_form = 0;
+    slong nimages = 0, x0, * dG, * dA, * dB;
+    _form_struct F;
+    flint_rand_t state;
+    nmod_t mod;
+
+    if (A->bits > FLINT_BITS || B->bits > FLINT_BITS)
+        return GR_UNABLE;
+
+    fmpz_init(cA); fmpz_init(cB); fmpz_init(g); fmpz_init(gamma);
+    fmpz_init(m); fmpz_init(t);
+    gr_mpoly_init(Ap, ctx); gr_mpoly_init(Bp, ctx); gr_mpoly_init(H, ctx);
+    gr_mpoly_init(T, ctx); gr_mpoly_init(Gt, ctx); gr_mpoly_init(Qa, ctx);
+    gr_mpoly_init(Qb, ctx);
+    cmpmask = flint_malloc(2 * N * sizeof(ulong));
+    lmH = cmpmask + N;
+    mpoly_get_cmpmask(cmpmask, N, bits, mctx);
+
+    /* the primitive parts, and gamma */
+    _fmpz_vec_content(cA, ZC(A), A->length);
+    _fmpz_vec_content(cB, ZC(B), B->length);
+    fmpz_gcd(g, cA, cB);
+    status |= gr_mpoly_set(Ap, A, ctx);
+    status |= gr_mpoly_set(Bp, B, ctx);
+    _fmpz_vec_scalar_divexact_fmpz(ZC(Ap), ZC(Ap), Ap->length, cA);
+    _fmpz_vec_scalar_divexact_fmpz(ZC(Bp), ZC(Bp), Bp->length, cB);
+    status |= _repack_to(Ap, bits, ctx);
+    status |= _repack_to(Bp, bits, ctx);
+    fmpz_gcd(gamma, ZC(Ap) + 0, ZC(Bp) + 0);
+    if (status != GR_SUCCESS)
+        goto cleanup;
+
+    gr_ctx_init_nmod(pcctx, 2);
+    p = UWORD(1) << (FLINT_BITS - 2);
+    flint_rand_init(state);
+    _form_init(&F);
+    dG = flint_malloc(3 * mctx->nvars * sizeof(slong));
+    dA = dG + mctx->nvars;
+    dB = dA + mctx->nvars;
+
+    for (nprimes = 0; nprimes < MULTIMOD_MAX_PRIMES && !done && status == GR_SUCCESS; nprimes++)
+    {
+        ulong gp;
+        int cmp, changed;
+
+        p = n_nextprime(p, 1);
+        nmod_init(&mod, p);
+
+        gp = fmpz_get_nmod(gamma, mod);
+        if (gp == 0 || fmpz_get_nmod(ZC(Ap) + 0, mod) == 0 ||
+                       fmpz_get_nmod(ZC(Bp) + 0, mod) == 0)
+            continue;
+
+        gr_ctx_clear(pcctx);
+        gr_ctx_init_nmod(pcctx, p);
+        GR_MUST_SUCCEED(gr_ctx_set_is_field(pcctx, T_TRUE));
+        gr_mpoly_ctx_init(pctx, pcctx, mctx->nvars, mctx->ord);
+        gr_mpoly_init(Am, pctx);
+        gr_mpoly_init(Bm, pctx);
+        gr_mpoly_init(Gm, pctx);
+
+        _reduce_mod(Am, pctx, Ap, mod, ctx);
+        _reduce_mod(Bm, pctx, Bp, mod, ctx);
+
+        /* the image from the support of the first one (Zippel), else in
+           full */
+        status = GR_UNABLE;
+        if (have_form)
+        {
+            status = _skel_image(Gm, Am, Bm, &F, state, pctx);
+            if (status != GR_SUCCESS && status != GR_UNABLE)
+                goto next;
+        }
+        if (status == GR_UNABLE)
+            status = gr_mpoly_gcd_cofactors_generic(Gm, NULL, NULL, Am, Bm, pctx);
+        if (status == GR_SUCCESS)
+            status = _repack_to(Gm, bits, pctx);
+        if (status != GR_SUCCESS)
+        {
+            /* an unlucky prime for the modular algorithm: try another */
+            status = GR_SUCCESS;
+            goto next;
+        }
+
+        /* the leading monomial decides between the images */
+        if (have_H)
+        {
+            cmp = mpoly_monomial_cmp(Gm->exps, lmH, N, cmpmask);
+            if (cmp > 0)
+                goto next;              /* an unlucky prime */
+            if (cmp < 0)
+                have_H = 0;             /* the earlier ones were */
+        }
+
+        /* the first image: a gcd 1, or a divisor, at once; the support
+           for the later images */
+        if (nimages == 0)
+        {
+            slong j, nvars = mctx->nvars;
+            int a_divides = 1, b_divides = 1;
+
+            if (Gm->length == 1 && mpoly_monomial_is_zero(Gm->exps, N))
+            {
+                status |= gr_mpoly_one(Gt, ctx);
+                status |= gr_mpoly_set(Qa, Ap, ctx);
+                status |= gr_mpoly_set(Qb, Bp, ctx);
+                done = (status == GR_SUCCESS);
+                goto next;
+            }
+
+            mpoly_degrees_si(dG, Gm->exps, Gm->length, bits, mctx);
+            mpoly_degrees_si(dA, Ap->exps, Ap->length, bits, mctx);
+            mpoly_degrees_si(dB, Bp->exps, Bp->length, bits, mctx);
+            for (j = 0; j < nvars; j++)
+            {
+                a_divides &= (dG[j] == dA[j]);
+                b_divides &= (dG[j] == dB[j]);
+            }
+            if (a_divides && gr_mpoly_divides(Qb, Bp, Ap, ctx) == GR_SUCCESS)
+            {
+                status |= gr_mpoly_set(Gt, Ap, ctx);
+                status |= gr_mpoly_one(Qa, ctx);
+                done = (status == GR_SUCCESS);
+                goto next;
+            }
+            if (b_divides && gr_mpoly_divides(Qa, Ap, Bp, ctx) == GR_SUCCESS)
+            {
+                status |= gr_mpoly_set(Gt, Bp, ctx);
+                status |= gr_mpoly_one(Qb, ctx);
+                done = (status == GR_SUCCESS);
+                goto next;
+            }
+
+            if (_zip_choose(&x0, Gm, -1, pctx))
+            {
+                _form_set(&F, Gm, x0, pctx);
+                have_form = 1;
+            }
+        }
+        nimages++;
+
+        /* the image of gamma G / lc(G): Gm monic times gamma */
+        _nmod_vec_scalar_mul_nmod(Gm->coeffs, Gm->coeffs, Gm->length, gp, mod);
+
+        if (!have_H)
+        {
+            fmpz * hc;
+            slong i;
+            gr_mpoly_fit_length_reset_bits(H, Gm->length, bits, ctx);
+            hc = H->coeffs;
+            for (i = 0; i < Gm->length; i++)
+                fmpz_set_ui_smod(hc + i, ((const ulong *) Gm->coeffs)[i], p);
+            mpoly_copy_monomials(H->exps, Gm->exps, Gm->length, N);
+            _gr_mpoly_set_length(H, Gm->length, ctx);
+            fmpz_set_ui(m, p);
+            mpoly_monomial_set(lmH, Gm->exps, N);
+            have_H = 1;
+            changed = 1;
+        }
+        else
+        {
+            changed = _crt_merge(H, m, Gm, p, T, cmpmask, N, ctx);
+        }
+
+        /* stable: the primitive part of H, if it divides both */
+        if (!changed)
+        {
+            status |= gr_mpoly_set(Gt, H, ctx);
+            _fmpz_vec_content(t, ZC(Gt), Gt->length);
+            if (fmpz_sgn(ZC(Gt) + 0) < 0)
+                fmpz_neg(t, t);
+            _fmpz_vec_scalar_divexact_fmpz(ZC(Gt), ZC(Gt), Gt->length, t);
+            if (status == GR_SUCCESS &&
+                gr_mpoly_divides(Qa, Ap, Gt, ctx) == GR_SUCCESS &&
+                gr_mpoly_divides(Qb, Bp, Gt, ctx) == GR_SUCCESS)
+                done = 1;
+        }
+
+    next:
+        gr_mpoly_clear(Am, pctx);
+        gr_mpoly_clear(Bm, pctx);
+        gr_mpoly_clear(Gm, pctx);
+        gr_mpoly_ctx_clear(pctx);
+    }
+    gr_ctx_clear(pcctx);
+    flint_rand_clear(state);
+    _form_clear(&F);
+    flint_free(dG);
+
+    if (status == GR_SUCCESS && !done)
+        status = GR_UNABLE;
+
+    if (status == GR_SUCCESS && fmpz_sgn(ZC(Gt) + 0) < 0)
+    {
+        status |= gr_mpoly_neg(Gt, Gt, ctx);
+        status |= gr_mpoly_neg(Qa, Qa, ctx);
+        status |= gr_mpoly_neg(Qb, Qb, ctx);
+    }
+
+    if (status == GR_SUCCESS)
+    {
+        /* G = g Gt, Abar = (cA / g) Qa, Bbar = (cB / g) Qb */
+        if (Abar != NULL)
+        {
+            fmpz_divexact(t, cA, g);
+            _fmpz_vec_scalar_mul_fmpz(ZC(Qa), ZC(Qa), Qa->length, t);
+            gr_mpoly_swap(Abar, Qa, ctx);
+        }
+        if (Bbar != NULL)
+        {
+            fmpz_divexact(t, cB, g);
+            _fmpz_vec_scalar_mul_fmpz(ZC(Qb), ZC(Qb), Qb->length, t);
+            gr_mpoly_swap(Bbar, Qb, ctx);
+        }
+        _fmpz_vec_scalar_mul_fmpz(ZC(Gt), ZC(Gt), Gt->length, g);
+        gr_mpoly_swap(G, Gt, ctx);
+    }
+
+cleanup:
+    flint_free(cmpmask);
+    fmpz_clear(cA); fmpz_clear(cB); fmpz_clear(g); fmpz_clear(gamma);
+    fmpz_clear(m); fmpz_clear(t);
+    gr_mpoly_clear(Ap, ctx); gr_mpoly_clear(Bp, ctx); gr_mpoly_clear(H, ctx);
+    gr_mpoly_clear(T, ctx); gr_mpoly_clear(Gt, ctx); gr_mpoly_clear(Qa, ctx);
+    gr_mpoly_clear(Qb, ctx);
+    (void) cctx;
+
+    return status;
+}
+
 /* the generic core, with the cofactors by division */
 static int
 _gcd_core_generic(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
@@ -4155,6 +4504,14 @@ _gcd_core_generic(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
     int status;
 
     (void) data;
+
+    /* over Z, images modulo primes */
+    if (GR_MPOLY_CCTX(ctx)->which_ring == GR_CTX_FMPZ)
+    {
+        status = _gr_mpoly_gcd_multimod(G, Abar, Bbar, A, B, ctx);
+        if (status != GR_UNABLE)
+            return status;
+    }
 
     /* Brown's algorithm over fields (unless they have too few points),
        over small finite fields through an extension, else the

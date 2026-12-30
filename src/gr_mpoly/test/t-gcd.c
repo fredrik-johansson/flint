@@ -416,6 +416,64 @@ TEST_FUNCTION_START(gr_mpoly_gcd, state)
         flint_abort();
     }
 
+    /* over Z with large coefficients (the multimodular generic version):
+       agrees with the method, with the cofactors, also when one input
+       divides the other or the leading coefficients are negative */
+    for (iter = 0; iter < 30 * flint_test_multiplier(); iter++)
+    {
+        gr_ctx_t cctx;
+        gr_mpoly_ctx_t ctx;
+        gr_mpoly_t A, B, P, Q, C, G, H, Abar, Bbar, T;
+        int status = GR_SUCCESS;
+        slong k;
+
+        gr_ctx_init_fmpz(cctx);
+        gr_mpoly_ctx_init_rand(ctx, state, cctx, 5);
+        gr_mpoly_init(A, ctx); gr_mpoly_init(B, ctx); gr_mpoly_init(P, ctx);
+        gr_mpoly_init(Q, ctx); gr_mpoly_init(C, ctx); gr_mpoly_init(G, ctx);
+        gr_mpoly_init(H, ctx); gr_mpoly_init(Abar, ctx); gr_mpoly_init(Bbar, ctx);
+        gr_mpoly_init(T, ctx);
+
+        status |= gr_mpoly_randtest_bound(C, state, 1 + n_randint(state, 10), 2 + n_randint(state, 5), ctx);
+        status |= gr_mpoly_randtest_bound(P, state, 1 + n_randint(state, 10), 2 + n_randint(state, 5), ctx);
+        status |= gr_mpoly_randtest_bound(Q, state, 1 + n_randint(state, 10), 2 + n_randint(state, 5), ctx);
+        if (n_randint(state, 2))
+        {
+            for (k = 0; k < C->length; k++)
+                fmpz_randtest_not_zero(((fmpz *) C->coeffs) + k, state, 150);
+        }
+        status |= gr_mpoly_mul(A, P, C, ctx);
+        status |= gr_mpoly_mul(B, Q, C, ctx);
+        if (n_randint(state, 3) == 0)
+            status |= gr_mpoly_mul(B, A, Q, ctx);
+        if (n_randint(state, 2))
+            status |= gr_mpoly_neg(A, A, ctx);
+
+        if (status == GR_SUCCESS &&
+            gr_mpoly_gcd(G, A, B, ctx) == GR_SUCCESS &&
+            gr_mpoly_gcd_cofactors_generic(H, Abar, Bbar, A, B, ctx) == GR_SUCCESS)
+        {
+            status |= gr_mpoly_mul(T, H, Abar, ctx);
+            if (gr_mpoly_equal(G, H, ctx) == T_FALSE || gr_mpoly_equal(T, A, ctx) == T_FALSE ||
+                gr_mpoly_mul(T, H, Bbar, ctx) != GR_SUCCESS || gr_mpoly_equal(T, B, ctx) == T_FALSE)
+            {
+                flint_printf("FAIL: over Z\n");
+                flint_printf("A = "); gr_mpoly_print_pretty(A, ctx); flint_printf("\n");
+                flint_printf("B = "); gr_mpoly_print_pretty(B, ctx); flint_printf("\n");
+                flint_printf("G = "); gr_mpoly_print_pretty(G, ctx); flint_printf("\n");
+                flint_printf("H = "); gr_mpoly_print_pretty(H, ctx); flint_printf("\n");
+                flint_abort();
+            }
+        }
+
+        gr_mpoly_clear(A, ctx); gr_mpoly_clear(B, ctx); gr_mpoly_clear(P, ctx);
+        gr_mpoly_clear(Q, ctx); gr_mpoly_clear(C, ctx); gr_mpoly_clear(G, ctx);
+        gr_mpoly_clear(H, ctx); gr_mpoly_clear(Abar, ctx); gr_mpoly_clear(Bbar, ctx);
+        gr_mpoly_clear(T, ctx);
+        gr_mpoly_ctx_clear(ctx);
+        gr_ctx_clear(cctx);
+    }
+
     hensel_ok = hensel_tried = 0;
     /* sparse gcds in 3 to 6 variables over finite fields (Zippel's images
        in the generic version): the gcd is a multiple of the common factor,

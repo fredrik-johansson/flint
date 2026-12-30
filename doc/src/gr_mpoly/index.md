@@ -658,7 +658,10 @@ elements, for larger inputs or when Brown's algorithm runs out of
 points, the GCD is computed over an extension $GF(q^k)$ and mapped back:
 of at least 4096 elements and 64 times the degrees, with Zech logarithms
 up to $2^{16}$ elements for inputs of 64 terms or more, else packed
-(with an embedding where $q$ is not prime, and a sparse modulus). Over other unique factorization domains, the core takes the
+(with an embedding where $q$ is not prime, and a sparse modulus). Over $\mathbb{Z}$ the core is the multimodular `_gr_mpoly_gcd_multimod`
+(the typed `fmpz_mpoly_gcd` is still faster on sparse inputs in many
+variables, where its Zippel2 variant needs no first image in full). Over
+other unique factorization domains, the core takes the
 GCD of the contents with respect to one variable (recursively) times the
 primitive part of the subresultant pseudo-GCD of the primitive parts
 (Ducos's algorithm, see `gr_mpoly_univar_pseudo_gcd`), the variable
@@ -692,6 +695,24 @@ when the first image GCD is sparse (in at least two variables), later
 images are found from its support by Zippel's sparse interpolation
 (univariate GCDs at powers of a random point and transposed Vandermonde
 systems), falling back to the full image when that fails.
+:::
+
+::: function
+int _gr_mpoly_gcd_multimod(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar, const gr_mpoly_t A, const gr_mpoly_t B, gr_mpoly_ctx_t ctx)
+
+The GCD over $\mathbb{Z}$ (with cofactors, either may be `NULL`) of
+nonzero `A` and `B` with exponents of at most one word, by images modulo
+word-size primes: with the contents removed and $\gamma$ the GCD of the
+leading coefficients, the monic images computed by the generic GCD over
+$\mathbb{Z}/p\mathbb{Z}$ are scaled to leading coefficient $\gamma$ and
+combined by the Chinese remainder theorem over the primes whose images
+have the smallest leading monomial; once a prime leaves the combination
+unchanged, its primitive part is the GCD if it divides both inputs over
+$\mathbb{Z}$. After the first image, a GCD $1$ or one input dividing the
+other is found at once, and when the image is sparse the later ones come
+from its support (Zippel's sparse interpolation over the new prime,
+falling back to the full GCD). Sets `G` canonical (with a positive leading
+coefficient), or returns `GR_UNABLE`.
 :::
 
 ::: function
