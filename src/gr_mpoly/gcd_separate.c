@@ -31,12 +31,15 @@
     c prod (z - alpha_l)^(e_l), which reveals e and c (the roots alpha_l
     are distinct, and s.e must give back the degree in y). The bivariate
     image phi(G) is the GCD of phi(A) and phi(B) (with high probability),
-    found by Brown's method: univariate GCDs in y at points z = b (monic,
-    times gamma(b) with gamma the GCD of the leading coefficients in y),
-    Newton interpolation in z (stopping when one more point changes
-    nothing, at most deg gamma + a bound on the total degree of G + 1
-    points), and the primitive part in y. The powers of y common to the
-    images are removed first, so the image is phi(G) / y^v with v the
+    found by Brown's method: univariate GCDs in y at points z = b, scaled
+    to the leading or trailing coefficient gamma(b) (gamma the GCD of
+    those of phi(A) and phi(B)) or to a guess of the leading coefficient
+    from the known terms, Newton interpolation of a random combination of
+    the coefficients in y until one more point changes nothing (at most
+    deg gamma + a bound on the total degree of G + 1 points), Lagrange
+    interpolation of all, and the primitive part in y. The powers of y
+    common to the images are removed first, so the image is phi(G) / y^v
+    with v the
     smallest s.e of G, unknown: the candidates are the value of s.e - j
     most often met by the terms recovered in degree j and the values
     putting the known terms of least and largest s.e at the ends of the
@@ -55,14 +58,16 @@
     like single terms) are corrected by later differences, where they
     show up as terms with the opposite coefficient.
 
-    The size of the range of s (N) starts small and is twice or four times
-    the number of degrees in y still unexplained; doubled when nothing
-    new is found.
+    The entries of s are below N, which starts small (the degrees in y,
+    hence the cost of the univariate GCDs, grow with N; collisions are
+    rare with many variables) and is doubled when fewer than half the
+    unexplained degrees in y give terms (the missing terms collide only
+    among themselves).
 */
 
 #define SEP_MIN_CARDINALITY 65536
 #define SEP_MAX_YDEG (WORD(1) << 22)
-#define SEP_N0 16
+#define SEP_N0 8
 #define SEP_ROUNDS 24
 #define SEP_RESTARTS 2
 
@@ -76,6 +81,8 @@ typedef struct
     ulong tdeg;
     ulong * ydeg;       /* s.e for each term */
     ulong ymin, ymax;
+    slong * share;      /* the first variable whose exponent differs from
+                           that of the previous term */
 }
 _sep_poly_struct;
 
@@ -94,6 +101,7 @@ typedef struct
     gr_ptr alpha;       /* nvars distinct roots */
     gr_ptr z0;
     gr_ptr * pw;        /* (b - alpha_l)^k, k <= maxdeg[l] */
+    gr_ptr pref;        /* products of powers, for _sep_eval */
     gr_ptr tmp;
     /* the image: positions (degrees in y) and coefficients in z */
     slong hlen;
@@ -131,6 +139,7 @@ _sep_poly_init(_sep_poly_struct * S, ulong * mins, const gr_mpoly_t A, gr_mpoly_
     S->exps = flint_malloc(A->length * n * sizeof(ulong));
     S->deg = flint_calloc(n, sizeof(ulong));
     S->ydeg = flint_malloc(A->length * sizeof(ulong));
+    S->share = flint_malloc(A->length * sizeof(slong));
     S->tdeg = 0;
 
     for (i = 0; i < A->length; i++)
@@ -158,6 +167,15 @@ _sep_poly_init(_sep_poly_struct * S, ulong * mins, const gr_mpoly_t A, gr_mpoly_
         S->tdeg = FLINT_MAX(S->tdeg, td);
     }
 
+    for (i = 0; i < A->length; i++)
+    {
+        j = 0;
+        if (i > 0)
+            while (j < n - 1 && S->exps[n * i + j] == S->exps[n * (i - 1) + j])
+                j++;
+        S->share[i] = j;
+    }
+
     return ok;
 }
 
@@ -167,6 +185,7 @@ _sep_poly_clear(_sep_poly_struct * S)
     flint_free(S->exps);
     flint_free(S->deg);
     flint_free(S->ydeg);
+    flint_free(S->share);
 }
 
 /* pw[l][k] = x_l^k for k <= maxdeg[l] */
@@ -412,21 +431,35 @@ _sep_fit_d(_sep_struct * W, slong len)
     W->dalloc = len;
 }
 
-/* the dense image a(y) of S at the point of the powers (S->ymin removed) */
+/* the dense image a(y) of S at the point of the powers (S->ymin removed);
+   the products of the powers over the first variables are shared by
+   consecutive terms */
 static int
 _sep_eval(gr_poly_t a, _sep_struct * W, const _sep_poly_struct * S)
 {
     gr_ctx_struct * cctx = W->cctx;
-    slong i, len = S->ymax - S->ymin + 1, sz = cctx->sizeof_elem;
+    slong i, l, n = W->nvars, len = S->ymax - S->ymin + 1, sz = cctx->sizeof_elem;
+    gr_ptr pref = W->pref;
     int status = GR_SUCCESS;
 
     gr_poly_fit_length(a, len, cctx);
     status |= _gr_vec_zero(a->coeffs, len, cctx);
     for (i = 0; i < S->length; i++)
     {
+        const ulong * e = S->exps + n * i;
         gr_ptr c = GR_ENTRY(a->coeffs, S->ydeg[i] - S->ymin, sz);
-        status |= _sep_term_value(W->tmp, W, S, i, -1);
-        status |= gr_add(c, c, W->tmp, cctx);
+
+        for (l = S->share[i]; l < n; l++)
+        {
+            gr_ptr p = GR_ENTRY(pref, l, sz);
+            if (l == 0)
+                status |= gr_set(p, GR_ENTRY(W->pw[0], e[0], sz), cctx);
+            else if (e[l] == 0)
+                status |= gr_set(p, GR_ENTRY(pref, l - 1, sz), cctx);
+            else
+                status |= gr_mul(p, GR_ENTRY(pref, l - 1, sz), GR_ENTRY(W->pw[l], e[l], sz), cctx);
+        }
+        status |= gr_addmul(c, GR_ENTRY(S->coeffs, i, sz), GR_ENTRY(pref, n - 1, sz), cctx);
     }
     _gr_poly_set_length(a, len, cctx);
     _gr_poly_normalise(a, cctx);
@@ -434,20 +467,42 @@ _sep_eval(gr_poly_t a, _sep_struct * W, const _sep_poly_struct * S)
     return status;
 }
 
-/* the leading coefficient in y of phi(S) */
+/* the leading (trailing, if trail) coefficient in y of phi(S) */
 static int
-_sep_lc(gr_poly_t lc, _sep_struct * W, const _sep_poly_struct * S, gr_poly_t t)
+_sep_end(gr_poly_t lc, _sep_struct * W, const _sep_poly_struct * S, int trail, gr_poly_t t)
 {
     slong i, sz = W->cctx->sizeof_elem;
+    ulong d = trail ? S->ymin : S->ymax;
     int status = gr_poly_zero(lc, W->cctx);
 
     for (i = 0; i < S->length; i++)
     {
-        if (S->ydeg[i] != S->ymax)
+        if (S->ydeg[i] != d)
             continue;
         status |= _sep_expand(t, GR_ENTRY(S->coeffs, i, sz), S->exps + W->nvars * i, W);
         status |= gr_poly_add(lc, lc, t, W->cctx);
     }
+
+    return status;
+}
+
+/* gamma = the gcd of the leading (trailing) coefficients of phi(A) and
+   phi(B) in y, a multiple of that of phi(G) */
+static int
+_sep_end_gcd(gr_poly_t gam, _sep_struct * W, int trail)
+{
+    gr_poly_t a, b, t;
+    int status;
+
+    gr_poly_init(a, W->cctx);
+    gr_poly_init(b, W->cctx);
+    gr_poly_init(t, W->cctx);
+    status = _sep_end(a, W, W->A, trail, t);
+    status |= _sep_end(b, W, W->B, trail, t);
+    status |= gr_poly_gcd(gam, a, b, W->cctx);
+    gr_poly_clear(a, W->cctx);
+    gr_poly_clear(b, W->cctx);
+    gr_poly_clear(t, W->cctx);
 
     return status;
 }
@@ -467,57 +522,129 @@ _sep_set_ydeg(_sep_poly_struct * S, const ulong * s, slong n)
 }
 
 /*
-    The image H = phi(G) / (y^v mu) for the current s, with mu making its
-    value at (z0, 1) one, into W->hpos (increasing), W->hpoly. Returns
-    GR_UNABLE when this s fails (too many unlucky points, a vanishing
-    value at z0), with *zero_mu set in the latter case.
+    C[i k + l] = the coefficient of z^i in the Lagrange basis polynomial of
+    the point x_l (of k points): the polynomial of degree < k with the
+    values v at the points has the coefficients C v.
 */
 static int
-_sep_image(_sep_struct * W, int * zero_mu)
+_sep_lagrange_matrix(gr_ptr C, gr_srcptr xs, slong k, gr_ctx_t cctx)
+{
+    slong i, l, sz = cctx->sizeof_elem;
+    gr_ptr M, q, t;
+    int status = GR_SUCCESS;
+
+    GR_TMP_INIT_VEC(M, k + 1, cctx);
+    GR_TMP_INIT_VEC(q, k, cctx);
+    GR_TMP_INIT(t, cctx);
+
+    /* M = prod (z - x_l) */
+    status |= gr_one(M, cctx);
+    for (l = 0; l < k; l++)
+    {
+        gr_srcptr x = GR_ENTRY(xs, l, sz);
+        status |= gr_set(GR_ENTRY(M, l + 1, sz), GR_ENTRY(M, l, sz), cctx);
+        for (i = l; i >= 1; i--)
+        {
+            status |= gr_mul(t, x, GR_ENTRY(M, i, sz), cctx);
+            status |= gr_sub(GR_ENTRY(M, i, sz), GR_ENTRY(M, i - 1, sz), t, cctx);
+        }
+        status |= gr_mul(M, M, x, cctx);
+        status |= gr_neg(M, M, cctx);
+    }
+
+    for (l = 0; l < k && status == GR_SUCCESS; l++)
+    {
+        gr_srcptr x = GR_ENTRY(xs, l, sz);
+
+        /* q = M / (z - x), then divided by q(x) */
+        status |= gr_set(GR_ENTRY(q, k - 1, sz), GR_ENTRY(M, k, sz), cctx);
+        for (i = k - 1; i >= 1; i--)
+        {
+            status |= gr_mul(t, x, GR_ENTRY(q, i, sz), cctx);
+            status |= gr_add(GR_ENTRY(q, i - 1, sz), GR_ENTRY(M, i, sz), t, cctx);
+        }
+        status |= _gr_poly_evaluate(t, q, k, x, cctx);
+        status |= gr_inv(t, t, cctx);
+        for (i = 0; i < k; i++)
+            status |= gr_mul(GR_ENTRY(C, i * k + l, sz), GR_ENTRY(q, i, sz), t, cctx);
+    }
+
+    GR_TMP_CLEAR(t, cctx);
+    GR_TMP_CLEAR_VEC(q, k, cctx);
+    GR_TMP_CLEAR_VEC(M, k + 1, cctx);
+
+    return status;
+}
+
+/* ways of scaling the image GCDs for the interpolation */
+#define SEP_MAX_SCALES 2
+
+typedef struct
+{
+    gr_poly_struct * sigma; /* the leading (trailing) coefficient wanted */
+    int trail;
+    slong limit;            /* at most this many points */
+    int need_stable;        /* a guess: must stop early */
+}
+_sep_scale_struct;
+
+/*
+    The image H = phi(G) / (y^v mu) for the current s, with mu making its
+    value at (z0, 1) one, into W->hpos (increasing), W->hpoly. The monic
+    image GCDs g at the points b are scaled for each of the nsc ways in
+    sc: to have the leading (trailing, if trail) coefficient sigma(b),
+    where sigma is a multiple of that coefficient of phi(G) (as the GCD of
+    those of phi(A) and phi(B)) or a guess of it (then with need_stable).
+    The first way for which one more point changes nothing in the Newton
+    interpolation of a random combination of the coefficients in y, or
+    which reaches its limit of points without need_stable, wins, and all
+    the coefficients are interpolated (Lagrange, by dot products). The
+    points are shared, so a wrong guess costs no image GCDs. Returns
+    GR_UNABLE when all fail (or too many points are unlucky, or the value
+    at z0 vanishes: then *zero_mu is set).
+*/
+static int
+_sep_image(_sep_struct * W, int * zero_mu, const _sep_scale_struct * sc, slong nsc)
 {
     gr_ctx_struct * cctx = W->cctx;
     slong n = W->nvars, sz = cctx->sizeof_elem;
-    slong npts_max, k, i, j, npos = 0, curdeg = -1, attempts, maxattempts;
+    slong k, i, j, o, m, npos = 0, curdeg = -1, attempts, maxattempts, cap = 0;
     slong * pos = NULL, * where = NULL;
-    gr_ptr * cf = NULL;
-    gr_ptr xs, u, b, gb, w, bv;
-    gr_poly_t lcA, lcB, gam, a, bb, g, t;
-    int status = GR_SUCCESS, stable = 0;
+    gr_ptr * vals = NULL;   /* vals[i]: the values of position i at the points */
+    gr_ptr rc = NULL;       /* the random combination */
+    gr_ptr xs, u, b, w, d, bv, scale, nf, C, v;
+    gr_poly_t a, bb, g, t, r;
+    int alive[SEP_MAX_SCALES];
+    int status = GR_SUCCESS, win = -1;
+
+    FLINT_ASSERT(nsc >= 1 && nsc <= SEP_MAX_SCALES);
 
     *zero_mu = 0;
     W->hlen = 0;
 
-    gr_poly_init(lcA, cctx);
-    gr_poly_init(lcB, cctx);
-    gr_poly_init(gam, cctx);
+    for (o = 0; o < nsc; o++)
+    {
+        alive[o] = 1;
+        cap = FLINT_MAX(cap, sc[o].limit);
+    }
+    maxattempts = 2 * cap + 20;
+
     gr_poly_init(a, cctx);
     gr_poly_init(bb, cctx);
     gr_poly_init(g, cctx);
     gr_poly_init(t, cctx);
-
-    status |= _sep_lc(lcA, W, W->A, t);
-    status |= _sep_lc(lcB, W, W->B, t);
-    status |= gr_poly_gcd(gam, lcA, lcB, cctx);
-    if (status != GR_SUCCESS || gam->length == 0)
-    {
-        gr_poly_clear(lcA, cctx); gr_poly_clear(lcB, cctx); gr_poly_clear(gam, cctx);
-        gr_poly_clear(a, cctx); gr_poly_clear(bb, cctx); gr_poly_clear(g, cctx);
-        gr_poly_clear(t, cctx);
-        return GR_UNABLE;
-    }
-
-    npts_max = gam->length - 1 + W->tbound + 1;
-    maxattempts = 2 * npts_max + 20;
-
-    GR_TMP_INIT_VEC(xs, npts_max, cctx);
-    GR_TMP_INIT_VEC(u, npts_max, cctx);
+    gr_poly_init(r, cctx);
+    GR_TMP_INIT_VEC(xs, cap, cctx);
+    GR_TMP_INIT_VEC(u, cap, cctx);
     GR_TMP_INIT_VEC(bv, n, cctx);
-    GR_TMP_INIT3(b, gb, w, cctx);
+    GR_TMP_INIT_VEC(scale, nsc * cap, cctx);    /* scale[o cap + k] */
+    GR_TMP_INIT_VEC(nf, nsc * cap, cctx);       /* the Newton forms */
+    GR_TMP_INIT4(b, w, d, v, cctx);
 
     k = 0;
-    for (attempts = 0; attempts < maxattempts && !stable && k < npts_max; attempts++)
+    for (attempts = 0; attempts < maxattempts && win < 0; attempts++)
     {
-        int nonzero = 0, bad = 0;
+        int bad = 0, any;
 
         status |= _sep_rand(b, W);
         for (i = 0; i < n && !bad; i++)
@@ -554,8 +681,8 @@ _sep_image(_sep_struct * W, int * zero_mu)
             /* the first point, or the earlier ones were unlucky */
             for (i = 0; i < npos; i++)
             {
-                _gr_vec_clear(cf[i], npts_max, cctx);
-                flint_free(cf[i]);
+                _gr_vec_clear(vals[i], cap, cctx);
+                flint_free(vals[i]);
             }
             npos = 0;
             k = 0;
@@ -565,21 +692,57 @@ _sep_image(_sep_struct * W, int * zero_mu)
                 where[j] = -1;
         }
 
-        /* the value gamma(b) g(y), added to the Newton forms */
-        status |= gr_poly_evaluate(gb, gam, b, cctx);
-        status |= _gr_vec_mul_scalar(g->coeffs, g->coeffs, g->length, gb, cctx);
+        /* the scales sigma(b) / (the coefficient at that end) */
+        for (o = 0; o < nsc && !bad; o++)
+        {
+            gr_ptr c = GR_ENTRY(scale, o * cap + k, sz);
+            if (!alive[o])
+                continue;
+            status |= gr_poly_evaluate(c, sc[o].sigma, b, cctx);
+            if (sc[o].trail && status == GR_SUCCESS && gr_is_zero(c, cctx) != T_TRUE)
+            {
+                if (gr_is_zero(g->coeffs, cctx) == T_TRUE)
+                    bad = 1;
+                else
+                    status |= gr_div(c, c, g->coeffs, cctx);
+            }
+            if (status == GR_SUCCESS && gr_is_zero(c, cctx) == T_TRUE)
+                bad = 1;
+        }
+        if (status != GR_SUCCESS)
+            break;
+        if (bad)
+            continue;
 
+        /* new positions (zero at the earlier points), with random weights */
         for (j = 0; j <= curdeg; j++)
         {
             if (where[j] >= 0 || gr_is_zero(GR_ENTRY(g->coeffs, j, sz), cctx) == T_TRUE)
                 continue;
             where[j] = npos;
             pos = flint_realloc(pos, (npos + 1) * sizeof(slong));
-            cf = flint_realloc(cf, (npos + 1) * sizeof(gr_ptr));
+            vals = flint_realloc(vals, (npos + 1) * sizeof(gr_ptr));
             pos[npos] = j;
-            cf[npos] = flint_malloc(npts_max * sz);
-            _gr_vec_init(cf[npos], npts_max, cctx);
+            vals[npos] = flint_malloc(cap * sz);
+            _gr_vec_init(vals[npos], cap, cctx);
             npos++;
+        }
+        if (r->length < npos)
+        {
+            gr_poly_fit_length(r, npos, cctx);
+            for (i = r->length; i < npos; i++)
+                status |= _sep_rand(GR_ENTRY(r->coeffs, i, sz), W);
+            _gr_poly_set_length(r, npos, cctx);
+        }
+        rc = r->coeffs;
+
+        /* the values, and their random combination d */
+        status |= gr_zero(d, cctx);
+        for (i = 0; i < npos; i++)
+        {
+            gr_srcptr c = GR_ENTRY(g->coeffs, pos[i], sz);
+            status |= gr_set(GR_ENTRY(vals[i], k, sz), c, cctx);
+            status |= gr_addmul(d, c, GR_ENTRY(rc, i, sz), cctx);
         }
 
         /* w = 1 / prod (b - x_i), u_i = b - x_i */
@@ -590,50 +753,64 @@ _sep_image(_sep_struct * W, int * zero_mu)
             status |= gr_mul(w, w, GR_ENTRY(u, i, sz), cctx);
         }
         status |= gr_inv(w, w, cctx);
+        status |= gr_set(GR_ENTRY(xs, k, sz), b, cctx);
         if (status != GR_SUCCESS)
             break;
 
-        for (i = 0; i < npos; i++)
+        /* one Newton step for each way; a way wins by stopping early, or
+           (without need_stable) by its limit; a guess dies at its limit */
+        any = 0;
+        for (o = 0; o < nsc && win < 0; o++)
         {
-            gr_ptr c = cf[i];
-            slong m;
+            gr_ptr c = GR_ENTRY(nf, o * cap, sz);
 
-            /* the current interpolant at b */
+            if (!alive[o])
+                continue;
+
             if (k == 0)
-                status |= gr_zero(W->tmp, cctx);
+                status |= gr_zero(v, cctx);
             else
             {
-                status |= gr_set(W->tmp, GR_ENTRY(c, k - 1, sz), cctx);
+                status |= gr_set(v, GR_ENTRY(c, k - 1, sz), cctx);
                 for (m = k - 2; m >= 0; m--)
                 {
-                    status |= gr_mul(W->tmp, W->tmp, GR_ENTRY(u, m, sz), cctx);
-                    status |= gr_add(W->tmp, W->tmp, GR_ENTRY(c, m, sz), cctx);
+                    status |= gr_mul(v, v, GR_ENTRY(u, m, sz), cctx);
+                    status |= gr_add(v, v, GR_ENTRY(c, m, sz), cctx);
                 }
             }
-            status |= gr_sub(W->tmp, GR_ENTRY(g->coeffs, pos[i], sz), W->tmp, cctx);
-            status |= gr_mul(GR_ENTRY(c, k, sz), W->tmp, w, cctx);
-            if (gr_is_zero(GR_ENTRY(c, k, sz), cctx) != T_TRUE)
-                nonzero = 1;
+            status |= gr_neg(v, v, cctx);
+            status |= gr_addmul(v, d, GR_ENTRY(scale, o * cap + k, sz), cctx);
+            status |= gr_mul(GR_ENTRY(c, k, sz), v, w, cctx);
+
+            if (k >= 1 && gr_is_zero(GR_ENTRY(c, k, sz), cctx) == T_TRUE)
+                win = o;
+            else if (k + 1 >= sc[o].limit)
+            {
+                if (sc[o].need_stable)
+                    alive[o] = 0;
+                else
+                    win = o;
+            }
+            any |= alive[o];
         }
-
-        status |= gr_set(GR_ENTRY(xs, k, sz), b, cctx);
         k++;
-
-        if (k >= 2 && !nonzero)
-            stable = 1;
+        if (win < 0 && !any)
+            break;
     }
 
-    if (status != GR_SUCCESS || !(stable || k == npts_max))
+    if (status != GR_SUCCESS || win < 0)
     {
         status |= GR_UNABLE;
         goto cleanup;
     }
 
-    /* to the monomial basis, sorted by position */
+    /* all the coefficients, sorted by position */
+    GR_TMP_INIT_VEC(C, k * k, cctx);
+    status |= _sep_lagrange_matrix(C, xs, k, cctx);
     _sep_fit_h(W, npos);
     {
         slong next = 0;
-        for (j = 0; j <= curdeg; j++)
+        for (j = 0; j <= curdeg && status == GR_SUCCESS; j++)
         {
             gr_poly_struct * h;
             if (where[j] < 0)
@@ -641,8 +818,11 @@ _sep_image(_sep_struct * W, int * zero_mu)
             i = where[j];
             h = W->hpoly + next;
             W->hpos[next] = j;
+            status |= _gr_vec_mul(vals[i], vals[i], GR_ENTRY(scale, win * cap, sz), k, cctx);
             gr_poly_fit_length(h, k, cctx);
-            status |= _gr_poly_newton_basis_to_monomial(h->coeffs, xs, cf[i], k, cctx);
+            for (m = 0; m < k; m++)
+                status |= _gr_vec_dot(GR_ENTRY(h->coeffs, m, sz), NULL, 0,
+                                GR_ENTRY(C, m * k, sz), vals[i], k, cctx);
             _gr_poly_set_length(h, k, cctx);
             _gr_poly_normalise(h, cctx);
             if (h->length > 0)
@@ -650,27 +830,36 @@ _sep_image(_sep_struct * W, int * zero_mu)
         }
         W->hlen = next;
     }
+    GR_TMP_CLEAR_VEC(C, k * k, cctx);
 
-    if (W->hlen == 0)
+    if (status != GR_SUCCESS || W->hlen == 0)
     {
         status |= GR_UNABLE;
         goto cleanup;
     }
 
-    /* the primitive part in y */
-    status |= gr_poly_set(t, W->hpoly + 0, cctx);
-    for (i = 1; i < W->hlen && t->length > 1; i++)
-        status |= gr_poly_gcd(t, t, W->hpoly + i, cctx);
+    /* the primitive part in y: the content is that of two coefficients,
+       unless one of the others is not divisible by it */
+    status |= gr_poly_gcd(t, W->hpoly + 0, W->hpoly + W->hlen - 1, cctx);
     if (t->length > 1)
-        for (i = 0; i < W->hlen; i++)
-            status |= gr_poly_divexact(W->hpoly + i, W->hpoly + i, t, cctx);
+    {
+        for (i = 1; i < W->hlen - 1 && t->length > 1 && status == GR_SUCCESS; i++)
+        {
+            status |= gr_poly_divrem(a, bb, W->hpoly + i, t, cctx);
+            if (bb->length != 0)
+                status |= gr_poly_gcd(t, t, W->hpoly + i, cctx);
+        }
+        if (t->length > 1)
+            for (i = 0; i < W->hlen; i++)
+                status |= gr_poly_divexact(W->hpoly + i, W->hpoly + i, t, cctx);
+    }
 
     /* the scale: one at (z0, 1) */
     status |= gr_zero(w, cctx);
     for (i = 0; i < W->hlen; i++)
     {
-        status |= gr_poly_evaluate(gb, W->hpoly + i, W->z0, cctx);
-        status |= gr_add(w, w, gb, cctx);
+        status |= gr_poly_evaluate(b, W->hpoly + i, W->z0, cctx);
+        status |= gr_add(w, w, b, cctx);
     }
     if (status != GR_SUCCESS || gr_is_zero(w, cctx) == T_TRUE)
     {
@@ -685,23 +874,23 @@ _sep_image(_sep_struct * W, int * zero_mu)
 cleanup:
     for (i = 0; i < npos; i++)
     {
-        _gr_vec_clear(cf[i], npts_max, cctx);
-        flint_free(cf[i]);
+        _gr_vec_clear(vals[i], cap, cctx);
+        flint_free(vals[i]);
     }
-    flint_free(cf);
+    flint_free(vals);
     flint_free(pos);
     flint_free(where);
-    GR_TMP_CLEAR3(b, gb, w, cctx);
+    GR_TMP_CLEAR4(b, w, d, v, cctx);
+    GR_TMP_CLEAR_VEC(nf, nsc * cap, cctx);
+    GR_TMP_CLEAR_VEC(scale, nsc * cap, cctx);
     GR_TMP_CLEAR_VEC(bv, n, cctx);
-    GR_TMP_CLEAR_VEC(u, npts_max, cctx);
-    GR_TMP_CLEAR_VEC(xs, npts_max, cctx);
-    gr_poly_clear(lcA, cctx);
-    gr_poly_clear(lcB, cctx);
-    gr_poly_clear(gam, cctx);
+    GR_TMP_CLEAR_VEC(u, cap, cctx);
+    GR_TMP_CLEAR_VEC(xs, cap, cctx);
     gr_poly_clear(a, cctx);
     gr_poly_clear(bb, cctx);
     gr_poly_clear(g, cctx);
     gr_poly_clear(t, cctx);
+    gr_poly_clear(r, cctx);
 
     return status;
 }
@@ -1073,6 +1262,7 @@ _gr_mpoly_gcd_separate(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
     W->dpos = NULL;
     W->dpoly = NULL;
     GR_TMP_INIT_VEC(W->alpha, n, cctx);
+    GR_TMP_INIT_VEC(W->pref, n, cctx);
     GR_TMP_INIT3(W->z0, W->tmp, c, cctx);
     gr_mpoly_init(Gs, ctx);
 
@@ -1124,8 +1314,8 @@ _gr_mpoly_gcd_separate(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
         {
             slong v = 0, count, ncand = 0, newterms = 0, j, nhc;
             slong cand[3], * hc;
-            int zero_mu, ok;
-            gr_poly_t t, qq;
+            int zero_mu, ok, status_img;
+            gr_poly_t t, qq, sigma, gt;
 
             /* s, zero for the variables not in G */
             for (l = 0; l < n; l++)
@@ -1138,38 +1328,88 @@ _gr_mpoly_gcd_separate(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
                 break;
             }
 
-            status = _sep_image(W, &zero_mu);
-            if (status != GR_SUCCESS)
-            {
-                status = GR_SUCCESS;
-                if (zero_mu)
-                {
-                    /* G vanishes at the point of z0: start again */
-                    status |= _sep_points(W);
-                    status |= gr_mpoly_zero(Gs, ctx);
-                }
-                N = 2 * N;
-                continue;
-            }
-
-            if (W->hlen == 1)
-            {
-                /* phi(G) / y^v in z alone: G = 1 (if the bounds say so), or
-                   every term collided and the content removal lost them */
-                if (W->hpoly[0].length == 1)
-                {
-                    gr_mpoly_t One;
-                    gr_mpoly_init(One, ctx);
-                    status |= gr_mpoly_one(One, ctx);
-                    status |= _sep_certify(&done, G, Abar, Bbar, One, gmin, A, B, W);
-                    gr_mpoly_clear(One, ctx);
-                }
-                continue;
-            }
-
             gr_poly_init(t, cctx);
             gr_poly_init(qq, cctx);
+            gr_poly_init(sigma, cctx);
+            gr_poly_init(gt, cctx);
             status |= _sep_known_init(K, Gs, W);
+
+            /* the image: with the leading coefficient of phi(G*) as a guess
+               for that of phi(G) (needing early termination), and with the
+               GCD of the leading or trailing coefficients of phi(A) and
+               phi(B), whichever has the lower degree */
+            {
+                _sep_scale_struct sc[2];
+                slong nsc = 0;
+                int trail;
+
+                status |= _sep_end_gcd(sigma, W, 0);
+                status |= _sep_end_gcd(gt, W, 1);
+                trail = (gt->length > 0 && gt->length < sigma->length);
+                if (trail)
+                    gr_poly_swap(sigma, gt, cctx);
+
+                if (K->length > 0)
+                {
+                    slong top = K->ypos[K->perm[K->length - 1]];
+                    status |= gr_poly_zero(gt, cctx);
+                    for (j = K->length - 1; j >= 0 && K->ypos[K->perm[j]] == top; j--)
+                        status |= gr_poly_add(gt, gt, K->img + K->perm[j], cctx);
+                    if (gt->length > 0)
+                    {
+                        sc[nsc].sigma = gt;
+                        sc[nsc].trail = 0;
+                        sc[nsc].limit = W->tbound + 2;
+                        sc[nsc].need_stable = 1;
+                        nsc++;
+                    }
+                }
+
+                sc[nsc].sigma = sigma;
+                sc[nsc].trail = trail;
+                sc[nsc].limit = sigma->length + W->tbound;
+                sc[nsc].need_stable = 0;
+                nsc++;
+
+                status_img = GR_UNABLE;
+                zero_mu = 0;
+                if (status == GR_SUCCESS && sigma->length > 0)
+                    status_img = _sep_image(W, &zero_mu, sc, nsc);
+            }
+
+            if (status != GR_SUCCESS || status_img != GR_SUCCESS || W->hlen == 1)
+            {
+                if (status == GR_SUCCESS && status_img == GR_SUCCESS)
+                {
+                    /* phi(G) / y^v in z alone: G = 1 (if the bounds say so),
+                       or every term collided and the content removal lost
+                       them */
+                    if (W->hpoly[0].length == 1)
+                    {
+                        gr_mpoly_t One;
+                        gr_mpoly_init(One, ctx);
+                        status |= gr_mpoly_one(One, ctx);
+                        status |= _sep_certify(&done, G, Abar, Bbar, One, gmin, A, B, W);
+                        gr_mpoly_clear(One, ctx);
+                    }
+                }
+                else if (status == GR_SUCCESS)
+                {
+                    if (zero_mu)
+                    {
+                        /* G vanishes at the point of z0: start again */
+                        status |= _sep_points(W);
+                        status |= gr_mpoly_zero(Gs, ctx);
+                    }
+                    N = 2 * N;
+                }
+                _sep_known_clear(K, cctx);
+                gr_poly_clear(t, cctx);
+                gr_poly_clear(qq, cctx);
+                gr_poly_clear(sigma, cctx);
+                gr_poly_clear(gt, cctx);
+                continue;
+            }
 
             /* the candidates for v: the most frequent value from the
                recovered terms, and the values putting the known terms of
@@ -1211,6 +1451,8 @@ _gr_mpoly_gcd_separate(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
                 _sep_known_clear(K, cctx);
                 gr_poly_clear(t, cctx);
                 gr_poly_clear(qq, cctx);
+                gr_poly_clear(sigma, cctx);
+                gr_poly_clear(gt, cctx);
                 N = 2 * N;
                 continue;
             }
@@ -1247,6 +1489,8 @@ _gr_mpoly_gcd_separate(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
             _sep_known_clear(K, cctx);
             gr_poly_clear(t, cctx);
             gr_poly_clear(qq, cctx);
+            gr_poly_clear(sigma, cctx);
+            gr_poly_clear(gt, cctx);
 
             if (newterms > 0)
             {
@@ -1262,10 +1506,10 @@ _gr_mpoly_gcd_separate(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
                     break;
             }
 
-            if (newterms == 0)
+            /* the remaining terms collide only among themselves: keep N
+               while at least half the degrees give terms */
+            if (2 * newterms < count)
                 N = 2 * N;
-            else
-                N = FLINT_MAX(SEP_N0, 4 * (count - newterms));
         }
     }
 
@@ -1295,6 +1539,7 @@ cleanup:
     flint_free(W->s);
     gr_mpoly_clear(Gs, ctx);
     GR_TMP_CLEAR3(W->z0, W->tmp, c, cctx);
+    GR_TMP_CLEAR_VEC(W->pref, n, cctx);
     GR_TMP_CLEAR_VEC(W->alpha, n, cctx);
     flint_rand_clear(state);
     _sep_poly_clear(SA);
