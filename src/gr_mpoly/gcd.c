@@ -1068,27 +1068,6 @@ cleanup:
     field has too few.
 */
 
-/* A = A / c(x_v) (exact) */
-static int
-_div_by_poly_v(gr_mpoly_t A, const gr_poly_t c, slong v, gr_mpoly_ctx_t ctx)
-{
-    gr_mpoly_t C;
-    ulong * e;
-    int status;
-
-    if (c->length == 1 && gr_is_one(c->coeffs, GR_MPOLY_CCTX(ctx)) == T_TRUE)
-        return GR_SUCCESS;
-
-    e = flint_calloc(GR_MPOLY_NVARS(ctx), sizeof(ulong));
-    gr_mpoly_init(C, ctx);
-    status = _from_poly(C, c, v, e, 1, A->bits, ctx);
-    status |= gr_mpoly_divides(A, A, C, ctx);
-    gr_mpoly_clear(C, ctx);
-    flint_free(e);
-
-    return status;
-}
-
 /* A = A * c(x_v) */
 static int
 _mul_by_poly_v(gr_mpoly_t A, const gr_poly_t c, slong v, gr_mpoly_ctx_t ctx)
@@ -1993,8 +1972,7 @@ _brown_try(gr_mpoly_t G, gr_mpoly_t QA, gr_mpoly_t QB, int * done, const _vpoly_
     gr_mpoly_init(T, ctx);
 
     status = _vpoly_content(h, K, cctx);
-    status |= _vpoly_get_mpoly(Kp, K, v, ctx);
-    status |= _div_by_poly_v(Kp, h, v, ctx);
+    status |= _vpoly_get_mpoly_divexact(Kp, K, h, v, ctx);
 
     if (status == GR_SUCCESS)
     {
@@ -2616,28 +2594,122 @@ cleanup:
     return (status != GR_SUCCESS) ? status : result;
 }
 
+
+/*
+    An estimate of the work of Brown's dense recursion for the gcd of A and
+    B (of lenAB terms together and degrees dA, dB) with a gcd of degrees
+    dG, univariate images in x0 and the variable v left out (or -1): over
+    the other variables in turn, the points of each level (those that
+    determine G or a cofactor, the smallest, with one to check) times the
+    terms of A and B evaluated there, at most their degree boxes in the
+    variables left.
+*/
+static double
+_brown_estimate(const slong * dG, const slong * dA, const slong * dB,
+                    slong nvars, slong x0, slong v, double lenAB)
+{
+    slong j, l;
+    double brown = 0, pts = 1, boxA, boxB;
+
+    for (j = 0; j < nvars; j++)
+    {
+        slong dg, dm;
+        if (j == v || j == x0 || FLINT_MAX(dA[j], dB[j]) <= 0)
+            continue;
+        boxA = (x0 >= 0) ? dA[x0] + 1 : 1;
+        boxB = (x0 >= 0) ? dB[x0] + 1 : 1;
+        for (l = j; l < nvars; l++)
+        {
+            if (l == v || l == x0)
+                continue;
+            boxA *= (double) FLINT_MAX(dA[l], 0) + 1;
+            boxB *= (double) FLINT_MAX(dB[l], 0) + 1;
+        }
+        dg = FLINT_MAX(dG[j], 0);
+        dm = FLINT_MIN(dg, FLINT_MIN(dA[j] - dg, dB[j] - dg));
+        pts *= (double) FLINT_MAX(dm, 0) + 2;
+        brown += pts * FLINT_MIN(lenAB, boxA + boxB);
+    }
+
+    return brown;
+}
+
+/* the number of points of _skel_image for the support G with main
+   variable x0, or 0 where it cannot work */
+static slong
+_skel_points(const gr_mpoly_t G, slong x0, gr_mpoly_ctx_t ctx)
+{
+    mpoly_ctx_struct * mctx = GR_MPOLY_MCTX(ctx);
+    slong i, N = mpoly_words_per_exp(G->bits, mctx), off, sh;
+    slong ngroups = 0, nmax = 0, ntop = 0, run = 0, S;
+    ulong mask = (-UWORD(1)) >> (FLINT_BITS - G->bits);
+    ulong * e;
+    slong * cnt;
+    slong d = 0;
+
+    mpoly_gen_offset_shift_sp(&off, &sh, x0, G->bits, mctx);
+    e = flint_malloc(G->length * sizeof(ulong));
+    for (i = 0; i < G->length; i++)
+    {
+        e[i] = (G->exps[N * i + off] >> sh) & mask;
+        d = FLINT_MAX(d, (slong) e[i]);
+    }
+    cnt = flint_calloc(d + 1, sizeof(slong));
+    for (i = 0; i < G->length; i++)
+        cnt[e[i]]++;
+    for (i = 0; i <= d; i++)
+    {
+        if (cnt[i] == 0)
+            continue;
+        ngroups++;
+        nmax = FLINT_MAX(nmax, cnt[i]);
+    }
+    ntop = cnt[d];
+    (void) run;
+    flint_free(cnt);
+    flint_free(e);
+
+    S = nmax + 1;
+    if (ntop > 1)
+    {
+        if (ngroups < 2)
+            return 0;
+        S = FLINT_MAX(S, (G->length + ngroups - 2) / (ngroups - 1));
+    }
+    return S;
+}
+
 /*
     Whether to use Zippel's images at this level, judging by the first
-    image G (in two or more variables, over a finite field): when G fills
-    less than 1/ZIP_SPARSITY of its degree box (2 was 0.88-0.93x the time
-    of 8 on the p-gcd shapes, geometric means by ring; below 2 no gain). The main variable x0 is
-    the one of largest degree in G, for the smallest groups.
+    image G (in two or more variables, over a finite field) of the
+    gcd of A and B: when G fills less than 1/ZIP_SPARSITY of its degree
+    box (2 was 0.88-0.93x the time of 8 on the p-gcd shapes, geometric
+    means by ring; below 2 no gain), and the S evaluations of A and B for
+    an image cost less than ZIP_COST_RATIO times Brown's recursion for it
+    (_brown_estimate, with x0 univariate). The main variable x0 is the one
+    of largest degree in G, for the smallest groups.
 */
 #define ZIP_SPARSITY 2
+#define ZIP_COST_RATIO 1.0
 
 static int
-_zip_choose(slong * x0, const gr_mpoly_t G, slong v, gr_mpoly_ctx_t ctx)
+_zip_choose(slong * x0, const gr_mpoly_t G, const gr_mpoly_t A,
+                const gr_mpoly_t B, slong v, gr_mpoly_ctx_t ctx)
 {
-    slong j, nvars = GR_MPOLY_NVARS(ctx), present = 0;
-    slong * deg;
-    double box = 1;
+    slong j, nvars = GR_MPOLY_NVARS(ctx), present = 0, S;
+    slong * deg, * dA, * dB;
+    double box = 1, lenAB, skel, brown;
     int r;
 
     if (gr_ctx_is_finite(GR_MPOLY_CCTX(ctx)) != T_TRUE || G->bits > FLINT_BITS)
         return 0;
 
-    deg = flint_malloc(nvars * sizeof(slong));
+    deg = flint_malloc(3 * nvars * sizeof(slong));
+    dA = deg + nvars;
+    dB = dA + nvars;
     mpoly_degrees_si(deg, G->exps, G->length, G->bits, GR_MPOLY_MCTX(ctx));
+    mpoly_degrees_si(dA, A->exps, A->length, A->bits, GR_MPOLY_MCTX(ctx));
+    mpoly_degrees_si(dB, B->exps, B->length, B->bits, GR_MPOLY_MCTX(ctx));
 
     *x0 = -1;
     for (j = 0; j < nvars; j++)
@@ -2651,6 +2723,19 @@ _zip_choose(slong * x0, const gr_mpoly_t G, slong v, gr_mpoly_ctx_t ctx)
     }
 
     r = (present >= 2 && (double) G->length * ZIP_SPARSITY <= box);
+
+    if (r)
+    {
+        S = _skel_points(G, *x0, ctx);
+        r = (S > 0);
+        lenAB = (double) A->length + (double) B->length;
+        skel = (double) S * lenAB;
+
+        brown = _brown_estimate(deg, dA, dB, nvars, *x0, v, lenAB);
+
+        r = r && (skel < ZIP_COST_RATIO * brown);
+    }
+
     flint_free(deg);
     return r;
 }
@@ -2766,10 +2851,16 @@ _gr_mpoly_gcd_brown(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
     status |= gr_poly_gcd(c, cA, cB, cctx);
     status |= _vpoly_divexact_poly(&VA, cA, cctx);
     status |= _vpoly_divexact_poly(&VB, cB, cctx);
-    status |= gr_mpoly_set(A1, A, ctx);
-    status |= gr_mpoly_set(B1, B, ctx);
-    status |= _div_by_poly_v(A1, cA, v, ctx);
-    status |= _div_by_poly_v(B1, cB, v, ctx);
+    /* the primitive parts from the divided forms (a division of the
+       polynomials by cA(x_v) cost a fifth of some gcds over Z/pZ) */
+    if (_poly_is_unit(cA, cctx))
+        status |= gr_mpoly_set(A1, A, ctx);
+    else
+        status |= _vpoly_get_mpoly(A1, &VA, v, ctx);
+    if (_poly_is_unit(cB, cctx))
+        status |= gr_mpoly_set(B1, B, ctx);
+    else
+        status |= _vpoly_get_mpoly(B1, &VB, v, ctx);
     if (status != GR_SUCCESS)
         goto cleanup;
 
@@ -2976,7 +3067,7 @@ _gr_mpoly_gcd_brown(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
         if (!zip_decided && w < 0)
         {
             zip_decided = 1;
-            zip_mode = _zip_choose(&x0, Ga, v, ctx);
+            zip_mode = _zip_choose(&x0, Ga, Aa, Ba, v, ctx);
         }
         if (zip_mode && !zip_image)
         {
@@ -3732,11 +3823,11 @@ _eval_except(gr_poly_t a, const gr_mpoly_t A, const ulong * e, slong j,
 /* sets bound[j] for the variables in both (the rest 0); returns 0 if it
    gave up on some variable, whose bound is then min(Amax, Bmax), or as
    soon as the bounds rule out a gcd 1, A | B and B | A alike (the only
-   uses of the bounds). The variables share the random points: one per
-   round, EST_ATTEMPTS rounds at most. */
+   uses of the bounds), unless full. The variables share the random
+   points: one per round, EST_ATTEMPTS rounds at most. */
 static int
-_gcd_degree_bounds(slong * bound, const gr_mpoly_t A, const gr_mpoly_t B,
-                    const gr_mpoly_gcd_limits_struct * L, gr_mpoly_ctx_t ctx)
+_gcd_degree_bounds_full(slong * bound, const gr_mpoly_t A, const gr_mpoly_t B,
+          const gr_mpoly_gcd_limits_struct * L, int full, gr_mpoly_ctx_t ctx)
 {
     mpoly_ctx_struct * mctx = GR_MPOLY_MCTX(ctx);
     gr_ctx_struct * cctx = GR_MPOLY_CCTX(ctx);
@@ -3837,12 +3928,12 @@ _gcd_degree_bounds(slong * bound, const gr_mpoly_t A, const gr_mpoly_t B,
                 maybe_one = maybe_one && bound[j] == 0;
                 maybe_a = maybe_a && bound[j] == dA;
                 maybe_b = maybe_b && bound[j] == dB;
-                if (!maybe_one && !maybe_a && !maybe_b)
+                if (!full && !maybe_one && !maybe_a && !maybe_b)
                     break;
             }
         }
 
-        if (!maybe_one && !maybe_a && !maybe_b)
+        if (!full && !maybe_one && !maybe_a && !maybe_b)
             break;
     }
 
@@ -3865,6 +3956,13 @@ _gcd_degree_bounds(slong * bound, const gr_mpoly_t A, const gr_mpoly_t B,
     flint_rand_clear(state);
 
     return status == GR_SUCCESS && left == 0;
+}
+
+static int
+_gcd_degree_bounds(slong * bound, const gr_mpoly_t A, const gr_mpoly_t B,
+                    const gr_mpoly_gcd_limits_struct * L, gr_mpoly_ctx_t ctx)
+{
+    return _gcd_degree_bounds_full(bound, A, B, L, 0, ctx);
 }
 
 /*
@@ -3926,7 +4024,8 @@ _gcd_degree_bounds_small(slong * bound, const gr_mpoly_t A, const gr_mpoly_t B,
 static int
 _gcd_by_estimates(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
             const gr_mpoly_t A, const gr_mpoly_t B,
-            const gr_mpoly_gcd_limits_struct * L, int small, gr_mpoly_ctx_t ctx)
+            const gr_mpoly_gcd_limits_struct * L, int small, slong * gbound,
+            int * have_gbound, gr_mpoly_ctx_t ctx)
 {
     slong j, nvars = GR_MPOLY_NVARS(ctx);
     slong * bound;
@@ -3935,10 +4034,16 @@ _gcd_by_estimates(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
 
     bound = flint_malloc(nvars * sizeof(slong));
     if (!(small ? _gcd_degree_bounds_small(bound, A, B, L, ctx)
-                : _gcd_degree_bounds(bound, A, B, L, ctx)))
+                : _gcd_degree_bounds_full(bound, A, B, L, gbound != NULL, ctx)))
     {
         flint_free(bound);
         return GR_UNABLE;
+    }
+    if (gbound != NULL && !small)
+    {
+        for (j = 0; j < nvars; j++)
+            gbound[j] = bound[j];
+        *have_gbound = 1;
     }
 
     for (j = 0; j < nvars; j++)
@@ -3997,6 +4102,16 @@ _gcd_by_estimates(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
     only).
 */
 #define HENSEL_SPARSITY 16
+
+/*
+    Brown's algorithm instead where its dense recursion by the degree bounds
+    of the gcd (_brown_estimate) costs less than HENSEL_BROWN_RATIO times
+    the terms of the inputs: on the fmpz_mpoly power benchmarks Brown took
+    0.5-0.75x the time of Hensel lifting at ratios 23-36 (boldsparse4), and
+    Hensel 0.13x the time of Brown at 170 (the nmod_mpoly set d); at 56
+    (sparse3) they split.
+*/
+#define HENSEL_BROWN_RATIO 48
 #define HENSEL_MIN_CARDINALITY 65536
 
 /* whether A has the term X^d (d = deg_X A), i.e. its leading coefficient
@@ -4273,6 +4388,62 @@ _crt_merge(gr_mpoly_t H, fmpz_t m, const gr_mpoly_t Gp, ulong p,
     return changed;
 }
 
+/* H = Gm (mod p) lifted symmetrically, in the bits of Gm (N words) */
+static void
+_lift_image(gr_mpoly_t H, const gr_mpoly_t Gm, ulong p, slong N, gr_mpoly_ctx_t ctx)
+{
+    fmpz * hc;
+    slong i;
+    gr_mpoly_fit_length_reset_bits(H, Gm->length, Gm->bits, ctx);
+    hc = H->coeffs;
+    for (i = 0; i < Gm->length; i++)
+        fmpz_set_ui_smod(hc + i, ((const ulong *) Gm->coeffs)[i], p);
+    mpoly_copy_monomials(H->exps, Gm->exps, Gm->length, N);
+    _gr_mpoly_set_length(H, Gm->length, ctx);
+}
+
+/* l1 = the sum and linf = the maximum of the absolute values of the
+   coefficients of A */
+static void
+_norms(fmpz_t l1, fmpz_t linf, const gr_mpoly_t A)
+{
+    slong i;
+    const fmpz * c = A->coeffs;
+    fmpz_zero(l1);
+    fmpz_zero(linf);
+    for (i = 0; i < A->length; i++)
+    {
+        if (fmpz_cmpabs(linf, c + i) < 0)
+            fmpz_abs(linf, c + i);
+        if (fmpz_sgn(c + i) >= 0)
+            fmpz_add(l1, l1, c + i);
+        else
+            fmpz_sub(l1, l1, c + i);
+    }
+}
+
+/* whether H HA = gamma A follows from the congruence mod m: with
+   2 min(|H|_1 |HA|_inf, |H|_inf |HA|_1) < m */
+static int
+_height_ok(const gr_mpoly_t H, const gr_mpoly_t HA, const fmpz_t m)
+{
+    fmpz_t a1, ai, h1, hi, t, u;
+    int r;
+    fmpz_init(a1); fmpz_init(ai); fmpz_init(h1); fmpz_init(hi);
+    fmpz_init(t); fmpz_init(u);
+    _norms(h1, hi, H);
+    _norms(a1, ai, HA);
+    fmpz_mul(t, h1, ai);
+    fmpz_mul(u, hi, a1);
+    if (fmpz_cmp(u, t) < 0)
+        fmpz_swap(t, u);
+    fmpz_mul_2exp(t, t, 1);
+    r = fmpz_cmp(t, m) < 0;
+    fmpz_clear(a1); fmpz_clear(ai); fmpz_clear(h1); fmpz_clear(hi);
+    fmpz_clear(t); fmpz_clear(u);
+    return r;
+}
+
 /*
     G = gcd(A, B) over Z with the cofactors (either may be NULL), for A, B
     nonzero with exponents of at most FLINT_BITS bits; G canonical
@@ -4293,7 +4464,9 @@ _gr_mpoly_gcd_multimod(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
     fmpz_t cA, cB, g, gamma, m, t;
     ulong p, * cmpmask, * lmH;
     int status = GR_SUCCESS, have_H = 0, done = 0, have_form = 0;
-    int tried_est = 0, tried_a = 0, tried_b = 0, alias_A, alias_B;
+    int tried_est = 0, tried_a = 0, tried_b = 0, alias_A, alias_B, cof = 1;
+    gr_mpoly_t HA, HB, Abm, Bbm;
+    fmpz_t bound;
     slong nimages = 0, x0, * dG, * dA, * dB;
     _form_struct F;
     flint_rand_t state;
@@ -4307,6 +4480,8 @@ _gr_mpoly_gcd_multimod(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
     gr_mpoly_init(H, ctx);
     gr_mpoly_init(T, ctx); gr_mpoly_init(Gt, ctx); gr_mpoly_init(Qa, ctx);
     gr_mpoly_init(Qb, ctx);
+    gr_mpoly_init(HA, ctx); gr_mpoly_init(HB, ctx);
+    fmpz_init(bound);
     cmpmask = flint_malloc(2 * N * sizeof(ulong));
     lmH = cmpmask + N;
     mpoly_get_cmpmask(cmpmask, N, bits, mctx);
@@ -4340,6 +4515,14 @@ _gr_mpoly_gcd_multimod(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
     if (status != GR_SUCCESS)
         goto cleanup;
 
+    /* the modulus must exceed 2 gamma max(|A|_inf, |B|_inf) */
+    _fmpz_vec_height(bound, ZC(Ap), Ap->length);
+    _fmpz_vec_height(t, ZC(Bp), Bp->length);
+    if (fmpz_cmp(bound, t) < 0)
+        fmpz_swap(bound, t);
+    fmpz_mul(bound, bound, gamma);
+    fmpz_mul_2exp(bound, bound, 1);
+
     gr_ctx_init_nmod(pcctx, 2);
     p = UWORD(1) << (FLINT_BITS - 2);
     flint_rand_init(state);
@@ -4368,6 +4551,8 @@ _gr_mpoly_gcd_multimod(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
         gr_mpoly_init(Am, pctx);
         gr_mpoly_init(Bm, pctx);
         gr_mpoly_init(Gm, pctx);
+        gr_mpoly_init(Abm, pctx);
+        gr_mpoly_init(Bbm, pctx);
 
         _reduce_mod(Am, pctx, Ap, mod, ctx);
         _reduce_mod(Bm, pctx, Bp, mod, ctx);
@@ -4438,9 +4623,17 @@ _gr_mpoly_gcd_multimod(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
                 goto next;
         }
         if (status == GR_UNABLE)
-            status = gr_mpoly_gcd_cofactors_generic(Gm, NULL, NULL, Am, Bm, pctx);
+            status = gr_mpoly_gcd_cofactors_generic(Gm, cof ? Abm : NULL,
+                                        cof ? Bbm : NULL, Am, Bm, pctx);
+        else
+            cof = 0;
         if (status == GR_SUCCESS)
             status = _repack_to(Gm, bits, pctx);
+        if (status == GR_SUCCESS && cof)
+        {
+            status |= _repack_to(Abm, bits, pctx);
+            status |= _repack_to(Bbm, bits, pctx);
+        }
         if (status != GR_SUCCESS)
         {
             /* an unlucky prime for the modular algorithm: try another */
@@ -4497,7 +4690,7 @@ _gr_mpoly_gcd_multimod(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
                 goto next;
             }
 
-            if (_zip_choose(&x0, Gm, -1, pctx))
+            if (_zip_choose(&x0, Gm, Am, Bm, -1, pctx))
             {
                 _form_set(&F, Gm, x0, pctx);
                 have_form = 1;
@@ -4510,14 +4703,12 @@ _gr_mpoly_gcd_multimod(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
 
         if (!have_H)
         {
-            fmpz * hc;
-            slong i;
-            gr_mpoly_fit_length_reset_bits(H, Gm->length, bits, ctx);
-            hc = H->coeffs;
-            for (i = 0; i < Gm->length; i++)
-                fmpz_set_ui_smod(hc + i, ((const ulong *) Gm->coeffs)[i], p);
-            mpoly_copy_monomials(H->exps, Gm->exps, Gm->length, N);
-            _gr_mpoly_set_length(H, Gm->length, ctx);
+            _lift_image(H, Gm, p, N, ctx);
+            if (cof)
+            {
+                _lift_image(HA, Abm, p, N, ctx);
+                _lift_image(HB, Bbm, p, N, ctx);
+            }
             fmpz_set_ui(m, p);
             mpoly_monomial_set(lmH, Gm->exps, N);
             have_H = 1;
@@ -4525,7 +4716,35 @@ _gr_mpoly_gcd_multimod(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
         }
         else
         {
+            if (cof)
+            {
+                fmpz_set(t, m);
+                _crt_merge(HA, t, Abm, p, T, cmpmask, N, ctx);
+                fmpz_set(t, m);
+                _crt_merge(HB, t, Bbm, p, T, cmpmask, N, ctx);
+            }
             changed = _crt_merge(H, m, Gm, p, T, cmpmask, N, ctx);
+        }
+
+        /* with the cofactors: done, without a division, once the modulus
+           exceeds the bound and the heights rule out a wrapped product
+           (as the typed fmpz_mpolyl_gcd_brown does) */
+        if (cof && fmpz_cmp(m, bound) > 0 && _height_ok(H, HA, m) &&
+                                             _height_ok(H, HB, m))
+        {
+            /* H HA = gamma Ap; with c = cont(H), Gt = H / c and
+               Qa = c HA / gamma */
+            status |= gr_mpoly_set(Gt, H, ctx);
+            _fmpz_vec_content(t, ZC(Gt), Gt->length);
+            _fmpz_vec_scalar_divexact_fmpz(ZC(Gt), ZC(Gt), Gt->length, t);
+            status |= gr_mpoly_set(Qa, HA, ctx);
+            status |= gr_mpoly_set(Qb, HB, ctx);
+            _fmpz_vec_scalar_mul_fmpz(ZC(Qa), ZC(Qa), Qa->length, t);
+            _fmpz_vec_scalar_mul_fmpz(ZC(Qb), ZC(Qb), Qb->length, t);
+            _fmpz_vec_scalar_divexact_fmpz(ZC(Qa), ZC(Qa), Qa->length, gamma);
+            _fmpz_vec_scalar_divexact_fmpz(ZC(Qb), ZC(Qb), Qb->length, gamma);
+            done = (status == GR_SUCCESS);
+            goto next;
         }
 
         /* stable: the primitive part of H, if it divides both */
@@ -4546,6 +4765,8 @@ _gr_mpoly_gcd_multimod(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
         gr_mpoly_clear(Am, pctx);
         gr_mpoly_clear(Bm, pctx);
         gr_mpoly_clear(Gm, pctx);
+        gr_mpoly_clear(Abm, pctx);
+        gr_mpoly_clear(Bbm, pctx);
         gr_mpoly_ctx_clear(pctx);
     }
     gr_ctx_clear(pcctx);
@@ -4593,6 +4814,8 @@ cleanup:
     gr_mpoly_clear(H, ctx);
     gr_mpoly_clear(T, ctx); gr_mpoly_clear(Gt, ctx); gr_mpoly_clear(Qa, ctx);
     gr_mpoly_clear(Qb, ctx);
+    gr_mpoly_clear(HA, ctx); gr_mpoly_clear(HB, ctx);
+    fmpz_clear(bound);
     (void) cctx;
 
     return status;
@@ -4690,9 +4913,13 @@ _gcd_core_generic(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
     if (_is_field(ctx))
     {
         fmpz_t q;
-        int small;
+        int small, hensel, have_gbound = 0;
+        slong * gbound;
 
         fmpz_init(q);
+
+        hensel = _hensel_suits(A, B, L, q, ctx);
+        gbound = hensel ? flint_malloc(GR_MPOLY_NVARS(ctx) * sizeof(slong)) : NULL;
 
         /* the gcd 1, or a divisor, by the degree estimates */
         if (gr_ctx_is_finite(GR_MPOLY_CCTX(ctx)) == T_TRUE &&
@@ -4702,16 +4929,40 @@ _gcd_core_generic(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
             A->bits <= FLINT_BITS && B->bits <= FLINT_BITS)
         {
             status = _gcd_by_estimates(G, Abar, Bbar, A, B, L,
-                            fmpz_cmp_ui(q, EST_MIN_CARDINALITY) < 0, ctx);
+                            fmpz_cmp_ui(q, EST_MIN_CARDINALITY) < 0,
+                            gbound, &have_gbound, ctx);
             if (status != GR_UNABLE)
             {
+                flint_free(gbound);
                 fmpz_clear(q);
                 return status;
             }
         }
 
+        /* Brown's algorithm instead where its dense recursion, by the
+           degrees of the gcd, is cheap enough */
+        if (hensel && have_gbound)
+        {
+            slong j, nvars = GR_MPOLY_NVARS(ctx), x0 = -1;
+            slong * dA = flint_malloc(2 * nvars * sizeof(slong));
+            slong * dB = dA + nvars;
+            double lenAB = (double) A->length + (double) B->length, br;
+            for (j = 0; j < nvars; j++)
+            {
+                dA[j] = L->Amax[j];
+                dB[j] = L->Bmax[j];
+                if (gbound[j] > 0 && (x0 < 0 || gbound[j] > gbound[x0]))
+                    x0 = j;
+            }
+            br = _brown_estimate(gbound, dA, dB, nvars, x0, -1, lenAB);
+            if (br < HENSEL_BROWN_RATIO * lenAB)
+                hensel = 0;
+            flint_free(dA);
+        }
+        flint_free(gbound);
+
         /* Hensel lifting for sparse inputs over large enough fields */
-        if (_hensel_suits(A, B, L, q, ctx))
+        if (hensel)
         {
             status = _gr_mpoly_gcd_hensel(G, Abar, Bbar, A, B, 1, ctx);
             if (status == GR_SUCCESS)

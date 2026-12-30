@@ -646,7 +646,11 @@ least 16 elements), which find a GCD $1$, or one input dividing the
 other, at once; they stop at the first variable that rules out both. Over finite fields of at least
 $2^{16}$ elements, sparse inputs (filling less than 1/16 of their degree
 boxes) whose leading coefficients in the main variable have constant
-terms go to Hensel lifting at the point zero, which keeps them sparse:
+terms go to Hensel lifting at the point zero, which keeps them sparse,
+unless Brown's dense recursion by the degree bounds of the GCD (the
+points that determine the GCD or a cofactor, at each level, times the
+terms evaluated there) is estimated at less than 48 times the terms of
+the inputs:
 the GCD of the images in the main variable is lifted one variable at a
 time against a multiple of one input, or of a combination of the two
 (see `_gr_mpoly_gcd_hensel`). Over smaller finite fields, inputs of
@@ -659,9 +663,7 @@ points, the GCD is computed over an extension $GF(q^k)$ and mapped back:
 of at least 4096 elements and 64 times the degrees, with Zech logarithms
 up to $2^{16}$ elements for inputs of 64 terms or more, else packed
 (with an embedding where $q$ is not prime, and a sparse modulus). Over $\mathbb{Z}$ the core is `_gr_mpoly_gcd_bma` for sparse inputs in
-five or more variables, else the multimodular `_gr_mpoly_gcd_multimod`
-(the typed `fmpz_mpoly_gcd` is still faster on powers of polynomials,
-whose GCDs have large coefficients). Over
+five or more variables, else the multimodular `_gr_mpoly_gcd_multimod`. Over
 other unique factorization domains, the core takes the
 GCD of the contents with respect to one variable (recursively) times the
 primitive part of the subresultant pseudo-GCD of the primitive parts
@@ -695,7 +697,10 @@ only one variable is left, directly by `_gr_poly_gcd`. Over finite fields,
 when the first image GCD is sparse (in at least two variables), later
 images are found from its support by Zippel's sparse interpolation
 (univariate GCDs at powers of a random point and transposed Vandermonde
-systems), falling back to the full image when that fails.
+systems), falling back to the full image when that fails, if the
+evaluations for an image (the points, at least the largest group of
+terms of equal degree in the main variable, times the terms of the
+inputs) cost less than the estimate of the dense recursion.
 :::
 
 ::: function
@@ -707,12 +712,20 @@ word-size primes: with the contents removed and $\gamma$ the GCD of the
 leading coefficients, the monic images computed by the generic GCD over
 $\mathbb{Z}/p\mathbb{Z}$ are scaled to leading coefficient $\gamma$ and
 combined by the Chinese remainder theorem over the primes whose images
-have the smallest leading monomial; once a prime leaves the combination
-unchanged, its primitive part is the GCD if it divides both inputs over
-$\mathbb{Z}$. After the first image, a GCD $1$ or one input dividing the
-other is found at once, and when the image is sparse the later ones come
-from its support (Zippel's sparse interpolation over the new prime,
-falling back to the full GCD). Sets `G` canonical (with a positive leading
+have the smallest leading monomial, with the images of the cofactors.
+Once the product of the primes exceeds $2 \gamma$ times the largest
+coefficient of the inputs and the norms of the interpolated GCD $H$ and
+cofactors $\bar A$, $\bar B$ show that $H \bar A = \gamma A$ and
+$H \bar B = \gamma B$ hold over $\mathbb{Z}$ (twice the smaller of
+$|H|_1 |\bar A|_\infty$ and $|H|_\infty |\bar A|_1$ below the product,
+as in the typed `fmpz_mpolyl_gcd_brown`), the primitive part of $H$ is
+the GCD, with no division. After the first image, a GCD $1$ or one input
+dividing the other is found at once, and when the image is sparse (and
+the skeleton is cheap, as in `_gr_mpoly_gcd_brown`) the later ones come
+from its support by Zippel's sparse interpolation over the new prime,
+falling back to the full GCD; then the cofactors are not interpolated,
+and once a prime leaves the GCD unchanged, its primitive part is the GCD
+if it divides both inputs over $\mathbb{Z}$. Sets `G` canonical (with a positive leading
 coefficient), or returns `GR_UNABLE`.
 :::
 
