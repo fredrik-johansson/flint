@@ -3867,31 +3867,45 @@ _eval_except(gr_poly_t a, const gr_mpoly_t A, const ulong * e, slong j,
    dmax[j] in A), the coefficients of A with the other variables at the
    point s (powers pw, inverse powers ipw), as in the typed modules: the
    value of each term times the inverse power of s_j, added at its degree
-   in x_j; out[j] has room for dmax[j] + 1 coefficients */
+   in x_j, reading the packed exponents (at most one word); out[j] has
+   room for dmax[j] + 1 coefficients */
 static void
-_eval_except_all_nmod(ulong ** out, const gr_mpoly_t A, const ulong * e,
-        const ulong * dmax, const char * done, ulong * const * pw,
-        ulong * const * ipw, slong nvars, nmod_t mod)
+_eval_except_all_nmod(ulong ** out, const gr_mpoly_t A, const ulong * dmax,
+        const char * done, ulong * const * pw, ulong * const * ipw,
+        slong nvars, nmod_t mod, const mpoly_ctx_struct * mctx)
 {
-    slong t, j, l;
+    slong t, j, l, N = mpoly_words_per_exp_sp(A->bits, mctx);
+    ulong mask = (-UWORD(1)) >> (FLINT_BITS - A->bits);
     const ulong * c = (const ulong *) A->coeffs;
+    slong * off = flint_malloc(2 * nvars * sizeof(slong));
+    slong * sh = off + nvars;
+    ulong * et = flint_malloc(nvars * sizeof(ulong));
 
     for (j = 0; j < nvars; j++)
+    {
+        mpoly_gen_offset_shift_sp(off + j, sh + j, j, A->bits, mctx);
         if (!done[j])
             _nmod_vec_zero(out[j], dmax[j] + 1);
+    }
 
     for (t = 0; t < A->length; t++)
     {
-        const ulong * et = e + nvars * t;
+        const ulong * ex = A->exps + N * t;
         ulong m = c[t];
         for (l = 0; l < nvars; l++)
+        {
+            et[l] = (ex[off[l]] >> sh[l]) & mask;
             if (dmax[l] > 0)
                 m = nmod_mul(m, pw[l][et[l]], mod);
+        }
         for (j = 0; j < nvars; j++)
             if (!done[j])
                 out[j][et[j]] = nmod_add(out[j][et[j]],
                                     nmod_mul(m, ipw[j][et[j]], mod), mod);
     }
+
+    flint_free(off);
+    flint_free(et);
 }
 
 /* sets bound[j] for the variables in both (the rest 0); returns 0 if it
@@ -3919,7 +3933,9 @@ _gcd_degree_bounds_full(slong * bound, const gr_mpoly_t A, const gr_mpoly_t B,
     flint_rand_t state;
     int status = GR_SUCCESS, maybe_one = 1, maybe_a = 1, maybe_b = 1;
     /* over nmod, the images in all variables at once */
-    int fast = (cctx->which_ring == GR_CTX_NMOD);
+    slong glen = 0;
+    int fast = (cctx->which_ring == GR_CTX_NMOD &&
+                A->bits <= FLINT_BITS && B->bits <= FLINT_BITS);
     ulong ** fa = NULL, ** fb = NULL, ** ipw = NULL;
 
     for (j = 0; j < nvars; j++)
@@ -3961,10 +3977,14 @@ _gcd_degree_bounds_full(slong * bound, const gr_mpoly_t A, const gr_mpoly_t B,
         _gr_vec_init(pw[l], maxd + 1, cctx);
     }
 
-    for (t = 0; t < A->length; t++)
-        mpoly_get_monomial_ui(eA + nvars * t, A->exps + NA * t, A->bits, mctx);
-    for (t = 0; t < B->length; t++)
-        mpoly_get_monomial_ui(eB + nvars * t, B->exps + NB * t, B->bits, mctx);
+    /* the unpacked exponents, except for the one-pass evaluation */
+    if (!fast)
+    {
+        for (t = 0; t < A->length; t++)
+            mpoly_get_monomial_ui(eA + nvars * t, A->exps + NA * t, A->bits, mctx);
+        for (t = 0; t < B->length; t++)
+            mpoly_get_monomial_ui(eB + nvars * t, B->exps + NB * t, B->bits, mctx);
+    }
 
     left = 0;
     for (j = 0; j < nvars; j++)
@@ -4020,8 +4040,8 @@ _gcd_degree_bounds_full(slong * bound, const gr_mpoly_t A, const gr_mpoly_t B,
             }
             if (zero)
                 continue;
-            _eval_except_all_nmod(fa, A, eA, dmaxA, done, (ulong * const *) pw, ipw, nvars, mod);
-            _eval_except_all_nmod(fb, B, eB, dmaxB, done, (ulong * const *) pw, ipw, nvars, mod);
+            _eval_except_all_nmod(fa, A, dmaxA, done, (ulong * const *) pw, ipw, nvars, mod, mctx);
+            _eval_except_all_nmod(fb, B, dmaxB, done, (ulong * const *) pw, ipw, nvars, mod, mctx);
         }
 
         for (j = 0; j < nvars && status == GR_SUCCESS; j++)
@@ -4033,14 +4053,14 @@ _gcd_degree_bounds_full(slong * bound, const gr_mpoly_t A, const gr_mpoly_t B,
 
             if (fast)
             {
+                /* only the degree of the gcd, by the nmod Euclid */
+                const ulong * P = (dA >= dB) ? fa[j] : fb[j];
+                const ulong * Q = (dA >= dB) ? fb[j] : fa[j];
+                slong lP = FLINT_MAX(dA, dB) + 1, lQ = FLINT_MIN(dA, dB) + 1;
                 if (fa[j][dA] == 0 || fb[j][dB] == 0)
                     continue;   /* a leading coefficient vanished */
-                gr_poly_fit_length(a, dA + 1, cctx);
-                gr_poly_fit_length(b, dB + 1, cctx);
-                _nmod_vec_set(a->coeffs, fa[j], dA + 1);
-                _nmod_vec_set(b->coeffs, fb[j], dB + 1);
-                _gr_poly_set_length(a, dA + 1, cctx);
-                _gr_poly_set_length(b, dB + 1, cctx);
+                gr_poly_fit_length(g, lQ, cctx);
+                glen = _nmod_poly_gcd(g->coeffs, P, lP, Q, lQ, NMOD_CTX(cctx));
             }
             else
             {
@@ -4050,12 +4070,13 @@ _gcd_degree_bounds_full(slong * bound, const gr_mpoly_t A, const gr_mpoly_t B,
                 status |= _eval_except(b, B, eB, j, dB, dmaxB, pw, u, sc, sg, perm, cnt, ctx);
                 if (status != GR_SUCCESS || b->length != dB + 1)
                     continue;
+                status |= gr_poly_gcd(g, a, b, cctx);
+                glen = g->length;
             }
 
-            status |= gr_poly_gcd(g, a, b, cctx);
             if (status == GR_SUCCESS)
             {
-                bound[j] = g->length - 1;
+                bound[j] = glen - 1;
                 done[j] = 1;
                 left--;
                 maybe_one = maybe_one && bound[j] == 0;
