@@ -716,6 +716,34 @@ coefficient), or returns `GR_UNABLE`.
 :::
 
 ::: function
+int _gr_mpoly_gcd_bma(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar, const gr_mpoly_t A, const gr_mpoly_t B, gr_mpoly_ctx_t ctx)
+
+The sparse GCD over $\mathbb{Z}$ with Berlekamp–Massey of Hu and Monagan,
+as the typed `fmpz_mpolyl_gcd_zippel2` (not called by the dispatch yet),
+for nonzero `A` and `B` in at least three variables with exponents of at
+most one word. Two main variables $X, Y$ (of least degree) are kept, the
+others are replaced by a Kronecker substitution and evaluated at
+successive powers of a primitive root modulo a smooth prime: the
+bivariate image GCDs (by the GCD over `nmod`), scaled by the GCD $\gamma$
+of the leading coefficients in $X, Y$, give for each coefficient a
+sequence whose Berlekamp–Massey polynomial has as roots the powers whose
+discrete logarithms (Pohlig–Hellman) are the Kronecker exponents. The
+first of $\gamma G / \mathrm{lc}(G)$ and the corresponding multiples of the
+cofactors to be recovered and confirmed at a random point gives the
+support; the coefficients come from images modulo word-size primes on
+that support (transposed Vandermonde systems) and the Chinese remainder
+theorem. The contents in $X, Y$ are removed first. The result is checked
+by division and by its leading monomial in $X, Y$ against the bound from
+the images. When the Kronecker range of the degrees of `A` and `B` does
+not fit in a word, only $\gamma G / \mathrm{lc}(G)$ is recovered, with
+its degrees from trivariate images; when that does not fit either it
+returns `GR_UNABLE` (the multiprecision path of the typed version is
+missing). Sets `G` canonical (with a positive leading coefficient) and
+the cofactors (either may be `NULL`; no output may alias an input), or
+returns `GR_UNABLE`.
+:::
+
+::: function
 int _gr_mpoly_gcd_hensel(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar, const gr_mpoly_t A, const gr_mpoly_t B, int only_zero, gr_mpoly_ctx_t ctx)
 
 The GCD by Hensel lifting over a field with enough elements for random

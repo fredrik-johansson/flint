@@ -247,7 +247,7 @@ _shaped_inputs(gr_mpoly_t A, gr_mpoly_t B, flint_rand_t state, slong len,
    version, and outputs may alias inputs. */
 TEST_FUNCTION_START(gr_mpoly_gcd, state)
 {
-    slong iter, tested = 0, hensel_ok, hensel_tried, sep_ok, sep_tried;
+    slong iter, tested = 0, hensel_ok, hensel_tried, sep_ok, sep_tried, bma_ok = 0, bma_tried = 0;
 
     for (iter = 0; iter < 300 * flint_test_multiplier(); iter++)
     {
@@ -464,6 +464,25 @@ TEST_FUNCTION_START(gr_mpoly_gcd, state)
                 flint_printf("H = "); gr_mpoly_print_pretty(H, ctx); flint_printf("\n");
                 flint_abort();
             }
+
+            /* the BMA core directly (three or more variables) */
+            if (_gr_mpoly_gcd_bma(H, Abar, Bbar, A, B, ctx) == GR_SUCCESS)
+            {
+                status |= gr_mpoly_mul(T, H, Abar, ctx);
+                if (gr_mpoly_equal(G, H, ctx) == T_FALSE || gr_mpoly_equal(T, A, ctx) == T_FALSE ||
+                    gr_mpoly_mul(T, H, Bbar, ctx) != GR_SUCCESS || gr_mpoly_equal(T, B, ctx) == T_FALSE)
+                {
+                    flint_printf("FAIL: bma over Z\n");
+                    flint_printf("A = "); gr_mpoly_print_pretty(A, ctx); flint_printf("\n");
+                    flint_printf("B = "); gr_mpoly_print_pretty(B, ctx); flint_printf("\n");
+                    flint_printf("G = "); gr_mpoly_print_pretty(G, ctx); flint_printf("\n");
+                    flint_printf("H = "); gr_mpoly_print_pretty(H, ctx); flint_printf("\n");
+                    flint_abort();
+                }
+                bma_ok++;
+            }
+            if (GR_MPOLY_NVARS(ctx) >= 3)
+                bma_tried++;
         }
 
         gr_mpoly_clear(A, ctx); gr_mpoly_clear(B, ctx); gr_mpoly_clear(P, ctx);
@@ -472,6 +491,12 @@ TEST_FUNCTION_START(gr_mpoly_gcd, state)
         gr_mpoly_clear(T, ctx);
         gr_mpoly_ctx_clear(ctx);
         gr_ctx_clear(cctx);
+    }
+
+    if (bma_ok < bma_tried / 2)
+    {
+        flint_printf("FAIL: bma succeeded only %wd times of %wd\n", bma_ok, bma_tried);
+        flint_abort();
     }
 
     hensel_ok = hensel_tried = sep_ok = sep_tried = 0;
