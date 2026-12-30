@@ -3821,9 +3821,10 @@ _eval_except(gr_poly_t a, const gr_mpoly_t A, const ulong * e, slong j,
 }
 
 /* sets bound[j] for the variables in both (the rest 0); returns 0 if it
-   gave up on some variable, whose bound is then min(Amax, Bmax), or as
-   soon as the bounds rule out a gcd 1, A | B and B | A alike (the only
-   uses of the bounds), unless full. The variables share the random
+   gave up on some variable, whose bound is then min(Amax, Bmax). Unless
+   full, it stops (returning 1, with min(Amax, Bmax) for the variables
+   left) as soon as the bounds rule out a gcd 1, A | B and B | A alike,
+   the only uses of the bounds then. The variables share the random
    points: one per round, EST_ATTEMPTS rounds at most. */
 static int
 _gcd_degree_bounds_full(slong * bound, const gr_mpoly_t A, const gr_mpoly_t B,
@@ -3955,7 +3956,8 @@ _gcd_degree_bounds_full(slong * bound, const gr_mpoly_t A, const gr_mpoly_t B,
     GR_TMP_CLEAR_VEC(s, nvars, cctx);
     flint_rand_clear(state);
 
-    return status == GR_SUCCESS && left == 0;
+    return status == GR_SUCCESS &&
+            (left == 0 || (!maybe_one && !maybe_a && !maybe_b));
 }
 
 static int
@@ -4388,6 +4390,10 @@ _crt_merge(gr_mpoly_t H, fmpz_t m, const gr_mpoly_t Gp, ulong p,
     return changed;
 }
 
+static int _gcd_core_generic(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
+            const gr_mpoly_t A, const gr_mpoly_t B,
+            const gr_mpoly_gcd_limits_struct * L, gr_mpoly_ctx_t ctx, void * data);
+
 /* H = Gm (mod p) lifted symmetrically, in the bits of Gm (N words) */
 static void
 _lift_image(gr_mpoly_t H, const gr_mpoly_t Gm, ulong p, slong N, gr_mpoly_ctx_t ctx)
@@ -4465,6 +4471,7 @@ _gr_mpoly_gcd_multimod(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
     ulong p, * cmpmask, * lmH;
     int status = GR_SUCCESS, have_H = 0, done = 0, have_form = 0;
     int tried_est = 0, tried_a = 0, tried_b = 0, alias_A, alias_B, cof = 1;
+    int est_ok = 0;
     gr_mpoly_t HA, HB, Abm, Bbm;
     fmpz_t bound;
     slong nimages = 0, x0, * dG, * dA, * dB;
@@ -4581,6 +4588,7 @@ _gr_mpoly_gcd_multimod(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
             Lp.Bmax = mx + nvars;
             if (_gcd_degree_bounds(bnd, Am, Bm, &Lp, pctx))
             {
+                est_ok = 1;
                 for (j = 0; j < nvars; j++)
                 {
                     one &= (bnd[j] == 0);
@@ -4623,8 +4631,13 @@ _gr_mpoly_gcd_multimod(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
                 goto next;
         }
         if (status == GR_UNABLE)
-            status = gr_mpoly_gcd_cofactors_generic(Gm, cof ? Abm : NULL,
-                                        cof ? Bbm : NULL, Am, Bm, pctx);
+        {
+            /* the estimates have ruled out a gcd 1, A | B and B | A */
+            int skip = (nimages == 0 && est_ok);
+            status = _gr_mpoly_gcd_cofactors_reduce(Gm, cof ? Abm : NULL,
+                                        cof ? Bbm : NULL, Am, Bm, pctx,
+                                        _gcd_core_generic, skip ? &skip : NULL);
+        }
         else
             cof = 0;
         if (status == GR_SUCCESS)
@@ -4887,9 +4900,9 @@ _gcd_core_generic(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
             const gr_mpoly_t A, const gr_mpoly_t B,
             const gr_mpoly_gcd_limits_struct * L, gr_mpoly_ctx_t ctx, void * data)
 {
-    int status;
-
-    (void) data;
+    /* data, if not NULL, points to a nonzero int when the degree estimates
+       are known not to find a gcd 1 or a divisor (the caller ran them) */
+    int status, skip_est = (data != NULL && *(const int *) data);
 
     /* over Z, images modulo primes: for sparse inputs in many variables
        with Berlekamp-Massey (no first image in full), else Brown's
@@ -4922,7 +4935,7 @@ _gcd_core_generic(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
         gbound = hensel ? flint_malloc(GR_MPOLY_NVARS(ctx) * sizeof(slong)) : NULL;
 
         /* the gcd 1, or a divisor, by the degree estimates */
-        if (gr_ctx_is_finite(GR_MPOLY_CCTX(ctx)) == T_TRUE &&
+        if ((!skip_est || hensel) && gr_ctx_is_finite(GR_MPOLY_CCTX(ctx)) == T_TRUE &&
             gr_ctx_cardinality_fmpz(q, GR_MPOLY_CCTX(ctx)) == GR_SUCCESS &&
             (fmpz_cmp_ui(q, EST_MIN_CARDINALITY) >= 0 ||
                 GR_MPOLY_CCTX(ctx)->which_ring == GR_CTX_NMOD) &&
