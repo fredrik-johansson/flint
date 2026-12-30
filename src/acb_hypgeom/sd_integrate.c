@@ -799,7 +799,7 @@ sdq_chord(acb_ptr res, sdq_ctx * ctx, const sd_piece * pc, int i, int j, int gi,
             tb *= z2 / ((2.0 * J + 1.0) * (2.0 * J + 2.0));
         }
 
-        if (ctx->N != 0 && wmax < 0.125 && 2 * J + 2 <= SDQ_REL_NC && !(i == 0 && pc->v0 != NULL))
+        if (ctx->N != 0 && ctx->jm <= 1 && wmax < 0.125 && 2 * J + 2 <= SDQ_REL_NC && !(i == 0 && pc->v0 != NULL))
         {
             mag_t t, u, v;
             acb_t c0;
@@ -860,10 +860,13 @@ sdq_chord(acb_ptr res, sdq_ctx * ctx, const sd_piece * pc, int i, int j, int gi,
     }
 
     _acb_calc_gl_nodes_dfloat(&x, &w, N, gi);
-    if (N == 1) sdq_panel_d1(res, &ctx->par[0].d1, ctx->sym, c, a, b, x, w, n, ctx->scratch);
-    else if (N == 2) sdq_panel_d2(res, &ctx->par[1].d2, ctx->sym, c, a, b, x, w, n, ctx->scratch);
-    else if (N == 3) sdq_panel_d3(res, &ctx->par[2].d3, ctx->sym, c, a, b, x, w, n, ctx->scratch);
-    else sdq_panel_d4(res, &ctx->par[3].d4, ctx->sym, c, a, b, x, w, n, ctx->scratch);
+    {
+        slong len = FLINT_MAX(ctx->jm, 1);
+        if (N == 1) sdq_panel_d1(res, len, &ctx->par[0].d1, ctx->sym, c, a, b, x, w, n, ctx->scratch);
+        else if (N == 2) sdq_panel_d2(res, len, &ctx->par[1].d2, ctx->sym, c, a, b, x, w, n, ctx->scratch);
+        else if (N == 3) sdq_panel_d3(res, len, &ctx->par[2].d3, ctx->sym, c, a, b, x, w, n, ctx->scratch);
+        else sdq_panel_d4(res, len, &ctx->par[3].d4, ctx->sym, c, a, b, x, w, n, ctx->scratch);
+    }
 }
 
 /* the chord from the starting point (a ball) to its approximation, the
@@ -1610,8 +1613,9 @@ sdq_integrate(acb_ptr res, slong jm, const mag_t re, const sd_contour * C, const
     ctx.budget = 4000 + 40 * (slong) qprec;
     ctx.scratch = NULL;
 
-    /* (jets: in acb arithmetic) */
-    if (jm == 0 && dfloat_is_supported() && ctx.bits <= 4 * 53)
+    /* (jets too, the terms times (-w)^j, see sd_quad.inc; in a frame
+       with rel = 1 in acb arithmetic) */
+    if (dfloat_is_supported() && ctx.bits <= 4 * 53)
     {
         ctx.N = (int) ceil(fmax(ctx.bits / 53.0, 1.0));
         ctx.wp = 53 * ctx.N + 10;

@@ -6689,6 +6689,23 @@ sd_series_jet_impl(acb_ptr res, slong m, const mag_t re, const sd_contour * C, c
             pl[i].K = -2;
         }
     }
+    /* (and not at all, before the series, if such a piece reaches up to
+       within the precision of the pieces by the series, by its top:
+       J_1000.25(1164 + 60i) at 128 bits, len 2, 3.2 ms for the series
+       of the other piece, for nothing) */
+    if (ok && nselb > 0 && !C->big)
+    {
+        double tb = -HUGE_VAL, ts = -HUGE_VAL;
+        for (i = 0; i < C->npieces; i++)
+        {
+            if (selb[i])
+                tb = fmax(tb, C->piece[i].top);
+            else if (pl[i].K > 0)
+                ts = fmax(ts, C->piece[i].top);
+        }
+        if (tb > ts - (prec + 10) * SD_LN2 + 8.0)
+            ok = 0;
+    }
     if (!ok)
         goto cleanup;
 

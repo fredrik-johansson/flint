@@ -60,22 +60,27 @@ QUAD(affine)(arb_t res, DB(ptr) vec, double a, double b, const DB(struct) * x, s
     DB(get_arb)(res, H);
 }
 
+/* (for a jet of length len >= 2 in nu = nu_0 + e: the coefficients
+   res_j of the rule for the integrand times e^(-e w), from the terms
+   times (-w_k)^j, divided by j! at the end) */
 static void
-QUAD(panel)(acb_t res, const QUAD(params) * par, int sym, cd c, cd a, cd b,
+QUAD(panel)(acb_ptr res, slong len, const QUAD(params) * par, int sym, cd c, cd a, cd b,
     const DB(struct) * x, const DB(struct) * wts, slong n, void * scratch)
 {
     DB(t) C, S;
     DB(ptr) xr, xi, e1, e2, sn, cs, sh, ch, t1, t2, pr, pi;
-    acb_t sum;
-    slong k;
+    acb_t sum, h;
+    slong k, j;
 
     xr = (DB(ptr)) scratch;
     xi = xr + n; e1 = xi + n; e2 = e1 + n; sn = e2 + n; cs = sn + n;
     sh = cs + n; ch = sh + n; t1 = ch + n; t2 = t1 + n; pr = t2 + n; pi = pr + n;
 
+    acb_init(h);
+
     /* w_k = m + h x_k; x = Re w, y = Im w */
-    QUAD(affine)(acb_realref(res), xr, a.re, b.re, x, n);
-    QUAD(affine)(acb_imagref(res), xi, a.im, b.im, x, n);
+    QUAD(affine)(acb_realref(h), xr, a.re, b.re, x, n);
+    QUAD(affine)(acb_imagref(h), xi, a.im, b.im, x, n);
 
     /* E = t1 + i t2 = (e^x -+ e^-x) cos y + i (e^x +- e^-x) sin y */
     DBV(vec_exp)(e1, xr, n);
@@ -124,12 +129,31 @@ QUAD(panel)(acb_t res, const QUAD(params) * par, int sym, cd c, cd a, cd b,
     DBV(vec_mul)(t1, e1, cs, n);
     DBV(vec_mul)(t2, e1, sn, n);
 
-    /* the sum, times h */
+    /* the sum, times h (and the terms times -w for the next coefficient
+       of a jet) */
     acb_init(sum);
-    DBV(vec_dot)(S, NULL, 0, wts, t1, n);
-    DB(get_arb)(acb_realref(sum), S);
-    DBV(vec_dot)(S, NULL, 0, wts, t2, n);
-    DB(get_arb)(acb_imagref(sum), S);
-    acb_mul(res, res, sum, 53 * N + 10);
+    for (j = 0; j < len; j++)
+    {
+        DBV(vec_dot)(S, NULL, 0, wts, t1, n);
+        DB(get_arb)(acb_realref(sum), S);
+        DBV(vec_dot)(S, NULL, 0, wts, t2, n);
+        DB(get_arb)(acb_imagref(sum), S);
+        if (j >= 2)
+            acb_div_ui(h, h, j, 53 * N + 10);
+        acb_mul(res + j, h, sum, 53 * N + 10);
+        if (j + 1 < len)
+        {
+            /* (t1 + i t2) (-(xr + i xi)) */
+            DBV(vec_mul)(e2, t1, xr, n);
+            DBV(vec_mul)(sn, t2, xi, n);
+            DBV(vec_mul)(cs, t1, xi, n);
+            DBV(vec_mul)(sh, t2, xr, n);
+            DBV(vec_sub)(t1, sn, e2, n);
+            DBV(vec_add)(ch, cs, sh, n);
+            for (k = 0; k < n; k++)
+                DB(neg)(t2 + k, ch + k);
+        }
+    }
     acb_clear(sum);
+    acb_clear(h);
 }

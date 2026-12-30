@@ -616,6 +616,29 @@ bessel_0f1_loss(int kind, const acb_t nu, const acb_t z)
     return loss;
 }
 
+/* (the jet by the integration with the pieces without a series by the
+   quadrature in series arithmetic at once, before the 0F1 series and the
+   other methods: for J and Y at low precision, where the quadrature in
+   dfloat costs little, and for K at moderate precision.  Measured on
+   the grid nu in {10.25, 1000.25, 1000.25 + 300i}, z / |nu| in {0.5,
+   1.2, 10} (0.97 + 0.05i), len 2-8, geomeans of jet / value: J at 128
+   bits 4.9 -> 3.6 (len 2), 17 -> 10.7 (len 8), Y 6.3 -> 4.4 and 30 ->
+   9 (J_1000.25(1.2 nu) 13 -> 5.5, Y_1000.25(0.5 nu) 7.5 -> 2.8); at 192
+   bits J, Y 10-20 percent (len 8: Y 22 -> 11); from 256 bits J worse
+   for len 2, at 1024 bits twice the cost; K 5-10 percent worse at 64
+   and 128 bits, from 192 bits better (429 bits: 6.0 -> 5.2, len 8 22
+   -> 15; 1024 bits len 8 19 -> 15, len 2 the same, some cells 1.6 times
+   slower); I the same throughout) */
+static int
+bessel_jet_quad_first(int kind, slong prec)
+{
+    if (kind == ACB_HYPGEOM_KIND_BESSEL_J || kind == ACB_HYPGEOM_KIND_BESSEL_Y)
+        return prec <= 200;
+    if (kind == ACB_HYPGEOM_KIND_BESSEL_K)
+        return prec >= 192 && prec <= 1200;
+    return 0;
+}
+
 /* (Y of real order nu and argument 0 < z < 2 nu, away from the turning
    point, where the jet by the integration needs the quadrature for a
    piece without a series (in series arithmetic, up to 1200 bits): before
@@ -2265,12 +2288,13 @@ bessel_jet_nu(acb_ptr res, int kind, const acb_t nu, const acb_t z, slong len, s
                     || bessel_yk_0f1_jet(res, kind, m, mz, len, prec)))
         || (bessel_j_asymp_regime(m, mz, prec)
             && bessel_asymp_jet(res, kind, m, mz, len, prec))
-        || _acb_hypgeom_bessel_integration_jet(res, kind, m, mz, len, prec)
-        || (bessel_y_quad_first(kind, m, mz, prec)
+        || _acb_hypgeom_bessel_integration_jet_quad(res, kind, m, mz, len, prec, bessel_jet_quad_first(kind, prec))
+        || (!bessel_jet_quad_first(kind, prec) && bessel_y_quad_first(kind, m, mz, prec)
             && _acb_hypgeom_bessel_integration_jet_quad(res, kind, m, mz, len, prec, 1))
         || bessel_ji_0f1_jet(res, kind, m, mz, len, prec)
         || bessel_yk_0f1_jet(res, kind, m, mz, len, prec)
-        || _acb_hypgeom_bessel_integration_jet_quad(res, kind, m, mz, len, prec, 1)))
+        || (!bessel_jet_quad_first(kind, prec) && !bessel_y_quad_first(kind, m, mz, prec)
+            && _acb_hypgeom_bessel_integration_jet_quad(res, kind, m, mz, len, prec, 1))))
     {
         slong k2;
         /* (K is even in the order: at the order 0 the odd coefficients
