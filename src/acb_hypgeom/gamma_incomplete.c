@@ -1258,6 +1258,13 @@ series_cancellation(int upper, int by_lower, double sre, double sim, double sn,
    >= 40) */
 #define SD_START_COST_MIN 320.0
 
+/* (and it was not chosen below |s| ~ 10^5: none for |s| = 0.5 to 200.5
+   at 128 to 4096 bits, z = 0.1 s to 5 s of phase 0 and 0.5, s of phase 0
+   to 1, exact z or a ball, nor for |s| = 100.5 to 30000.5 at 16384 and
+   33220 bits, z ~ 0.9 s to 1.1 s, where the estimate cost 25 us a call:
+   Gamma(2.5, 0.3 pi), a ball z at 1024 bits, 73 -> 42 us) */
+#define SD_START_NUM_MIN 1000.0
+
 /* the bit-burst algorithm for the upper function: from about 50000
    bits, and its estimated cost in the units of the other estimates,
    where the series and the expansions take some 0.53 us per unit
@@ -1325,7 +1332,7 @@ gamma_upper_other_cost(const acb_t s, const acb_t z, slong prec)
         c_first = fmin(c_first, GAMMA_BB_ASYMP * asymp_cost(sre, sim, zn, prec + 8, 0.0));
 
     /* (the saddle-point series, as below) */
-    if (int_ok && num > 0.0 && fmin(c_int, c_first) > SD_START_COST_MIN)
+    if (int_ok && num >= SD_START_NUM_MIN && fmin(c_int, c_first) > SD_START_COST_MIN)
     {
         double si = arf_get_d(arb_midref(acb_imagref(s)), ARF_RND_NEAR);
         double zi = arf_get_d(arb_midref(acb_imagref(z)), ARF_RND_NEAR);
@@ -1870,8 +1877,8 @@ gamma_incomplete_core_u(acb_t res, const acb_t s, const acb_t z, int upper,
        the complete piece through the saddle when the contour passes it.
        Its estimate takes some 25 us; it is skipped where the other
        methods cost less than the least it can cost (1.5 (2 * 40 + 100) +
-       50 with sds_cost0 >= 40) */
-    if (int_ok && acb_is_exact(s) && prec >= 128 && num > 0.0 && zn > 0.0
+       50 with sds_cost0 >= 40), and for |s| < SD_START_NUM_MIN */
+    if (int_ok && acb_is_exact(s) && prec >= 128 && num >= SD_START_NUM_MIN && zn > 0.0
         && fmin(c_int, c_first) > SD_START_COST_MIN)
     {
         double sr = arf_get_d(arb_midref(acb_realref(s)), ARF_RND_NEAR);
