@@ -1522,6 +1522,34 @@ gamma_incomplete_core_u(acb_t res, const acb_t s, const acb_t z, int upper,
             return;
     }
 
+    /* the lower function in the same way (gamma_upper_bb_fmpq.c: from
+       Gamma(s) - Gamma(s, z) beyond the transition, else from gamma(s, z_0)
+       by the Taylor steps of the upper function), from the same |z| and
+       for |s| <= 256: gamma(1/4, z) at 4096 bits, z ~ 31, 314: 1.0 and 0.64
+       times the cost of the other methods, at 16384 bits z ~ 3, 31, 314,
+       3140: 1.17, 0.93, 0.58, 0.22, at 65536 bits z ~ 3, 31: 0.86, 0.62;
+       but below the |z| of the upper function 1.3 to 2.5) */
+    if (!upper && !inexact && prec >= 256 && acb_is_real(s) && acb_is_real(z)
+        && arb_is_positive(acb_realref(z)) && acb_bits(s) <= 64 && acb_bits(z) > 128
+        && zn >= _acb_hypgeom_gamma_upper_bb_fmpq_zmin(s, prec) && zn < 1e15 && num <= 256.0
+        && !(acb_is_int(s) && arb_is_nonpositive(acb_realref(s))) && goal >= prec)
+    {
+        fmpq_t a;
+        acb_t u;
+        int ok;
+
+        fmpq_init(a);
+        acb_init(u);
+        arf_get_fmpq(a, arb_midref(acb_realref(s)));
+        ok = _acb_hypgeom_gamma_lower_bb_fmpq(acb_realref(u), a, acb_realref(z), prec);
+        if (ok)
+            acb_set(res, u);
+        fmpq_clear(a);
+        acb_clear(u);
+        if (ok)
+            return;
+    }
+
     /* nothing is attainable: direct interval propagation is as good as
        anything, quickly */
     if (goal <= 0 || target < 4)

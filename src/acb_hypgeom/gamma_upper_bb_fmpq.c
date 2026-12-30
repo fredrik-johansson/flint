@@ -490,3 +490,181 @@ cleanup:
     fmpq_clear(one);
     return ok;
 }
+
+/*
+    The lower function gamma(a + e, z) (the jet in e of length len >= 1)
+    for rational a which is not a nonpositive integer and exact real
+    z > 0, with the same kernels.  Where Gamma(a, z) is smaller than
+    gamma(a, z) (z beyond the transition), gamma = Gamma(a + e) -
+    Gamma(a + e, z), with the upper function only to the absolute
+    accuracy needed; else the series at 0 at the truncation z_0 of z and
+    the Taylor steps of the upper function, which add d = Gamma(a, z_1) -
+    Gamma(a, z_0) to their input: with -gamma(a, z_0) as the input,
+    -gamma(a, z_1) comes out.  The tolerance is relative to the size of
+    gamma(a, z_0) (taken at 64 bits).  Returns 0 if not applicable or
+    short of the precision.
+*/
+int
+_acb_hypgeom_gamma_lower_bb_fmpq_jet(arb_ptr res, const fmpq_t a, const arb_t z,
+    slong len, slong prec)
+{
+    slong start_bits, bits, wp, N, k, margin;
+    arb_ptr G0, G1, U;
+    arb_t z0, z1, e0, t, logz0;
+    mag_t err, tol;
+    double mu, ml, zd, lz;
+    int ok = 0;
+
+    if (len < 1)
+        return 0;
+
+    if (!arb_is_exact(z) || !arb_is_positive(z)
+        || arf_cmpabs_2exp_si(arb_midref(z), 60) >= 0
+        || arf_cmpabs_2exp_si(arb_midref(z), -60) <= 0)
+        return 0;
+    if (fmpz_bits(fmpq_numref(a)) > 64 || fmpz_bits(fmpq_denref(a)) > 64
+        || fabs(fmpq_get_d(a)) > 1e9)
+        return 0;
+    if (fmpz_is_one(fmpq_denref(a)) && fmpz_sgn(fmpq_numref(a)) <= 0)
+        return 0;
+
+    G0 = _arb_vec_init(len);
+    G1 = _arb_vec_init(len);
+    U = _arb_vec_init(len);
+    arb_init(z0); arb_init(z1); arb_init(e0); arb_init(t); arb_init(logz0);
+    mag_init(err); mag_init(tol);
+
+    /* the sizes of Gamma(a, z) and gamma(a, z) at 64 bits */
+    {
+        acb_t s, v, w;
+        acb_init(s); acb_init(v); acb_init(w);
+        arb_set_fmpq(acb_realref(s), a, 64);
+        acb_set_arb(v, z);
+        acb_set_round(v, v, 64);
+        acb_hypgeom_gamma_upper(w, s, v, 0, 64);
+        ok = acb_is_real(w) && arb_is_finite(acb_realref(w)) && !arb_contains_zero(acb_realref(w));
+        mu = ok ? (double) arf_abs_bound_lt_2exp_si(arb_midref(acb_realref(w))) : 0.0;
+        acb_hypgeom_gamma_lower(w, s, v, 0, 64);
+        ok = ok && acb_is_real(w) && arb_is_finite(acb_realref(w)) && !arb_contains_zero(acb_realref(w));
+        ml = ok ? (double) arf_abs_bound_lt_2exp_si(arb_midref(acb_realref(w))) : 0.0;
+        acb_clear(s); acb_clear(v); acb_clear(w);
+    }
+    if (!ok)
+        goto cleanup;
+    ok = 0;
+
+    zd = arf_get_d(arb_midref(z), ARF_RND_NEAR);
+    lz = fabs(log(zd));
+
+    /* (as for the upper jets: log(z)^k / k!, and the coefficients of
+       Gamma(a + e)) */
+    margin = (len == 1) ? 0 : 4 * len + 10;
+    for (k = 1; k < len; k++)
+        margin = FLINT_MAX(margin, (slong) (k * fmax(0.0, -log2(fmax(2.718281828 * (lz + 1.0) / k, 1e-300)))) + 4 * len + 10);
+    wp = prec + 10 + margin;
+
+    if (mu <= ml - 2)
+    {
+        /* gamma = Gamma(a + e) - Gamma(a + e, z), the latter to the
+           absolute accuracy 2^(ml - wp) */
+        slong wpu = FLINT_MAX(30, wp - (slong) (ml - mu) + 4);
+
+        if (len == 1)
+            ok = _acb_hypgeom_gamma_upper_bb_fmpq(U, a, z, wpu);
+        else
+            ok = _acb_hypgeom_gamma_upper_bb_fmpq_jet(U, a, z, len, wpu);
+        if (!ok)
+            goto cleanup;
+        ok = 0;
+
+        gamma_jet_cached(G0, a, len, wp + 4);
+        _arb_vec_sub(G0, G0, U, len, wp);
+    }
+    else
+    {
+        start_bits = (len == 1) ? 64 : 32;
+        while (arf_cmpabs_2exp_si(arb_midref(z), -start_bits / 4) < 0)
+            start_bits *= 2;
+        bbr_trunc(z0, z, start_bits);
+        if (arb_is_zero(z0))
+            goto cleanup;
+
+        mag_set_ui_2exp_si(tol, 1, (slong) ml - 2 - wp);
+
+        arb_log(logz0, z0, wp);
+        if (len == 1)
+        {
+            N = _arb_hypgeom_gamma_lower_fmpq_0_choose_N(err, a, z0, tol);
+            _arb_hypgeom_gamma_lower_fmpq_0_bsplit(G0, a, z0, N, wp);
+            arb_add_error_mag(G0, err);
+        }
+        else
+        {
+            N = _arb_hypgeom_gamma_lower_fmpq_0_choose_N_jet(err, a, z0, tol, len);
+            _arb_hypgeom_gamma_lower_fmpq_0_bsplit_jet(G0, a, z0, logz0, N, len, wp);
+            for (k = 0; k < len; k++)
+                arb_add_error_mag(G0 + k, err);
+        }
+
+        if (N < 0 || !_arb_vec_is_finite(G0, len))
+            goto cleanup;
+
+        /* -gamma(a, z_0) into the steps of Gamma(a, z) */
+        _arb_vec_neg(G0, G0, len);
+
+        if (!arb_equal(z0, z))
+        {
+            arb_neg(e0, z0);
+            arb_exp(e0, e0, wp);
+        }
+
+        for (bits = 2 * start_bits; bits < wp / 8 && !arb_equal(z0, z); bits *= 2)
+        {
+            bbr_trunc(z1, z, bits);
+            if (arb_equal(z1, z0))
+                continue;
+            if (len == 1)
+                _arb_gamma_upper_fmpq_step_bsplit(G1, a, z0, z1, G0, e0, tol, wp);
+            else
+                _arb_gamma_upper_fmpq_step_bsplit_jet(G1, a, z0, logz0, z1, G0, e0, tol, len, wp);
+            arb_sub(t, z0, z1, wp);
+            arb_exp(t, t, wp);
+            arb_mul(e0, e0, t, wp);
+            _arb_vec_swap(G0, G1, len);
+            arb_swap(z0, z1);
+            arb_log(logz0, z0, wp);
+        }
+
+        if (!arb_equal(z0, z))
+        {
+            if (len == 1)
+                _arb_gamma_upper_fmpq_step_bsplit(G1, a, z0, z, G0, e0, tol, wp);
+            else
+                _arb_gamma_upper_fmpq_step_bsplit_jet(G1, a, z0, logz0, z, G0, e0, tol, len, wp);
+            _arb_vec_swap(G0, G1, len);
+        }
+
+        _arb_vec_neg(G0, G0, len);
+    }
+
+    ok = _arb_vec_is_finite(G0, len);
+    for (k = 0; k < len && ok; k++)
+        ok = arb_rel_accuracy_bits(G0 + k) >= prec - 2;
+    if (ok)
+        for (k = 0; k < len; k++)
+            arb_set_round(res + k, G0 + k, prec);
+
+cleanup:
+    _arb_vec_clear(G0, len);
+    _arb_vec_clear(G1, len);
+    _arb_vec_clear(U, len);
+    arb_clear(z0); arb_clear(z1); arb_clear(e0); arb_clear(t); arb_clear(logz0);
+    mag_clear(err); mag_clear(tol);
+    return ok;
+}
+
+int
+_acb_hypgeom_gamma_lower_bb_fmpq(arb_t res, const fmpq_t a, const arb_t z, slong prec)
+{
+    return _acb_hypgeom_gamma_lower_bb_fmpq_jet(res, a, z, 1, prec);
+}

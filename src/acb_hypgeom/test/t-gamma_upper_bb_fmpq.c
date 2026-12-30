@@ -88,6 +88,32 @@ TEST_FUNCTION_START(acb_hypgeom_gamma_upper_bb_fmpq, state)
                 }
             }
 
+            /* the lower function */
+            if (!(fmpz_is_one(fmpq_denref(a)) && fmpz_sgn(fmpq_numref(a)) <= 0))
+            {
+                ok = _acb_hypgeom_gamma_lower_bb_fmpq_jet(J1, a, z, len, prec);
+                if (ok)
+                {
+                    succ_bb++;
+                    if (len == 1)
+                        acb_hypgeom_gamma_lower(J2, s, zz, 0, prec);
+                    else
+                        acb_hypgeom_gamma_lower_jet(J2, s, zz, len, 1, 0, prec);
+                    for (k = 0; k < len; k++)
+                    {
+                        if (!arb_overlaps(J1 + k, acb_realref(J2 + k)) || arb_rel_accuracy_bits(J1 + k) < prec - 4)
+                        {
+                            flint_printf("FAIL: lower\n\n");
+                            flint_printf("prec = %wd, len = %wd, k = %wd, a = ", prec, len, k); fmpq_print(a); flint_printf("\n\n");
+                            flint_printf("z = "); arb_printd(z, 30); flint_printf("\n\n");
+                            flint_printf("J1 = "); arb_printd(J1 + k, 30); flint_printf("\n\n");
+                            flint_printf("J2 = "); acb_printd(J2 + k, 30); flint_printf("\n\n");
+                            flint_abort();
+                        }
+                    }
+                }
+            }
+
             /* the continued fraction (z of few bits) */
             if (arf_bits(arb_midref(z)) <= 64)
             {

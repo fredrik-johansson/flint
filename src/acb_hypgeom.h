@@ -254,6 +254,8 @@ void acb_hypgeom_gamma_lower_series(acb_poly_t g, const acb_t s, const acb_poly_
 void acb_hypgeom_gamma_upper_jet(acb_ptr res, const acb_t s, const acb_t z, slong s_len, slong z_len, int regularized, slong prec);
 void acb_hypgeom_gamma_upper_fmpqi(acb_t res, const fmpqi_t s, const acb_t z, int regularized, slong prec);
 void acb_hypgeom_gamma_upper_fmpqi_jet(acb_ptr res, const fmpqi_t s, const acb_t z, slong s_len, slong z_len, int regularized, slong prec);
+void acb_hypgeom_gamma_lower_fmpqi(acb_t res, const fmpqi_t s, const acb_t z, int regularized, slong prec);
+void acb_hypgeom_gamma_lower_fmpqi_jet(acb_ptr res, const fmpqi_t s, const acb_t z, slong s_len, slong z_len, int regularized, slong prec);
 void acb_hypgeom_gamma_lower_jet(acb_ptr res, const acb_t s, const acb_t z, slong s_len, slong z_len, int regularized, slong prec);
 
 void acb_hypgeom_beta_lower(acb_t res, const acb_t a, const acb_t b, const acb_t z, int regularized, slong prec);

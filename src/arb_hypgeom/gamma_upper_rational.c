@@ -21,7 +21,8 @@
 #include "acb_hypgeom/impl.h"
 
 /*
-    Gamma(s, z) and its jet in s for exact rational s and real z > 0.
+    Gamma(s, z), gamma(s, z) and their jets in s for exact rational s and
+    real z > 0.
 
     A dyadic s goes to arb_hypgeom_gamma_upper (_jet) as an exact ball,
     where the dispatch takes the real kernels of arb_hypgeom (binary
@@ -43,7 +44,7 @@ fmpq_is_dyadic(const fmpq_t s)
 
 /* whether the real kernels apply (and pay) at the midpoint of z */
 static int
-gamma_upper_rational_use_bb(const fmpq_t s, const arb_t z, slong len, slong prec)
+gamma_upper_rational_use_bb(const fmpq_t s, const arb_t z, slong len, int upper, slong prec)
 {
     double sd, zd;
 
@@ -62,14 +63,15 @@ gamma_upper_rational_use_bb(const fmpq_t s, const arb_t z, slong len, slong prec
     if (!(sd < 1e9) || !(zd < 1e15))
         return 0;
 
-    if (sd > 256.0 && zd >= 0.95 * sd)
+    if (sd > 256.0 && (zd >= 0.95 * sd || !upper))
         return 0;
 
     /* (the values, against the general methods with s as a ball: 1.0 to
        1.8 times the cost below 512 bits, 0.25 to 1.5 at 512 (1.35 to 1.5
        for z ~ pi), 0.07 to 0.87 at 768, 0.08 to 0.93 at 1024, 0.1 to 0.35
-       at 16384; the jets in s 0.04 to 0.64 from 64 bits) */
-    if (len == 1 && !(prec >= 640 || (prec >= 512 && zd >= 8.0)))
+       at 16384; the jets in s 0.04 to 0.64 from 64 bits; the lower
+       function the same, except 1.2 to 1.4 at 512 bits, z ~ 31) */
+    if (len == 1 && !(prec >= 640 || (prec >= 512 && zd >= (upper ? 8.0 : 64.0))))
         return 0;
 
     return 1;
@@ -119,15 +121,23 @@ add_z_error(arb_ptr res, const fmpq_t s, const arb_t z, slong len)
     return ok;
 }
 
-/* res (the jet of Gamma(s + e, z), len) -> regularized as requested */
+/* res (the jet of Gamma(s + e, z) or gamma(s + e, z), len) -> regularized
+   as requested: Q, or P and gamma* = z^(-s-e) P, or z^(-s-e) Gamma */
 static void
-regularize(arb_ptr res, const fmpq_t s, const arb_t z, slong len, int regularized, slong prec)
+regularize(arb_ptr res, const fmpq_t s, const arb_t z, slong len, int regularized, int upper, slong prec)
 {
     arb_ptr E, T;
     slong k, wp = prec + 10;
 
     if (regularized == 0)
         return;
+
+    if (!upper && regularized == 2)
+    {
+        regularize(res, s, z, len, 1, upper, prec);
+        regularize(res, s, z, len, 2, 1, prec);
+        return;
+    }
 
     E = _arb_vec_init(len);
     T = _arb_vec_init(len);
@@ -178,9 +188,9 @@ regularize(arb_ptr res, const fmpq_t s, const arb_t z, slong len, int regularize
     _arb_vec_clear(T, len);
 }
 
-void
-arb_hypgeom_gamma_upper_fmpq_jet(arb_ptr res, const fmpq_t s, const arb_t z,
-    slong s_len, slong z_len, int regularized, slong prec)
+static void
+gamma_incomplete_rational_jet(arb_ptr res, const fmpq_t s, const arb_t z,
+    slong s_len, slong z_len, int regularized, int upper, slong prec)
 {
     arb_t sb, zm;
     slong n = s_len * z_len;
@@ -188,40 +198,45 @@ arb_hypgeom_gamma_upper_fmpq_jet(arb_ptr res, const fmpq_t s, const arb_t z,
     if (s_len <= 0 || z_len <= 0)
         return;
 
-    if (!fmpq_is_dyadic(s) && z_len == 1 && gamma_upper_rational_use_bb(s, z, s_len, prec))
+    if (!fmpq_is_dyadic(s) && z_len == 1 && gamma_upper_rational_use_bb(s, z, s_len, upper, prec)
+        && (upper || !(fmpz_is_one(fmpq_denref(s)) && fmpz_sgn(fmpq_numref(s)) <= 0)))
     {
         int ok;
         slong wp = prec;
 
         /* (the regularized jets cancel by about the size of log(z)^k
-           and of the jet of 1/Gamma(s + e), relative to the result) */
+           and of the jet of 1/Gamma(s + e), relative to the result; Q close
+           to 1 for z < s by -log2 P(s, z), P close to 1 for z > s by
+           -log2 Q(s, z)) */
         if (regularized != 0 && s_len > 1)
         {
             double zd = arf_get_d(arb_midref(z), ARF_RND_NEAR);
-            double sd = fmpq_get_d(s), lz = log(zd);
+            double sd = fmpq_get_d(s), lz = log(zd), lr = 0.0;
             wp += 10 + (slong) (2 * s_len * (2.0 + log2(1.0 + fabs(lz)) + log2(1.0 + fabs(sd))));
-            /* Q close to 1 for z < s: its jet cancels by -log2 P(s, z) */
-            if (regularized == 1 && sd > 0 && zd < sd + 1)
-            {
-                double lp = (sd * lz - zd - lgamma(sd + 1.0)) * 1.4426950408889634;
-                if (lp < 0)
-                    wp += (slong) FLINT_MIN(-lp, 4.0 * prec);
-            }
+            if (upper && regularized == 1 && sd > 0 && zd < sd + 1)
+                lr = (sd * lz - zd - lgamma(sd + 1.0)) * 1.4426950408889634;
+            if (!upper && regularized != 0 && sd > 0 && zd > sd)
+                lr = ((sd - 1.0) * lz - zd - lgamma(sd)) * 1.4426950408889634;
+            if (lr < 0)
+                wp += (slong) FLINT_MIN(-lr, 4.0 * prec);
         }
 
         arb_init(zm);
         arb_get_mid_arb(zm, z);
 
-        if (s_len == 1)
+        if (upper && s_len == 1)
             ok = _acb_hypgeom_gamma_upper_bb_fmpq(res, s, zm, wp);
-        else
+        else if (upper)
             ok = _acb_hypgeom_gamma_upper_bb_fmpq_jet(res, s, zm, s_len, wp);
+        else
+            ok = _acb_hypgeom_gamma_lower_bb_fmpq_jet(res, s, zm, s_len, wp);
 
         if (ok)
         {
+            /* (d/dz gamma(s + e, z) = -d/dz Gamma(s + e, z)) */
             if (!add_z_error(res, s, z, s_len))
                 _arb_vec_indeterminate(res, s_len);
-            regularize(res, s, z, s_len, regularized, wp);
+            regularize(res, s, z, s_len, regularized, upper, wp);
             _arb_vec_set_round(res, res, s_len, prec);
         }
 
@@ -233,16 +248,40 @@ arb_hypgeom_gamma_upper_fmpq_jet(arb_ptr res, const fmpq_t s, const arb_t z,
     arb_init(sb);
     arb_set_fmpq(sb, s, prec + 64);
 
-    if (n == 1)
+    if (upper && n == 1)
         arb_hypgeom_gamma_upper(res, sb, z, regularized, prec);
-    else
+    else if (upper)
         arb_hypgeom_gamma_upper_jet(res, sb, z, s_len, z_len, regularized, prec);
+    else if (n == 1)
+        arb_hypgeom_gamma_lower(res, sb, z, regularized, prec);
+    else
+        arb_hypgeom_gamma_lower_jet(res, sb, z, s_len, z_len, regularized, prec);
 
     arb_clear(sb);
 }
 
 void
+arb_hypgeom_gamma_upper_fmpq_jet(arb_ptr res, const fmpq_t s, const arb_t z,
+    slong s_len, slong z_len, int regularized, slong prec)
+{
+    gamma_incomplete_rational_jet(res, s, z, s_len, z_len, regularized, 1, prec);
+}
+
+void
 arb_hypgeom_gamma_upper_fmpq(arb_t res, const fmpq_t s, const arb_t z, int regularized, slong prec)
 {
-    arb_hypgeom_gamma_upper_fmpq_jet(res, s, z, 1, 1, regularized, prec);
+    gamma_incomplete_rational_jet(res, s, z, 1, 1, regularized, 1, prec);
+}
+
+void
+arb_hypgeom_gamma_lower_fmpq_jet(arb_ptr res, const fmpq_t s, const arb_t z,
+    slong s_len, slong z_len, int regularized, slong prec)
+{
+    gamma_incomplete_rational_jet(res, s, z, s_len, z_len, regularized, 0, prec);
+}
+
+void
+arb_hypgeom_gamma_lower_fmpq(arb_t res, const fmpq_t s, const arb_t z, int regularized, slong prec)
+{
+    gamma_incomplete_rational_jet(res, s, z, 1, 1, regularized, 0, prec);
 }

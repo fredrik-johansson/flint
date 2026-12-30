@@ -198,6 +198,8 @@ void arb_hypgeom_gamma_upper_series(arb_poly_t g, const arb_t s, const arb_poly_
 void arb_hypgeom_gamma_upper_jet(arb_ptr res, const arb_t s, const arb_t z, slong s_len, slong z_len, int regularized, slong prec);
 void arb_hypgeom_gamma_upper_fmpq(arb_t res, const fmpq_t s, const arb_t z, int regularized, slong prec);
 void arb_hypgeom_gamma_upper_fmpq_jet(arb_ptr res, const fmpq_t s, const arb_t z, slong s_len, slong z_len, int regularized, slong prec);
+void arb_hypgeom_gamma_lower_fmpq(arb_t res, const fmpq_t s, const arb_t z, int regularized, slong prec);
+void arb_hypgeom_gamma_lower_fmpq_jet(arb_ptr res, const fmpq_t s, const arb_t z, slong s_len, slong z_len, int regularized, slong prec);
 void arb_hypgeom_gamma_lower_jet(arb_ptr res, const arb_t s, const arb_t z, slong s_len, slong z_len, int regularized, slong prec);
 
 void arb_hypgeom_gamma_upper_integration(arb_t res, const arb_t s, const arb_t z, int regularized, slong prec);

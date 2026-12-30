@@ -1523,6 +1523,75 @@ gjet_s(acb_ptr res, int upper, int regularized, const acb_t s, const acb_t z,
             gjet_regularize_upper(res, regularized, m, mz, len, prec);
         }
     }
+    /* (the lower function with the real kernels of arb_hypgeom, as for the
+       values (gamma_upper_bb_fmpq.c), from the |z| of the upper function:
+       len 2, gamma(1/4 + e, z) at 1024, 4096, 16384 bits, z ~ 314: 0.75,
+       0.75, 0.76 times the cost of the other methods, z ~ 31: 1.08, 1.36,
+       1.21; below 1.5 to 3; regularized as below, with the bits by which P
+       cancels where it is close to 1 (z > s: -log2 Q(s, z)) and z^(-s-e)
+       by log(z)^k) */
+    if (!upper && !have_series && prec >= 256 && acb_is_real(m) && acb_is_real(mz)
+        && arb_is_positive(acb_realref(mz)) && acb_bits(m) <= 64)
+    {
+        double zr = arf_get_d(arb_midref(acb_realref(mz)), ARF_RND_NEAR);
+        double sr = arf_get_d(arb_midref(acb_realref(m)), ARF_RND_NEAR);
+
+        if (zr >= _acb_hypgeom_gamma_upper_bb_fmpq_zmin(m, prec) && zr < 1e15 && fabs(sr) <= 256.0
+            && !(acb_is_int(m) && arb_is_nonpositive(acb_realref(m))))
+        {
+            fmpq_t a;
+            arb_ptr r = _arb_vec_init(len);
+            slong rwp = prec;
+
+            if (regularized != 0)
+            {
+                double lz = log(zr);
+                rwp += 10 + (slong) (2 * len * (2.0 + log2(1.0 + fabs(lz)) + log2(1.0 + fabs(sr))));
+                if (regularized == 1 && zr > sr && sr > 0)
+                {
+                    /* Q(s, z) ~ z^(s-1) e^-z / Gamma(s) */
+                    double lq = ((sr - 1.0) * lz - zr - lgamma(sr)) * 1.4426950408889634;
+                    if (lq < 0)
+                        rwp += (slong) FLINT_MIN(-lq, 4.0 * prec);
+                }
+            }
+
+            fmpq_init(a);
+            arf_get_fmpq(a, arb_midref(acb_realref(m)));
+            if (_acb_hypgeom_gamma_lower_bb_fmpq_jet(r, a, acb_realref(mz), len, rwp))
+            {
+                have_series = 1;
+                for (k = 0; k < len; k++)
+                    acb_set_arb(res + k, r + k);
+                if (regularized != 0)
+                {
+                    /* P = gamma / Gamma(s + e); gamma* = z^(-s - e) P */
+                    acb_ptr RG = _acb_vec_init(len), T = _acb_vec_init(len), hh = _acb_vec_init(2);
+                    slong xp = rwp + 10 + _acb_hypgeom_exp_bits(m, mz);
+                    acb_set(hh, m);
+                    acb_one(hh + 1);
+                    _acb_poly_rgamma_series(RG, hh, 2, len, xp);
+                    _acb_poly_mullow(T, RG, len, res, len, len, rwp + 10);
+                    _acb_vec_swap(res, T, len);
+                    if (regularized == 2)
+                    {
+                        acb_neg(hh, m);
+                        gjet_pow_series(RG, mz, hh, len, xp);
+                        for (k = 1; k < len; k += 2)
+                            acb_neg(RG + k, RG + k);
+                        _acb_poly_mullow(T, RG, len, res, len, len, rwp + 10);
+                        _acb_vec_swap(res, T, len);
+                    }
+                    _acb_vec_clear(RG, len);
+                    _acb_vec_clear(T, len);
+                    _acb_vec_clear(hh, 2);
+                }
+                _acb_vec_set_round(res, res, len, prec);
+            }
+            fmpq_clear(a);
+            _arb_vec_clear(r, len);
+        }
+    }
     /* (the lower function by the same bit-burst steps, from gamma(s, z_0):
        gamma(s + e, z) at s ~ 1.44 10^6, z of full precision, 10^5 bits:
        z ~ s/16 fell to Gamma(s) - Gamma(s, z) (all bits lost), z ~ 0.81 s

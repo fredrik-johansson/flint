@@ -481,6 +481,8 @@ int _acb_hypgeom_gamma_upper_bb_fmpq_jet(arb_ptr res, const fmpq_t a, const arb_
     slong len, slong prec);
 int _acb_hypgeom_gamma_upper_cf_fmpq(arb_t res, const fmpq_t a, const arb_t z, slong prec);
 slong _acb_hypgeom_gamma_upper_cf_steps(double z, slong prec);
+int _acb_hypgeom_gamma_lower_bb_fmpq(arb_t res, const fmpq_t a, const arb_t z, slong prec);
+int _acb_hypgeom_gamma_lower_bb_fmpq_jet(arb_ptr res, const fmpq_t a, const arb_t z, slong len, slong prec);
 int _acb_hypgeom_gamma_lower_bb(acb_t res, const acb_t s, const acb_t z, slong prec);
 /* the bits added to the precision of the series and expansions for
    arguments beyond the range of doubles (bessel.c) */

@@ -751,6 +751,17 @@ functions, which choose the same kernels where they pay.
 :::
 
 ::: function
+void arb_hypgeom_gamma_lower_fmpq(arb_t res, const fmpq_t s, const arb_t z, int regularized, slong prec)
+void arb_hypgeom_gamma_lower_fmpq_jet(arb_ptr res, const fmpq_t s, const arb_t z, slong s_len, slong z_len, int regularized, slong prec)
+
+The same as `arb_hypgeom_gamma_lower` and `arb_hypgeom_gamma_lower_jet`
+for an exact rational $s$, in the same way as
+`arb_hypgeom_gamma_upper_fmpq`: for $z > 0$, $\gamma(s,z) = \Gamma(s) -
+\Gamma(s,z)$ beyond the transition region, else the series at 0 at a
+short truncation of $z$ and the Taylor steps of the upper function.
+:::
+
+::: function
 void arb_hypgeom_gamma_lower_inv(arb_t res, const arb_t s, const arb_t p, slong prec)
 void arb_hypgeom_gamma_upper_inv(arb_t res, const arb_t s, const arb_t q, slong prec)
 

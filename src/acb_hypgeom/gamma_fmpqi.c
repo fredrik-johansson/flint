@@ -793,13 +793,13 @@ acb_hypgeom_gamma_fmpqi(acb_t res, const fmpqi_t s, slong prec)
     acb_hypgeom_gamma_fmpqi_jet(res, s, 1, prec);
 }
 
-/* the upper incomplete gamma function at s in Q(i): for real s and real
-   z > 0, arb_hypgeom_gamma_upper_fmpq_jet (the real kernels with s as a
-   rational); otherwise the general methods with s as a ball (exact where
-   s is dyadic) */
-void
-acb_hypgeom_gamma_upper_fmpqi_jet(acb_ptr res, const fmpqi_t s, const acb_t z,
-    slong s_len, slong z_len, int regularized, slong prec)
+/* the incomplete gamma functions at s in Q(i): for real s and real z > 0,
+   arb_hypgeom_gamma_upper_fmpq_jet / arb_hypgeom_gamma_lower_fmpq_jet
+   (the real kernels with s as a rational); otherwise the general methods
+   with s as a ball (exact where s is dyadic) */
+static void
+gamma_incomplete_fmpqi_jet(acb_ptr res, const fmpqi_t s, const acb_t z,
+    slong s_len, slong z_len, int regularized, int upper, slong prec)
 {
     slong k, n = s_len * z_len;
 
@@ -814,7 +814,10 @@ acb_hypgeom_gamma_upper_fmpqi_jet(acb_ptr res, const fmpqi_t s, const acb_t z,
         fmpq_init(x);
         r = _arb_vec_init(n);
         fmpq_set_fmpz_frac(x, fmpzi_realref(fmpqi_numref(s)), fmpqi_denref(s));
-        arb_hypgeom_gamma_upper_fmpq_jet(r, x, acb_realref(z), s_len, z_len, regularized, prec);
+        if (upper)
+            arb_hypgeom_gamma_upper_fmpq_jet(r, x, acb_realref(z), s_len, z_len, regularized, prec);
+        else
+            arb_hypgeom_gamma_lower_fmpq_jet(r, x, acb_realref(z), s_len, z_len, regularized, prec);
         for (k = 0; k < n; k++)
             acb_set_arb(res + k, r + k);
         _arb_vec_clear(r, n);
@@ -827,16 +830,40 @@ acb_hypgeom_gamma_upper_fmpqi_jet(acb_ptr res, const fmpqi_t s, const acb_t z,
         arb_set_fmpz(acb_realref(sb), fmpzi_realref(fmpqi_numref(s)));
         arb_set_fmpz(acb_imagref(sb), fmpzi_imagref(fmpqi_numref(s)));
         acb_div_fmpz(sb, sb, fmpqi_denref(s), prec + 64);
-        if (n == 1)
+        if (upper && n == 1)
             acb_hypgeom_gamma_upper(res, sb, z, regularized, prec);
-        else
+        else if (upper)
             acb_hypgeom_gamma_upper_jet(res, sb, z, s_len, z_len, regularized, prec);
+        else if (n == 1)
+            acb_hypgeom_gamma_lower(res, sb, z, regularized, prec);
+        else
+            acb_hypgeom_gamma_lower_jet(res, sb, z, s_len, z_len, regularized, prec);
         acb_clear(sb);
     }
 }
 
 void
+acb_hypgeom_gamma_upper_fmpqi_jet(acb_ptr res, const fmpqi_t s, const acb_t z,
+    slong s_len, slong z_len, int regularized, slong prec)
+{
+    gamma_incomplete_fmpqi_jet(res, s, z, s_len, z_len, regularized, 1, prec);
+}
+
+void
 acb_hypgeom_gamma_upper_fmpqi(acb_t res, const fmpqi_t s, const acb_t z, int regularized, slong prec)
 {
-    acb_hypgeom_gamma_upper_fmpqi_jet(res, s, z, 1, 1, regularized, prec);
+    gamma_incomplete_fmpqi_jet(res, s, z, 1, 1, regularized, 1, prec);
+}
+
+void
+acb_hypgeom_gamma_lower_fmpqi_jet(acb_ptr res, const fmpqi_t s, const acb_t z,
+    slong s_len, slong z_len, int regularized, slong prec)
+{
+    gamma_incomplete_fmpqi_jet(res, s, z, s_len, z_len, regularized, 0, prec);
+}
+
+void
+acb_hypgeom_gamma_lower_fmpqi(acb_t res, const fmpqi_t s, const acb_t z, int regularized, slong prec)
+{
+    gamma_incomplete_fmpqi_jet(res, s, z, 1, 1, regularized, 0, prec);
 }

@@ -18,7 +18,7 @@
 #include "arb_hypgeom.h"
 #include "acb_hypgeom.h"
 
-/* Gamma(s, z) and its jets at rational s (and s in Q(i)) against the
+/* Gamma(s, z), gamma(s, z) and their jets at rational s (and s in Q(i)) against the
    general functions with s as a ball */
 TEST_FUNCTION_START(arb_hypgeom_gamma_upper_rational, state)
 {
@@ -33,7 +33,7 @@ TEST_FUNCTION_START(arb_hypgeom_gamma_upper_rational, state)
         arb_ptr r1, r2;
         acb_ptr c1, c2;
         slong prec, s_len, z_len, n, k, q;
-        int regularized;
+        int regularized, upper;
 
         fmpq_init(s);
         fmpqi_init(si);
@@ -46,8 +46,11 @@ TEST_FUNCTION_START(arb_hypgeom_gamma_upper_rational, state)
         n = s_len * z_len;
         regularized = n_randint(state, 3);
 
+        upper = n_randint(state, 2);
         q = 1 + n_randint(state, 12);
-        fmpq_set_si(s, (slong) n_randint(state, 60 * q + 1) - 30 * q, q);
+        do {
+            fmpq_set_si(s, (slong) n_randint(state, 60 * q + 1) - 30 * q, q);
+        } while (!upper && fmpz_is_one(fmpq_denref(s)) && fmpz_sgn(fmpq_numref(s)) <= 0);
 
         /* z > 0, exact or not, from 2^-6 to 2^12 */
         arb_urandom(z, state, 2 + n_randint(state, prec + 20));
@@ -63,10 +66,17 @@ TEST_FUNCTION_START(arb_hypgeom_gamma_upper_rational, state)
         c1 = _acb_vec_init(n);
         c2 = _acb_vec_init(n);
 
-        arb_hypgeom_gamma_upper_fmpq_jet(r1, s, z, s_len, z_len, regularized, prec);
-
         arb_set_fmpq(sb, s, prec + 100);
-        arb_hypgeom_gamma_upper_jet(r2, sb, z, s_len, z_len, regularized, prec + 30);
+        if (upper)
+        {
+            arb_hypgeom_gamma_upper_fmpq_jet(r1, s, z, s_len, z_len, regularized, prec);
+            arb_hypgeom_gamma_upper_jet(r2, sb, z, s_len, z_len, regularized, prec + 30);
+        }
+        else
+        {
+            arb_hypgeom_gamma_lower_fmpq_jet(r1, s, z, s_len, z_len, regularized, prec);
+            arb_hypgeom_gamma_lower_jet(r2, sb, z, s_len, z_len, regularized, prec + 30);
+        }
 
         for (k = 0; k < n; k++)
         {
@@ -76,7 +86,7 @@ TEST_FUNCTION_START(arb_hypgeom_gamma_upper_rational, state)
                     && arb_rel_accuracy_bits(r1 + k) < prec - 30))
             {
                 flint_printf("FAIL (real)\n\n");
-                flint_printf("prec = %wd, s_len = %wd, z_len = %wd, regularized = %d, k = %wd\n\n", prec, s_len, z_len, regularized, k);
+                flint_printf("upper = %d, prec = %wd, s_len = %wd, z_len = %wd, regularized = %d, k = %wd\n\n", upper, prec, s_len, z_len, regularized, k);
                 flint_printf("s = "); fmpq_print(s); flint_printf("\n\n");
                 flint_printf("z = "); arb_printd(z, 30); flint_printf("\n\n");
                 flint_printf("r1 = "); arb_printd(r1 + k, 30); flint_printf("\n\n");
@@ -93,12 +103,18 @@ TEST_FUNCTION_START(arb_hypgeom_gamma_upper_rational, state)
         fmpqi_canonicalise(si);
 
         acb_set_arb(zc, z);
-        acb_hypgeom_gamma_upper_fmpqi_jet(c1, si, zc, s_len, z_len, regularized, prec);
+        if (upper)
+            acb_hypgeom_gamma_upper_fmpqi_jet(c1, si, zc, s_len, z_len, regularized, prec);
+        else
+            acb_hypgeom_gamma_lower_fmpqi_jet(c1, si, zc, s_len, z_len, regularized, prec);
 
         arb_set_fmpz(acb_realref(sc), fmpzi_realref(fmpqi_numref(si)));
         arb_set_fmpz(acb_imagref(sc), fmpzi_imagref(fmpqi_numref(si)));
         acb_div_fmpz(sc, sc, fmpqi_denref(si), prec + 100);
-        acb_hypgeom_gamma_upper_jet(c2, sc, zc, s_len, z_len, regularized, prec + 30);
+        if (upper)
+            acb_hypgeom_gamma_upper_jet(c2, sc, zc, s_len, z_len, regularized, prec + 30);
+        else
+            acb_hypgeom_gamma_lower_jet(c2, sc, zc, s_len, z_len, regularized, prec + 30);
 
         for (k = 0; k < n; k++)
         {
