@@ -24,6 +24,8 @@
 #include "nmod_poly.h"
 #include "fq_nmod.h"
 #include "gr_mpoly.h"
+#include "thread_pool.h"
+#include "thread_support.h"
 
 /*
     The GCD dispatch: _gr_mpoly_gcd_cofactors_reduce does the cheap
@@ -2154,6 +2156,36 @@ _lm_except_v_is(const gr_mpoly_t G, const ulong * lm, slong v, gr_mpoly_ctx_t ct
     return r;
 }
 
+/* two products or exact divisions of the checks, the second on a thread
+   of handles if there is one */
+typedef struct
+{
+    gr_mpoly_struct * Q;
+    const gr_mpoly_struct * X;
+    const gr_mpoly_struct * Y;
+    gr_mpoly_ctx_struct * ctx;
+    int divide;
+    int status;
+}
+_brown_pair_struct;
+
+static void
+_brown_pair_worker(void * varg)
+{
+    _brown_pair_struct * J = (_brown_pair_struct *) varg;
+    J->status = J->divide ? gr_mpoly_divides(J->Q, J->X, J->Y, J->ctx)
+                          : gr_mpoly_mul(J->Q, J->X, J->Y, J->ctx);
+}
+
+static void
+_brown_pair(_brown_pair_struct * J, thread_pool_handle * handles, slong num_handles)
+{
+    FLINT_ASSERT(num_handles > 0);
+    thread_pool_wake(global_thread_pool, handles[0], 0, _brown_pair_worker, J + 1);
+    _brown_pair_worker(J + 0);
+    thread_pool_wait(global_thread_pool, handles[0]);
+}
+
 /* the gcd and cofactors from the stable interpolants as by _brown_try_mul,
    unchecked (done = 0 if cont(H) does not divide gamma) */
 static int
@@ -2194,11 +2226,12 @@ static int
 _brown_try_mul(gr_mpoly_t G, gr_mpoly_t QA, gr_mpoly_t QB, int * done,
         const _vpoly_struct * H, const _vpoly_struct * PA, const _vpoly_struct * PB,
         const gr_poly_t gamma, const gr_mpoly_t A1, const gr_mpoly_t B1,
-        const gr_poly_t c, slong v, gr_mpoly_ctx_t ctx)
+        const gr_poly_t c, slong v, thread_pool_handle * handles,
+        slong num_handles, gr_mpoly_ctx_t ctx)
 {
     gr_ctx_struct * cctx = GR_MPOLY_CCTX(ctx);
     gr_poly_t h, q, r;
-    gr_mpoly_t Gm, T;
+    gr_mpoly_t Gm, T, T2;
     int status, ok = 0;
 
     *done = 0;
@@ -2207,6 +2240,7 @@ _brown_try_mul(gr_mpoly_t G, gr_mpoly_t QA, gr_mpoly_t QB, int * done,
     gr_poly_init(r, cctx);
     gr_mpoly_init(Gm, ctx);
     gr_mpoly_init(T, ctx);
+    gr_mpoly_init(T2, ctx);
 
     status = _vpoly_content(h, H, cctx);
     status |= gr_poly_divrem(q, r, gamma, h, cctx);
@@ -2220,12 +2254,29 @@ _brown_try_mul(gr_mpoly_t G, gr_mpoly_t QA, gr_mpoly_t QB, int * done,
         _vpoly_get_mpoly_divexact(QB, PB, q, v, ctx) != GR_SUCCESS)
         goto cleanup;
 
-    status |= gr_mpoly_mul(T, Gm, QA, ctx);
-    if (status != GR_SUCCESS || gr_mpoly_equal(T, A1, ctx) != T_TRUE)
-        goto cleanup;
-    status |= gr_mpoly_mul(T, Gm, QB, ctx);
-    if (status != GR_SUCCESS || gr_mpoly_equal(T, B1, ctx) != T_TRUE)
-        goto cleanup;
+    if (num_handles > 0)
+    {
+        /* both products at once */
+        _brown_pair_struct J[2];
+        J[0].Q = T; J[0].X = Gm; J[0].Y = QA;
+        J[1].Q = T2; J[1].X = Gm; J[1].Y = QB;
+        J[0].ctx = J[1].ctx = ctx;
+        J[0].divide = J[1].divide = 0;
+        _brown_pair(J, handles, num_handles);
+        status |= J[0].status | J[1].status;
+        if (status != GR_SUCCESS || gr_mpoly_equal(T, A1, ctx) != T_TRUE ||
+                                    gr_mpoly_equal(T2, B1, ctx) != T_TRUE)
+            goto cleanup;
+    }
+    else
+    {
+        status |= gr_mpoly_mul(T, Gm, QA, ctx);
+        if (status != GR_SUCCESS || gr_mpoly_equal(T, A1, ctx) != T_TRUE)
+            goto cleanup;
+        status |= gr_mpoly_mul(T, Gm, QB, ctx);
+        if (status != GR_SUCCESS || gr_mpoly_equal(T, B1, ctx) != T_TRUE)
+            goto cleanup;
+    }
 
     ok = 1;
     status |= _mul_by_poly_v(Gm, c, v, ctx);
@@ -2238,6 +2289,7 @@ cleanup:
     gr_poly_clear(r, cctx);
     gr_mpoly_clear(Gm, ctx);
     gr_mpoly_clear(T, ctx);
+    gr_mpoly_clear(T2, ctx);
     (void) ok;
     return status;
 }
@@ -2282,7 +2334,8 @@ _brown_check_mul(gr_mpoly_t Q, const gr_mpoly_t G, const _vpoly_struct * L,
 static int
 _brown_try(gr_mpoly_t G, gr_mpoly_t QA, gr_mpoly_t QB, int * done, const _vpoly_struct * K,
         int which, const _vpoly_struct * Lother, const gr_mpoly_t A1,
-        const gr_mpoly_t B1, const gr_poly_t c, slong v, gr_mpoly_ctx_t ctx)
+        const gr_mpoly_t B1, const gr_poly_t c, slong v,
+        thread_pool_handle * handles, slong num_handles, gr_mpoly_ctx_t ctx)
 {
     gr_ctx_struct * cctx = GR_MPOLY_CCTX(ctx);
     gr_poly_t h;
@@ -2302,9 +2355,20 @@ _brown_try(gr_mpoly_t G, gr_mpoly_t QA, gr_mpoly_t QB, int * done, const _vpoly_
     {
         if (which == 0)
         {
-            /* Kp the gcd */
-            ok = gr_mpoly_divides(QA, A1, Kp, ctx) == GR_SUCCESS &&
-                 gr_mpoly_divides(QB, B1, Kp, ctx) == GR_SUCCESS;
+            /* Kp the gcd (both divisions at once with a thread) */
+            if (num_handles > 0)
+            {
+                _brown_pair_struct J[2];
+                J[0].Q = QA; J[0].X = A1; J[0].Y = Kp;
+                J[1].Q = QB; J[1].X = B1; J[1].Y = Kp;
+                J[0].ctx = J[1].ctx = ctx;
+                J[0].divide = J[1].divide = 1;
+                _brown_pair(J, handles, num_handles);
+                ok = (J[0].status == GR_SUCCESS && J[1].status == GR_SUCCESS);
+            }
+            else
+                ok = gr_mpoly_divides(QA, A1, Kp, ctx) == GR_SUCCESS &&
+                     gr_mpoly_divides(QB, B1, Kp, ctx) == GR_SUCCESS;
             if (ok)
                 gr_mpoly_swap(G, Kp, ctx);
         }
@@ -3248,6 +3312,39 @@ cleanup:
     return status;
 }
 
+/*
+    Brown's images in parallel: a job evaluates A and B at its point and
+    computes the image (with the cofactors) with its own workspace.
+*/
+typedef struct
+{
+    gr_mpoly_ctx_struct * ctx;
+    const _vpoly_struct * VA;
+    const _vpoly_struct * VB;
+    gr_ptr a;
+    gr_mpoly_t Aa, Ba, Ga, Ca, Cb;
+    int prob;
+    int status;
+    _brown_ws_struct * ws;
+}
+_brown_job_struct;
+
+static void
+_brown_job_worker(void * varg)
+{
+    _brown_job_struct * J = (_brown_job_struct *) varg;
+
+    J->status = _vpoly_eval(J->Aa, J->VA, J->a, J->ctx);
+    J->status |= _vpoly_eval(J->Ba, J->VB, J->a, J->ctx);
+    /* (an image vanishes only where a leading coefficient does, which
+       the caller then skips) */
+    if (J->status == GR_SUCCESS && (J->Aa->length == 0 || J->Ba->length == 0))
+        J->status = GR_UNABLE;
+    if (J->status == GR_SUCCESS)
+        J->status = _brown_image(J->Ga, J->Ca, J->Cb, J->Aa, J->Ba, J->prob,
+                                                            J->ws, J->ctx);
+}
+
 #define BROWN_BIVAR_SWAP_DEG 64
 #define BROWN_PAIR_MIN_LEN 16
 #define BROWN_PAIR_MIN_POINTS 16
@@ -3309,6 +3406,11 @@ _gr_mpoly_gcd_brown_mode(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
     int have_H = 0, status = GR_SUCCESS, cmp, changed;
     /* images by probabilistic runs allowed; one of them in H */
     int prob_images = prob, used_prob = 0;
+    /* images computed in parallel, in batches of nbatch (qlen of them
+       ready from qpos) */
+    thread_pool_handle * handles = NULL;
+    slong num_handles = 0, nbatch = 0, qpos = 0, qlen = 0;
+    _brown_job_struct * jobs = NULL;
 
     /* the variable of smallest degree, for the fewest points */
     v = -1;
@@ -3465,11 +3567,88 @@ _gr_mpoly_gcd_brown_mode(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
         have_split = 1;
     }
 
+    /* at the top level, images in several variables in parallel for large
+       inputs (the limits of the typed algorithms) */
+    if (ws_own != NULL && w < 0)
+    {
+        slong thread_limit = FLINT_MIN(L->Amax[v], L->Bmax[v]) / 8;
+        thread_limit = FLINT_MIN(thread_limit, (A->length + B->length) / 1024);
+        if (thread_limit > 0)
+            num_handles = flint_request_threads(&handles, thread_limit);
+        if (num_handles > 0)
+        {
+            nbatch = num_handles + 1;
+            jobs = flint_malloc(nbatch * sizeof(_brown_job_struct));
+            for (j = 0; j < nbatch; j++)
+            {
+                _brown_job_struct * J = jobs + j;
+                J->ctx = ctx;
+                J->VA = VA;
+                J->VB = VB;
+                J->a = gr_heap_init(cctx);
+                gr_mpoly_init(J->Aa, ctx);
+                gr_mpoly_init(J->Ba, ctx);
+                gr_mpoly_init(J->Ga, ctx);
+                gr_mpoly_init(J->Ca, ctx);
+                gr_mpoly_init(J->Cb, ctx);
+                J->ws = _brown_ws_new(ctx);
+            }
+        }
+    }
+
     for (npoints = 0; npoints < maxpoints && status == GR_SUCCESS; npoints++)
     {
         int evaluated = 0, image_prob = 0;
 
         zip_image = 0;
+
+        /* Brown's images, from the parallel batches (once the first image
+           has decided against Zippel's) */
+        if (nbatch > 0 && zip_decided && !zip_mode && !have_partner)
+        {
+            _brown_job_struct * J;
+
+            if (qpos == qlen)
+            {
+                /* the next points, the first one exact where there is no
+                   reference yet (later ones are then checked when taken) */
+                for (j = 0; j < nbatch; j++)
+                {
+                    status = _next_point(jobs[j].a, &P, cctx);
+                    if (status != GR_SUCCESS)
+                        goto cleanup;
+                    jobs[j].prob = prob_images && (prob || have_H || j > 0);
+                }
+                for (j = 1; j < nbatch; j++)
+                    thread_pool_wake(global_thread_pool, handles[j - 1], 0,
+                                                    _brown_job_worker, jobs + j);
+                _brown_job_worker(jobs + 0);
+                for (j = 1; j < nbatch; j++)
+                    thread_pool_wait(global_thread_pool, handles[j - 1]);
+                qpos = 0;
+                qlen = nbatch;
+            }
+
+            J = jobs + qpos++;
+            status |= gr_set(a, J->a, cctx);
+            gr_mpoly_swap(Aa, J->Aa, ctx);
+            gr_mpoly_swap(Ba, J->Ba, ctx);
+            gr_mpoly_swap(Ga, J->Ga, ctx);
+            gr_mpoly_swap(Ca, J->Ca, ctx);
+            gr_mpoly_swap(Cb, J->Cb, ctx);
+            image_prob = J->prob;
+
+            status |= gr_poly_evaluate(la, lcA, a, cctx);
+            status |= gr_poly_evaluate(lb, lcB, a, cctx);
+            if (status != GR_SUCCESS)
+                goto cleanup;
+            if (gr_is_zero(la, cctx) != T_FALSE || gr_is_zero(lb, cctx) != T_FALSE)
+                continue;
+            status = J->status;
+            if (status != GR_SUCCESS)
+                goto cleanup;
+            goto have_image;
+        }
 
         if (have_partner)
         {
@@ -3566,12 +3745,14 @@ _gr_mpoly_gcd_brown_mode(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
         if (status != GR_SUCCESS)
             goto cleanup;
 
+have_image:
         FLINT_ASSERT(Ga->length > 0);
         mpoly_get_monomial_ui(lm, Ga->exps, Ga->bits, mctx);
 
-        /* a smaller leading monomial (or a coprime one) only from exact
-           images in a proved run */
-        if (image_prob && !prob && (_cmp_monomials_ui(lm, zero, ctx) == 0 ||
+        /* a smaller leading monomial (or a coprime one), or the first
+           image of H, only from exact images in a proved run */
+        if (image_prob && !prob && (!have_H ||
+                                    _cmp_monomials_ui(lm, zero, ctx) == 0 ||
                                     _cmp_monomials_ui(lm, lmH, ctx) < 0))
         {
             image_prob = 0;
@@ -3683,7 +3864,7 @@ _gr_mpoly_gcd_brown_mode(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
                 else if (!changed && !changedA && !changedB)
                 {
                     status |= _brown_try_mul(G, QA, QB, &done, H, PA, PB,
-                                            gamma, A1, B1, c, v, ctx);
+                                            gamma, A1, B1, c, v, handles, num_handles, ctx);
                     if (status != GR_SUCCESS)
                         goto cleanup;
                     all = 1;
@@ -3700,7 +3881,7 @@ _gr_mpoly_gcd_brown_mode(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
                         which == 1 ? PA : PB, which,
                         (which == 1 && !changedB) ? PB :
                         (which == 2 && !changedA) ? PA : NULL,
-                        A1, B1, c, v, ctx);
+                        A1, B1, c, v, handles, num_handles, ctx);
                     if (status != GR_SUCCESS)
                         goto cleanup;
                     /* a common divisor from a cofactor interpolant after
@@ -3728,7 +3909,8 @@ _gr_mpoly_gcd_brown_mode(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
         {
             /* no cofactors to decide by the degrees: divide */
             int done;
-            status |= _brown_try(G, QA, QB, &done, H, 0, NULL, A1, B1, c, v, ctx);
+            status |= _brown_try(G, QA, QB, &done, H, 0, NULL, A1, B1, c, v,
+                                                    handles, num_handles, ctx);
             if (status != GR_SUCCESS)
                 goto cleanup;
             if (done)
@@ -3742,7 +3924,7 @@ _gr_mpoly_gcd_brown_mode(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
                over with exact images */
             int done;
             status |= _brown_try_mul(G, QA, QB, &done, H, PA, PB,
-                                            gamma, A1, B1, c, v, ctx);
+                                            gamma, A1, B1, c, v, handles, num_handles, ctx);
             if (status != GR_SUCCESS)
                 goto cleanup;
             if (done)
@@ -3816,6 +3998,22 @@ success:
     }
 
 cleanup:
+    if (nbatch > 0)
+    {
+        for (j = 0; j < nbatch; j++)
+        {
+            _brown_job_struct * J = jobs + j;
+            gr_heap_clear(J->a, cctx);
+            gr_mpoly_clear(J->Aa, ctx);
+            gr_mpoly_clear(J->Ba, ctx);
+            gr_mpoly_clear(J->Ga, ctx);
+            gr_mpoly_clear(J->Ca, ctx);
+            gr_mpoly_clear(J->Cb, ctx);
+            _brown_ws_free(J->ws, ctx);
+        }
+        flint_free(jobs);
+    }
+    flint_give_back_threads(handles, num_handles);
     GR_TMP_CLEAR5(a, ga, la, lb, ma, cctx);
     GR_TMP_CLEAR2(am, a2, cctx);
     _form_clear(&F);

@@ -134,10 +134,9 @@ non-canonical, which the same two functions repair.
 - Functions that return an `int` success flag fail only when intermediate
   results would need unreasonably large exponents (for example
   `nmod_mpoly_pow_fmpz` with a huge exponent and more than one term).
-- `nmod_mpoly_mul` and `nmod_mpoly_divides` (and the single-algorithm
-  GCD functions) use several threads for large inputs after
-  `flint_set_num_threads` has been called with a value greater than 1;
-  `nmod_mpoly_gcd` uses them only in its multiplications and divisions.
+- `nmod_mpoly_mul`, `nmod_mpoly_divides` and `nmod_mpoly_gcd` use several
+  threads for large inputs after `flint_set_num_threads` has been called
+  with a value greater than 1.
 
 The GCD functions are described in [](nmod_mpoly/gcd), and factorisation
 in [](nmod_mpoly_factor/factor).

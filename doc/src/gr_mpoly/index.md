@@ -727,7 +727,11 @@ and by one image computed exactly with the leading monomial of the
 result, which shows that the common divisor found is the greatest one.
 An image of a smaller leading monomial is computed again exactly, and
 when the check fails after enough points, the points start over with
-exact images. Over finite fields,
+exact images. For large inputs in three or more variables, with threads
+available (see `flint_set_num_threads`; at most a thread per eight
+degrees of the main variable and per 1024 terms), the images are computed
+in batches of one point per thread and then interpolated in order, and
+the two products or divisions of a check run in parallel. Over finite fields,
 when the first image GCD is sparse (in at least two variables), later
 images are found from its support by Zippel's sparse interpolation
 (univariate GCDs at powers of a random point and transposed Vandermonde

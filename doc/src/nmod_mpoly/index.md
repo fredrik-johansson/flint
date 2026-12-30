@@ -850,7 +850,9 @@ undefined. The computation is done by the generic GCD of
 from degree estimates and the density of the inputs; over small fields
 with images over extension fields); `G` is returned in the smaller
 exponent bits of `A` and `B`, and the cofactors in those of `A` and `B`.
-Unlike the single-algorithm functions below, it does not use threads.
+For large inputs it uses several threads if FLINT is allowed to (see
+`flint_set_num_threads`): the images of Brown's algorithm are computed in
+parallel, and so are the two products or divisions of its checks.
 :::
 
 ::: function

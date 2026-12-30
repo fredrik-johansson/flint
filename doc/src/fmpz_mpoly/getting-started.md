@@ -409,8 +409,9 @@ best when the exponents stay small.
   quotient if it exists; `fmpz_mpoly_divexact` throws if the division is
   not exact; `fmpz_mpoly_div` and `fmpz_mpoly_divrem` perform division
   with remainder, which over $\Z$ is subtle, see [](fmpz_mpoly/division).
-- **Threads.** Multiplication and exact division use several threads for
-  large inputs if FLINT is allowed to, see `flint_set_num_threads`.
+- **Threads.** Multiplication, exact division and the GCD (in the
+  images modulo each prime) use several threads for large inputs if FLINT
+  is allowed to, see `flint_set_num_threads`.
 
 The pages [](fmpz_mpoly/mul), [](fmpz_mpoly/division) and
 [](fmpz_mpoly/gcd) describe the main operations and their algorithms,
