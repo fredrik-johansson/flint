@@ -5181,9 +5181,7 @@ _bma_suits(const gr_mpoly_t A, const gr_mpoly_t B,
     slong j, nvars = GR_MPOLY_NVARS(ctx), present = 0;
     double boxA = 1, boxB = 1;
 
-    /* the BMA GCD needs primes of more than 32 bits (it gave wrong results
-       with 32-bit words) */
-    if (FLINT_BITS != 64 || A->bits > FLINT_BITS || B->bits > FLINT_BITS)
+    if (A->bits > FLINT_BITS || B->bits > FLINT_BITS)
         return 0;
 
     for (j = 0; j < nvars; j++)

@@ -59,7 +59,15 @@
 */
 
 #define BMA_MAX_PRIMES 16
-#define BMA_MIN_PRIME_BITS 40
+#define BMA_MIN_PRIME_BITS (FLINT_BITS == 64 ? 40 : 28)
+
+/* the key of X^i Y^j: (i << half a word) | j, increasing in the lex order
+   for i, j <= BMA_KEY_MASK (larger degrees: GR_UNABLE) */
+#define BMA_KEY_BITS (FLINT_BITS / 2)
+#define BMA_KEY_MASK ((UWORD(1) << BMA_KEY_BITS) - 1)
+#define BMA_KEY(i, j) ((((ulong) (i)) << BMA_KEY_BITS) | ((ulong) (j)))
+#define BMA_KEY_X(k) (((ulong) (k)) >> BMA_KEY_BITS)
+#define BMA_KEY_Y(k) (((ulong) (k)) & BMA_KEY_MASK)
 #define BMA_MAX_ZIP_PRIMES 400
 #define BMA_MAX_FINAL_FAILS 3
 #define ZC(A) ((fmpz *) (A)->coeffs)
@@ -81,7 +89,7 @@ _key_cmp(const void * a, const void * b)
 }
 
 /* a polynomial over Z split into the coefficients in X, Y (groups, keys
-   X^i Y^j -> (i << 32) | j decreasing), minor exponents unpacked */
+   X^i Y^j -> BMA_KEY(i, j) decreasing), minor exponents unpacked */
 typedef struct
 {
     slong length;
@@ -140,9 +148,9 @@ _bpoly_init(_bpoly_struct * S, const gr_mpoly_t A, const _bma_info_struct * I,
     for (i = 0; i < A->length; i++)
     {
         mpoly_get_monomial_ui(e, A->exps + N * i, A->bits, mctx);
-        if (e[I->X] >= (UWORD(1) << 31) || e[I->Y] >= (UWORD(1) << 31))
+        if (e[I->X] > BMA_KEY_MASK || e[I->Y] > BMA_KEY_MASK)
             ok = 0;
-        pairs[2 * i] = (e[I->X] << 32) | e[I->Y];
+        pairs[2 * i] = BMA_KEY(e[I->X], e[I->Y]);
         pairs[2 * i + 1] = i;
     }
     qsort(pairs, A->length, 2 * sizeof(ulong), _key_cmp);
@@ -160,8 +168,8 @@ _bpoly_init(_bpoly_struct * S, const gr_mpoly_t A, const _bma_info_struct * I,
         {
             S->gstart[S->ngroups] = i;
             S->gkey[S->ngroups] = S->key[i];
-            ex[0] = S->key[i] >> 32;
-            ex[1] = S->key[i] & UWORD(0xFFFFFFFF);
+            ex[0] = BMA_KEY_X(S->key[i]);
+            ex[1] = BMA_KEY_Y(S->key[i]);
             if (ok)
                 mpoly_set_monomial_ui(S->gexp + I->N2 * S->ngroups, ex, I->bits2, I->mctx2);
             S->ngroups++;
@@ -271,7 +279,7 @@ _lead_key(const gr_mpoly_t P, const _bma_info_struct * I)
     if (P->length == 0)
         return UWORD_MAX;
     mpoly_get_monomial_ui(e, P->exps, P->bits, I->mctx2);
-    return (e[0] << 32) | e[1];
+    return BMA_KEY(e[0], e[1]);
 }
 
 /* Berlekamp-Massey for each coefficient in X, Y */
@@ -342,7 +350,7 @@ _bma_list_add(_bma_list_struct * L, const gr_mpoly_t P, const _bma_info_struct *
     if (j < P->length)
     {
         mpoly_get_monomial_ui(e, P->exps, P->bits, I->mctx2);
-        key = (e[0] << 32) | e[1];
+        key = BMA_KEY(e[0], e[1]);
     }
 
     while (i < L->length || j < P->length)
@@ -381,7 +389,7 @@ _bma_list_add(_bma_list_struct * L, const gr_mpoly_t P, const _bma_info_struct *
         if (j < P->length)
         {
             mpoly_get_monomial_ui(e, P->exps + mpoly_words_per_exp(P->bits, I->mctx2) * j, P->bits, I->mctx2);
-            key = (e[0] << 32) | e[1];
+            key = BMA_KEY(e[0], e[1]);
         }
     }
 
@@ -555,8 +563,8 @@ _hpoly_image(gr_mpoly_t P, const _hpoly_struct * H, const ulong * val,
         if (v == 0)
             continue;
         c[k] = v;
-        ex[0] = H->gkey[g] >> 32;
-        ex[1] = H->gkey[g] & UWORD(0xFFFFFFFF);
+        ex[0] = BMA_KEY_X(H->gkey[g]);
+        ex[1] = BMA_KEY_Y(H->gkey[g]);
         mpoly_set_monomial_ui(P->exps + N2 * k, ex, I->bits2, I->mctx2);
         k++;
     }
@@ -701,7 +709,7 @@ _max_key(const gr_mpoly_t P, const _bma_info_struct * I, gr_mpoly_ctx_t ctx)
     for (i = 0; i < P->length; i++)
     {
         mpoly_get_monomial_ui(e, P->exps + N * i, P->bits, mctx);
-        r = FLINT_MAX(r, (e[I->X] << 32) | e[I->Y]);
+        r = FLINT_MAX(r, BMA_KEY(e[I->X], e[I->Y]));
     }
     flint_free(e);
     return r;
@@ -748,8 +756,8 @@ _finalize(gr_mpoly_t Gp, gr_mpoly_t QA, gr_mpoly_t QB, const _hpoly_struct * H,
                 continue;
             for (k = 0; k < m; k++)
                 e[I->mv[k]] = H->minor[m * i + k];
-            e[I->X] = H->gkey[g] >> 32;
-            e[I->Y] = H->gkey[g] & UWORD(0xFFFFFFFF);
+            e[I->X] = BMA_KEY_X(H->gkey[g]);
+            e[I->Y] = BMA_KEY_Y(H->gkey[g]);
             status |= gr_mpoly_push_term_scalar_ui(T, H->coeffs + i, e, ctx);
         }
     }
@@ -865,7 +873,7 @@ _bma_list_mp_add(_bma_list_mp_struct * L, const gr_mpoly_t P,
     if (j < P->length)
     {
         mpoly_get_monomial_ui(e, P->exps, P->bits, I->mctx2);
-        key = (e[0] << 32) | e[1];
+        key = BMA_KEY(e[0], e[1]);
     }
 
     while (i < L->length || j < P->length)
@@ -903,7 +911,7 @@ _bma_list_mp_add(_bma_list_mp_struct * L, const gr_mpoly_t P,
         if (j < P->length)
         {
             mpoly_get_monomial_ui(e, P->exps + NP * j, P->bits, I->mctx2);
-            key = (e[0] << 32) | e[1];
+            key = BMA_KEY(e[0], e[1]);
         }
     }
 
@@ -965,8 +973,8 @@ _image_mp(gr_mpoly_t P, const fmpz * cm, const fmpz * val, slong ngroups,
         if (fmpz_is_zero(v))
             continue;
         fmpz_swap(c + k, v);
-        ex[0] = gkey[g] >> 32;
-        ex[1] = gkey[g] & UWORD(0xFFFFFFFF);
+        ex[0] = BMA_KEY_X(gkey[g]);
+        ex[1] = BMA_KEY_Y(gkey[g]);
         mpoly_set_monomial_ui(P->exps + N2 * k, ex, I->bits2, I->mctx2);
         k++;
     }
@@ -1824,7 +1832,7 @@ _bma_core(gr_mpoly_t Gp, gr_mpoly_t QA, gr_mpoly_t QB,
                 {
                     ulong key;
                     mpoly_get_monomial_ui(ek, Tg->exps + mpoly_words_per_exp(Tg->bits, I->mctx2) * t, Tg->bits, I->mctx2);
-                    key = (ek[0] << 32) | ek[1];
+                    key = BMA_KEY(ek[0], ek[1]);
                     while (g < H->ngroups && H->gkey[g] > key)
                         g++;
                     if (g >= H->ngroups || H->gkey[g] != key)
@@ -2167,8 +2175,7 @@ _gr_mpoly_gcd_bma(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
     gr_mpoly_t cA, cB, cG, Ap, Bp, lcA, lcB, gamma, Gp, QA, QB;
     int status = GR_SUCCESS, okA, okB;
 
-    /* with 32-bit words it gave wrong results (32-bit CI); not used there */
-    if (FLINT_BITS != 64 || cctx->which_ring != GR_CTX_FMPZ || n < 3 ||
+    if (cctx->which_ring != GR_CTX_FMPZ || n < 3 ||
         A->length == 0 || B->length == 0 ||
         A->bits > FLINT_BITS || B->bits > FLINT_BITS)
         return GR_UNABLE;

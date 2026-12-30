@@ -760,7 +760,8 @@ as the typed `fmpz_mpolyl_gcd_zippel2` (the generic core over $\mathbb{Z}$ uses
 it for inputs in at least five variables filling less than $1/n$ of their
 degree boxes in $n$ variables),
 for nonzero `A` and `B` in at least three variables with exponents of at
-most one word. Two main variables $X, Y$ (of least degree) are kept, the
+most one word. Two main variables $X, Y$ (of least degree, below
+$2^{\mathrm{FLINT\_BITS}/2}$, else `GR_UNABLE`) are kept, the
 others are replaced by a Kronecker substitution and evaluated at
 successive powers of a primitive root modulo a smooth prime: the
 bivariate image GCDs (by the GCD over `nmod`), scaled by the GCD $\gamma$
