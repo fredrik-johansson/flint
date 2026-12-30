@@ -176,7 +176,8 @@ int main(void)
 {
     const char * shapes[] = {"common2", "common3", "common4", "univar", "missing", "moncof", "divides",
                              "sparse5", "sparse7", "sparse4big"};
-    const char * rings[] = {"nmod62", "fmpz", "fmpq", "fmpz_mod100", "fq_nmod_packed(3^3)", "fq_zech(3^3)", "mpn_mod100"};
+    const char * rings[] = {"nmod62", "fmpz", "fmpq", "fmpz_mod100", "fq_nmod_packed(3^3)", "fq_zech(3^3)", "mpn_mod100",
+                            "nmod3", "nmod17"};
     int ring, shape;
     flint_rand_t st;
     char * s, * only;
@@ -191,7 +192,7 @@ int main(void)
 
     flint_rand_init(st);
 
-    for (ring = 0; ring < 7; ring++)
+    for (ring = 0; ring < 9; ring++)
     {
         gr_ctx_t cctx;
         fmpz_t p;
@@ -205,7 +206,9 @@ int main(void)
         else if (ring == 3) { gr_ctx_init_fmpz_mod(cctx, p); GR_MUST_SUCCEED(gr_ctx_set_is_field(cctx, T_TRUE)); }
         else if (ring == 4) gr_ctx_init_fq_nmod_packed(cctx, 3, 3, "a");
         else if (ring == 5) gr_ctx_init_fq_zech(cctx, 3, 3, "a");
-        else { GR_MUST_SUCCEED(gr_ctx_init_mpn_mod(cctx, p)); GR_MUST_SUCCEED(gr_ctx_set_is_field(cctx, T_TRUE)); }
+        else if (ring == 6) { GR_MUST_SUCCEED(gr_ctx_init_mpn_mod(cctx, p)); GR_MUST_SUCCEED(gr_ctx_set_is_field(cctx, T_TRUE)); }
+        else if (ring == 7) gr_ctx_init_nmod(cctx, 3);
+        else gr_ctx_init_nmod(cctx, 17);
 
         for (shape = 0; shape < 10; shape++)
         for (seed = 0; seed < nseeds; seed++)

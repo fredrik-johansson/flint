@@ -639,25 +639,28 @@ one variable fewer) are scaled by the GCD of the leading coefficients
 and interpolated, unlucky points being recognised by their leading
 monomials, until the interpolant is stable and its primitive part divides
 both inputs. The points are $1, 2, 3, \ldots$ and then, in small
-characteristic, random elements. Over a field with too few elements, and
-over other unique factorization domains, the core takes the GCD of the
-contents with respect to one variable (recursively) times the primitive
-part of the subresultant pseudo-GCD of the primitive parts (Ducos's
-algorithm, see `gr_mpoly_univar_pseudo_gcd`), the variable minimising its
-degree times the number of terms of the leading coefficients.
+characteristic, random elements. Over finite fields (of at least 16
+elements) degree bounds by evaluation come first, which find a GCD $1$,
+or one input dividing the other, at once; over finite fields of fewer
+than 4096 elements, for larger inputs or when Brown's algorithm runs out
+of points, the GCD is computed over an extension $GF(q^k)$ of at least
+$2^{20}$ elements (packed, with an embedding where $q$ is not prime) and
+mapped back. Over other unique factorization domains, the core takes the
+GCD of the contents with respect to one variable (recursively) times the
+primitive part of the subresultant pseudo-GCD of the primitive parts
+(Ducos's algorithm, see `gr_mpoly_univar_pseudo_gcd`), the variable
+minimising its degree times the number of terms of the leading
+coefficients.
 
-On random inputs in two to four variables of some 40 terms (see
-`src/gr_mpoly/profile/p-gcd.c`) the generic version takes 0.15 to 0.65
-times the time of the typed algorithms in two and three variables over
-`nmod`, `fmpz_mod` and the packed `fq_nmod` ring, and 1.6 to 4.6 times in
-four variables, where the typed modules choose sparse algorithms (Zippel,
-Hensel lifting). Against the typed Brown algorithm on the dense inputs of
-`src/nmod_mpoly/profile/p-gcd.c` it takes 0.9 to 2.3 times the time. Over
-a field too small for the points needed (such as $\mathbb{F}_3$ in many
-variables) it falls back to the subresultants, where the typed modules
-move to an extension field. Over `nmod` and `fmpz_mod` with prime moduli,
-`fmpz`, `fmpq` (by clearing denominators) and the packed `fq_nmod` ring, the
-methods call the typed modules (`nmod_mpoly_gcd` and so on), which use the
+On random inputs (see `src/gr_mpoly/profile/p-gcd.c`) the generic version
+takes 0.2 to 1.1 times the time of the typed algorithms over `nmod`,
+`fmpz_mod` and the packed `fq_nmod` ring with large fields, and 0.1 to
+1.6 times over small ones such as $\mathbb{F}_3$, $\mathbb{F}_{17}$ and
+$\mathbb{F}_{27}$. Against the typed Brown algorithm on the dense inputs
+of `src/nmod_mpoly/profile/p-gcd.c` it takes 0.8 to 1.2 times the time.
+Over `nmod` and `fmpz_mod` with prime moduli, `fmpz`, `fmpq` (by clearing
+denominators) and the packed `fq_nmod` ring, the methods call the typed
+modules (`nmod_mpoly_gcd` and so on), which use the
 same reductions with cores of Brown's, Zippel's and Hensel algorithms.
 :::
 

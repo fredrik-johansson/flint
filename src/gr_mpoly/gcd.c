@@ -12,6 +12,9 @@
 #include <string.h>
 #include "fmpz.h"
 #include "fmpz_vec.h"
+#include "ulong_extras.h"
+#include "nmod.h"
+#include "nmod_mat.h"
 #include "mpoly.h"
 #include "gr_vec.h"
 #include "gr_poly.h"
@@ -3140,6 +3143,635 @@ cleanup:
     return status;
 }
 
+/*
+    Small finite fields: the gcd over an extension E = GF(q^k), large enough
+    for the evaluation points of Brown's and Zippel's algorithms, is the gcd
+    over F, and in canonical form (monic) its coefficients, like those of
+    the cofactors, lie in F. Over a prime field E is GF(p^k) packed, with
+    the coefficients mapped as integers; over GF(p^d) with the finite field
+    methods, GF(p^(dk)) packed with an embedding; otherwise E = F[x]/(m)
+    for a random irreducible m.
+*/
+#define EXT_SMALL_FIELD 4096            /* q below this: use E ... */
+#define EXT_MIN_TERMS 200               /* ... for this many terms; else
+                                           only if Brown over F fails */
+#define EXT_MIN_CARDINALITY 1048576     /* q^k at least this */
+
+static int
+_ext_map_mpoly(gr_mpoly_t B, gr_mpoly_ctx_t Bctx, const gr_mpoly_t A,
+                        gr_mpoly_ctx_t Actx, int prime, int down)
+{
+    gr_ctx_struct * Acc = GR_MPOLY_CCTX(Actx), * Bcc = GR_MPOLY_CCTX(Bctx);
+    slong i, N = mpoly_words_per_exp(A->bits, GR_MPOLY_MCTX(Actx));
+    slong Asz = Acc->sizeof_elem, Bsz = Bcc->sizeof_elem;
+    int status = GR_SUCCESS;
+    fmpz_t c;
+    gr_poly_t t;
+
+    fmpz_init(c);
+    if (down && !prime)
+        gr_poly_init(t, Bcc);       /* over the base ring of E */
+
+    gr_mpoly_fit_length_reset_bits(B, A->length, A->bits, Bctx);
+    for (i = 0; i < A->length && status == GR_SUCCESS; i++)
+    {
+        gr_srcptr a = GR_ENTRY(A->coeffs, i, Asz);
+        gr_ptr b = GR_ENTRY(B->coeffs, i, Bsz);
+
+        if (prime)
+        {
+            /* through the integers */
+            status |= gr_get_fmpz(c, a, Acc);
+            status |= gr_set_fmpz(b, c, Bcc);
+        }
+        else if (!down)
+        {
+            status |= gr_set_other(b, a, Acc, Bcc);
+        }
+        else
+        {
+            /* the constant of the representative, which must be one */
+            status |= gr_poly_quotient_get_poly(t, a, Acc);
+            if (t->length > 1)
+                status |= GR_UNABLE;
+            else if (t->length == 1)
+                status |= gr_set(b, t->coeffs, Bcc);
+            else
+                status |= gr_zero(b, Bcc);
+        }
+    }
+    mpoly_copy_monomials(B->exps, A->exps, A->length, N);
+    _gr_mpoly_set_length(B, A->length, Bctx);
+
+    if (down && !prime)
+        gr_poly_clear(t, Bcc);
+    fmpz_clear(c);
+
+    return status;
+}
+
+/*
+    An embedding of F = GF(p^d) (with the finite field methods, generator z)
+    into E = GF(p^(dk)) packed, z -> rho a root in E of the minimal
+    polynomial of z, with k prime to p. The coordinates c of a in the basis
+    1, z, ..., z^(d-1) solve sum_i c_i Tr(z^(i+j)) = Tr(a z^j), and in E those
+    of an element of the image in the basis of the powers of rho likewise
+    (Tr_E = k Tr on the image, so k prime to p keeps the system regular).
+*/
+typedef struct
+{
+    nmod_t mod;
+    slong d;
+    gr_ptr zpow;            /* z^i in F, i < d */
+    gr_ptr rpow;            /* rho^i in E, i < d */
+    nmod_mat_t TFinv;
+    nmod_mat_t TEinv;
+}
+_ext_embed_struct;
+
+/* M = (Tr(b^(i+j)))^-1 over GF(p), with bpow = b^i (i < d); 0 if singular */
+static int
+_trace_matrix_inv(nmod_mat_t M, gr_srcptr bpow, slong d, nmod_t mod, gr_ctx_t K)
+{
+    slong i, j, sz = K->sizeof_elem;
+    gr_ptr t;
+    fmpz_t tr;
+    nmod_mat_t T;
+    int status = GR_SUCCESS, ok;
+
+    GR_TMP_INIT(t, K);
+    fmpz_init(tr);
+    nmod_mat_init(T, d, d, mod.n);
+    for (i = 0; i < d; i++)
+        for (j = 0; j < d; j++)
+        {
+            status |= gr_mul(t, GR_ENTRY(bpow, i, sz), GR_ENTRY(bpow, j, sz), K);
+            status |= gr_fq_trace(tr, t, K);
+            nmod_mat_set_entry(T, i, j, fmpz_get_nmod(tr, mod));
+        }
+    ok = (status == GR_SUCCESS) && nmod_mat_inv(M, T);
+    nmod_mat_clear(T);
+    fmpz_clear(tr);
+    GR_TMP_CLEAR(t, K);
+    return ok;
+}
+
+/* res = sum c_i b^i where c solves the trace system of a in K */
+static int
+_ext_coords_map(gr_ptr res, gr_srcptr a, gr_srcptr bpow, const nmod_mat_t Tinv,
+            gr_srcptr dpow, slong d, nmod_t mod, gr_ctx_t K, gr_ctx_t D)
+{
+    slong i, j, sz = K->sizeof_elem, dsz = D->sizeof_elem;
+    gr_ptr t;
+    fmpz_t tr;
+    ulong * tv, c;
+    int status = GR_SUCCESS;
+    TMP_INIT;
+
+    TMP_START;
+    tv = TMP_ALLOC(d * sizeof(ulong));
+    GR_TMP_INIT(t, K);
+    fmpz_init(tr);
+    for (j = 0; j < d; j++)
+    {
+        status |= gr_mul(t, a, GR_ENTRY(bpow, j, sz), K);
+        status |= gr_fq_trace(tr, t, K);
+        tv[j] = fmpz_get_nmod(tr, mod);
+    }
+    GR_TMP_CLEAR(t, K);
+
+    GR_TMP_INIT(t, D);
+    status |= gr_zero(res, D);
+    for (i = 0; i < d; i++)
+    {
+        c = 0;
+        for (j = 0; j < d; j++)
+            c = nmod_add(c, nmod_mul(nmod_mat_entry(Tinv, i, j), tv[j], mod), mod);
+        if (c != 0)
+        {
+            fmpz_set_ui(tr, c);
+            status |= gr_mul_fmpz(t, GR_ENTRY(dpow, i, dsz), tr, D);
+            status |= gr_add(res, res, t, D);
+        }
+    }
+    GR_TMP_CLEAR(t, D);
+    fmpz_clear(tr);
+    TMP_END;
+
+    return status;
+}
+
+static void
+_ext_embed_clear(_ext_embed_struct * X, gr_ctx_t E, gr_ctx_t F)
+{
+    gr_heap_clear_vec(X->zpow, X->d, F);
+    gr_heap_clear_vec(X->rpow, X->d, E);
+    nmod_mat_clear(X->TFinv);
+    nmod_mat_clear(X->TEinv);
+}
+
+/* E = GF(p^(dk)) packed with the embedding, for F = GF(p^d) with the finite
+   field methods; GR_UNABLE where that does not work */
+static int
+_ext_embed_init(_ext_embed_struct * X, gr_ctx_t E, gr_ctx_t F, slong k)
+{
+    slong i, d, sz = F->sizeof_elem;
+    fmpz_t p;
+    ulong pu;
+    gr_ptr z, t;
+    gr_poly_t f, fE, lin;
+    gr_vec_t roots;
+    fmpz_vec_t mult;
+    int status = GR_SUCCESS;
+
+    fmpz_init(p);
+    if (gr_ctx_fq_prime(p, F) != GR_SUCCESS || gr_ctx_fq_degree(&d, F) != GR_SUCCESS ||
+        !fmpz_abs_fits_ui(p) || d < 1)
+    {
+        fmpz_clear(p);
+        return GR_UNABLE;
+    }
+    pu = fmpz_get_ui(p);
+    fmpz_clear(p);
+
+    nmod_init(&X->mod, pu);
+    X->d = d;
+    gr_ctx_init_fq_nmod_packed(E, pu, d * k, "z");
+
+    X->zpow = gr_heap_init_vec(d, F);
+    X->rpow = gr_heap_init_vec(d, E);
+    nmod_mat_init(X->TFinv, d, d, pu);
+    nmod_mat_init(X->TEinv, d, d, pu);
+
+    GR_TMP_INIT2(z, t, F);
+    gr_poly_init(f, F);
+    gr_poly_init(lin, F);
+    gr_poly_init(fE, E);
+    gr_vec_init(roots, 0, E);
+    fmpz_vec_init(mult, 0);
+
+    /* the powers of z, and the minimal polynomial prod (x - z^(p^i)) */
+    status |= gr_gen(z, F);
+    status |= gr_one(X->zpow, F);
+    for (i = 1; i < d; i++)
+        status |= gr_mul(GR_ENTRY(X->zpow, i, sz), GR_ENTRY(X->zpow, i - 1, sz), z, F);
+    status |= gr_poly_one(f, F);
+    for (i = 0; i < d; i++)
+    {
+        status |= gr_fq_frobenius(t, z, i, F);
+        status |= gr_neg(t, t, F);
+        status |= gr_poly_set_coeff_si(lin, 1, 1, F);
+        status |= gr_poly_set_coeff_scalar(lin, 0, t, F);
+        status |= gr_poly_mul(f, f, lin, F);
+    }
+
+    /* f over E, and a root */
+    gr_poly_fit_length(fE, f->length, E);
+    for (i = 0; i < f->length && status == GR_SUCCESS; i++)
+    {
+        fmpz_t c;
+        fmpz_init(c);
+        status |= gr_get_fmpz(c, GR_ENTRY(f->coeffs, i, sz), F);
+        status |= gr_set_fmpz(GR_ENTRY(fE->coeffs, i, E->sizeof_elem), c, E);
+        fmpz_clear(c);
+    }
+    _gr_poly_set_length(fE, f->length, E);
+    _gr_poly_normalise(fE, E);
+    if (status == GR_SUCCESS)
+        status |= gr_poly_roots(roots, mult, fE, 0, E);
+    if (status == GR_SUCCESS && roots->length > 0)
+    {
+        gr_srcptr rho = gr_vec_entry_srcptr(roots, 0, E);
+        status |= gr_one(X->rpow, E);
+        for (i = 1; i < d; i++)
+            status |= gr_mul(GR_ENTRY(X->rpow, i, E->sizeof_elem),
+                             GR_ENTRY(X->rpow, i - 1, E->sizeof_elem), rho, E);
+    }
+    else
+        status |= GR_UNABLE;
+
+    if (status == GR_SUCCESS &&
+        (!_trace_matrix_inv(X->TFinv, X->zpow, d, X->mod, F) ||
+         !_trace_matrix_inv(X->TEinv, X->rpow, d, X->mod, E)))
+        status = GR_UNABLE;
+
+    fmpz_vec_clear(mult);
+    gr_vec_clear(roots, E);
+    gr_poly_clear(fE, E);
+    gr_poly_clear(lin, F);
+    gr_poly_clear(f, F);
+    GR_TMP_CLEAR2(z, t, F);
+
+    if (status != GR_SUCCESS)
+    {
+        _ext_embed_clear(X, E, F);
+        gr_ctx_clear(E);
+        status = GR_UNABLE;
+    }
+
+    return status;
+}
+
+
+/* B (over E) = A (over F) through the embedding, or back (down) */
+static int
+_ext_embed_mpoly(gr_mpoly_t B, gr_mpoly_ctx_t Bctx, const gr_mpoly_t A,
+            gr_mpoly_ctx_t Actx, const _ext_embed_struct * X, int down)
+{
+    gr_ctx_struct * Acc = GR_MPOLY_CCTX(Actx), * Bcc = GR_MPOLY_CCTX(Bctx);
+    slong i, N = mpoly_words_per_exp(A->bits, GR_MPOLY_MCTX(Actx));
+    slong Asz = Acc->sizeof_elem, Bsz = Bcc->sizeof_elem;
+    gr_ptr chk;
+    int status = GR_SUCCESS;
+
+    GR_TMP_INIT(chk, Acc);
+    gr_mpoly_fit_length_reset_bits(B, A->length, A->bits, Bctx);
+    for (i = 0; i < A->length && status == GR_SUCCESS; i++)
+    {
+        gr_srcptr a = GR_ENTRY(A->coeffs, i, Asz);
+        gr_ptr b = GR_ENTRY(B->coeffs, i, Bsz);
+
+        if (!down)
+            status |= _ext_coords_map(b, a, X->zpow, X->TFinv, X->rpow, X->d, X->mod, Acc, Bcc);
+        else
+        {
+            status |= _ext_coords_map(b, a, X->rpow, X->TEinv, X->zpow, X->d, X->mod, Acc, Bcc);
+            /* a must be in the image */
+            status |= _ext_coords_map(chk, b, X->zpow, X->TFinv, X->rpow, X->d, X->mod, Bcc, Acc);
+            if (status == GR_SUCCESS && gr_equal(chk, a, Acc) != T_TRUE)
+                status = GR_UNABLE;
+        }
+    }
+    mpoly_copy_monomials(B->exps, A->exps, A->length, N);
+    _gr_mpoly_set_length(B, A->length, Bctx);
+    GR_TMP_CLEAR(chk, Acc);
+
+    return status;
+}
+
+/* the gcd and cofactors of A and B, over a finite field F with q elements,
+   through an extension; GR_UNABLE if q is too large to need one */
+static int
+_gr_mpoly_gcd_extension(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
+        const gr_mpoly_t A, const gr_mpoly_t B, const fmpz_t q, gr_mpoly_ctx_t ctx)
+{
+    gr_ctx_struct * cctx = GR_MPOLY_CCTX(ctx);
+    gr_ctx_t E;
+    gr_mpoly_ctx_t Ectx;
+    gr_mpoly_t AE, BE, GE, AbE, BbE;
+    slong k, d;
+    fmpz_t qk;
+    _ext_embed_struct X;
+    int prime, embed = 0, status = GR_SUCCESS;
+
+    /* k minimal with q^k >= EXT_MIN_CARDINALITY */
+    fmpz_init_set(qk, q);
+    for (k = 1; fmpz_cmp_ui(qk, EXT_MIN_CARDINALITY) < 0; k++)
+        fmpz_mul(qk, qk, q);
+    fmpz_clear(qk);
+    if (k == 1)
+        return GR_UNABLE;
+
+    prime = fmpz_abs_fits_ui(q) && n_is_prime(fmpz_get_ui(q));
+
+    if (prime)
+    {
+        gr_ctx_init_fq_nmod_packed(E, fmpz_get_ui(q), k, "z");
+    }
+    else
+    {
+        /* F = GF(p^d) with the finite field methods: embedded in a packed
+           GF(p^(dk)), with k prime to p; except with Zech logarithms, whose
+           arithmetic makes F[x]/(m) the cheaper extension */
+        fmpz_t pp;
+        fmpz_init(pp);
+        if (cctx->which_ring != GR_CTX_FQ_ZECH &&
+            gr_ctx_fq_degree(&d, cctx) == GR_SUCCESS && d > 1 &&
+            gr_ctx_fq_prime(pp, cctx) == GR_SUCCESS && fmpz_abs_fits_ui(pp))
+        {
+            slong ke = k;
+            while (ke % fmpz_get_ui(pp) == 0)
+                ke++;
+            embed = (_ext_embed_init(&X, E, cctx, ke) == GR_SUCCESS);
+        }
+        fmpz_clear(pp);
+    }
+
+    if (!prime && !embed)
+    {
+        gr_poly_t m;
+        flint_rand_t state;
+        slong tries;
+
+        flint_rand_init(state);
+        gr_poly_init(m, cctx);
+        for (tries = 0; ; tries++)
+        {
+            status = gr_poly_randtest(m, state, k, cctx);
+            status |= gr_poly_set_coeff_si(m, k, 1, cctx);
+            if (status != GR_SUCCESS || tries > 1000)
+            {
+                gr_poly_clear(m, cctx);
+                flint_rand_clear(state);
+                return GR_UNABLE;
+            }
+            if (gr_poly_is_irreducible(m, cctx) == T_TRUE)
+                break;
+        }
+        gr_ctx_init_gr_poly_quotient(E, cctx, m);
+        status |= gr_ctx_set_is_field(E, T_TRUE);
+        gr_poly_clear(m, cctx);
+        flint_rand_clear(state);
+    }
+
+    gr_mpoly_ctx_init(Ectx, E, GR_MPOLY_NVARS(ctx), GR_MPOLY_MCTX(ctx)->ord);
+    gr_mpoly_init(AE, Ectx);
+    gr_mpoly_init(BE, Ectx);
+    gr_mpoly_init(GE, Ectx);
+    gr_mpoly_init(AbE, Ectx);
+    gr_mpoly_init(BbE, Ectx);
+
+    if (embed)
+    {
+        status |= _ext_embed_mpoly(AE, Ectx, A, ctx, &X, 0);
+        status |= _ext_embed_mpoly(BE, Ectx, B, ctx, &X, 0);
+    }
+    else
+    {
+        status |= _ext_map_mpoly(AE, Ectx, A, ctx, prime, 0);
+        status |= _ext_map_mpoly(BE, Ectx, B, ctx, prime, 0);
+    }
+    if (status == GR_SUCCESS)
+        status = gr_mpoly_gcd_cofactors_generic(GE, AbE, BbE, AE, BE, Ectx);
+    if (status == GR_SUCCESS)
+    {
+        if (embed)
+        {
+            status |= _ext_embed_mpoly(G, ctx, GE, Ectx, &X, 1);
+            if (Abar != NULL)
+                status |= _ext_embed_mpoly(Abar, ctx, AbE, Ectx, &X, 1);
+            if (Bbar != NULL)
+                status |= _ext_embed_mpoly(Bbar, ctx, BbE, Ectx, &X, 1);
+        }
+        else
+        {
+            status |= _ext_map_mpoly(G, ctx, GE, Ectx, prime, 1);
+            if (Abar != NULL)
+                status |= _ext_map_mpoly(Abar, ctx, AbE, Ectx, prime, 1);
+            if (Bbar != NULL)
+                status |= _ext_map_mpoly(Bbar, ctx, BbE, Ectx, prime, 1);
+        }
+    }
+
+    gr_mpoly_clear(AE, Ectx);
+    gr_mpoly_clear(BE, Ectx);
+    gr_mpoly_clear(GE, Ectx);
+    gr_mpoly_clear(AbE, Ectx);
+    gr_mpoly_clear(BbE, Ectx);
+    gr_mpoly_ctx_clear(Ectx);
+    if (embed)
+        _ext_embed_clear(&X, E, cctx);
+    gr_ctx_clear(E);
+
+    return status;
+}
+
+/*
+    Degree bounds for the gcd by evaluation, over finite fields with at least
+    EST_MIN_CARDINALITY elements: with every variable but x_j at a random
+    point where the degrees of A and B in x_j are kept, the degree of the
+    univariate gcd bounds that of G in x_j. Then a gcd 1, and A | B or
+    B | A where the degrees of A or B meet the bounds, are found at once.
+*/
+#define EST_MIN_CARDINALITY 16
+#define EST_ATTEMPTS 4
+
+/* sets bound[j] for the variables in both (the rest 0); returns 0 if it
+   gave up on some variable, whose bound is then min(Amax, Bmax) */
+static int
+_gcd_degree_bounds(slong * bound, const gr_mpoly_t A, const gr_mpoly_t B,
+                    const gr_mpoly_gcd_limits_struct * L, gr_mpoly_ctx_t ctx)
+{
+    mpoly_ctx_struct * mctx = GR_MPOLY_MCTX(ctx);
+    gr_ctx_struct * cctx = GR_MPOLY_CCTX(ctx);
+    slong nvars = mctx->nvars, sz = cctx->sizeof_elem, j, l, t, maxd = 0;
+    slong NA = mpoly_words_per_exp(A->bits, mctx), NB = mpoly_words_per_exp(B->bits, mctx);
+    gr_ptr s, uA, uB, tmp;
+    gr_ptr * pw;
+    gr_poly_t a, b, g;
+    ulong * ev;
+    flint_rand_t state;
+    int status = GR_SUCCESS, all = 1;
+
+    for (j = 0; j < nvars; j++)
+        maxd = FLINT_MAX(maxd, FLINT_MAX(L->Amax[j], L->Bmax[j]));
+
+    flint_rand_init(state);
+    GR_TMP_INIT_VEC(s, nvars, cctx);
+    GR_TMP_INIT_VEC(uA, A->length, cctx);
+    GR_TMP_INIT_VEC(uB, B->length, cctx);
+    GR_TMP_INIT(tmp, cctx);
+    gr_poly_init(a, cctx);
+    gr_poly_init(b, cctx);
+    gr_poly_init(g, cctx);
+    ev = flint_malloc(nvars * sizeof(ulong));
+    pw = flint_malloc(nvars * sizeof(gr_ptr));
+    for (l = 0; l < nvars; l++)
+    {
+        pw[l] = flint_malloc((maxd + 1) * sz);
+        _gr_vec_init(pw[l], maxd + 1, cctx);
+    }
+
+    for (j = 0; j < nvars && status == GR_SUCCESS; j++)
+    {
+        slong attempt, dA = L->Amax[j], dB = L->Bmax[j];
+
+        bound[j] = 0;
+        if (dA <= 0 || dB <= 0)
+            continue;
+        bound[j] = FLINT_MIN(dA, dB);
+
+        for (attempt = 0; attempt < EST_ATTEMPTS && status == GR_SUCCESS; attempt++)
+        {
+            for (l = 0; l < nvars; l++)
+            {
+                slong m;
+                gr_ptr sl = GR_ENTRY(s, l, sz);
+                if (l == j)
+                    continue;
+                status |= gr_randtest_not_zero(sl, state, cctx);
+                status |= gr_set_ui(tmp, n_randlimb(state), cctx);
+                status |= gr_add(sl, sl, tmp, cctx);
+                status |= gr_one(pw[l], cctx);
+                for (m = 1; m <= FLINT_MAX(L->Amax[l], L->Bmax[l]); m++)
+                    status |= gr_mul(GR_ENTRY(pw[l], m, sz), GR_ENTRY(pw[l], m - 1, sz), sl, cctx);
+            }
+            status |= _monomial_values(uA, A->exps, A->length, A->bits, j, pw, ctx);
+            status |= _monomial_values(uB, B->exps, B->length, B->bits, j, pw, ctx);
+            if (status != GR_SUCCESS)
+                break;
+
+            gr_poly_fit_length(a, dA + 1, cctx);
+            gr_poly_fit_length(b, dB + 1, cctx);
+            status |= _gr_vec_zero(a->coeffs, dA + 1, cctx);
+            status |= _gr_vec_zero(b->coeffs, dB + 1, cctx);
+            for (t = 0; t < A->length; t++)
+            {
+                gr_ptr c = GR_ENTRY(a->coeffs, mpoly_get_monomial_var_exp_si(A->exps + NA * t, j, A->bits, mctx), sz);
+                status |= gr_addmul(c, GR_ENTRY(A->coeffs, t, sz), GR_ENTRY(uA, t, sz), cctx);
+            }
+            for (t = 0; t < B->length; t++)
+            {
+                gr_ptr c = GR_ENTRY(b->coeffs, mpoly_get_monomial_var_exp_si(B->exps + NB * t, j, B->bits, mctx), sz);
+                status |= gr_addmul(c, GR_ENTRY(B->coeffs, t, sz), GR_ENTRY(uB, t, sz), cctx);
+            }
+            _gr_poly_set_length(a, dA + 1, cctx);
+            _gr_poly_set_length(b, dB + 1, cctx);
+            _gr_poly_normalise(a, cctx);
+            _gr_poly_normalise(b, cctx);
+            if (a->length != dA + 1 || b->length != dB + 1)
+                continue;       /* a leading coefficient vanished */
+
+            status |= gr_poly_gcd(g, a, b, cctx);
+            if (status == GR_SUCCESS)
+            {
+                bound[j] = g->length - 1;
+                break;
+            }
+        }
+        if (attempt == EST_ATTEMPTS)
+            all = 0;
+    }
+
+    for (l = 0; l < nvars; l++)
+    {
+        _gr_vec_clear(pw[l], maxd + 1, cctx);
+        flint_free(pw[l]);
+    }
+    flint_free(pw);
+    flint_free(ev);
+    gr_poly_clear(a, cctx);
+    gr_poly_clear(b, cctx);
+    gr_poly_clear(g, cctx);
+    GR_TMP_CLEAR(tmp, cctx);
+    GR_TMP_CLEAR_VEC(uB, B->length, cctx);
+    GR_TMP_CLEAR_VEC(uA, A->length, cctx);
+    GR_TMP_CLEAR_VEC(s, nvars, cctx);
+    flint_rand_clear(state);
+
+    return status == GR_SUCCESS && all;
+}
+
+/*
+    With the degree bounds: GR_SUCCESS with the gcd 1, or A or B when it
+    divides the other; GR_UNABLE otherwise (nothing is changed then).
+*/
+static int
+_gcd_by_estimates(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
+            const gr_mpoly_t A, const gr_mpoly_t B,
+            const gr_mpoly_gcd_limits_struct * L, gr_mpoly_ctx_t ctx)
+{
+    slong j, nvars = GR_MPOLY_NVARS(ctx);
+    slong * bound;
+    int trivial = 1, try_a = 1, try_b = 1, status = GR_UNABLE;
+    gr_mpoly_t Q;
+
+    bound = flint_malloc(nvars * sizeof(slong));
+    if (!_gcd_degree_bounds(bound, A, B, L, ctx))
+    {
+        flint_free(bound);
+        return GR_UNABLE;
+    }
+
+    for (j = 0; j < nvars; j++)
+    {
+        if (bound[j] != 0)
+            trivial = 0;
+        if (L->Amax[j] != bound[j])
+            try_a = 0;
+        if (L->Bmax[j] != bound[j])
+            try_b = 0;
+    }
+    flint_free(bound);
+
+    if (trivial)
+    {
+        status = GR_SUCCESS;
+        if (Abar != NULL)
+            status |= gr_mpoly_set(Abar, A, ctx);
+        if (Bbar != NULL)
+            status |= gr_mpoly_set(Bbar, B, ctx);
+        status |= gr_mpoly_one(G, ctx);
+        return status;
+    }
+
+    gr_mpoly_init(Q, ctx);
+    if (try_a && gr_mpoly_divides(Q, B, A, ctx) == GR_SUCCESS)
+    {
+        status = GR_SUCCESS;
+        if (Bbar != NULL)
+            gr_mpoly_swap(Bbar, Q, ctx);
+        if (Abar != NULL)
+            status |= gr_mpoly_one(Abar, ctx);
+        status |= gr_mpoly_set(G, A, ctx);
+    }
+    else if (try_b && gr_mpoly_divides(Q, A, B, ctx) == GR_SUCCESS)
+    {
+        status = GR_SUCCESS;
+        if (Abar != NULL)
+            gr_mpoly_swap(Abar, Q, ctx);
+        if (Bbar != NULL)
+            status |= gr_mpoly_one(Bbar, ctx);
+        status |= gr_mpoly_set(G, B, ctx);
+    }
+    gr_mpoly_clear(Q, ctx);
+
+    if (status == GR_SUCCESS)
+        status |= _canonicalise(G, Abar, Bbar, ctx);
+
+    return status;
+}
+
 /* the generic core, with the cofactors by division */
 static int
 _gcd_core_generic(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
@@ -3151,10 +3783,39 @@ _gcd_core_generic(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
     (void) data;
 
     /* Brown's algorithm over fields (unless they have too few points),
-       else the subresultants */
+       over small finite fields through an extension, else the
+       subresultants */
     if (_is_field(ctx))
     {
-        status = _gr_mpoly_gcd_brown(G, Abar, Bbar, A, B, L, ctx);
+        fmpz_t q;
+        int small;
+
+        fmpz_init(q);
+
+        /* the gcd 1, or a divisor, by the degree estimates */
+        if (gr_ctx_is_finite(GR_MPOLY_CCTX(ctx)) == T_TRUE &&
+            gr_ctx_cardinality_fmpz(q, GR_MPOLY_CCTX(ctx)) == GR_SUCCESS &&
+            fmpz_cmp_ui(q, EST_MIN_CARDINALITY) >= 0 &&
+            A->bits <= FLINT_BITS && B->bits <= FLINT_BITS)
+        {
+            status = _gcd_by_estimates(G, Abar, Bbar, A, B, L, ctx);
+            if (status != GR_UNABLE)
+            {
+                fmpz_clear(q);
+                return status;
+            }
+        }
+
+        small = (A->length + B->length >= EXT_MIN_TERMS &&
+                 gr_ctx_is_finite(GR_MPOLY_CCTX(ctx)) == T_TRUE &&
+                 gr_ctx_cardinality_fmpz(q, GR_MPOLY_CCTX(ctx)) == GR_SUCCESS &&
+                 fmpz_cmp_ui(q, EXT_SMALL_FIELD) < 0);
+
+        status = small ? GR_UNABLE : _gr_mpoly_gcd_brown(G, Abar, Bbar, A, B, L, ctx);
+        if (status == GR_UNABLE && gr_ctx_is_finite(GR_MPOLY_CCTX(ctx)) == T_TRUE &&
+            gr_ctx_cardinality_fmpz(q, GR_MPOLY_CCTX(ctx)) == GR_SUCCESS)
+            status = _gr_mpoly_gcd_extension(G, Abar, Bbar, A, B, q, ctx);
+        fmpz_clear(q);
         if (status != GR_UNABLE)
             return status;
     }

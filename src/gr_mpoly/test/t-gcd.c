@@ -428,8 +428,29 @@ TEST_FUNCTION_START(gr_mpoly_gcd, state)
         slong nvars = 3 + n_randint(state, 4);
         int status = GR_SUCCESS;
 
-        switch (n_randint(state, 5))
+        switch (n_randint(state, 8))
         {
+            case 5:     /* tiny prime fields: through an extension */
+                gr_ctx_init_nmod(cctx, n_randint(state, 2) ? 2 : 3);
+                break;
+            case 6:     /* small prime powers: embedded in an extension */
+                {
+                    ulong pp = n_randint(state, 2) ? 2 : 3;
+                    slong dd = 2 + n_randint(state, 2);
+                    switch (n_randint(state, 3))
+                    {
+                        case 0: gr_ctx_init_fq_nmod_packed(cctx, pp, dd, "a"); break;
+                        case 1: gr_ctx_init_fq_nmod(cctx, pp, dd, "a"); break;
+                        default: gr_ctx_init_fq_zech(cctx, pp, dd, "a");
+                    }
+                }
+                break;
+            case 7:
+                fmpz_init(p);
+                fmpz_set_ui(p, 5);
+                gr_ctx_init_fq(cctx, p, 2, "a");
+                fmpz_clear(p);
+                break;
             case 0:
                 gr_ctx_init_nmod(cctx, n_randprime(state, 7 + n_randint(state, 6), 1));
                 break;
