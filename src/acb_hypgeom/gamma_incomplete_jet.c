@@ -499,7 +499,19 @@ gjet_series(acb_ptr res, int upper, int regularized, const acb_t s, const acb_t 
         acb_t lg;
         double lq;
         acb_init(lg);
-        acb_lgamma(lg, s, 53);
+        /* (at a nonpositive integer s = -m, the scale of the residue of
+           Gamma, 1 / m!, in place of log Gamma(s) = inf: Gamma(e, 164),
+           len 2, at 16384 bits fell 216 bits short and went to the
+           integration, 3 s against 0.03 s at s = 1/4) */
+        if (acb_is_int(s) && arb_is_nonpositive(acb_realref(s)))
+        {
+            acb_sub_ui(lg, s, 1, 53);
+            acb_neg(lg, lg);
+            acb_lgamma(lg, lg, 53);
+            acb_neg(lg, lg);
+        }
+        else
+            acb_lgamma(lg, s, 53);
         lq = (arf_get_d(arb_midref(acb_realref(s)), ARF_RND_NEAR) - 1.0) * log(zabs)
             - arf_get_d(arb_midref(acb_imagref(s)), ARF_RND_NEAR) * atan2(zi, zr) - zr
             - arf_get_d(arb_midref(acb_realref(lg)), ARF_RND_NEAR);

@@ -1193,6 +1193,13 @@ integration_cost(double num, double zn, int real, int upper, slong prec)
 static double
 upper_loss(double sre, double sim, double zn, double zre, double zim)
 {
+    /* (at a nonpositive integer s = -m, the scale of the residue of
+       Gamma, 1 / m!, in place of log Gamma(s) = inf, which capped the
+       cancellation at 4 prec and sent Gamma(0, z) at 256 bits to the
+       integration, 0.47 ms against 0.03 ms by the series) */
+    if (sim == 0.0 && sre <= 0.0 && sre == floor(sre) && sre > -1e15)
+        return fmax(0.0, 1.45 * (-lgamma(1.0 - sre) - (sre - 1.0) * log(zn) + zre));
+
     if (sim == 0.0 && sre > 0.0)
         return fmax(0.0, 1.45 * (lgamma(fmax(sre, 1.0)) - (sre - 1.0) * log(zn) + zre));
 
