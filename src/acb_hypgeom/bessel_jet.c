@@ -616,6 +616,30 @@ bessel_0f1_loss(int kind, const acb_t nu, const acb_t z)
     return loss;
 }
 
+/* (Y of real order nu and argument 0 < z < 2 nu, away from the turning
+   point, where the jet by the integration needs the quadrature for a
+   piece without a series (in series arithmetic, up to 1200 bits): before
+   the 0F1 series, whose J_-nu cancels by about z / log 2 bits.  Where
+   that exceeds 4 prec, the quadrature costs less, measured from 128 to
+   1024 bits, len 2: Y_6400.5(0.82 nu) at 429 bits 5.9 against 60 ms,
+   Y_2000.5(1.2 nu) 5.4 against 11 ms, Y_6400.5(1.2 nu) at 1024 bits
+   17 against 70 ms; and more where it is less (Y_400.5(1.2 nu) at 1024
+   bits, 3.4 prec: 20 against 4 ms), near the turning point (Y_400.5(0.95
+   nu) at 1024 bits: 21 against 3.9 ms) and for K) */
+static int
+bessel_y_quad_first(int kind, const acb_t nu, const acb_t z, slong prec)
+{
+    double nr, zr;
+
+    if (kind != ACB_HYPGEOM_KIND_BESSEL_Y || prec > 1200 || !acb_is_real(nu) || !acb_is_real(z))
+        return 0;
+    nr = arf_get_d(arb_midref(acb_realref(nu)), ARF_RND_NEAR);
+    zr = arf_get_d(arb_midref(acb_realref(z)), ARF_RND_NEAR);
+    if (!(nr > 0.0 && zr > 0.0 && zr < 2.0 * nr && fabs(zr - nr) > 0.1 * nr))
+        return 0;
+    return 1.4426950408889634 * zr > 4.0 * (double) prec;
+}
+
 /* The same, evaluated: the largest term of 0F1(nu + 1; -+z^2/4) (in
    doubles, from the ratios of its terms) against the sum, whose size is
    that of F (J or I at 64 bits) times |Gamma(nu + 1) / (z/2)^nu|; for
@@ -2242,6 +2266,8 @@ bessel_jet_nu(acb_ptr res, int kind, const acb_t nu, const acb_t z, slong len, s
         || (bessel_j_asymp_regime(m, mz, prec)
             && bessel_asymp_jet(res, kind, m, mz, len, prec))
         || _acb_hypgeom_bessel_integration_jet(res, kind, m, mz, len, prec)
+        || (bessel_y_quad_first(kind, m, mz, prec)
+            && _acb_hypgeom_bessel_integration_jet_quad(res, kind, m, mz, len, prec, 1))
         || bessel_ji_0f1_jet(res, kind, m, mz, len, prec)
         || bessel_yk_0f1_jet(res, kind, m, mz, len, prec)
         || _acb_hypgeom_bessel_integration_jet_quad(res, kind, m, mz, len, prec, 1)))

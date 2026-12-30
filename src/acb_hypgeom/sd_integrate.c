@@ -1491,7 +1491,8 @@ _sd_integrate(acb_t res, const sd_contour * C, const sd_problem * P,
    coefficient k (Cauchy). */
 static int
 sdq_integrate(acb_ptr res, slong jm, const mag_t re, const sd_contour * C, const sd_problem * P,
-    const acb_t alpha, int sym, const acb_t nu, const acb_t start, slong prec, const char * sel)
+    const acb_t alpha, int sym, const acb_t nu, const acb_t start, slong prec, const char * sel,
+    int bound)
 {
     sdq_ctx ctx;
     cd cref;
@@ -1516,7 +1517,19 @@ sdq_integrate(acb_ptr res, slong jm, const mag_t re, const sd_contour * C, const
     if (start != NULL)
         delta = _sd_logaddexp(delta, sdq_log_rad(start) + C->piece[0].c.re);
     delta -= logL;
-    qprec = fmin((double) prec, -delta / SD_LN2 + 10.0);
+    /* (for a bound of pieces far below the rest, with balls as wide as
+       the pieces' own size, the tolerance at prec all the same: the
+       weighted norms are those of the whole contour, and the result,
+       of the size of the selected pieces, has no use for the precision
+       of the rest; with the tolerance at the radius of the rest, the
+       bound of the piece of Y_nu(z) of real nu > z from the lower
+       saddle, of size 2^-1450 against the other, came out at 2^-39 of
+       it: a jet at 429 bits accurate to 39 bits, nu = 6400.5,
+       z = 0.82 nu) */
+    if (bound)
+        qprec = prec;
+    else
+        qprec = fmin((double) prec, -delta / SD_LN2 + 10.0);
     qprec = fmax(qprec, 10.0);
     cutoff = fmin(qprec * SD_LN2 + 12.0, P->tailtol);
 
@@ -1811,7 +1824,14 @@ int
 _sd_integrate_pieces(acb_t res, const sd_contour * C, const sd_problem * P,
     const acb_t alpha, int sym, const acb_t nu, const acb_t start, slong prec, const char * sel)
 {
-    return sdq_integrate(res, 0, NULL, C, P, alpha, sym, nu, start, prec, sel);
+    return sdq_integrate(res, 0, NULL, C, P, alpha, sym, nu, start, prec, sel, 0);
+}
+
+int
+_sd_integrate_pieces_bound(acb_t res, const sd_contour * C, const sd_problem * P,
+    const acb_t alpha, int sym, const acb_t nu, const acb_t start, slong prec, const char * sel)
+{
+    return sdq_integrate(res, 0, NULL, C, P, alpha, sym, nu, start, prec, sel, 1);
 }
 
 int
@@ -1821,7 +1841,7 @@ _sd_integrate_pieces_jet(acb_ptr res, slong m, const mag_t re, const sd_contour 
 {
     if (m <= 0)
         return 1;
-    return sdq_integrate(res, m, re, C, P, alpha, sym, nu, start, prec, sel);
+    return sdq_integrate(res, m, re, C, P, alpha, sym, nu, start, prec, sel, 0);
 }
 
 /* Cost of the quadrature for one piece (two descent paths) with the

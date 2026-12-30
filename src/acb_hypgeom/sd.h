@@ -370,6 +370,12 @@ int _sd_integrate(acb_t res, const sd_contour * C, const sd_problem * P,
 int _sd_integrate_pieces(acb_t res, const sd_contour * C, const sd_problem * P,
     const acb_t alpha, int sym, const acb_t nu, const acb_t start, slong prec, const char * sel);
 
+/* the same, for a bound of pieces far below the rest of the contour:
+   with the tolerance at prec relative to the whole integral, however
+   wide the balls */
+int _sd_integrate_pieces_bound(acb_t res, const sd_contour * C, const sd_problem * P,
+    const acb_t alpha, int sym, const acb_t nu, const acb_t start, slong prec, const char * sel);
+
 /* the jets of length m in nu = nu_0 + e of the selected pieces, with the
    coefficients' errors from the disk |e| <= re (sd_integrate.c) */
 int _sd_integrate_pieces_jet(acb_ptr res, slong m, const mag_t re, const sd_contour * C,

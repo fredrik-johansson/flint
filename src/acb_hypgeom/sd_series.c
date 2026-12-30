@@ -6764,7 +6764,7 @@ sd_series_jet_impl(acb_ptr res, slong m, const mag_t re, const sd_contour * C, c
         acb_set(nub, nu);
         mag_add(arb_radref(acb_realref(nub)), arb_radref(acb_realref(nub)), re);
         mag_add(arb_radref(acb_imagref(nub)), arb_radref(acb_imagref(nub)), re);
-        ok = _sd_integrate_pieces(s, C, P, alpha, P->sym, nub, P->has_start ? P->xstart : NULL, prec, sel);
+        ok = _sd_integrate_pieces_bound(s, C, P, alpha, P->sym, nub, P->has_start ? P->xstart : NULL, prec, sel);
         if (ok)
         {
             acb_get_mag(err, s);
