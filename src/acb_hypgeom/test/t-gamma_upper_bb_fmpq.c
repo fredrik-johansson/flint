@@ -171,6 +171,12 @@ TEST_FUNCTION_START(acb_hypgeom_gamma_upper_bb_fmpq, state)
             fmpz_set_si(fmpqi_denref(sc), 1 + n_randint(state, 8));
             fmpz_set_si(fmpzi_realref(fmpqi_numref(sc)), (slong) n_randint(state, 81) - 40);
             fmpz_set_si(fmpzi_imagref(fmpqi_numref(sc)), (slong) n_randint(state, 401) - 200);
+            /* (sometimes |s| up to some 3000 at 4096 bits and above) */
+            if (n_randint(state, 16) == 0)
+            {
+                fmpz_set_si(fmpzi_imagref(fmpqi_numref(sc)), (slong) n_randint(state, 6001) - 3000);
+                cprec = 4096 + n_randint(state, 2000);
+            }
             if (fmpz_is_zero(fmpzi_imagref(fmpqi_numref(sc))))
                 fmpz_one(fmpzi_imagref(fmpqi_numref(sc)));
             fmpqi_canonicalise(sc);

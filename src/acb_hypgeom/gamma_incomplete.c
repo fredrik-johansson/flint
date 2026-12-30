@@ -1545,10 +1545,15 @@ gamma_incomplete_core_u(acb_t res, const acb_t s, const acb_t z, int upper,
        without steps: 0.23 to 0.52 at 4096 bits, 0.49 to 0.96 at 1024 bits
        (z = 3, 99/8, 30, 100, 1001/4, 300), 0.63 to 1.04 at 512 bits for z
        >= 10 (1.45 for z = 3), 0.48 to 1.16 at 256 bits, up to 4.8 at 128
-       bits. */
+       bits.  For 256 < |s| <= max(1024, prec / 2) from 4096 bits: s =
+       1 + 600i, 1 + 1000i, 1/2 + 1000i, 500.5 + 500i, z = pi to 1000 pi,
+       0.27 to 1.04 at 4096 bits, 0.27 to 0.78 at 8192 and 16384; s = 1 +
+       5000i 0.66 to 0.97 at 8192, s = 1/2 + 10^4 i 0.74 to 0.78 at
+       16384, but 1.25 to 1.56 at 4096. */
     if (upper && !inexact && acb_is_real(z) && !arb_is_zero(acb_imagref(s))
         && arb_is_positive(acb_realref(z)) && acb_bits(s) <= 64
-        && num <= 256.0 && zn < 0.4 * prec && zn < 1e15 && goal >= prec
+        && (num <= 256.0 || (prec >= 4096 && num <= FLINT_MAX(1024, prec / 2)))
+        && zn < 0.4 * prec && zn < 1e15 && goal >= prec
         && ((acb_bits(z) > 128 && (prec >= 4096 || (prec >= 2048 && zn >= 200.0)))
             || (acb_bits(z) <= 128 && (prec >= 1024 || (prec >= 512 && zn >= 10.0)))))
     {
