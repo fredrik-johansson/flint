@@ -135,14 +135,14 @@ acb_hypgeom_pfq_sum(acb_t s, acb_t t, acb_srcptr a, slong p,
            giant-step takes 0.45 to 0.9 of the time of rectangular
            splitting from 200 to 2048 bits from some 100 terms (b = 1.25
            + 1.5i to 1.5 + 30i, z ~ 3 to 1000, real of either sign or
-           complex), 0.5 to 0.9 at 4096 bits except 1.25 for an
-           alternating sum with cancellation, and loses no bits to the
+           complex), 0.55 to 0.9 from 4096 to 65536 bits (also for an
+           alternating sum with cancellation), and loses no bits to the
            wrapping effect, which cost rectangular splitting 29 bits for b
-           = 1.25 + 7i, z ~ 94.  Not with a real b, where it takes 1.1 to
-           1.5 of the time; not with further parameters, as for 0F1 (b,
-           1), 0.85 to 1.4, or for 1F2, 0.7 to 1.1; not above 4096 bits,
-           0.7 to 1.16 at 8192) */
-        else if (p == 0 && q == 1 && n >= 100 && prec <= 4096
+           = 1.25 + 7i, z ~ 94, and made the series of Gamma(s, z) fall
+           short and start again.  Not with a real b, where it takes 1.1
+           to 1.5 of the time; not with further parameters, as for 0F1 (b,
+           1), 0.85 to 1.4, or for 1F2, 0.7 to 1.1) */
+        else if (p == 0 && q == 1 && n >= 100
                     && !arb_is_zero(acb_imagref(b))
                     && acb_hypgeom_pfq_sum_bgs(s, t, a, p, b, q, z, n, prec))
             return;
