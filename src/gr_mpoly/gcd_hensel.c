@@ -704,6 +704,9 @@ _pfrac(gr_mpoly_t d0, gr_mpoly_t d1, const gr_mpoly_t t, slong l,
         gr_poly_init(q, cctx);
         gr_poly_init(u, cctx);
         status |= _get_poly(tp, t, I->vars[0], ctx);
+        /* the solution is exact only for deg t < deg b0 + deg b1 */
+        if (tp->length > I->dbeta[0]->length + I->dbeta[1]->length - 2)
+            status = GR_UNABLE;
         for (j = 0; j < 2 && status == GR_SUCCESS; j++)
         {
             /* d_j = t inv_j mod b_j */
@@ -869,6 +872,11 @@ _hlift2(gr_mpoly_t f0, gr_mpoly_t f1, const gr_mpoly_t A, slong m,
             status = GR_UNABLE;
     }
 
+    /* the product has degree at most degs[m] (also when no correction
+       was needed, the coefficients up to there vanishing): then exact */
+    if (status == GR_SUCCESS && (l0 - 1) + (l1 - 1) > degs[m])
+        status = GR_UNABLE;
+
     if (status == GR_SUCCESS)
     {
         status |= _from_taylor(f0, B0, l0, vars[m], a, ctx);
@@ -904,6 +912,7 @@ _gcd_hensel_pp(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
             const gr_mpoly_t A, const gr_mpoly_t B, const slong * vars, slong n,
             int only_zero, gr_mpoly_ctx_t ctx)
 {
+    int which = 0;
     gr_ctx_struct * cctx = GR_MPOLY_CCTX(ctx);
     slong sz = cctx->sizeof_elem, i, k, X = vars[0];
     slong Adeg, Bdeg, gdeg, Gdeg = WORD_MAX, tries;
@@ -1037,6 +1046,7 @@ _gcd_hensel_pp(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
                 if (status == GR_SUCCESS && gr_mpoly_is_one(t1, ctx) == T_TRUE)
                 {
                     found = 1;
+                    which = m;
                     if (m == 0)
                         status |= gr_mpoly_set(H, A, ctx);
                     else if (m == 1)
@@ -1112,7 +1122,28 @@ _gcd_hensel_pp(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
             status = GR_SUCCESS;
             continue;
         }
-        if (gr_mpoly_divides(Abar, A, G, ctx) == GR_SUCCESS &&
+        /* the lift is exact: F0 F1 = gamma H, so with H = A or B its
+           cofactor is F1 / lc_X(G) (lc_X(G) = gamma / content), and only
+           the other input needs dividing, as in the typed modules */
+        if (which == 0 || which == 1)
+        {
+            int ok;
+            status |= _lc_var(t1, G, X, ctx);
+            if (status != GR_SUCCESS)
+                break;
+            if (which == 0)
+                ok = gr_mpoly_divides(Abar, F1, t1, ctx) == GR_SUCCESS &&
+                     gr_mpoly_divides(Bbar, B, G, ctx) == GR_SUCCESS;
+            else
+                ok = gr_mpoly_divides(Bbar, F1, t1, ctx) == GR_SUCCESS &&
+                     gr_mpoly_divides(Abar, A, G, ctx) == GR_SUCCESS;
+            if (ok)
+            {
+                result = GR_SUCCESS;
+                break;
+            }
+        }
+        else if (gr_mpoly_divides(Abar, A, G, ctx) == GR_SUCCESS &&
             gr_mpoly_divides(Bbar, B, G, ctx) == GR_SUCCESS)
         {
             result = GR_SUCCESS;
@@ -1163,6 +1194,13 @@ _gr_mpoly_gcd_hensel(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
     n = 0;
     for (i = 0; i < nvars; i++)
     {
+        /* a variable of only one input: not for this algorithm (whose lift
+           would miss it) */
+        if ((degA[i] > 0) != (degB[i] > 0))
+        {
+            flint_free(degA);
+            return GR_UNABLE;
+        }
         if (degA[i] <= 0 || degB[i] <= 0)
             continue;
         if (X < 0 || FLINT_MIN(degA[i], degB[i]) < FLINT_MIN(degA[X], degB[X]))
