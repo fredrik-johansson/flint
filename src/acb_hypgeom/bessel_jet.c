@@ -639,16 +639,17 @@ bessel_jet_quad_first(int kind, slong prec)
     return 0;
 }
 
-/* (Y of real order nu and argument 0 < z < 2 nu, away from the turning
-   point, where the jet by the integration needs the quadrature for a
-   piece without a series (in series arithmetic, up to 1200 bits): before
-   the 0F1 series, whose J_-nu cancels by about z / log 2 bits.  Where
-   that exceeds 4 prec, the quadrature costs less, measured from 128 to
-   1024 bits, len 2: Y_6400.5(0.82 nu) at 429 bits 5.9 against 60 ms,
-   Y_2000.5(1.2 nu) 5.4 against 11 ms, Y_6400.5(1.2 nu) at 1024 bits
-   17 against 70 ms; and more where it is less (Y_400.5(1.2 nu) at 1024
-   bits, 3.4 prec: 20 against 4 ms), near the turning point (Y_400.5(0.95
-   nu) at 1024 bits: 21 against 3.9 ms) and for K) */
+/* (Y of real order nu and argument 0 < z < 2 nu, where the jet by the
+   integration needs the quadrature for a piece without a series (in
+   series arithmetic, up to 1200 bits): before the 0F1 series, whose
+   J_-nu cancels by about z / log 2 bits.  Where that exceeds 4 prec, the
+   quadrature costs less, measured from 128 to 1024 bits, len 2:
+   Y_6400.5(0.82 nu) at 429 bits 5.9 against 60 ms, Y_2000.5(1.2 nu) 5.4
+   against 11 ms, Y_6400.5(1.2 nu) at 1024 bits 17 against 70 ms; near
+   the turning point, since the long panels of the pair of saddles are
+   halved (sd_integrate.c), Y_10000.5(0.95 nu) at 429 bits 6.2 against
+   119 ms, at 1024 bits 23 against 59 ms; and more where it is less
+   (Y_400.5(1.2 nu) at 1024 bits, 3.4 prec: 20 against 4 ms) and for K) */
 static int
 bessel_y_quad_first(int kind, const acb_t nu, const acb_t z, slong prec)
 {
