@@ -440,6 +440,20 @@ gr_mpoly_ctx_init(gr_mpoly_ctx_t ctx, gr_ctx_t base_ring, slong nvars, const ord
     }
 }
 
+/* after the base ring was set again in place (the same kind of ring, such
+   as nmod with another modulus): the copy of it in the typed context */
+void
+_gr_mpoly_ctx_update_base(gr_mpoly_ctx_t ctx)
+{
+    gr_ctx_struct * base_ring = GR_MPOLY_CCTX(ctx);
+
+    if (base_ring->which_ring == GR_CTX_NMOD)
+        ((nmod_mpoly_ctx_struct *) GR_MPOLY_MCTX(ctx))->mod = NMOD_CTX(base_ring);
+    else if (base_ring->which_ring == GR_CTX_FMPZ_MOD)
+        ((fmpz_mod_mpoly_ctx_struct *) GR_MPOLY_MCTX(ctx))->ffinfo[0] =
+            *((const fmpz_mod_ctx_struct *) GR_CTX_DATA_AS_PTR(base_ring));
+}
+
 void
 gr_mpoly_ctx_init_rand(gr_mpoly_ctx_t ctx, flint_rand_t state, gr_ctx_t base_ring, slong max_nvars)
 {

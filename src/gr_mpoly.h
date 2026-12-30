@@ -120,6 +120,7 @@ truth_t gr_mpoly_ctx_is_threadsafe(gr_mpoly_ctx_t ctx);
    must not be used after the typed context or cctx is cleared. */
 
 void _gr_mpoly_ctx_init_view(gr_mpoly_ctx_t ctx, gr_ctx_t cctx, const mpoly_ctx_struct * mctx);
+void _gr_mpoly_ctx_update_base(gr_mpoly_ctx_t ctx);
 void _gr_mpoly_ctx_view_nmod_mpoly(gr_mpoly_ctx_t ctx, gr_ctx_t cctx, const nmod_mpoly_ctx_struct * tctx);
 void _gr_mpoly_ctx_view_fmpz_mpoly(gr_mpoly_ctx_t ctx, gr_ctx_t cctx, const fmpz_mpoly_ctx_struct * tctx);
 void _gr_mpoly_ctx_view_fmpz_mod_mpoly(gr_mpoly_ctx_t ctx, gr_ctx_t cctx, const fmpz_mod_mpoly_ctx_struct * tctx);

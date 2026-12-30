@@ -147,6 +147,15 @@ cleared.
 :::
 
 ::: function
+void _gr_mpoly_ctx_update_base(gr_mpoly_ctx_t ctx)
+
+After the base ring of *ctx* was initialised again in place as the same
+kind of ring (`nmod` or `fmpz_mod` with another modulus), updates the
+copy of it that *ctx* keeps for the typed kernels, so that one context
+serves for several moduli.
+:::
+
+::: function
 void _gr_mpoly_ctx_view_nmod_mpoly(gr_mpoly_ctx_t ctx, gr_ctx_t cctx, const nmod_mpoly_ctx_struct * tctx)
 void _gr_mpoly_ctx_view_fmpz_mpoly(gr_mpoly_ctx_t ctx, gr_ctx_t cctx, const fmpz_mpoly_ctx_struct * tctx)
 void _gr_mpoly_ctx_view_fmpz_mod_mpoly(gr_mpoly_ctx_t ctx, gr_ctx_t cctx, const fmpz_mod_mpoly_ctx_struct * tctx)

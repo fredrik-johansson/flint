@@ -4626,6 +4626,8 @@ _gr_mpoly_gcd_multimod(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
     fmpz_mul_2exp(bound, bound, 1);
 
     gr_ctx_init_nmod(pcctx, 2);
+    /* one context for all primes: the base ring is set in place */
+    gr_mpoly_ctx_init(pctx, pcctx, mctx->nvars, mctx->ord);
     p = UWORD(1) << (FLINT_BITS - 2);
     flint_rand_init(state);
     _form_init(&F);
@@ -4649,7 +4651,7 @@ _gr_mpoly_gcd_multimod(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
         gr_ctx_clear(pcctx);
         gr_ctx_init_nmod(pcctx, p);
         GR_MUST_SUCCEED(gr_ctx_set_is_field(pcctx, T_TRUE));
-        gr_mpoly_ctx_init(pctx, pcctx, mctx->nvars, mctx->ord);
+        _gr_mpoly_ctx_update_base(pctx);
         gr_mpoly_init(Am, pctx);
         gr_mpoly_init(Bm, pctx);
         gr_mpoly_init(Gm, pctx);
@@ -4875,8 +4877,8 @@ _gr_mpoly_gcd_multimod(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
         gr_mpoly_clear(Gm, pctx);
         gr_mpoly_clear(Abm, pctx);
         gr_mpoly_clear(Bbm, pctx);
-        gr_mpoly_ctx_clear(pctx);
     }
+    gr_mpoly_ctx_clear(pctx);
     gr_ctx_clear(pcctx);
     flint_rand_clear(state);
     _form_clear(&F);
