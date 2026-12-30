@@ -2167,7 +2167,8 @@ _gr_mpoly_gcd_bma(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
     gr_mpoly_t cA, cB, cG, Ap, Bp, lcA, lcB, gamma, Gp, QA, QB;
     int status = GR_SUCCESS, okA, okB;
 
-    if (cctx->which_ring != GR_CTX_FMPZ || n < 3 ||
+    /* with 32-bit words it gave wrong results (32-bit CI); not used there */
+    if (FLINT_BITS != 64 || cctx->which_ring != GR_CTX_FMPZ || n < 3 ||
         A->length == 0 || B->length == 0 ||
         A->bits > FLINT_BITS || B->bits > FLINT_BITS)
         return GR_UNABLE;
