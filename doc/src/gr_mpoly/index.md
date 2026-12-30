@@ -682,7 +682,9 @@ points, the GCD is computed over an extension $GF(q^k)$ and mapped back:
 of at least 4096 elements and 64 times the degrees, with Zech logarithms
 up to $2^{16}$ elements for inputs of 64 terms or more, else packed
 (with an embedding where $q$ is not prime, and a sparse modulus). Over $\mathbb{Z}$ the core is `_gr_mpoly_gcd_bma` for sparse inputs in
-five or more variables, else the multimodular `_gr_mpoly_gcd_multimod`. Over
+five or more variables, else the multimodular `_gr_mpoly_gcd_multimod`;
+over $\mathbb{Q}$ the same, after clearing denominators (the GCD made
+monic, the cofactors scaled back). Over
 other unique factorization domains, the core takes the
 GCD of the contents with respect to one variable (recursively) times the
 primitive part of the subresultant pseudo-GCD of the primitive parts

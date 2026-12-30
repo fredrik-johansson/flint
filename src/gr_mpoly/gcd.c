@@ -11,6 +11,7 @@
 
 #include <string.h>
 #include "fmpz.h"
+#include "fmpq.h"
 #include "fmpz_vec.h"
 #include "ulong_extras.h"
 #include "nmod.h"
@@ -5225,6 +5226,119 @@ _gcd_bma_noalias(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
     return status;
 }
 
+/* over Q: a = A d with d the lcm of the denominators, in Zctx (the same
+   monomials over Z) */
+static void
+_fmpq_clear_denominators(gr_mpoly_t a, fmpz_t d, gr_mpoly_ctx_t Zctx,
+                            const gr_mpoly_t A, gr_mpoly_ctx_t ctx)
+{
+    slong i, N = mpoly_words_per_exp(A->bits, GR_MPOLY_MCTX(ctx));
+    const fmpq * c = (const fmpq *) A->coeffs;
+    fmpz * ac;
+    fmpz_t t;
+
+    fmpz_init(t);
+    fmpz_one(d);
+    for (i = 0; i < A->length; i++)
+        fmpz_lcm(d, d, fmpq_denref(c + i));
+
+    gr_mpoly_fit_length_reset_bits(a, A->length, A->bits, Zctx);
+    ac = (fmpz *) a->coeffs;
+    for (i = 0; i < A->length; i++)
+    {
+        fmpz_divexact(t, d, fmpq_denref(c + i));
+        fmpz_mul(ac + i, fmpq_numref(c + i), t);
+    }
+    mpoly_copy_monomials(a->exps, A->exps, A->length, N);
+    _gr_mpoly_set_length(a, A->length, Zctx);
+    fmpz_clear(t);
+}
+
+/* G = g num / den over Q, from g over Z (Zctx) */
+static void
+_fmpq_from_fmpz_scaled(gr_mpoly_t G, gr_mpoly_ctx_t ctx, const gr_mpoly_t g,
+            gr_mpoly_ctx_t Zctx, const fmpz_t num, const fmpz_t den)
+{
+    slong i, N = mpoly_words_per_exp(g->bits, GR_MPOLY_MCTX(ctx));
+    const fmpz * gc = (const fmpz *) g->coeffs;
+    fmpq * c;
+    fmpz_t t;
+
+    fmpz_init(t);
+    gr_mpoly_fit_length_reset_bits(G, g->length, g->bits, ctx);
+    c = (fmpq *) G->coeffs;
+    for (i = 0; i < g->length; i++)
+    {
+        fmpz_mul(t, gc + i, num);
+        fmpq_set_fmpz_frac(c + i, t, den);
+    }
+    mpoly_copy_monomials(G->exps, g->exps, g->length, N);
+    _gr_mpoly_set_length(G, g->length, ctx);
+    fmpz_clear(t);
+    (void) Zctx;
+}
+
+/*
+    Over Q, as the typed fmpq_mpoly: the gcd g of A dA and B dB over Z
+    (dA, dB the lcm of the denominators), then G = g / lc(g) (monic, the
+    canonical form over a field), Abar = (A dA / g) lc(g) / dA and the same
+    for Bbar.
+*/
+static int
+_gcd_fmpq_via_fmpz(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
+            const gr_mpoly_t A, const gr_mpoly_t B, gr_mpoly_ctx_t ctx)
+{
+    gr_ctx_t zc;
+    gr_mpoly_ctx_t Zctx;
+    gr_mpoly_t a, b, g, ab, bb;
+    fmpz_t dA, dB, one;
+    int status;
+
+    gr_ctx_init_fmpz(zc);
+    _gr_mpoly_ctx_init_same_monomials(Zctx, zc, ctx);
+    gr_mpoly_init(a, Zctx);
+    gr_mpoly_init(b, Zctx);
+    gr_mpoly_init(g, Zctx);
+    gr_mpoly_init(ab, Zctx);
+    gr_mpoly_init(bb, Zctx);
+    fmpz_init(dA);
+    fmpz_init(dB);
+    fmpz_init(one);
+    fmpz_one(one);
+
+    _fmpq_clear_denominators(a, dA, Zctx, A, ctx);
+    _fmpq_clear_denominators(b, dB, Zctx, B, ctx);
+
+    status = gr_mpoly_gcd_cofactors_generic(g, (Abar != NULL) ? ab : NULL,
+                                (Bbar != NULL) ? bb : NULL, a, b, Zctx);
+
+    if (status == GR_SUCCESS)
+    {
+        fmpz_t lc;
+        fmpz_init(lc);
+        fmpz_set(lc, (const fmpz *) g->coeffs + 0);
+        if (Abar != NULL)
+            _fmpq_from_fmpz_scaled(Abar, ctx, ab, Zctx, lc, dA);
+        if (Bbar != NULL)
+            _fmpq_from_fmpz_scaled(Bbar, ctx, bb, Zctx, lc, dB);
+        _fmpq_from_fmpz_scaled(G, ctx, g, Zctx, one, lc);
+        fmpz_clear(lc);
+    }
+
+    gr_mpoly_clear(a, Zctx);
+    gr_mpoly_clear(b, Zctx);
+    gr_mpoly_clear(g, Zctx);
+    gr_mpoly_clear(ab, Zctx);
+    gr_mpoly_clear(bb, Zctx);
+    gr_mpoly_ctx_clear(Zctx);
+    gr_ctx_clear(zc);
+    fmpz_clear(dA);
+    fmpz_clear(dB);
+    fmpz_clear(one);
+
+    return status;
+}
+
 /* the generic core, with the cofactors by division */
 static int
 _gcd_core_generic(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
@@ -5247,6 +5361,14 @@ _gcd_core_generic(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
                 return status;
         }
         status = _gr_mpoly_gcd_multimod(G, Abar, Bbar, A, B, ctx);
+        if (status != GR_UNABLE)
+            return status;
+    }
+
+    /* over Q, over Z with the denominators cleared */
+    if (GR_MPOLY_CCTX(ctx)->which_ring == GR_CTX_FMPQ)
+    {
+        status = _gcd_fmpq_via_fmpz(G, Abar, Bbar, A, B, ctx);
         if (status != GR_UNABLE)
             return status;
     }
