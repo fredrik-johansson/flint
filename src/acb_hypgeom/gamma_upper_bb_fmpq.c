@@ -178,6 +178,14 @@ _acb_hypgeom_gamma_upper_bb_fmpq(arb_t res, const fmpq_t a, const arb_t z, slong
     if (singular && fmpz_cmp_si(fmpq_numref(a), -1000000) < 0)
         return 0;
 
+    /* (a far left of the origin, where the expansion at infinity does not
+       apply at z_0: the series at 0 has some |a| terms past the poles of
+       1 / (a + 1)_k; Gamma(-8519679.94, 5.45 10^6) at 151 bits did not
+       finish, the other methods take 2 ms) */
+    if (fmpq_get_d(a) < -256.0
+        && arf_get_d(arb_midref(z), ARF_RND_NEAR) < 2.0 * fabs(fmpq_get_d(a)) + prec)
+        return 0;
+
     arb_init(z0); arb_init(z1); arb_init(G0); arb_init(G1); arb_init(e0);
     arb_init(t);
     mag_init(err); mag_init(tol);
@@ -228,7 +236,13 @@ _acb_hypgeom_gamma_upper_bb_fmpq(arb_t res, const fmpq_t a, const arb_t z, slong
     wp = prec + 10;
     mag_set_ui_2exp_si(tol, 1, (slong) m - wp);
 
-    N = _arb_hypgeom_gamma_upper_fmpq_inf_choose_N(err, a, z0, tol);
+    /* (not the terminating expansion of a positive integer a far beyond
+       z: its a terms grow first; Gamma(4456448, 18.75) at 348 bits took
+       0.4 s by it, the series at z 21 terms) */
+    if (fmpz_is_one(fmpq_denref(a)) && fmpz_sgn(fmpq_numref(a)) > 0 && ad > zd + 2.0 * wp + 100.0)
+        N = -1;
+    else
+        N = _arb_hypgeom_gamma_upper_fmpq_inf_choose_N(err, a, z0, tol);
     if (N != -1)
     {
         _arb_hypgeom_gamma_upper_fmpq_inf_bsplit(G0, a, z0, N, wp);
@@ -354,6 +368,10 @@ _acb_hypgeom_gamma_upper_bb_fmpq_jet(arb_ptr res, const fmpq_t a, const arb_t z,
         || fabs(fmpq_get_d(a)) > 1e9
         || (fabs(fmpq_get_d(a)) > 256.0 && fabs(fmpq_get_d(a)) > 4.0 * prec))
         return 0;
+    /* (as for the values) */
+    if (fmpq_get_d(a) < -256.0
+        && arf_get_d(arb_midref(z), ARF_RND_NEAR) < 2.0 * fabs(fmpq_get_d(a)) + prec)
+        return 0;
 
     singular = fmpz_is_one(fmpq_denref(a)) && fmpz_sgn(fmpq_numref(a)) <= 0;
     if (singular && fmpz_cmp_si(fmpq_numref(a), -1000000) < 0)
@@ -415,7 +433,10 @@ _acb_hypgeom_gamma_upper_bb_fmpq_jet(arb_ptr res, const fmpq_t a, const arb_t z,
 
     arb_log(logz0, z0, wp);
 
-    N = _arb_hypgeom_gamma_upper_fmpq_inf_choose_N_jet(err, a, z0, tol, len);
+    if (fmpz_is_one(fmpq_denref(a)) && fmpz_sgn(fmpq_numref(a)) > 0 && ad > zd + 2.0 * wp + 100.0)
+        N = -1;
+    else
+        N = _arb_hypgeom_gamma_upper_fmpq_inf_choose_N_jet(err, a, z0, tol, len);
     if (N != -1)
     {
         _arb_hypgeom_gamma_upper_fmpq_inf_bsplit_jet(G0, a, z0, logz0, N, len, wp);

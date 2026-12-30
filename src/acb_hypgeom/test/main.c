@@ -34,6 +34,7 @@
 #include "t-bessel_y.c"
 #include "t-bessel_yk_int_order.c"
 #include "t-jet_dft.c"
+#include "t-jet_reference.c"
 #include "t-beta_lower.c"
 #include "t-beta_lower_series.c"
 #include "t-chebyshev_t.c"
@@ -142,6 +143,7 @@ test_struct tests[] =
     TEST_FUNCTION(acb_hypgeom_bessel_y),
     TEST_FUNCTION(acb_hypgeom_bessel_yk_int_order),
     TEST_FUNCTION(acb_hypgeom_jet_dft),
+    TEST_FUNCTION(acb_hypgeom_jet_reference),
     TEST_FUNCTION(acb_hypgeom_beta_lower),
     TEST_FUNCTION(acb_hypgeom_beta_lower_series),
     TEST_FUNCTION(acb_hypgeom_chebyshev_t),

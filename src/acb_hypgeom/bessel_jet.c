@@ -754,10 +754,12 @@ _bessel_ji_0f1_jet(acb_ptr res, int kind, const acb_t nu, const acb_t z, acb_src
     if (!acb_is_finite(nu) || !acb_is_finite(z) || acb_contains_zero(z))
         return 0;
 
-    /* (up to 16 prec bits of cancellation for data of few bits, where
+    /* (up to 32 prec bits of cancellation for data of few bits, where
        the series is summed by binary splitting, as for the values:
        J_786432(786478) at 10^5 bits cancels by about 6 prec, and the jet
-       took over 10 minutes by the DFT, 41 s this way) */
+       took over 10 minutes by the DFT, 41 s this way; Y_6400.5(5248.1),
+       len 2, at 429 bits, where the integration jet falls short, J at
+       -nu cancels by 16.2 prec: 0.15 s by the DFT, 0.05 s this way) */
     loss = bessel_0f1_loss(kind, nu, z);
     /* (complex or negative orders, at precision where the evaluation at 64
        bits costs little) */
@@ -766,7 +768,7 @@ _bessel_ji_0f1_jet(acb_ptr res, int kind, const acb_t nu, const acb_t z, acb_src
             || 1000.0 * fabs(arf_get_d(arb_midref(acb_imagref(nu)), ARF_RND_NEAR))
                 > fabs(arf_get_d(arb_midref(acb_realref(nu)), ARF_RND_NEAR))))
         loss = bessel_0f1_loss_eval(kind, nu, z, loss);
-    if (!(loss <= ((acb_bits(nu) <= 64 && acb_bits(z) <= 64) ? 16.0 : 4.0) * (double) prec))
+    if (!(loss <= ((acb_bits(nu) <= 64 && acb_bits(z) <= 64) ? 32.0 : 4.0) * (double) prec))
         return 0;
     wp = prec + (slong) loss + 2 * len + 20;
     /* (and the bits of the size of the exponents nu log(z/2) of the power
@@ -2144,7 +2146,91 @@ bessel_jet_nu(acb_ptr res, int kind, const acb_t nu, const acb_t z, slong len, s
             && az >= ((kind == ACB_HYPGEOM_KIND_BESSEL_Y) ? 0.25 : 0.0) * an;
     }
 
-    if ((intrec && _acb_hypgeom_bessel_yk_int_rec_jet(res, kind, m, mz, len, prec))
+    /* (J and I at a negative integer order -n: by the reflection to n,
+       J_(-n-d) = (-1)^n (cos(d pi) J_(n+d) - sin(d pi) Y_(n+d)), I_(-n-d) =
+       I_(n+d) + (2/pi) (-1)^n sin(d pi) K_(n+d), d = -e; the value J_(-n)
+       = (-1)^n J_n is far below the other coefficients and the terms of
+       the series for large n, which then fell short by that (some 4 10^6
+       bits for J_(-113664)(0.32)) and went to the DFT at that precision,
+       which did not finish) */
+    if ((kind == ACB_HYPGEOM_KIND_BESSEL_J || kind == ACB_HYPGEOM_KIND_BESSEL_I)
+        && acb_is_real(m) && acb_is_int(m) && arf_cmp_si(arb_midref(acb_realref(m)), -1) <= 0
+        && arf_cmpabs_2exp_si(arb_midref(acb_realref(m)), 60) < 0)
+    {
+        acb_ptr A = _acb_vec_init(len), B = _acb_vec_init(len), C = _acb_vec_init(len),
+            S = _acb_vec_init(len), T = _acb_vec_init(len);
+        acb_t n1, pi;
+        slong wp = prec + 10, n, j2;
+        int ok2;
+
+        acb_init(n1); acb_init(pi);
+        acb_neg(n1, m);
+        n = arf_get_si(arb_midref(acb_realref(n1)), ARF_RND_DOWN);
+        ok2 = bessel_jet_nu(A, kind, n1, mz, len, wp)
+            && bessel_jet_nu(B, (kind == ACB_HYPGEOM_KIND_BESSEL_J) ? ACB_HYPGEOM_KIND_BESSEL_Y
+                : ACB_HYPGEOM_KIND_BESSEL_K, n1, mz, len, wp);
+        if (ok2)
+        {
+            /* cos(d pi), sin(d pi) as series in d */
+            acb_const_pi(pi, wp);
+            acb_one(C);
+            acb_zero(S);
+            acb_one(T);
+            for (j2 = 1; j2 < len; j2++)
+            {
+                /* T = pi^j / j! */
+                acb_mul(T, T, pi, wp);
+                acb_div_ui(T, T, j2, wp);
+                if (j2 % 2 == 0)
+                {
+                    acb_set(C + j2, T);
+                    if (j2 % 4 == 2)
+                        acb_neg(C + j2, C + j2);
+                    acb_zero(S + j2);
+                }
+                else
+                {
+                    acb_set(S + j2, T);
+                    if (j2 % 4 == 3)
+                        acb_neg(S + j2, S + j2);
+                    acb_zero(C + j2);
+                }
+            }
+            if (kind == ACB_HYPGEOM_KIND_BESSEL_J)
+            {
+                _acb_poly_mullow(T, C, len, A, len, len, wp);
+                _acb_poly_mullow(C, S, len, B, len, len, wp);
+                _acb_vec_sub(T, T, C, len, wp);
+                if (n & 1)
+                    _acb_vec_neg(T, T, len);
+            }
+            else
+            {
+                _acb_poly_mullow(T, S, len, B, len, len, wp);
+                _acb_vec_scalar_mul_2exp_si(T, T, len, 1);
+                _acb_vec_scalar_div(T, T, len, pi, wp);
+                if (n & 1)
+                    _acb_vec_neg(T, T, len);
+                _acb_vec_add(T, T, A, len, wp);
+            }
+            /* d = -e */
+            for (j2 = 1; j2 < len; j2 += 2)
+                acb_neg(T + j2, T + j2);
+            ok2 = _acb_vec_is_finite(T, len);
+            for (j2 = 0; j2 < len && ok2; j2++)
+                ok2 = acb_rel_accuracy_bits(T + j2) >= prec - 20;
+            if (ok2)
+            {
+                _acb_vec_set_round(res, T, len, prec);
+                ok = 1;
+            }
+        }
+        _acb_vec_clear(A, len); _acb_vec_clear(B, len); _acb_vec_clear(C, len);
+        _acb_vec_clear(S, len); _acb_vec_clear(T, len);
+        acb_clear(n1); acb_clear(pi);
+    }
+
+    if (!ok && ((intrec && _acb_hypgeom_bessel_yk_int_rec_jet(res, kind, m, mz, len, prec))
         || (prec >= 20000 && acb_bits(m) <= FLINT_MAX(64, prec / 256) && acb_bits(mz) >= 256
             && (bessel_bb_jet_pays(m, mz, prec)
                 || _acb_hypgeom_bessel_bb_better(kind, m, mz, prec, 1.5))
@@ -2158,7 +2244,7 @@ bessel_jet_nu(acb_ptr res, int kind, const acb_t nu, const acb_t z, slong len, s
         || _acb_hypgeom_bessel_integration_jet(res, kind, m, mz, len, prec)
         || bessel_ji_0f1_jet(res, kind, m, mz, len, prec)
         || bessel_yk_0f1_jet(res, kind, m, mz, len, prec)
-        || _acb_hypgeom_bessel_integration_jet_quad(res, kind, m, mz, len, prec, 1))
+        || _acb_hypgeom_bessel_integration_jet_quad(res, kind, m, mz, len, prec, 1)))
     {
         slong k2;
         /* (K is even in the order: at the order 0 the odd coefficients

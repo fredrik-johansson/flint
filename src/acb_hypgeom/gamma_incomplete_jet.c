@@ -1273,6 +1273,12 @@ gjet_fmpq(acb_ptr res, int upper, int regularized, const acb_t s, const acb_t z,
        function is small and the expansions at infinity serve) */
     if (!(sd < 1e30 && zd < 1e30) || zd > 2.0 * sd + 0.25 * prec + 100.0)
         return 0;
+    /* (the lower function beyond the saddle point, z > s + 4 sqrt(s): Gamma(s)
+       - Gamma(s, z) does not cancel there, and the series needs some 2 s
+       (z - s) / s terms more than its estimate below: gamma(2588672 + e,
+       1.25 s), len 2, at 383 bits 0.43 s, against 0.4 ms for the value) */
+    if (!upper && zd > sd + 4.0 * sqrt(sd) + 10.0 && sd > 1000.0)
+        return 0;
 
     /* The terms: N with N L + N^2 / (2 s) = wp log 2, L = log(s / z), as
        for gjet_series; measured, about (0.45 + wp / 30000) us each (s ~ 2^20,
@@ -1810,6 +1816,15 @@ gjet(acb_ptr res, int upper, int regularized, const acb_t s, const acb_t z,
         return;
 
     if (regularized < 0 || regularized > 2 || !acb_is_finite(s) || !acb_is_finite(z))
+    {
+        _acb_vec_indeterminate(res, s_len * z_len);
+        return;
+    }
+
+    /* (gamma(s, z) has poles at the nonpositive integers: there the
+       methods failed one by one, 0.2 to 1 s for s ~ -100 to -10^5) */
+    if (!upper && regularized == 0 && acb_is_exact(s) && acb_is_int(s)
+        && arb_is_nonpositive(acb_realref(s)))
     {
         _acb_vec_indeterminate(res, s_len * z_len);
         return;
