@@ -636,7 +636,7 @@ TEST_FUNCTION_START(gr_mpoly_gcd, state)
                 gr_ctx_init_nmod(cctx, n_randprime(state, 5 + n_randint(state, 2), 1));
                 break;
             case 1:
-                gr_ctx_init_nmod(cctx, n_randprime(state, 20 + n_randint(state, 43), 1));
+                gr_ctx_init_nmod(cctx, n_randprime(state, 20 + n_randint(state, FLINT_BITS - 21), 1));
                 break;
             case 2:
                 fmpz_init(p);
