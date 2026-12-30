@@ -54,6 +54,7 @@
 */
 
 #define BMA_MAX_PRIMES 16
+#define BMA_MIN_PRIME_BITS 40
 #define BMA_MAX_ZIP_PRIMES 400
 #define BMA_MAX_FINAL_FAILS 3
 #define ZC(A) ((fmpz *) (A)->coeffs)
@@ -548,7 +549,7 @@ _images(gr_mpoly_t Ai, gr_mpoly_t Bi, gr_mpoly_t Gi, gr_mpoly_t Abi, gr_mpoly_t 
         _lead_key(Ai, I) != SA->gkey[0] || _lead_key(Bi, I) != SB->gkey[0] ||
         gamma_val == 0)
         return 0;
-    if (gr_mpoly_gcd_cofactors(Gi, Abi, Bbi, Ai, Bi, ctx2) != GR_SUCCESS)
+    if (gr_mpoly_gcd_cofactors_generic(Gi, Abi, Bbi, Ai, Bi, ctx2) != GR_SUCCESS)
         return 0;
     _nmod_vec_scalar_mul_nmod(Gi->coeffs, Gi->coeffs, Gi->length, gamma_val, mod);
     return 1;
@@ -916,6 +917,9 @@ _bma_core(gr_mpoly_t Gp, gr_mpoly_t QA, gr_mpoly_t QB,
             fmpz_set(pf, sub);
         if (fmpz_cmp_ui(pf, abtotal) < 0)
             fmpz_set_ui(pf, abtotal);
+        /* not too small: fewer unlucky points and cheaper image gcds */
+        if (fmpz_cmp_ui(pf, UWORD(1) << BMA_MIN_PRIME_BITS) < 0)
+            fmpz_set_ui(pf, UWORD(1) << BMA_MIN_PRIME_BITS);
         fmpz_clear(sub);
         if (!fmpz_next_smooth_prime(pf, pf) || !fmpz_abs_fits_ui(pf) ||
             fmpz_bits(pf) > FLINT_BITS)
@@ -1042,7 +1046,9 @@ _bma_core(gr_mpoly_t Gp, gr_mpoly_t QA, gr_mpoly_t QB,
                 _bma_list_add(L + 2, Bbi, I);
             }
 
-            if ((L[0].pointcount & 7) != 0)
+            /* try the sequences every other point, then every eighth */
+            if ((L[0].pointcount & 1) != 0 ||
+                (L[0].pointcount > 32 && (L[0].pointcount & 7) != 0))
                 continue;
 
             for (k = 0; k < I->ntargets && target < 0; k++)
@@ -1259,16 +1265,21 @@ _bma_core(gr_mpoly_t Gp, gr_mpoly_t QA, gr_mpoly_t QB,
 
             if (good)
             {
-                fmpz_t t;
+                fmpz_t t, Mq;
+                ulong cinv = n_invmod(fmpz_fdiv_ui(Mod, q), q);
                 fmpz_init(t);
+                fmpz_init(Mq);
+                fmpz_mul_ui(Mq, Mod, q);
                 for (i = 0; i < nt; i++)
                 {
-                    fmpz_CRT_ui(t, H->coeffs + i, Mod, cq[i], q, 1);
+                    _fmpz_CRT_ui_precomp(t, H->coeffs + i, Mod, cq[i], q,
+                                                qmod.ninv, Mq, cinv, 1);
                     changed |= !fmpz_equal(t, H->coeffs + i);
                     fmpz_swap(t, H->coeffs + i);
                 }
-                fmpz_mul_ui(Mod, Mod, q);
+                fmpz_swap(Mod, Mq);
                 fmpz_clear(t);
+                fmpz_clear(Mq);
             }
 
             flint_free(hm);
