@@ -1183,7 +1183,12 @@ int fmpz_mpoly_gcd(fmpz_mpoly_t G, const fmpz_mpoly_t A, const fmpz_mpoly_t B, c
 Tries to set $G$ to the GCD of $A$ and $B$, normalised to have a positive
 leading coefficient, and returns 1, or returns 0 if no algorithm
 succeeded (which does not happen in practice). The GCD of zero and zero is
-zero. See [](fmpz_mpoly/gcd).
+zero. The computation is done by the generic GCD of [`gr_mpoly`](gr_mpoly)
+(multimodular, with Brown's, Zippel's and Hensel's algorithms for the
+images, or Berlekamp–Massey interpolation for sparse inputs in many
+variables); $G$ is returned in the smaller exponent bits of $A$ and $B$, and
+the cofactors of `fmpz_mpoly_gcd_cofactors` in those of $A$ and $B$. See
+[](fmpz_mpoly/gcd).
 :::
 
 ::: function

@@ -699,7 +699,7 @@ Over `nmod` and word-size `fmpz_mod` with prime moduli, `fmpz`, `fmpq`
 call the typed modules (`nmod_mpoly_gcd` and so on), which use the
 same reductions with cores of Brown's, Zippel's and Hensel algorithms.
 Over `fmpz_mod` with larger moduli, `fmpz_mod_mpoly_gcd` itself is this
-generic GCD.
+generic GCD, and so is `fmpz_mpoly_gcd` (thus also over `fmpq`).
 :::
 
 ::: function

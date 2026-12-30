@@ -1410,6 +1410,8 @@ int _fmpz_mpoly_gcd_algo(
     int status, reuse_G, reuse_Abar, reuse_Bbar;
     slong small;
 
+    flint_bitcnt_t gbits = FLINT_MIN(A->bits, B->bits), abits = A->bits, bbits = B->bits;
+
     FLINT_ASSERT(!fmpz_mpoly_is_zero(A, ctx));
     FLINT_ASSERT(!fmpz_mpoly_is_zero(B, ctx));
 
@@ -1439,7 +1441,14 @@ int _fmpz_mpoly_gcd_algo(
     if (reuse_Bbar)
         _gr_mpoly_swap_fmpz_mpoly(bb, Bbar, gctx);
 
-    status = _gr_mpoly_gcd_cofactors_reduce(g, (Abar != NULL) ? ab : NULL,
+    /* all algorithms: the generic gcd of gr_mpoly (multimodular, with
+       Brown's, Zippel's and Hensel's images, or Berlekamp-Massey); the
+       core here serves the functions for a single algorithm */
+    if (algo == MPOLY_GCD_USE_ALL)
+        status = gr_mpoly_gcd_cofactors_generic(g, (Abar != NULL) ? ab : NULL,
+                (Bbar != NULL) ? bb : NULL, a, b, gctx);
+    else
+        status = _gr_mpoly_gcd_cofactors_reduce(g, (Abar != NULL) ? ab : NULL,
                 (Bbar != NULL) ? bb : NULL, a, b, gctx, _gcd_core, &d);
 
     /* the outputs, which may alias the inputs, are written last (on
@@ -1450,6 +1459,21 @@ int _fmpz_mpoly_gcd_algo(
         _gr_mpoly_swap_fmpz_mpoly(ab, Abar, gctx);
     if (Bbar != NULL && (status == GR_SUCCESS || reuse_Bbar))
         _gr_mpoly_swap_fmpz_mpoly(bb, Bbar, gctx);
+
+    /* the bits of the typed algorithms, which callers rely on (G in the
+       smaller bits of the inputs, the cofactors in those of A and B) */
+    if (status == GR_SUCCESS && algo == MPOLY_GCD_USE_ALL)
+    {
+        int ok = 1;
+        if (G->bits != gbits)
+            ok &= fmpz_mpoly_repack_bits_inplace(G, gbits, ctx);
+        if (Abar != NULL && Abar->bits != abits)
+            ok &= fmpz_mpoly_repack_bits_inplace(Abar, abits, ctx);
+        if (Bbar != NULL && Bbar->bits != bbits)
+            ok &= fmpz_mpoly_repack_bits_inplace(Bbar, bbits, ctx);
+        FLINT_ASSERT(ok);
+        (void) ok;
+    }
 
     gr_mpoly_clear(g, gctx);
     gr_mpoly_clear(ab, gctx);
