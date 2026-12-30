@@ -713,8 +713,20 @@ Brown's algorithm over a field, as a core for
 `_gr_mpoly_gcd_cofactors_reduce` (whose description says what the inputs
 satisfy): sets `G` and the cofactors (either may be `NULL`), or returns
 `GR_UNABLE` if the field has too few elements for the evaluation points.
-The GCDs of the images are computed by the dispatch with this core; when
-only one variable is left, directly by `_gr_poly_gcd`. Over finite fields,
+The GCDs of the images are computed by the dispatch with this core, or
+directly by this algorithm when every variable of the images is in both
+with minimum exponent zero; when only one variable is left, directly by
+`_gr_poly_gcd`. Over finite fields of more than $2^{20}$ elements the
+images of more than one variable are computed by a variant that stops as
+soon as the GCD and both cofactors are stable, without a check, so the
+result of that image is only likely. The result of this function is
+still proved: by the check of the products (or divisions) with the
+inputs, which replaces the degree criterion when such images were used,
+and by one image computed exactly with the leading monomial of the
+result, which shows that the common divisor found is the greatest one.
+An image of a smaller leading monomial is computed again exactly, and
+when the check fails after enough points, the points start over with
+exact images. Over finite fields,
 when the first image GCD is sparse (in at least two variables), later
 images are found from its support by Zippel's sparse interpolation
 (univariate GCDs at powers of a random point and transposed Vandermonde

@@ -1910,6 +1910,70 @@ _vpoly_get_mpoly_divexact(gr_mpoly_t A, const _vpoly_struct * H, const gr_poly_t
     return status;
 }
 
+/* whether the leading monomial of G in the variables other than x_v is
+   lm (whose exponent of x_v is zero) */
+static int
+_lm_except_v_is(const gr_mpoly_t G, const ulong * lm, slong v, gr_mpoly_ctx_t ctx)
+{
+    mpoly_ctx_struct * mctx = GR_MPOLY_MCTX(ctx);
+    slong i, nvars = mctx->nvars, N = mpoly_words_per_exp(G->bits, mctx);
+    ulong * e, * m;
+    int r;
+    TMP_INIT;
+
+    if (G->length == 0)
+        return 0;
+
+    TMP_START;
+    e = TMP_ALLOC(2 * nvars * sizeof(ulong));
+    m = e + nvars;
+    mpoly_get_monomial_ui(m, G->exps, G->bits, mctx);
+    m[v] = 0;
+    for (i = 1; i < G->length; i++)
+    {
+        mpoly_get_monomial_ui(e, G->exps + N * i, G->bits, mctx);
+        e[v] = 0;
+        if (_cmp_monomials_ui(e, m, ctx) > 0)
+            FLINT_SWAP(ulong *, e, m);
+    }
+    r = (_cmp_monomials_ui(m, lm, ctx) == 0);
+    TMP_END;
+    return r;
+}
+
+/* the gcd and cofactors from the stable interpolants as by _brown_try_mul,
+   unchecked (done = 0 if cont(H) does not divide gamma) */
+static int
+_brown_take(gr_mpoly_t G, gr_mpoly_t QA, gr_mpoly_t QB, int * done,
+        const _vpoly_struct * H, const _vpoly_struct * PA, const _vpoly_struct * PB,
+        const gr_poly_t gamma, const gr_poly_t c, slong v, gr_mpoly_ctx_t ctx)
+{
+    gr_ctx_struct * cctx = GR_MPOLY_CCTX(ctx);
+    gr_poly_t h, q, r;
+    int status;
+
+    *done = 0;
+    gr_poly_init(h, cctx);
+    gr_poly_init(q, cctx);
+    gr_poly_init(r, cctx);
+
+    status = _vpoly_content(h, H, cctx);
+    status |= gr_poly_divrem(q, r, gamma, h, cctx);
+    if (status == GR_SUCCESS && r->length == 0 &&
+        _vpoly_get_mpoly_divexact(G, H, h, v, ctx) == GR_SUCCESS &&
+        _vpoly_get_mpoly_divexact(QA, PA, q, v, ctx) == GR_SUCCESS &&
+        _vpoly_get_mpoly_divexact(QB, PB, q, v, ctx) == GR_SUCCESS)
+    {
+        status |= _mul_by_poly_v(G, c, v, ctx);
+        *done = (status == GR_SUCCESS);
+    }
+
+    gr_poly_clear(h, cctx);
+    gr_poly_clear(q, cctx);
+    gr_poly_clear(r, cctx);
+    return status;
+}
+
 /* if the interpolants of the gcd and both cofactors are complete, then
    with h = cont(H), G = H / h, A1 = G (PA / (gamma / h)) and the same for
    B1: checked by multiplication, which is cheaper than division */
@@ -2789,15 +2853,119 @@ _zip_choose(slong * x0, const gr_mpoly_t G, const gr_mpoly_t A,
     return r;
 }
 
+static int _gr_mpoly_gcd_brown_mode(gr_mpoly_t G, gr_mpoly_t Abar,
+        gr_mpoly_t Bbar, const gr_mpoly_t A, const gr_mpoly_t B,
+        const gr_mpoly_gcd_limits_struct * L, int prob, gr_mpoly_ctx_t ctx);
+
+/*
+    The gcd and cofactors (either may be NULL) of images A and B in Brown's
+    algorithm: directly by Brown's algorithm when every variable of either
+    is in both with minimum exponent zero and there are two or more of them
+    (as the reductions would leave them), else through the reductions. With
+    prob, the direct one may stop without checks (_gr_mpoly_gcd_brown_mode).
+*/
+static int
+_brown_image(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
+        const gr_mpoly_t A, const gr_mpoly_t B, int prob, gr_mpoly_ctx_t ctx)
+{
+    mpoly_ctx_struct * mctx = GR_MPOLY_MCTX(ctx);
+    slong j, t, nvars = mctx->nvars, present = 0;
+    ulong * Amax, * Amin, * Bmax, * Bmin, * e;
+    int direct = (A->length > 1 && B->length > 1 && A->bits <= FLINT_BITS &&
+                  B->bits <= FLINT_BITS);
+    int status;
+    TMP_INIT;
+
+    TMP_START;
+    Amax = TMP_ALLOC(5 * nvars * sizeof(ulong));
+    Amin = Amax + nvars;
+    Bmax = Amin + nvars;
+    Bmin = Bmax + nvars;
+    e = Bmin + nvars;
+
+    if (direct)
+    {
+        slong NA = mpoly_words_per_exp_sp(A->bits, mctx);
+        slong NB = mpoly_words_per_exp_sp(B->bits, mctx);
+        for (j = 0; j < nvars; j++)
+        {
+            Amax[j] = Bmax[j] = 0;
+            Amin[j] = Bmin[j] = UWORD_MAX;
+        }
+        for (t = 0; t < A->length; t++)
+        {
+            mpoly_get_monomial_ui_sp(e, A->exps + NA * t, A->bits, mctx);
+            for (j = 0; j < nvars; j++)
+            {
+                Amax[j] = FLINT_MAX(Amax[j], e[j]);
+                Amin[j] = FLINT_MIN(Amin[j], e[j]);
+            }
+        }
+        for (t = 0; t < B->length; t++)
+        {
+            mpoly_get_monomial_ui_sp(e, B->exps + NB * t, B->bits, mctx);
+            for (j = 0; j < nvars; j++)
+            {
+                Bmax[j] = FLINT_MAX(Bmax[j], e[j]);
+                Bmin[j] = FLINT_MIN(Bmin[j], e[j]);
+            }
+        }
+        for (j = 0; j < nvars && direct; j++)
+        {
+            if (Amin[j] != 0 || Bmin[j] != 0 || ((Amax[j] > 0) != (Bmax[j] > 0)))
+                direct = 0;
+            present += (Amax[j] > 0);
+        }
+        direct = direct && present >= 2;
+    }
+
+    if (direct)
+    {
+        gr_mpoly_gcd_limits_struct L;
+        L.Amax = Amax;
+        L.Bmax = Bmax;
+        L.Alead = L.Atail = L.Blead = L.Btail = NULL;
+        status = _gr_mpoly_gcd_brown_mode(G, Abar, Bbar, A, B, &L, prob, ctx);
+        if (status != GR_UNABLE)
+            goto cleanup;
+    }
+
+    status = _gr_mpoly_gcd_cofactors_reduce(G, Abar, Bbar, A, B, ctx,
+                                            _gcd_core_brown_only, NULL);
+
+cleanup:
+    TMP_END;
+    return status;
+}
+
 #define BROWN_BIVAR_SWAP_DEG 64
 #define BROWN_PAIR_MIN_LEN 16
 #define BROWN_PAIR_MIN_POINTS 16
 
-/* G = the canonical gcd of A and B, nonzero with every variable in both */
-int
-_gr_mpoly_gcd_brown(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
+/*
+    G = the canonical gcd of A and B, nonzero with every variable in both.
+
+    With prob = 0 the result is proved, with prob = 1 it is only likely (for
+    the images of a proved run): then a level stops as soon as the gcd and
+    both cofactors are stable, with no check. A proved run over a large
+    finite field takes such images, as an image gcd is mostly checked again
+    by the final check of the level above: the divisibility by that check,
+    which then is a product or division, and the maximality of G (that
+    gcd(A1 / G, B1 / G) = 1) by one exact image, the first image of the
+    current leading monomial, since G(a) has that leading monomial too, so
+    with gcd(A1, B1) = G U, U(a) divides the exact image gcd G(a) and is
+    a constant, and U is in K[x_v], which the contents exclude. So the
+    images are exact until there is such a reference; a probabilistic
+    image of a smaller leading monomial is computed again, exactly; and
+    Brown's degree criterion, which needs exact images, is replaced by
+    the product check, after which the level starts over with exact images.
+*/
+#define BROWN_PROB_MIN_BITS 20
+
+static int
+_gr_mpoly_gcd_brown_mode(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
         const gr_mpoly_t A, const gr_mpoly_t B,
-        const gr_mpoly_gcd_limits_struct * L, gr_mpoly_ctx_t ctx)
+        const gr_mpoly_gcd_limits_struct * L, int prob, gr_mpoly_ctx_t ctx)
 {
     mpoly_ctx_struct * mctx = GR_MPOLY_MCTX(ctx);
     gr_ctx_struct * cctx = GR_MPOLY_CCTX(ctx);
@@ -2808,7 +2976,8 @@ _gr_mpoly_gcd_brown(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
     gr_mpoly_t Ca, Cb;
     gr_poly_t cA, cB, c, lcA, lcB, gamma, M, t, pa, pb, pg;
     slong w;
-    gr_mpoly_t A1, B1, Aa, Ba, Ga, Hm, QA, QB;
+    gr_mpoly_t A1s, B1s, Aa, Ba, Ga, Hm, QA, QB;
+    const gr_mpoly_struct * A1, * B1;
     gr_ptr a, ga, la, lb, ma;
     ulong * lm, * lmH, * zero, * dmax;
     _points_struct P;
@@ -2821,6 +2990,8 @@ _gr_mpoly_gcd_brown(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
     slong x0 = -1;
     int zip_mode = 0, zip_decided = 0, have_form = 0, zip_image = 0;
     int have_H = 0, status = GR_SUCCESS, cmp, changed;
+    /* images by probabilistic runs allowed; one of them in H */
+    int prob_images = prob, used_prob = 0;
 
     /* the variable of smallest degree, for the fewest points */
     v = -1;
@@ -2854,7 +3025,9 @@ _gr_mpoly_gcd_brown(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
     gr_poly_init(lcA, cctx); gr_poly_init(lcB, cctx); gr_poly_init(gamma, cctx);
     gr_poly_init(M, cctx); gr_poly_init(t, cctx);
     gr_poly_init(pa, cctx); gr_poly_init(pb, cctx); gr_poly_init(pg, cctx);
-    gr_mpoly_init(A1, ctx); gr_mpoly_init(B1, ctx); gr_mpoly_init(Aa, ctx);
+    gr_mpoly_init(A1s, ctx); gr_mpoly_init(B1s, ctx); gr_mpoly_init(Aa, ctx);
+    A1 = A1s;
+    B1 = B1s;
     gr_mpoly_init(Ba, ctx); gr_mpoly_init(Ga, ctx); gr_mpoly_init(Hm, ctx);
     gr_mpoly_init(QA, ctx); gr_mpoly_init(QB, ctx);
     GR_TMP_INIT5(a, ga, la, lb, ma, cctx);
@@ -2902,14 +3075,23 @@ _gr_mpoly_gcd_brown(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
     status |= _vpoly_divexact_poly(&VB, cB, cctx);
     /* the primitive parts from the divided forms (a division of the
        polynomials by cA(x_v) cost a fifth of some gcds over Z/pZ) */
-    if (_poly_is_unit(cA, cctx))
-        status |= gr_mpoly_set(A1, A, ctx);
-    else
-        status |= _vpoly_get_mpoly(A1, &VA, v, ctx);
-    if (_poly_is_unit(cB, cctx))
-        status |= gr_mpoly_set(B1, B, ctx);
-    else
-        status |= _vpoly_get_mpoly(B1, &VB, v, ctx);
+    {
+        /* A and B themselves (read only) unless an output aliases them */
+        int alias = (G == A || G == B || Abar == A || Abar == B ||
+                     Bbar == A || Bbar == B);
+        if (_poly_is_unit(cA, cctx) && !alias)
+            A1 = A;
+        else if (_poly_is_unit(cA, cctx))
+            status |= gr_mpoly_set(A1s, A, ctx);
+        else
+            status |= _vpoly_get_mpoly(A1s, &VA, v, ctx);
+        if (_poly_is_unit(cB, cctx) && !alias)
+            B1 = B;
+        else if (_poly_is_unit(cB, cctx))
+            status |= gr_mpoly_set(B1s, B, ctx);
+        else
+            status |= _vpoly_get_mpoly(B1s, &VB, v, ctx);
+    }
     if (status != GR_SUCCESS)
         goto cleanup;
 
@@ -2932,9 +3114,13 @@ _gr_mpoly_gcd_brown(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
     {
         fmpz_t q;
         fmpz_init(q);
-        if (gr_ctx_cardinality_fmpz(q, cctx) == GR_SUCCESS &&
-            fmpz_cmp_si(q, deggamma + FLINT_MIN(degA1, degB1) + 2) < 0)
-            status = GR_UNABLE;
+        if (gr_ctx_cardinality_fmpz(q, cctx) == GR_SUCCESS)
+        {
+            if (fmpz_cmp_si(q, deggamma + FLINT_MIN(degA1, degB1) + 2) < 0)
+                status = GR_UNABLE;
+            if (fmpz_bits(q) > BROWN_PROB_MIN_BITS)
+                prob_images = 1;
+        }
         fmpz_clear(q);
         if (status != GR_SUCCESS)
             goto cleanup;
@@ -2969,7 +3155,7 @@ _gr_mpoly_gcd_brown(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
 
     for (npoints = 0; npoints < maxpoints && status == GR_SUCCESS; npoints++)
     {
-        int evaluated = 0;
+        int evaluated = 0, image_prob = 0;
 
         zip_image = 0;
 
@@ -3058,15 +3244,31 @@ _gr_mpoly_gcd_brown(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
                     status |= r;
             }
 
+            /* a probabilistic image where there is an exact reference
+               (an image of a probabilistic run has one) */
+            image_prob = (prob_images && !zip_mode && (prob || have_H));
             if (!zip_image)
-                status |= _gr_mpoly_gcd_cofactors_reduce(Ga, zip_mode ? NULL : Ca,
-                        zip_mode ? NULL : Cb, Aa, Ba, ctx, _gcd_core_brown_only, NULL);
+                status |= _brown_image(Ga, zip_mode ? NULL : Ca,
+                        zip_mode ? NULL : Cb, Aa, Ba, image_prob, ctx);
         }
         if (status != GR_SUCCESS)
             goto cleanup;
 
         FLINT_ASSERT(Ga->length > 0);
         mpoly_get_monomial_ui(lm, Ga->exps, Ga->bits, mctx);
+
+        /* a smaller leading monomial (or a coprime one) only from exact
+           images in a proved run */
+        if (image_prob && !prob && (_cmp_monomials_ui(lm, zero, ctx) == 0 ||
+                                    _cmp_monomials_ui(lm, lmH, ctx) < 0))
+        {
+            image_prob = 0;
+            status |= _brown_image(Ga, Ca, Cb, Aa, Ba, 0, ctx);
+            if (status != GR_SUCCESS)
+                goto cleanup;
+            FLINT_ASSERT(Ga->length > 0);
+            mpoly_get_monomial_ui(lm, Ga->exps, Ga->bits, mctx);
+        }
 
         /* coprime primitive parts */
         if (_cmp_monomials_ui(lm, zero, ctx) == 0)
@@ -3135,10 +3337,13 @@ _gr_mpoly_gcd_brown(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
             for (j = 0; j < nvars; j++)
                 lmH[j] = lm[j];
             have_H = 1;
+            used_prob = image_prob;
         }
         else
         {
             int changedA = 1, changedB = 1;
+
+            used_prob |= image_prob;
 
             status |= gr_poly_evaluate(ma, M, a, cctx);
             status |= gr_inv(ma, ma, cctx);
@@ -3153,7 +3358,17 @@ _gr_mpoly_gcd_brown(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
             if (status == GR_SUCCESS && M->length - 1 + 1 < bound2)
             {
                 int done = 0, which, all = 0;
-                if (!changed && !changedA && !changedB)
+                if (prob && !zip_mode && !changed && !changedA && !changedB)
+                {
+                    /* no product check: the stable interpolants (the
+                       divisions by fewer stable ones give the others) */
+                    status |= _brown_take(G, QA, QB, &done, &H, &PA, &PB,
+                                            gamma, c, v, ctx);
+                    if (status != GR_SUCCESS)
+                        goto cleanup;
+                    all = 1;
+                }
+                else if (!changed && !changedA && !changedB)
                 {
                     status |= _brown_try_mul(G, QA, QB, &done, &H, &PA, &PB,
                                             gamma, A1, B1, c, v, ctx);
@@ -3176,6 +3391,12 @@ _gr_mpoly_gcd_brown(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
                         A1, B1, c, v, ctx);
                     if (status != GR_SUCCESS)
                         goto cleanup;
+                    /* a common divisor from a cofactor interpolant after
+                       probabilistic images: the greatest one if it has the
+                       leading monomial of the exact reference */
+                    if (done && which != 0 && used_prob && !prob &&
+                        !_lm_except_v_is(G, lmH, v, ctx))
+                        done = 0;
                 }
                 if (done)
                     goto success;
@@ -3200,6 +3421,21 @@ _gr_mpoly_gcd_brown(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
                 goto cleanup;
             if (done)
                 goto success;
+            have_H = 0;
+            status |= gr_poly_one(M, cctx);
+        }
+        else if (M->length - 1 >= bound2 && used_prob && !prob)
+        {
+            /* not proved by the degrees: check the products, else start
+               over with exact images */
+            int done;
+            status |= _brown_try_mul(G, QA, QB, &done, &H, &PA, &PB,
+                                            gamma, A1, B1, c, v, ctx);
+            if (status != GR_SUCCESS)
+                goto cleanup;
+            if (done)
+                goto success;
+            prob_images = 0;
             have_H = 0;
             status |= gr_poly_one(M, cctx);
         }
@@ -3281,7 +3517,7 @@ cleanup:
     gr_poly_clear(lcA, cctx); gr_poly_clear(lcB, cctx); gr_poly_clear(gamma, cctx);
     gr_poly_clear(M, cctx); gr_poly_clear(t, cctx);
     gr_poly_clear(pa, cctx); gr_poly_clear(pb, cctx); gr_poly_clear(pg, cctx);
-    gr_mpoly_clear(A1, ctx); gr_mpoly_clear(B1, ctx); gr_mpoly_clear(Aa, ctx);
+    gr_mpoly_clear(A1s, ctx); gr_mpoly_clear(B1s, ctx); gr_mpoly_clear(Aa, ctx);
     gr_mpoly_clear(Ba, ctx); gr_mpoly_clear(Ga, ctx); gr_mpoly_clear(Hm, ctx);
     gr_mpoly_clear(QA, ctx); gr_mpoly_clear(QB, ctx);
     GR_TMP_CLEAR5(a, ga, la, lb, ma, cctx);
@@ -3302,6 +3538,14 @@ cleanup:
         status = _canonicalise(G, Abar, Bbar, ctx);
 
     return status;
+}
+
+int
+_gr_mpoly_gcd_brown(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
+        const gr_mpoly_t A, const gr_mpoly_t B,
+        const gr_mpoly_gcd_limits_struct * L, gr_mpoly_ctx_t ctx)
+{
+    return _gr_mpoly_gcd_brown_mode(G, Abar, Bbar, A, B, L, 0, ctx);
 }
 
 /*
