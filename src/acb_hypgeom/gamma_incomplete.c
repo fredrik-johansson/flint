@@ -1533,14 +1533,16 @@ gamma_incomplete_core_u(acb_t res, const acb_t s, const acb_t z, int upper,
        expansion at z converges, which then costs less: Gamma(1/4, z) at
        256 bits, z = 300 pi and 1000 pi, 0.45 and 0.36 of the time; 0.53
        to 0.73 at 512 and 1024 bits for z = 1000 pi, 3000 pi, 0.55 to 0.86
-       at 4096 bits. */
+       at 4096 bits; with 2 bits above what is accepted, as for the choice
+       of the expansion below: Gamma(0, 30 pi) at 128 bits 1.84 -> 1.0
+       times acb_hypgeom_gamma_upper_nointegration. */
     if (upper && !inexact
         && (prec >= 256 || (prec >= 128 && zn >= 20.0 && acb_is_int(s) && arb_is_nonpositive(acb_realref(s))))
         && acb_is_real(s) && acb_is_real(z)
         && arb_is_positive(acb_realref(z)) && acb_bits(s) <= 64 && acb_bits(z) > 128
         && zn >= _acb_hypgeom_gamma_upper_bb_fmpq_zmin(s, prec) && zn < 1e15 && num < 1e9
         && (num <= 256.0 || zn < 0.95 * num) && goal >= prec
-        && !isfinite(asymp_terms(arf_get_d(arb_midref(acb_realref(s)), ARF_RND_NEAR), 0.0, zn, goal + 8, 0.0)))
+        && !isfinite(asymp_terms(arf_get_d(arb_midref(acb_realref(s)), ARF_RND_NEAR), 0.0, zn, accept + 2, 0.0)))
     {
         fmpq_t a;
         acb_t u;
