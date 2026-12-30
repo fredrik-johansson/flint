@@ -594,8 +594,13 @@ have_loss:
         }
 
         /* (z of many bits and short s: rectangular splitting with exact
-           short block numerators, as for the 0F1 jets of J and I) */
-        if (!ptiny && prec >= 1000 && acb_bits(z) > 256 && acb_bits(s) <= 64)
+           short block numerators, as for the 0F1 jets of J and I, or
+           baby-step giant-step (_acb_hypgeom_pfq_jet_rs); also below 1000
+           bits, where the power series sum costs more and for complex s
+           loses to the wrapping effect or gives no finite tail bound: s =
+           1/2 + 100i, z ~ 30 pi, len 2 at 256 bits went to the
+           integration, 10 times the value) */
+        if (!ptiny && acb_bits(z) > FLINT_MIN(256, prec / 2) && acb_bits(s) <= 64)
         {
             acb_ptr pa = _acb_vec_init(6);
             /* pa: a, alpha, b_0, b_1, beta_0, beta_1 */
@@ -865,6 +870,50 @@ gjet_asymp_bs(acb_ptr P, acb_ptr T, acb_t Q, const acb_t a0, const acb_t winv,
     }
 }
 
+/* the number of terms of the expansion of the jets at z (gjet_asymp), a
+   = 1 - s: on the disk, the terms decreasing below 2^-(prec + 2 len + 30)
+   of the largest, or to the smallest term if that is 2 len + 6 bits below
+   the precision (Gamma(7/2 + e, 30 pi) at 128 bits, where the terms reach
+   2^-136 and the value takes the expansion; len 2 by the bit-burst
+   algorithm took 24 times the value); -1 if none; *smaxp the largest */
+static slong
+gjet_asymp_terms(double * smaxp, const acb_t a0, const acb_t z, slong len, slong prec)
+{
+    double ar, ai, az, sl, smax, r, smin = 0.0;
+    slong j, n = -1, jmin = -1;
+    int dec = 0;
+
+    ar = arf_get_d(arb_midref(acb_realref(a0)), ARF_RND_NEAR);
+    ai = arf_get_d(arb_midref(acb_imagref(a0)), ARF_RND_NEAR);
+    az = hypot(arf_get_d(arb_midref(acb_realref(z)), ARF_RND_NEAR),
+               arf_get_d(arb_midref(acb_imagref(z)), ARF_RND_NEAR));
+    sl = smax = 0.0;
+    for (j = 0; j < 10 * prec + 1000; j++)
+    {
+        r = log2((hypot(ar + j, ai) + GJET_ASYMP_R) / az);
+        if (r < 0.0)
+            dec = 1;
+        else if (dec)
+            break;
+        sl += r;
+        smax = FLINT_MAX(smax, sl);
+        if (sl - smax < smin)
+        {
+            smin = sl - smax;
+            jmin = j;
+        }
+        if (sl < -(double) (prec + 2 * len + 30) - smax)
+        {
+            n = j + 1;
+            break;
+        }
+    }
+    if (n < 0 && jmin >= 0 && smin < -(double) (prec + 2 * len + 6))
+        n = jmin + 1;
+    *smaxp = smax;
+    return n;
+}
+
 static int
 gjet_asymp(acb_ptr res, const acb_t s, const acb_t z, slong len, slong prec)
 {
@@ -906,35 +955,11 @@ gjet_asymp(acb_ptr res, const acb_t s, const acb_t z, slong len, slong prec)
     acb_sub_ui(a0, s, 1, ARF_PREC_EXACT);
     acb_neg(a0, a0);
 
-    /* the number of terms: on the disk, the terms decreasing below
-       2^-(prec + 2 len + 30) of the largest (which goes into the
-       working precision) */
+    /* the number of terms (gjet_asymp_terms) */
     {
-        double ar, ai, az, sl, smax, r;
-        slong j;
-        int dec = 0;
+        double smax;
 
-        ar = arf_get_d(arb_midref(acb_realref(a0)), ARF_RND_NEAR);
-        ai = arf_get_d(arb_midref(acb_imagref(a0)), ARF_RND_NEAR);
-        az = hypot(arf_get_d(arb_midref(acb_realref(z)), ARF_RND_NEAR),
-                   arf_get_d(arb_midref(acb_imagref(z)), ARF_RND_NEAR));
-        sl = smax = 0.0;
-        n = -1;
-        for (j = 0; j < 10 * prec + 1000; j++)
-        {
-            r = log2((hypot(ar + j, ai) + GJET_ASYMP_R) / az);
-            if (r < 0.0)
-                dec = 1;
-            else if (dec)
-                break;
-            sl += r;
-            smax = FLINT_MAX(smax, sl);
-            if (sl < -(double) (prec + 2 * len + 30) - smax)
-            {
-                n = j + 1;
-                break;
-            }
-        }
+        n = gjet_asymp_terms(&smax, a0, z, len, prec);
         if (n < 0)
             goto cleanup;
         /* (and the bits of the exponent (s - 1) log z - z of the factor:
@@ -1507,6 +1532,22 @@ gjet_s(acb_ptr res, int upper, int regularized, const acb_t s, const acb_t z,
                 if (sr > 0 && lp < 0)
                     rwp += (slong) FLINT_MIN(-lp, 4.0 * prec);
             }
+        }
+
+        /* (not where the expansion at z applies, for z >= 64 of many
+           bits: Gamma(7/2 + e, 30 pi), len 2, at 128 bits, where the start
+           of the bit-burst algorithm cancels and the expansion converges
+           to 136 bits) */
+        if (rbb && zr >= 64.0 && acb_bits(mz) > 128 && hypot(zr, zi) > fmax(2.0 * sa, 0.5 * prec))
+        {
+            acb_t a0;
+            double smax;
+            acb_init(a0);
+            acb_sub_ui(a0, m, 1, ARF_PREC_EXACT);
+            acb_neg(a0, a0);
+            if (gjet_asymp_terms(&smax, a0, mz, len, prec) >= 0)
+                rbb = 0;
+            acb_clear(a0);
         }
 
         if (rbb && gjet_bb_fmpq(res, m, mz, len, rwp))

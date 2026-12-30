@@ -575,7 +575,14 @@ _acb_hypgeom_pfq_jet_rs(acb_ptr res, acb_srcptr a, acb_srcptr alpha, slong p,
     ok = 0;
 
     wp = prec + 2 * m + 10 + (m - 1) * e;
-    if (_acb_hypgeom_pfq_jet_rs_sum(res, a, alpha, p, b, beta, q, w, n, m, wp))
+    /* (sums of w^k / (b + e)_k, as for the jets of the incomplete gamma
+       function, by baby-step giant-step: 0.53 to 0.76 of the time of the
+       rectangular splitting below for m = 2 from 128 to 2048 bits, about
+       1.0 to 1.14 at 4096; 0.6 to 0.82 for m = 3, 4, but 0.77 to 1.03
+       for m = 8 with a few bits less) */
+    if ((p == 0 && q == 1 && m <= 4 && wp <= 2100 && acb_is_exact(w)
+            && _acb_hypgeom_pfq_jet_bgs_sum(res, b, beta, w, n, m, wp))
+        || _acb_hypgeom_pfq_jet_rs_sum(res, a, alpha, p, b, beta, q, w, n, m, wp))
     {
         for (j = 0; j < m; j++)
         {
