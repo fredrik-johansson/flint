@@ -498,6 +498,9 @@ int _acb_hypgeom_gamma_upper_bb_fmpqi(acb_t res, const fmpqi_t s, const arb_t z,
    complex z (gamma_upper_bb_cz.c); 0 if not applicable */
 int _acb_hypgeom_gamma_upper_bb_cz(acb_t res, const fmpqi_t s, const acb_t z, slong prec);
 int _acb_hypgeom_gamma_lower_bb(acb_t res, const acb_t s, const acb_t z, slong prec);
+/* whether acb_hypgeom_pfq_sum takes baby-step giant-step for n terms with
+   up to three parameters, some complex (pfq_sum.c) */
+int _acb_hypgeom_pfq_sum_bgs_complex_ok(slong n, slong prec);
 /* the bits added to the precision of the series and expansions for
    arguments beyond the range of doubles (bessel.c) */
 slong _acb_hypgeom_bessel_extreme_bits(const acb_t nu, const acb_t z, slong prec);

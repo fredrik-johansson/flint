@@ -1066,7 +1066,17 @@ series_cost(double sre, double sim, double zn, slong wp, int intpar)
        s = 10^5, z = s (1 + i) / sqrt(2) rounded, 0.54, 1.9 and 12.7
        microseconds per term at 333, 3333 and 33333 bits) */
     if (intpar & 4)
+    {
         c = fmax(c, 0.4 + 3.5e-4 * p);
+
+        /* (with a complex s, the sums take baby-step giant-step from
+           150 terms (pfq_sum), some 0.65 of that: Gamma(1 + 200i, 300 pi
+           e^(1.5i)) at 1024 bits, 2775 terms at about 2000 bits, 2.2 ms
+           against the 3430 units estimated, and the integration, 5.2 ms
+           against 5100 units, was taken) */
+        if ((intpar & 16) && terms >= 150.0 && (wp <= 2048 || !(intpar & 2)))
+            c *= 0.65;
+    }
 
     /* (exact s and z of h = intpar >> 8 bits, at high precision: the
        series is summed by binary splitting, some 0.15 to 0.4 per term
@@ -1195,11 +1205,29 @@ asymp_cost(double sr, double si, double zn, slong wp, double nterm)
     return 4.0 + asymp_terms(sr, si, zn, wp, nterm) * (0.15 + 0.0005 * (double) wp);
 }
 
+static double integration_cost_0(double num, double zn, int real, int upper, double bits);
+
 static double
-integration_cost(double num, double zn, int real, int upper, slong prec)
+integration_cost(double num, double zn, int real, int upper, slong prec, double zarg)
+{
+    double bits = (double) prec + 12.0 + log2(2.0 + zn + num), c;
+
+    /* (the contour grows with the argument of z: for complex z of
+       modulus 9 to 940 and s = 1/2, 7/2, 1 + 1.5i, 1/4 + 7i, -1/2 + 30i,
+       1 + 200i, the integration took 1.3 to 2.4 times as long at arg z =
+       1.5 to 3 as at 0.5, at 256 and 1024 bits; with the estimate of the
+       series, Gamma(1 + 200i, 100 pi e^(1.5i)) at 256 bits went to the
+       integration, 0.68 ms against 0.35 ms by the series) */
+    c = integration_cost_0(num, zn, real, upper, bits);
+    if (bits > 4 * 53 && isfinite(zarg))
+        c *= 1.0 + 0.12 * zarg * zarg;
+    return c;
+}
+
+static double
+integration_cost_0(double num, double zn, int real, int upper, double bits)
 {
     static const double dcost[4] = { 30.0, 45.0, 100.0, 200.0 };
-    double bits = (double) prec + 12.0 + log2(2.0 + zn + num);
 
     /* (measured at 64 to 256 bits, with the nodes at hand: 30 to 330
        microseconds for the upper function and 50 to 600 for the lower
@@ -1267,11 +1295,140 @@ upper_loss(double sre, double sim, double zn, double zre, double zim)
     }
 }
 
+/* For complex s, the bits lost by the series route of the upper function
+   (and of the lower function, below)
+   (Gamma(s) - z^s / s times the series of either form, see lower_series
+   and method_series): the largest term of the form used, with its
+   prefactor, or Gamma(s), against Gamma(s, z).  The latter is about
+   z^(s-1) e^-z for z beyond s, and Gamma(s) where the lower function is
+   bounded well below it (the sum of the absolute values of the terms of
+   the first form).  (It was the growth of the terms against the lower
+   function plus the loss of Gamma(s) - gamma(s, z) with the largest term
+   of the first form, which counted the growth twice, and for |z| < |s|
+   took Gamma(s, z) as z^(s-1) e^-z: Gamma(1 + 200i, 3 pi e^(3i)) at 256
+   bits was summed at 678 bits, where 258 suffice; Gamma(1 + 1.5i, 30 pi
+   e^(1.5i)) went to the integration, 4 times the series.)  Returns a
+   negative number where the estimate does not apply. */
+static double
+series_cancellation_complex(int upper, int kummer, double sre, double sim, double sn,
+    double zn, double zre, double zim, slong wp)
+{
+    double lz, az, ls, pre, lmax, lmk, lg, lres, kk, k, t, c;
+
+    if (!(zn > 1e-100 && zn < 1e15 && sn > 1e-100 && sn < 1e15))
+        return -1.0;
+
+    lz = log(zn);
+    az = atan2(zim, zre);
+    ls = log(sn);
+    lg = _acb_hypgeom_d_lgamma_re(sre, sim, 0);
+
+    /* the first form: z^s e^-z / s times z^k / (s+1)_k, whose terms grow
+       while |z| > |s + 1 + k| */
+    pre = sre * lz - sim * az - zre - ls;
+    kk = (zn > fabs(sim)) ? sqrt((zn - sim) * (zn + sim)) - sre - 1.0 : 0.0;
+    kk = fmax(kk, 0.0);
+    lmk = 0.0;
+    if (kk > 0.0)
+        lmk = kk * lz - (_acb_hypgeom_d_lgamma_re(sre + 1.0 + kk, sim, 0)
+                - _acb_hypgeom_d_lgamma_re(sre + 1.0, sim, 0));
+    lmk = fmax(lmk, 0.0) + pre;
+
+    if (kummer)
+        lmax = lmk;
+    else
+    {
+        /* the second form: z^s / s times s / (s + k) (-z)^k / k!, largest
+           at k ~ |z| */
+        k = floor(zn);
+        lmax = 0.0;
+        if (k >= 1.0)
+        {
+            t = k * lz - lgamma(k + 1.0) - 0.5 * log((sre + k) * (sre + k) + sim * sim) + ls;
+            lmax = fmax(lmax, t);
+            t = (k + 1.0) * lz - lgamma(k + 2.0) - 0.5 * log((sre + k + 1.0) * (sre + k + 1.0) + sim * sim) + ls;
+            lmax = fmax(lmax, t);
+        }
+        lmax += sre * lz - sim * az - ls;
+    }
+
+    if (!isfinite(lmax) || !isfinite(lmk) || !isfinite(lg))
+        return -1.0;
+
+    if (upper)
+    {
+        /* |gamma(s, z)| <= the sum of the terms of the first form; where
+           these decrease from the first by ratios of at most 1/2, gamma(s,
+           z) is about the first term, and Gamma(s, z) about -gamma(s, z)
+           if that is larger than Gamma(s) (Gamma(1 + 200i, 0.3 pi
+           e^(0.5i)): e^-106 against e^-311) */
+        if (lmk + log(4.0 + 2.0 * kk) < lg - 2.0)
+            lres = lg;
+        else if (kk == 0.0 && zn <= 0.5 * hypot(sre + 1.0, sim) && pre > lg + 2.0)
+            lres = pre;
+        else if (zn > sre)
+            lres = (sre - 1.0) * lz - sim * az - zre;
+        else
+            lres = fmin(lg, pre);
+
+        c = fmax(0.0, 1.45 * (fmax(lmax, lg) - lres));
+    }
+    else
+    {
+        /* the lower function: about the first term where the terms do
+           not grow, and for z beyond s the larger of Gamma(s) and Gamma(s,
+           z) (it was taken as e^(Re z) against terms of e^|z|, which for
+           Gamma(1 + 200i), e^-311, against Gamma(s, z), e^-321, at z =
+           100 pi e^(1.5i) gave 423 bits for 79, and the integration was
+           taken, 7 times the series, at 256 bits) */
+        double las = (sre - 1.0) * lz - sim * az - zre;
+
+        if (kk == 0.0)
+            lres = pre;
+        else if (zn > sre && lg > las + 2.0)
+            lres = lg;
+        else if (zn > sre && las > lg + 2.0)
+            lres = las;
+        else
+            lres = fmin(lg, las);
+
+        lres = fmin(lres, lmk + log(4.0 + 2.0 * kk));
+        c = fmax(0.0, 1.45 * (lmax - lres));
+    }
+
+    /* (rectangular splitting, where pfq_sum takes it, loses more to the
+       wrapping effect: beyond baby-step giant-step, which loses less
+       than the estimate, 9 to 230 bits for the second form at arg z =
+       2.5 with |z| ~ 9 to 314 at 2048 and 4096 bits, growing with |z| and
+       |Im s| (s = 1 + 1.5i to -1/2 + 30i); for the first form, with up to
+       100 terms, up to about |z| / 2) */
+    {
+        slong swp = wp + 30 + (slong) fmin(c, 4.0 * wp);
+        double n = series_terms(sre, sim, zn, swp);
+
+        if (!kummer && !_acb_hypgeom_pfq_sum_bgs_complex_ok((slong) n, swp))
+            c += fmin(0.33 * zn * (1.0 + fabs(sim) / 8.0), 0.8 * zn + 50.0);
+        else if (kummer && n < 100.0)
+            c += 0.5 * zn;
+    }
+
+    return c;
+}
+
 static double
 series_cancellation(int upper, int by_lower, double sre, double sim, double sn,
-    double zn, double zre, double zim)
+    double zn, double zre, double zim, slong wp)
 {
     double c;
+
+    if (sim != 0.0)
+    {
+        int kummer = (zre > 0.0) || (zn < sn && (!upper || by_lower || sn >= 4.0 * zn + 16.0));
+
+        c = series_cancellation_complex(upper, kummer, sre, sim, sn, zn, zre, zim, wp);
+        if (c >= 0.0)
+            return c;
+    }
 
     if (upper && !by_lower)
     {
@@ -1372,18 +1529,21 @@ gamma_upper_other_cost(const acb_t s, const acb_t z, slong prec)
         && arf_cmpabs_2exp_si(arb_midref(acb_imagref(z)), 860) < 0
         && arf_cmpabs_2exp_si(arb_midref(acb_realref(s)), 860) < 0
         && arf_cmpabs_2exp_si(arb_midref(acb_imagref(s)), 860) < 0;
-    c_int = int_ok ? integration_cost(num, zn, acb_is_real(s) && acb_is_real(z), 1, prec) : INFINITY;
+    c_int = int_ok ? integration_cost(num, zn, acb_is_real(s) && acb_is_real(z), 1, prec,
+        fabs(atan2(arf_get_d(arb_midref(acb_imagref(z)), ARF_RND_NEAR), zre))) : INFINITY;
 
     intpar = acb_is_int(s);
     if (upper_by_lower_series(s) && !(zre > 0.0 || zn < num))
         intpar |= 2;
     if (!acb_is_real(z) && acb_bits(z) > 64)
         intpar |= 4;
+    if (!acb_is_real(s))
+        intpar |= 16;
     if (FLINT_MAX(acb_bits(s), acb_bits(z)) <= FLINT_MIN(prec / 32, 4096))
         intpar |= FLINT_MAX(acb_bits(s), acb_bits(z)) << 8;
 
     cancel = series_cancellation(1, upper_by_lower_series(s), sre, sim, num, zn, zre,
-        arf_get_d(arb_midref(acb_imagref(z)), ARF_RND_NEAR));
+        arf_get_d(arb_midref(acb_imagref(z)), ARF_RND_NEAR), prec);
     cancel = FLINT_MIN(cancel, 4.0 * (double) prec);
     c_first = 1.5 * series_cost(sre, ssim, zn, prec + 30 + (slong) cancel, intpar);
     if (isfinite(asymp_terms(sre, sim, zn, prec + 8, 0.0)))
@@ -1839,7 +1999,9 @@ gamma_incomplete_core_u(acb_t res, const acb_t s, const acb_t z, int upper,
         && arf_cmpabs_2exp_si(arb_midref(acb_realref(s)), 860) < 0
         && arf_cmpabs_2exp_si(arb_midref(acb_imagref(s)), 860) < 0
         && zn > 1e-270 && !acb_contains_zero(z);
-    c_int = integration_cost(num, zn, acb_is_real(s) && acb_is_real(z), upper, (acc_in < prec - 30) ? acc_in + 30 : prec);
+    c_int = integration_cost(num, zn, acb_is_real(s) && acb_is_real(z), upper, (acc_in < prec - 30) ? acc_in + 30 : prec,
+        fabs(atan2(arf_get_d(arb_midref(acb_imagref(z)), ARF_RND_NEAR),
+                   arf_get_d(arb_midref(acb_realref(z)), ARF_RND_NEAR))));
 
     intpar = acb_is_exact(s) && acb_is_int(s);
     /* (and the form of the series, see series_cost) */
@@ -1848,6 +2010,8 @@ gamma_incomplete_core_u(acb_t res, const acb_t s, const acb_t z, int upper,
         intpar |= 2;
     if (!acb_is_real(z) && acb_bits(z) > 64)
         intpar |= 4;
+    if (!acb_is_real(s))
+        intpar |= 16;
     if (!inexact && FLINT_MAX(acb_bits(s), acb_bits(z)) <= FLINT_MIN(prec / 32, 4096))
         intpar |= FLINT_MAX(acb_bits(s), acb_bits(z)) << 8;
 
@@ -1935,6 +2099,14 @@ gamma_incomplete_core_u(acb_t res, const acb_t s, const acb_t z, int upper,
                Gamma(10.25, 50000), where the result fell short and the
                integration took over the quadrature at 10^5 bits) */
             double lsmall = 1.4426950408889634 * (lgamma(fmax(sre, 1.0)) - (sre - 1.0) * log(zn) + zre);
+
+            /* (for complex s with log |Gamma(s)| and the phase of z^s:
+               Gamma(1 + 200i) is e^-311, not 1, against Gamma(s, 100 pi)
+               ~ e^-314, and at 256 bits the expansion was taken at 32 and
+               93 bits, then the series at 615 bits where 450 suffice) */
+            if (sim != 0.0)
+                lsmall = 1.4426950408889634 * (_acb_hypgeom_d_lgamma_re(sre, sim, 0)
+                    - (sre - 1.0) * log(zn) + sim * atan2(arf_get_d(arb_midref(acb_imagref(z)), ARF_RND_NEAR), zre) + zre);
             lsmall = 0.999 * lsmall - 10.0;
 
             if (lsmall > 0.0)
@@ -1963,7 +2135,7 @@ gamma_incomplete_core_u(acb_t res, const acb_t s, const acb_t z, int upper,
     cancel = series_cancellation(upper, upper_by_lower_series(s), sre,
                 arf_get_d(arb_midref(acb_imagref(s)), ARF_RND_NEAR), num, zn,
                 arf_get_d(arb_midref(acb_realref(z)), ARF_RND_NEAR),
-                arf_get_d(arb_midref(acb_imagref(z)), ARF_RND_NEAR));
+                arf_get_d(arb_midref(acb_imagref(z)), ARF_RND_NEAR), goal);
     cancel = FLINT_MIN(cancel, 4.0 * (double) goal);
     /* the cheaper of the expansion, where it converges, and the series */
     c_first = 1.5 * series_cost(sre, ssim, zn, goal + 30 + (slong) cancel, intpar);

@@ -12,6 +12,7 @@
 #include <math.h>
 #include "acb.h"
 #include "acb_hypgeom.h"
+#include "impl.h"
 
 /* With complex parameters, the products of the factors a_i + k in
    rectangular splitting are balls that are multiplied by complex numbers
@@ -24,8 +25,8 @@
    The choice is made if this exceeds a tenth of the precision.
    Binary splitting and fast multipoint evaluation, with few
    multiplications in sequence, lose much less. */
-static int
-_pfq_sum_wraps(acb_srcptr a, slong p, acb_srcptr b, slong q, slong n, slong prec)
+static double
+_pfq_sum_wrap_bits(acb_srcptr a, slong p, acb_srcptr b, slong q, slong n)
 {
     double loss = 0.0, re, im;
     slong i;
@@ -41,14 +42,20 @@ _pfq_sum_wraps(acb_srcptr a, slong p, acb_srcptr b, slong q, slong n, slong prec
         im = fabs(arf_get_d(arb_midref(acb_imagref(x)), ARF_RND_NEAR));
 
         if (!(re < 1e300) || !(im < 1e300))
-            return 0;
+            return 0.0;
 
         loss += im * log((re + n) / (re + 1.0));
     }
 
     /* (in bits; the estimate is an upper bound, about twice what is
        observed) */
-    return 0.5 * loss * 1.4426950408889634 > 0.1 * prec + 30.0;
+    return 0.5 * loss * 1.4426950408889634;
+}
+
+static int
+_pfq_sum_wraps(acb_srcptr a, slong p, acb_srcptr b, slong q, slong n, slong prec)
+{
+    return _pfq_sum_wrap_bits(a, p, b, q, n) > 0.1 * prec + 30.0;
 }
 
 /* The forward recurrence in double-double arithmetic with a priori
@@ -92,6 +99,37 @@ _pfq_sum_bgs_ok(slong n, slong q, slong prec)
     return n >= 30 + 160 * r * r * r;
 }
 
+/* where rectangular splitting would lose bits to the wrapping effect:
+   against binary splitting with short complex parameters, baby-step
+   giant-step takes 0.67 to 0.85 of the time with 100 terms and 0.3 to 0.4
+   with 800 for z^k / (b)_k (b = 1 + 31i to 6 + 1001i, complex z ~ 94 to
+   940, 256 to 1024 bits), and 0.85 to 0.94 with 200 terms, 0.55 to 0.6
+   with 800 for 1F1(s, s + 1, -z) and 0F1(b, 1); binary splitting had
+   been taken below the bounds of _pfq_sum_bgs_ok (2530 terms at 256
+   bits), and the series of Gamma(1 + 200i, 100 pi e^(1.5i)) at 352 to
+   384 bits took 1.5 ms against 0.32 ms at 416 bits */
+/* (see acb_hypgeom_pfq_sum; also used by the incomplete gamma function
+   for the loss of rectangular splitting below this) */
+int
+_acb_hypgeom_pfq_sum_bgs_complex_ok(slong n, slong prec)
+{
+    if (prec <= 1024)
+        return n >= 150;
+    if (prec <= 2048)
+        return n >= 300;
+    return n >= 300 + 0.75 * (prec - 2048);
+}
+
+#define _pfq_sum_bgs_complex_ok _acb_hypgeom_pfq_sum_bgs_complex_ok
+
+static int
+_pfq_sum_bgs_wraps_ok(slong n, slong p, slong q, slong prec)
+{
+    if (_pfq_sum_bgs_ok(n, q, prec))
+        return 1;
+    return prec >= 128 && p + q <= 3 && q >= 1 && n >= ((p + q <= 1) ? 100 : 200);
+}
+
 static int
 _pfq_short_params(acb_srcptr a, slong p, acb_srcptr b, slong q, slong prec)
 {
@@ -123,7 +161,7 @@ acb_hypgeom_pfq_sum(acb_t s, acb_t t, acb_srcptr a, slong p,
             acb_hypgeom_pfq_sum_bs(s, t, a, p, b, q, z, n, prec);
         else if (_pfq_sum_wraps(a, p, b, q, n, prec))
         {
-            if (_pfq_sum_bgs_ok(n, q, prec) && acb_hypgeom_pfq_sum_bgs(s, t, a, p, b, q, z, n, prec))
+            if (_pfq_sum_bgs_wraps_ok(n, p, q, prec) && acb_hypgeom_pfq_sum_bgs(s, t, a, p, b, q, z, n, prec))
                 return;
             else if (prec >= 1500 && n >= 30 + 100000 / (prec - 1000))
                 acb_hypgeom_pfq_sum_fme(s, t, a, p, b, q, z, n, prec);
@@ -144,6 +182,23 @@ acb_hypgeom_pfq_sum(acb_t s, acb_t t, acb_srcptr a, slong p,
            1), 0.85 to 1.4, or for 1F2, 0.7 to 1.1) */
         else if (p == 0 && q == 1 && n >= 100
                     && !arb_is_zero(acb_imagref(b))
+                    && acb_hypgeom_pfq_sum_bgs(s, t, a, p, b, q, z, n, prec))
+            return;
+        /* (likewise with up to three parameters, some complex: from 256
+           terms 0.7 to 0.93 of the time of rectangular splitting at 256
+           to 1024 bits for 1F1(s, s + 1, -z), the series of Gamma(s, z)
+           for complex s and Re(z) < 0, 1.0 to 1.17 from 150 to 200 terms,
+           0.97 to 0.99 at 2048 bits from 300 terms, 1.0 with 1000 terms
+           at 3000 bits, 1.22 and 1.0 with 1000 and 3000 terms at 4096 bits
+           (1.23 with 3000 terms at 8192); rectangular splitting
+           loses bits to the wrapping effect of the complex parameters and
+           z, 20 to 160 bits more than baby-step giant-step with |z| ~ 30
+           to 94 at 256 bits (s = 1 + 1.5i to -1/2 + 30i), 9 to 230 with
+           arg z = 2.5 and |z| ~ 9 to 314 at 2048 and 4096 bits: Gamma(1/4
+           + 7i, 30 pi e^(2.5i)) at 256 bits lost 54 bits there and took a
+           second attempt) */
+        else if (p + q <= 3 && _pfq_sum_bgs_complex_ok(n, prec)
+                    && _pfq_sum_wrap_bits(a, p, b, q, n) > 0.0
                     && acb_hypgeom_pfq_sum_bgs(s, t, a, p, b, q, z, n, prec))
             return;
         else
@@ -189,7 +244,7 @@ acb_hypgeom_pfq_sum_invz(acb_t s, acb_t t, acb_srcptr a, slong p,
             acb_hypgeom_pfq_sum_bs_invz(s, t, a, p, b, q, zinv, n, prec);
         else if (_pfq_sum_wraps(a, p, b, q, n, prec))
         {
-            if (_pfq_sum_bgs_ok(n, q, prec) && acb_hypgeom_pfq_sum_bgs(s, t, a, p, b, q, z, n, prec))
+            if (_pfq_sum_bgs_wraps_ok(n, p, q, prec) && acb_hypgeom_pfq_sum_bgs(s, t, a, p, b, q, z, n, prec))
                 return;
             else if (prec >= 1500 && n >= 30 + 100000 / (prec - 1000))
                 acb_hypgeom_pfq_sum_fme(s, t, a, p, b, q, z, n, prec);
