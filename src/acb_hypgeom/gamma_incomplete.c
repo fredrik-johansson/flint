@@ -1811,7 +1811,7 @@ gamma_incomplete_core_u(acb_t res, const acb_t s, const acb_t z, int upper,
             return;
     }
 
-    /* Exact complex z with Re(z) > 0 of many bits, s of few bits: the same
+    /* Exact complex z of many bits, s of few bits: the same
        pipeline with a complex z (gamma_upper_bb_cz.c), for |z| >= 600 from
        4096 bits, where its Taylor steps cost less than the series and the
        expansion at z: s = 1/2, (1 + 20i)/2, (13 + 20i)/4, (1 + 200i)/2, z =
@@ -1820,10 +1820,14 @@ gamma_incomplete_core_u(acb_t res, const acb_t s, const acb_t z, int upper,
        at 8192, 0.61 to 0.65 at 16384, c = 3000 0.27 at 16384; up to |z| ~
        prec / 1.44, where the expansion at z takes over: c = 600, 800 0.53
        to 0.66 at 4096 bits, c = 1500 0.56 at 8192, c = 2500 0.44 at
-       16384; but c = 100 to 150 0.96 to 1.06, c <= 30 1.2 to 2.8 */
-    if (upper && !inexact && !acb_is_real(z) && arb_is_positive(acb_realref(z))
+       16384; but c = 100 to 150 0.96 to 1.06, c <= 30 1.2 to 2.8.  Also
+       for Re(z) <= 0 from |z| >= 300, where the series costs more: theta
+       = 1.7 to 3, c = 100 0.70 to 0.74, c = 300 0.55 to 0.95 at 4096 bits,
+       c = 1000 0.40 to 0.71 at 8192, c = 2500 0.25 to 0.5 at 16384; c = 30
+       0.93 to 0.96 */
+    if (upper && !inexact && !acb_is_real(z)
         && acb_bits(s) <= 64 && num <= 256.0 && prec >= 4096
-        && zn >= 600.0 && zn < 0.69 * prec && goal >= prec
+        && zn >= (arb_is_positive(acb_realref(z)) ? 600.0 : 300.0) && zn < 0.69 * prec && goal >= prec
         && !(acb_is_int(s) && arb_is_nonpositive(acb_realref(s))))
     {
         fmpq_t x, y;

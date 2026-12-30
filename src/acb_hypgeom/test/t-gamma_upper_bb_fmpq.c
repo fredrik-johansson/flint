@@ -208,7 +208,7 @@ TEST_FUNCTION_START(acb_hypgeom_gamma_upper_bb_fmpq, state)
             acb_clear(c1); acb_clear(c2); acb_clear(sb);
         }
 
-        /* complex z with Re z > 0 (gamma_upper_bb_cz.c) */
+        /* complex z (gamma_upper_bb_cz.c) */
         {
             fmpqi_t sc;
             acb_t c1, c2, sb, zc;
@@ -228,6 +228,11 @@ TEST_FUNCTION_START(acb_hypgeom_gamma_upper_bb_fmpq, state)
             mag_zero(arb_radref(acb_imagref(zc)));
             if (n_randint(state, 2))
                 arb_neg(acb_imagref(zc), acb_imagref(zc));
+            /* (also Re z <= 0) */
+            if (n_randint(state, 3) == 0)
+                arb_neg(acb_realref(zc), acb_realref(zc));
+            else if (n_randint(state, 8) == 0)
+                arb_zero(acb_realref(zc));
 
             if (_acb_hypgeom_gamma_upper_bb_cz(c1, sc, zc, cprec))
             {

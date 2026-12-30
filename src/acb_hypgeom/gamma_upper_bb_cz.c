@@ -21,20 +21,24 @@
 
 /*
     Gamma(a, z) for a = (p + i r) / q in Q(i) (not a nonpositive integer)
-    and exact complex z with Re(z) > 0, by the pipeline of
+    and exact non-real z, by the pipeline of
     gamma_upper_bb_fmpqi.c with a complex z: Gamma(a, z_0) at the
     truncation z_0 of z (both parts, to 64 bits) by binary splitting of the
     expansion at infinity or of Gamma(a) - gamma(a, z_0) by the series at
     0, with Gaussian integer leaves, then the Taylor steps to the longer
-    truncations and z, along segments in the right half-plane.
+    truncations and z, along short segments on the side of z (off the
+    branch cut on the negative real axis).
 
     The bounds.  The expansion: with b = a - N, Re(b) <= 1, Gamma(b, z) =
     z^b e^(-z) int_0^oo (1 + u)^(b-1) e^(-z u) du along the ray through z,
     where |(1 + u)^(b-1)| = (1 + u)^(Re(b)-1) <= 1, so that |Gamma(b, z)|
     <= |z^b e^(-z)| / Re(z), and the remainder (a-1) ... (a-N) Gamma(a-N, z)
-    of N terms is at most the first omitted term times |z| / Re(z).  The
+    of N terms is at most the first omitted term times |z| / Re(z); for
+    any arg z = th in (-pi, pi), along the ray z + u e^(i th / 2) (see
+    cz_asymp_K), times max(1, e^(Im(a) th / 2)) / cos(th / 2).  The
     series at 0: past the k where |a + 1 + k| >= 2 |z_0| the ratios are at
-    most 1/2.  The Taylor steps: on |t - z_0| <= R <= |z_0| / 2, |t^(a-1)
+    most 1/2.  The Taylor steps: on |t - z_0| <= R <= |z_0| / 2 (and
+    R <= |Im z_0| / 2 for Re(z_0) <= 0), |t^(a-1)
     e^(-t)| <= (|z_0| +- R)^(Re(a)-1) e^(-Im(a) arg z_0 + |Im(a)| (pi/2) R
     / |z_0|) e^(-Re(z_0) + R), with |arg t - arg z_0| <= asin(R / |z_0|)
     <= (pi/2) R / |z_0|.
@@ -308,13 +312,58 @@ cz_pow_exp_mag(mag_t res, const fmpz_t p, const fmpz_t r, const fmpz_t q,
     acb_clear(e0);
 }
 
+/* K with |Gamma(b, z)| <= |z^(b-1) e^-z| K for Re(b) <= 1, Im(b) = Im(a):
+   |z| / Re(z) along the ray through z (Re z > 0), and along the ray z + u
+   e^(i th / 2), th = arg z, on which |t| >= |z| (increasing), arg t lies
+   between th / 2 and th (it does not meet the negative real axis) and Re
+   t = Re z + u cos(th / 2): max(1, e^(Im(a) th / 2)) / cos(th / 2), for
+   any th in (-pi, pi); the smaller */
+static void
+cz_asymp_K(mag_t K, const fmpz_t p, const fmpz_t r, const fmpz_t q, const acb_t z0)
+{
+    arb_t th, t, u;
+    mag_t m, l;
+
+    arb_init(th); arb_init(t); arb_init(u);
+    mag_init(m); mag_init(l);
+
+    /* max(1, e^(Im(a) th / 2)) / cos(th / 2) */
+    acb_arg(th, z0, 53);
+    arb_mul_2exp_si(th, th, -1);
+    arb_cos(t, th, 53);
+    arb_set_fmpz(u, r);
+    arb_div_fmpz(u, u, q, 53);
+    arb_mul(u, u, th, 53);
+    arb_nonnegative_part(u, u);
+    arb_exp(u, u, 53);
+    if (arb_is_positive(t))
+    {
+        arb_div(u, u, t, 53);
+        arb_get_mag(K, u);
+    }
+    else
+        mag_inf(K);
+
+    /* |z| / Re(z) */
+    if (arb_is_positive(acb_realref(z0)))
+    {
+        acb_get_mag(m, z0);
+        arb_get_mag_lower(l, acb_realref(z0));
+        mag_div(m, m, l);
+        mag_min(K, K, m);
+    }
+
+    arb_clear(th); arb_clear(t); arb_clear(u);
+    mag_clear(m); mag_clear(l);
+}
+
 /* the number of terms of the expansion at infinity at z0 for the absolute
    tolerance tol, and the error bound; -1 if it does not converge */
 static slong
 cz_asymp_choose_N(mag_t err, const fmpz_t p, const fmpz_t r, const fmpz_t q,
     const acb_t z0, const mag_t tol)
 {
-    double sigma, tau, ad, zabs, zre, l, lt, pre;
+    double sigma, tau, ad, zabs, zre, l, lt, pre, th;
     slong N, j;
     mag_t t, u;
     acb_t aj;
@@ -324,11 +373,15 @@ cz_asymp_choose_N(mag_t err, const fmpz_t p, const fmpz_t r, const fmpz_t q,
     ad = hypot(sigma, tau);
     zre = arf_get_d(arb_midref(acb_realref(z0)), ARF_RND_DOWN);
     zabs = hypot(zre, arf_get_d(arb_midref(acb_imagref(z0)), ARF_RND_DOWN));
-    if (!(zre > 0.0))
+    if (!(zabs > 0.0))
+        return -1;
+    th = atan2(arf_get_d(arb_midref(acb_imagref(z0)), ARF_RND_NEAR), zre);
+    if (!(fabs(th) < 3.1))
         return -1;
 
-    pre = ((sigma - 1.0) * log(zabs) - tau * atan2(arf_get_d(arb_midref(acb_imagref(z0)), ARF_RND_NEAR), zre)
-        - zre + log(zabs / zre)) * 1.4426950408889634;
+    pre = ((sigma - 1.0) * log(zabs) - tau * th - zre
+        + fmin((zre > 0.0) ? log(zabs / zre) : HUGE_VAL,
+            fmax(0.0, tau * th / 2) - log(cos(th / 2)))) * 1.4426950408889634;
     lt = mag_get_d_log2_approx(tol);
     l = 0.0;
     for (N = 1; N < 10000000; N++)
@@ -358,10 +411,8 @@ cz_asymp_choose_N(mag_t err, const fmpz_t p, const fmpz_t r, const fmpz_t q,
     }
     cz_pow_exp_mag(u, p, r, q, z0, -1);
     mag_mul(t, t, u);
-    acb_get_mag(u, z0);
-    mag_mul(t, t, u);
-    arb_get_mag_lower(u, acb_realref(z0));
-    mag_div(err, t, u);
+    cz_asymp_K(u, p, r, q, z0);
+    mag_mul(err, t, u);
     acb_clear(aj);
     mag_clear(t); mag_clear(u);
 
@@ -572,7 +623,12 @@ cz_taylor_choose(slong * res_N, mag_t err, const fmpz_t p, const fmpz_t r, const
     int ok;
 
     mag_init(zlow);
-    acb_get_mag_lower(zlow, z);
+    /* (the distance to 0, and for Re z <= 0 to the branch cut: the disks
+       keep off it, and arg t stays within (pi/2) R / |z| of arg z) */
+    if (arb_is_positive(acb_realref(z)))
+        acb_get_mag_lower(zlow, z);
+    else
+        arb_get_mag_lower(zlow, acb_imagref(z));
 
     Rexp = 0;
     while (mag_cmp_2exp_si(zlow, Rexp + 1) < 0)
@@ -758,10 +814,11 @@ _acb_hypgeom_gamma_upper_bb_cz(acb_t res, const fmpqi_t s, const acb_t z, slong 
     double m, zabs, zre, sd, ad;
     int ok = 0;
 
-    if (!acb_is_exact(z) || !arb_is_positive(acb_realref(z)) || arb_is_zero(acb_imagref(z))
+    if (!acb_is_exact(z) || arb_is_zero(acb_imagref(z))
         || arf_cmpabs_2exp_si(arb_midref(acb_realref(z)), 60) >= 0
         || arf_cmpabs_2exp_si(arb_midref(acb_imagref(z)), 60) >= 0
-        || arf_cmpabs_2exp_si(arb_midref(acb_realref(z)), -60) <= 0)
+        || arf_cmpabs_2exp_si(arb_midref(acb_imagref(z)), -60) <= 0
+        || (!arb_is_zero(acb_realref(z)) && arf_cmpabs_2exp_si(arb_midref(acb_realref(z)), -60) <= 0))
         return 0;
     if (fmpz_bits(p) > 64 || fmpz_bits(r) > 64 || fmpz_bits(q) > 64)
         return 0;
@@ -781,10 +838,15 @@ _acb_hypgeom_gamma_upper_bb_cz(acb_t res, const fmpqi_t s, const acb_t z, slong 
     zre = arf_get_d(arb_midref(acb_realref(z)), ARF_RND_NEAR);
     zabs = hypot(zre, arf_get_d(arb_midref(acb_imagref(z)), ARF_RND_NEAR));
     start_bits = (prec >= 2048 && zabs >= prec / 16.0 && zabs <= prec / 2.0) ? 32 : 64;
-    while (arf_cmpabs_2exp_si(arb_midref(acb_realref(z)), -start_bits / 4) < 0)
+    while ((!arb_is_zero(acb_realref(z)) && arf_cmpabs_2exp_si(arb_midref(acb_realref(z)), -start_bits / 4) < 0)
+        || arf_cmpabs_2exp_si(arb_midref(acb_imagref(z)), -start_bits / 4) < 0)
         start_bits *= 2;
     cz_trunc(z0, z, start_bits);
-    if (!arb_is_positive(acb_realref(z0)))
+    /* (z_0 on the side of z: the segments and disks of the steps keep
+       off the branch cut on the negative real axis, see cz_taylor_choose) */
+    if (!arb_is_positive(acb_realref(z0))
+        && (arb_is_zero(acb_imagref(z0))
+            || arf_sgn(arb_midref(acb_imagref(z0))) != arf_sgn(arb_midref(acb_imagref(z)))))
         goto cleanup;
 
     /* the size of Gamma(a, z_0) */
