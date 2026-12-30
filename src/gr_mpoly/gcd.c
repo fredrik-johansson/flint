@@ -4598,6 +4598,66 @@ cleanup:
     return status;
 }
 
+/*
+    The Berlekamp-Massey GCD over Z (_gr_mpoly_gcd_bma) for inputs in at
+    least BMA_MIN_VARS variables that are sparse in their degree boxes
+    (fill times the number of variables below 1, as the typed fmpz_mpoly
+    decides): from 5 variables it took 0.07-0.8x the time of the
+    multimodular Brown on sparse shapes, and its setup costs more than the
+    whole GCD in fewer variables.
+*/
+#define BMA_MIN_VARS 5
+
+static int
+_bma_suits(const gr_mpoly_t A, const gr_mpoly_t B,
+        const gr_mpoly_gcd_limits_struct * L, gr_mpoly_ctx_t ctx)
+{
+    slong j, nvars = GR_MPOLY_NVARS(ctx), present = 0;
+    double boxA = 1, boxB = 1;
+
+    if (A->bits > FLINT_BITS || B->bits > FLINT_BITS)
+        return 0;
+
+    for (j = 0; j < nvars; j++)
+    {
+        if (L->Amax[j] == 0 && L->Bmax[j] == 0)
+            continue;
+        present++;
+        boxA *= (double) L->Amax[j] + 1;
+        boxB *= (double) L->Bmax[j] + 1;
+    }
+
+    return present >= BMA_MIN_VARS &&
+        present * (A->length / boxA + B->length / boxB) < 1;
+}
+
+/* _gr_mpoly_gcd_bma, whose outputs may not alias its inputs */
+static int
+_gcd_bma_noalias(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
+            const gr_mpoly_t A, const gr_mpoly_t B, gr_mpoly_ctx_t ctx)
+{
+    gr_mpoly_t T, TA, TB;
+    int status;
+
+    gr_mpoly_init(T, ctx);
+    gr_mpoly_init(TA, ctx);
+    gr_mpoly_init(TB, ctx);
+    status = _gr_mpoly_gcd_bma(T, Abar == NULL ? NULL : TA,
+                                  Bbar == NULL ? NULL : TB, A, B, ctx);
+    if (status == GR_SUCCESS)
+    {
+        gr_mpoly_swap(G, T, ctx);
+        if (Abar != NULL)
+            gr_mpoly_swap(Abar, TA, ctx);
+        if (Bbar != NULL)
+            gr_mpoly_swap(Bbar, TB, ctx);
+    }
+    gr_mpoly_clear(T, ctx);
+    gr_mpoly_clear(TA, ctx);
+    gr_mpoly_clear(TB, ctx);
+    return status;
+}
+
 /* the generic core, with the cofactors by division */
 static int
 _gcd_core_generic(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
@@ -4608,9 +4668,17 @@ _gcd_core_generic(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
 
     (void) data;
 
-    /* over Z, images modulo primes */
+    /* over Z, images modulo primes: for sparse inputs in many variables
+       with Berlekamp-Massey (no first image in full), else Brown's
+       multimodular algorithm */
     if (GR_MPOLY_CCTX(ctx)->which_ring == GR_CTX_FMPZ)
     {
+        if (_bma_suits(A, B, L, ctx))
+        {
+            status = _gcd_bma_noalias(G, Abar, Bbar, A, B, ctx);
+            if (status != GR_UNABLE)
+                return status;
+        }
         status = _gr_mpoly_gcd_multimod(G, Abar, Bbar, A, B, ctx);
         if (status != GR_UNABLE)
             return status;

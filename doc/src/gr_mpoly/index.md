@@ -658,9 +658,10 @@ elements, for larger inputs or when Brown's algorithm runs out of
 points, the GCD is computed over an extension $GF(q^k)$ and mapped back:
 of at least 4096 elements and 64 times the degrees, with Zech logarithms
 up to $2^{16}$ elements for inputs of 64 terms or more, else packed
-(with an embedding where $q$ is not prime, and a sparse modulus). Over $\mathbb{Z}$ the core is the multimodular `_gr_mpoly_gcd_multimod`
-(the typed `fmpz_mpoly_gcd` is still faster on sparse inputs in many
-variables, where its Zippel2 variant needs no first image in full). Over
+(with an embedding where $q$ is not prime, and a sparse modulus). Over $\mathbb{Z}$ the core is `_gr_mpoly_gcd_bma` for sparse inputs in
+five or more variables, else the multimodular `_gr_mpoly_gcd_multimod`
+(the typed `fmpz_mpoly_gcd` is still faster on powers of polynomials,
+whose GCDs have large coefficients). Over
 other unique factorization domains, the core takes the
 GCD of the contents with respect to one variable (recursively) times the
 primitive part of the subresultant pseudo-GCD of the primitive parts
@@ -719,7 +720,9 @@ coefficient), or returns `GR_UNABLE`.
 int _gr_mpoly_gcd_bma(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar, const gr_mpoly_t A, const gr_mpoly_t B, gr_mpoly_ctx_t ctx)
 
 The sparse GCD over $\mathbb{Z}$ with Berlekamp–Massey of Hu and Monagan,
-as the typed `fmpz_mpolyl_gcd_zippel2` (not called by the dispatch yet),
+as the typed `fmpz_mpolyl_gcd_zippel2` (the generic core over $\mathbb{Z}$ uses
+it for inputs in at least five variables filling less than $1/n$ of their
+degree boxes in $n$ variables),
 for nonzero `A` and `B` in at least three variables with exponents of at
 most one word. Two main variables $X, Y$ (of least degree) are kept, the
 others are replaced by a Kronecker substitution and evaluated at
