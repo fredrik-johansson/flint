@@ -4652,7 +4652,7 @@ _gr_mpoly_gcd_multimod(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
     ulong p, * cmpmask, * lmH;
     int status = GR_SUCCESS, have_H = 0, done = 0, have_form = 0;
     int tried_est = 0, tried_a = 0, tried_b = 0, alias_A, alias_B, cof = 1;
-    int est_ok = 0, tried_div = 0;
+    int est_ok = 0, tried_div = 0, pre_ta = 1, pre_tb = 1, coprime = 0;
     gr_mpoly_t HA, HB, Abm, Bbm;
     fmpz_t bound;
     slong nimages = 0, x0, * dG, * dA, * dB;
@@ -4673,6 +4673,98 @@ _gr_mpoly_gcd_multimod(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
     cmpmask = flint_malloc(2 * N * sizeof(ulong));
     lmH = cmpmask + N;
     mpoly_get_cmpmask(cmpmask, N, bits, mctx);
+
+    /* the degree estimates first, on A and B themselves (their contents
+       cost more on large coefficients): a gcd 1 needs only the content
+       gcd g, for which the coefficients of A stop at 1 */
+    {
+        ulong p0 = _multimod_prime(0, UWORD(1) << (FLINT_BITS - 2));
+        nmod_t mod0;
+        nmod_init(&mod0, p0);
+        if (fmpz_get_nmod(ZC(A) + 0, mod0) != 0 && fmpz_get_nmod(ZC(B) + 0, mod0) != 0)
+        {
+            slong j, nvars = mctx->nvars;
+            gr_ctx_t c0;
+            gr_mpoly_ctx_t ctx0;
+            gr_mpoly_t A0, B0;
+            gr_mpoly_gcd_limits_struct Lp;
+            ulong * mx = flint_malloc(2 * nvars * sizeof(ulong));
+            slong * bnd = flint_malloc(3 * nvars * sizeof(slong));
+            slong * degA = bnd + nvars, * degB = degA + nvars;
+            int one = 1;
+
+            gr_ctx_init_nmod(c0, p0);
+            GR_MUST_SUCCEED(gr_ctx_set_is_field(c0, T_TRUE));
+            _gr_mpoly_ctx_init_same_monomials(ctx0, c0, ctx);
+            gr_mpoly_init(A0, ctx0);
+            gr_mpoly_init(B0, ctx0);
+            _reduce_mod(A0, ctx0, A, mod0, ctx);
+            _reduce_mod(B0, ctx0, B, mod0, ctx);
+            mpoly_degrees_si(degA, A->exps, A->length, A->bits, mctx);
+            mpoly_degrees_si(degB, B->exps, B->length, B->bits, mctx);
+            for (j = 0; j < nvars; j++)
+            {
+                mx[j] = degA[j];
+                mx[nvars + j] = degB[j];
+            }
+            Lp.Amax = mx;
+            Lp.Bmax = mx + nvars;
+            if (_gcd_degree_bounds(bnd, A0, B0, &Lp, ctx0))
+            {
+                tried_est = 1;
+                est_ok = 1;
+                for (j = 0; j < nvars; j++)
+                {
+                    one &= (bnd[j] == 0);
+                    pre_ta &= (bnd[j] == degA[j]);
+                    pre_tb &= (bnd[j] == degB[j]);
+                }
+                if (one)
+                {
+                    slong i;
+                    _fmpz_vec_content(g, ZC(B), B->length);
+                    for (i = 0; i < A->length && !fmpz_is_one(g); i++)
+                        fmpz_gcd(g, g, ZC(A) + i);
+                    status |= gr_mpoly_set_fmpz(Gt, g, ctx);
+                    if (Abar != NULL)
+                    {
+                        status |= gr_mpoly_set(Qa, A, ctx);
+                        _fmpz_vec_scalar_divexact_fmpz(ZC(Qa), ZC(Qa), Qa->length, g);
+                    }
+                    if (Bbar != NULL)
+                    {
+                        status |= gr_mpoly_set(Qb, B, ctx);
+                        _fmpz_vec_scalar_divexact_fmpz(ZC(Qb), ZC(Qb), Qb->length, g);
+                    }
+                    coprime = 1;
+                }
+            }
+            else
+                pre_ta = pre_tb = 0;
+            gr_mpoly_clear(A0, ctx0);
+            gr_mpoly_clear(B0, ctx0);
+            gr_mpoly_ctx_clear(ctx0);
+            gr_ctx_clear(c0);
+            flint_free(mx);
+            flint_free(bnd);
+        }
+        else
+            pre_ta = pre_tb = 0;
+
+        if (coprime)
+        {
+            alias_A = alias_B = 1;
+            if (status == GR_SUCCESS)
+            {
+                gr_mpoly_swap(G, Gt, ctx);
+                if (Abar != NULL)
+                    gr_mpoly_swap(Abar, Qa, ctx);
+                if (Bbar != NULL)
+                    gr_mpoly_swap(Bbar, Qb, ctx);
+            }
+            goto cleanup;
+        }
+    }
 
     /* the primitive parts (read-only aliases of A and B where those are
        primitive in the bits used), and gamma */
@@ -4710,6 +4802,20 @@ _gr_mpoly_gcd_multimod(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
         fmpz_swap(bound, t);
     fmpz_mul(bound, bound, gamma);
     fmpz_mul_2exp(bound, bound, 1);
+
+    /* one input dividing the other, by the estimates above */
+    if (pre_ta && (tried_a = 1) && gr_mpoly_divides(Qb, Bp, Ap, ctx) == GR_SUCCESS)
+    {
+        status |= gr_mpoly_set(Gt, Ap, ctx);
+        status |= gr_mpoly_one(Qa, ctx);
+        done = (status == GR_SUCCESS);
+    }
+    else if (pre_tb && (tried_b = 1) && gr_mpoly_divides(Qa, Ap, Bp, ctx) == GR_SUCCESS)
+    {
+        status |= gr_mpoly_set(Gt, Bp, ctx);
+        status |= gr_mpoly_one(Qb, ctx);
+        done = (status == GR_SUCCESS);
+    }
 
     gr_ctx_init_nmod(pcctx, 2);
     /* one context for all primes: the base ring is set in place */
