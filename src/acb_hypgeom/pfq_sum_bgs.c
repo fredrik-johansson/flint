@@ -1179,3 +1179,276 @@ _acb_hypgeom_pfq_jet_bgs_sum(acb_ptr res, const acb_t b, const acb_t beta,
 
     return ok;
 }
+
+/*
+    The same for p upper and q lower parameters, t_(k+1) = t_k w
+    prod_i (a_i + k + alpha_i e) / prod_j (b_j + k + beta_j e), exact
+    parameters and w, as in the values (_pfq_sum_bgs): the entries A, B,
+    C of P_d are series in e whose coefficients have degrees p d, q d and
+    delta d in x, delta = max(p, q, 1), each extended on its own.
+*/
+
+/* X <- X prod_i (c_i + k + gam_i e) mod e^m */
+static void
+_ser_mul_params(acb_ptr X, acb_srcptr c, acb_srcptr gam, slong np, slong k,
+    acb_t v0, slong m, slong prec)
+{
+    slong i;
+    for (i = 0; i < np; i++)
+    {
+        acb_add_si(v0, c + i, k, prec);
+        _ser_mul_lin(X, v0, gam + i, m, prec);
+    }
+}
+
+int
+_acb_hypgeom_pfq_jet_bgs_sum_pq(acb_ptr res, acb_srcptr a, acb_srcptr alpha, slong p,
+    acb_srcptr b, acb_srcptr beta, slong q, const acb_t w, slong n, slong m, slong prec)
+{
+    slong delta, D, r, c, i, j, k, d, e, nn, mext, cap, xcap, wp;
+    acb_ptr F[NE], X[NE], S, B, T, P, Q, col, Y;
+    acb_t v0;
+    fmpz_t Den;
+    int ok = 1;
+
+    if (m < 1 || n < 16 || (double) n > 1e12 || q < 1
+        || p > ACB_HYPGEOM_PFQ_SUM_BGS_MAX || q > ACB_HYPGEOM_PFQ_SUM_BGS_MAX)
+        return 0;
+    if (!acb_is_exact(w) || !acb_is_finite(w))
+        return 0;
+    for (i = 0; i < p + q; i++)
+    {
+        acb_srcptr x = (i < p) ? a + i : b + i - p;
+        acb_srcptr y = (i < p) ? alpha + i : beta + i - p;
+        if (!acb_is_exact(x) || !acb_is_exact(y) || !acb_is_finite(x) || !acb_is_finite(y)
+            || arf_cmpabs_2exp_si(arb_midref(acb_realref(x)), 60) > 0
+            || arf_cmpabs_2exp_si(arb_midref(acb_imagref(x)), 60) > 0)
+            return 0;
+    }
+
+    /* no b_j + k = 0 among the terms, and no a_i + k = 0 (a terminating
+       series is left to the other methods) */
+    for (i = 0; i < p + q; i++)
+    {
+        acb_srcptr x = (i < p) ? a + i : b + i - p;
+        double xr = arf_get_d(arb_midref(acb_realref(x)), ARF_RND_NEAR);
+        if (xr <= 0.5 && xr >= -(double) n && arb_is_zero(acb_imagref(x))
+            && arf_is_int(arb_midref(acb_realref(x))))
+            return 0;
+    }
+
+    delta = FLINT_MAX(1, FLINT_MAX(p, q));
+    if (!_choose_D(&D, &r, n, p, q, delta, prec))
+        return 0;
+    c = n / D;
+
+    /* guard bits as for the values */
+    {
+        double rho = 0.0, g, xr;
+
+        for (i = 0; i < p + q; i++)
+        {
+            acb_srcptr x = (i < p) ? a + i : b + i - p;
+            rho = fmax(rho, fabs(arf_get_d(arb_midref(acb_realref(x)), ARF_RND_UP)));
+            rho = fmax(rho, fabs(arf_get_d(arb_midref(acb_imagref(x)), ARF_RND_UP)));
+        }
+        rho = rho / ((double) delta * D * D);
+        g = delta * D * (3.5 + 4.0 * rho / (rho + 0.5));
+
+        for (i = 0; i < p + q; i++)
+        {
+            acb_srcptr x = (i < p) ? a + i : b + i - p;
+            xr = arf_get_d(arb_midref(acb_realref(x)), ARF_RND_NEAR);
+            if (xr < 0.5 && xr > -(double) n)
+            {
+                acb_t t;
+                acb_init(t);
+                acb_add_si(t, x, (slong) floor(-xr + 0.5), 64);
+                if (arf_cmpabs_2exp_si(arb_midref(acb_realref(t)), -2) < 0 &&
+                    arf_cmpabs_2exp_si(arb_midref(acb_imagref(t)), -2) < 0)
+                {
+                    slong ex = FLINT_MAX(arf_abs_bound_lt_2exp_si(arb_midref(acb_realref(t))),
+                        arf_abs_bound_lt_2exp_si(arb_midref(acb_imagref(t))));
+                    if (ex != -ARF_PREC_EXACT)
+                        g += FLINT_MIN(-ex, prec);
+                }
+                acb_clear(t);
+            }
+        }
+        wp = prec + 2 * FLINT_BIT_COUNT(n) + 20 + 2 * m + (slong) g;
+    }
+
+    cap = FLINT_MAX(2 * delta * D + 2, c) + 1;
+    xcap = FLINT_MAX(3 * delta * D + 2, c) + 1;
+
+    for (e = 0; e < NE; e++)
+    {
+        F[e] = _acb_vec_init(cap * m);
+        X[e] = _acb_vec_init(xcap * m);
+    }
+    S = _acb_vec_init(m);
+    B = _acb_vec_init(m);
+    T = _acb_vec_init(m);
+    P = _acb_vec_init(m);
+    Q = _acb_vec_init(m);
+    col = _acb_vec_init(cap);
+    Y = _acb_vec_init(xcap + cap);
+    acb_init(v0);
+    fmpz_init(Den);
+
+    /* P_r at x = i r, i = 0..delta r, directly: (A, C, B) <- (A U, (C + A)
+       V, B V), entries F[0] = A, F[1] = B, F[2] = C */
+    for (i = 0; i <= delta * r; i++)
+    {
+        acb_ptr A = F[0] + i * m, Bv = F[1] + i * m, C = F[2] + i * m;
+
+        _acb_vec_zero(A, m);
+        acb_one(A);
+        _acb_vec_zero(Bv, m);
+        acb_one(Bv);
+        _acb_vec_zero(C, m);
+
+        for (k = i * r; k < (i + 1) * r; k++)
+        {
+            _acb_vec_add(C, C, A, m, wp);
+            _ser_mul_params(C, b, beta, q, k, v0, m, wp);
+            _ser_mul_params(Bv, b, beta, q, k, v0, m, wp);
+            _ser_mul_params(A, a, alpha, p, k, v0, m, wp);
+            _acb_vec_scalar_mul(A, A, m, w, wp);
+        }
+    }
+
+    for (d = r; ok; d *= 2)
+    {
+        int last = (d == D);
+
+        nn = delta * d;
+        mext = last ? c - nn - 1 : 3 * nn + 1;
+
+        if (mext > 0)
+        {
+            slong deg[NE];
+            _ext_struct E;
+
+            deg[0] = p * d;
+            deg[1] = q * d;
+            deg[2] = delta * d;
+
+            _lcm_upto(Den, nn + mext);
+
+            for (e = 0; e < NE && ok; e++)
+            {
+                if (deg[e] == 0)
+                {
+                    /* (constant in x: A for p = 0, w^d) */
+                    for (j = 0; j < m; j++)
+                    {
+                        acb_mul_fmpz(X[e] + j, F[e] + j, Den, wp);
+                        for (k = 1; k < mext; k++)
+                            acb_set(X[e] + k * m + j, X[e] + j);
+                    }
+                }
+                else
+                {
+                    slong m2 = nn + mext - deg[e];
+
+                    _ext_init(&E, deg[e], m2);
+                    for (j = 0; j < m && ok; j++)
+                    {
+                        for (i = 0; i <= deg[e]; i++)
+                            acb_set(col + i, F[e] + i * m + j);
+                        if (!_ext_apply(Y, col, &E, wp))
+                            ok = 0;
+                        for (k = 0; k < mext; k++)
+                            acb_swap(X[e] + k * m + j, Y + nn - deg[e] + k);
+                    }
+                    _ext_clear(&E);
+                }
+                _acb_vec_scalar_mul_fmpz(F[e], F[e], (nn + 1) * m, Den, wp);
+            }
+        }
+
+        if (!ok || last)
+            break;
+
+        /* P_2d(2d j) = P_d((2j+1) d) P_d(2j d) */
+        for (j = 0; j <= 2 * nn; j++)
+        {
+            acb_srcptr A1, B1, C1, A2, B2, C2;
+            slong i1 = 2 * j, i2 = 2 * j + 1;
+
+#define SAMPLE(ee, ii) (((ii) <= nn) ? F[ee] + (ii) * m : X[ee] + ((ii) - nn - 1) * m)
+            A1 = SAMPLE(0, i1); B1 = SAMPLE(1, i1); C1 = SAMPLE(2, i1);
+            A2 = SAMPLE(0, i2); B2 = SAMPLE(1, i2); C2 = SAMPLE(2, i2);
+#undef SAMPLE
+
+            /* [A2 0; C2 B2] [A1 0; C1 B1] */
+            _acb_poly_mullow(P, B2, m, C1, m, m, wp);
+            _acb_poly_mullow(Q, C2, m, A1, m, m, wp);
+            _acb_vec_add(Q, Q, P, m, wp);
+            _acb_poly_mullow(P, B2, m, B1, m, m, wp);
+            _acb_poly_mullow(T, A2, m, A1, m, m, wp);
+
+            _acb_vec_swap(F[0] + j * m, T, m);
+            _acb_vec_swap(F[1] + j * m, P, m);
+            _acb_vec_swap(F[2] + j * m, Q, m);
+        }
+    }
+
+    if (ok)
+    {
+        /* combine: (T, S, B) <- (A T, C T + B S, B B) */
+        _acb_vec_zero(T, m);
+        acb_one(T);
+        _acb_vec_zero(S, m);
+        _acb_vec_zero(B, m);
+        acb_one(B);
+
+        for (i = 0; i < c; i++)
+        {
+            acb_srcptr Ai, Bi, Ci;
+            slong nd = delta * D;
+
+            Ai = (i <= nd) ? F[0] + i * m : X[0] + (i - nd - 1) * m;
+            Bi = (i <= nd) ? F[1] + i * m : X[1] + (i - nd - 1) * m;
+            Ci = (i <= nd) ? F[2] + i * m : X[2] + (i - nd - 1) * m;
+
+            _acb_poly_mullow(P, S, m, Bi, m, m, wp);
+            _acb_poly_mullow(Q, Ci, m, T, m, m, wp);
+            _acb_vec_add(S, P, Q, m, wp);
+            _acb_poly_mullow(P, T, m, Ai, m, m, wp);
+            _acb_vec_swap(T, P, m);
+            _acb_poly_mullow(P, B, m, Bi, m, m, wp);
+            _acb_vec_swap(B, P, m);
+        }
+
+        for (k = c * D; k < n; k++)
+        {
+            _acb_vec_add(S, S, T, m, wp);
+            _ser_mul_params(S, b, beta, q, k, v0, m, wp);
+            _ser_mul_params(B, b, beta, q, k, v0, m, wp);
+            _ser_mul_params(T, a, alpha, p, k, v0, m, wp);
+            _acb_vec_scalar_mul(T, T, m, w, wp);
+        }
+
+        _acb_poly_div_series(res, S, m, B, m, m, prec);
+        ok = _acb_vec_is_finite(res, m);
+    }
+
+    for (e = 0; e < NE; e++)
+    {
+        _acb_vec_clear(F[e], cap * m);
+        _acb_vec_clear(X[e], xcap * m);
+    }
+    _acb_vec_clear(S, m);
+    _acb_vec_clear(B, m);
+    _acb_vec_clear(T, m);
+    _acb_vec_clear(P, m);
+    _acb_vec_clear(Q, m);
+    _acb_vec_clear(col, cap);
+    _acb_vec_clear(Y, xcap + cap);
+    acb_clear(v0);
+    fmpz_clear(Den);
+
+    return ok;
+}

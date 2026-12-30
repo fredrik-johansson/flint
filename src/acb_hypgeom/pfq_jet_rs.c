@@ -78,6 +78,60 @@ pjr_param_poly(acb_ptr res, acb_srcptr c, acb_srcptr gam, slong np, slong k, slo
     acb_clear(x);
 }
 
+/* upper bounds for the absolute values of the coefficients of
+   prod_i (c_i + k + gamma_i e) mod e^m, and if lo is not NULL a lower
+   bound for that of the constant term (zero if a factor may vanish) */
+static void
+pjr_param_mag(mag_ptr res, acb_srcptr c, acb_srcptr gam, slong np, slong k, slong m, mag_ptr lo)
+{
+    acb_t x;
+    mag_t u, g, l;
+    slong i, j;
+
+    for (j = 0; j < m; j++)
+        mag_zero(res + j);
+    mag_one(res);
+    if (lo != NULL)
+        mag_one(lo);
+    if (np == 0)
+        return;
+
+    acb_init(x);
+    mag_init(u); mag_init(g); mag_init(l);
+    for (i = 0; i < np; i++)
+    {
+        acb_add_si(x, c + i, k, MAG_BITS);
+        acb_get_mag(u, x);
+        acb_get_mag(g, gam + i);
+        if (lo != NULL)
+        {
+            acb_get_mag_lower(l, x);
+            mag_mul_lower(lo, lo, l);
+        }
+        for (j = m - 1; j >= 0; j--)
+        {
+            mag_mul(res + j, res + j, u);
+            if (j > 0)
+                mag_addmul(res + j, res + j - 1, g);
+        }
+    }
+    acb_clear(x);
+    mag_clear(u); mag_clear(g); mag_clear(l);
+}
+
+static int
+pjr_complex_params(acb_srcptr a, acb_srcptr alpha, slong p, acb_srcptr b, acb_srcptr beta, slong q)
+{
+    slong i;
+    for (i = 0; i < p; i++)
+        if (!acb_is_real(a + i) || !acb_is_real(alpha + i))
+            return 1;
+    for (i = 0; i < q; i++)
+        if (!acb_is_real(b + i) || !acb_is_real(beta + i))
+            return 1;
+    return 0;
+}
+
 /* res = a b mod e^m (exact; res not aliased) */
 static void
 pjr_mullow_exact(acb_ptr res, acb_srcptr a, acb_srcptr b, slong m)
@@ -456,8 +510,10 @@ _acb_hypgeom_pfq_jet_rs(acb_ptr res, acb_srcptr a, acb_srcptr alpha, slong p,
        for complex w, the wrapping effect: 2^(n/2) after n terms, which
        lost some 1000 bits for 0F1 at |z| ~ 1000 against the direct sum) */
     {
-        mag_ptr T = _mag_vec_init(m), T2 = _mag_vec_init(m);
-        acb_ptr P1 = _acb_vec_init(m);
+        /* (the majorants of the factors directly in magnitudes: the
+           exact products of pjr_param_poly took a fifth of the time of the
+           jet of Gamma(1 + 200i + e, 30 pi e^(2.5i)) at 256 bits) */
+        mag_ptr T = _mag_vec_init(m), T2 = _mag_vec_init(m), P1 = _mag_vec_init(m);
         mag_t wm;
 
         mag_init(wm);
@@ -465,29 +521,22 @@ _acb_hypgeom_pfq_jet_rs(acb_ptr res, acb_srcptr a, acb_srcptr alpha, slong p,
         mag_one(T);
         for (k = 0; k < n; k++)
         {
-            pjr_param_poly(P1, a, alpha, p, k, m);
+            pjr_param_mag(P1, a, alpha, p, k, m, NULL);
             for (j = 0; j < m; j++)
             {
                 mag_zero(T2 + j);
                 for (i = 0; i <= j; i++)
-                {
-                    acb_get_mag(u, P1 + i);
-                    mag_addmul(T2 + j, u, T + j - i);
-                }
+                    mag_addmul(T2 + j, P1 + i, T + j - i);
             }
-            pjr_param_poly(P1, b, beta, q, k, m);
-            if (acb_contains_zero(P1))
+            pjr_param_mag(P1, b, beta, q, k, m, v);
+            if (mag_is_zero(v))
                 break;
-            acb_get_mag_lower(v, P1);
             /* (the quotient by back substitution, then times |w|) */
             for (j = 0; j < m; j++)
             {
                 mag_set(T + j, T2 + j);
                 for (i = 1; i <= j; i++)
-                {
-                    acb_get_mag(u, P1 + i);
-                    mag_addmul(T + j, u, T + j - i);
-                }
+                    mag_addmul(T + j, P1 + i, T + j - i);
                 mag_div(T + j, T + j, v);
             }
             for (j = 0; j < m; j++)
@@ -567,7 +616,7 @@ _acb_hypgeom_pfq_jet_rs(acb_ptr res, acb_srcptr a, acb_srcptr alpha, slong p,
         }
         _mag_vec_clear(T, m);
         _mag_vec_clear(T2, m);
-        _acb_vec_clear(P1, m);
+        _mag_vec_clear(P1, m);
         mag_clear(wm);
     }
     if (!ok)
@@ -579,9 +628,16 @@ _acb_hypgeom_pfq_jet_rs(acb_ptr res, acb_srcptr a, acb_srcptr alpha, slong p,
        function, by baby-step giant-step: 0.53 to 0.76 of the time of the
        rectangular splitting below for m = 2 from 128 to 2048 bits, about
        1.0 to 1.14 at 4096; 0.6 to 0.82 for m = 3, 4, but 0.77 to 1.03
-       for m = 8 with a few bits less) */
+       for m = 8 with a few bits less; with two or three parameters, some
+       complex, such as 1F1(s + e, s + 1 + e, w) and 0F1(s + 1 + e, w),
+       0.8 to 0.93 from 400 terms up to 512 bits, 0.64 to 0.98 with 1000
+       terms up to 1024 bits, 1.05 to 1.3 with 250 terms; rectangular
+       splitting loses more to the wrapping effect there) */
     if ((p == 0 && q == 1 && m <= 4 && wp <= 2100 && acb_is_exact(w)
             && _acb_hypgeom_pfq_jet_bgs_sum(res, b, beta, w, n, m, wp))
+        || (p + q <= 3 && q >= 2 && m <= 4 && n >= ((wp <= 600) ? 400 : 1000) && wp <= 1100 && acb_is_exact(w)
+            && pjr_complex_params(a, alpha, p, b, beta, q)
+            && _acb_hypgeom_pfq_jet_bgs_sum_pq(res, a, alpha, p, b, beta, q, w, n, m, wp))
         || _acb_hypgeom_pfq_jet_rs_sum(res, a, alpha, p, b, beta, q, w, n, m, wp))
     {
         for (j = 0; j < m; j++)

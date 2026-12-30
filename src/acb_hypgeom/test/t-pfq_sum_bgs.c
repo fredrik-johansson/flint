@@ -262,5 +262,82 @@ TEST_FUNCTION_START(acb_hypgeom_pfq_sum_bgs, state)
         flint_abort();
     }
 
+    /* jets with p upper and q lower parameters (p + q <= 3), against
+       rectangular splitting */
+    used = 0;
+    for (iter = 0; iter < 200 * 0.1 * flint_test_multiplier(); iter++)
+    {
+        acb_struct a[3], alpha[3], b[3], beta[3];
+        acb_t w;
+        acb_ptr r1, r2;
+        slong m, n, prec, j, p, q;
+
+        q = 1 + n_randint(state, 3);
+        p = n_randint(state, 4 - q);
+        if (p >= q)
+            p = q - 1;
+        for (j = 0; j < 3; j++)
+        {
+            acb_init(a + j); acb_init(alpha + j); acb_init(b + j); acb_init(beta + j);
+        }
+        acb_init(w);
+        m = 1 + n_randint(state, 4);
+        n = 16 + n_randint(state, 600);
+        prec = 64 + n_randint(state, 1000);
+        r1 = _acb_vec_init(m);
+        r2 = _acb_vec_init(m);
+
+        for (j = 0; j < p + q; j++)
+        {
+            acb_ptr x = (j < p) ? a + j : b + j - p;
+            acb_ptr y = (j < p) ? alpha + j : beta + j - p;
+            arb_set_d(acb_realref(x), (double) n_randint(state, 4000) / 128.0 - 10.0);
+            if (n_randint(state, 2))
+                arb_set_d(acb_imagref(x), (double) n_randint(state, 4000) / 64.0 - 30.0);
+            acb_set_si(y, n_randint(state, 3));
+            if (n_randint(state, 2))
+                acb_neg(y, y);
+        }
+        acb_urandom(w, state, prec + 20);
+        acb_mul_2exp_si(w, w, n_randint(state, 7));
+        acb_get_mid(w, w);
+        if (n_randint(state, 2))
+            arb_zero(acb_imagref(w));
+
+        if (_acb_hypgeom_pfq_jet_bgs_sum_pq(r2, a, alpha, p, b, beta, q, w, n, m, prec))
+        {
+            used++;
+            if (_acb_hypgeom_pfq_jet_rs_sum(r1, a, alpha, p, b, beta, q, w, n, m, prec + 20))
+            {
+                for (j = 0; j < m; j++)
+                {
+                    if (!acb_overlaps(r1 + j, r2 + j))
+                    {
+                        flint_printf("FAIL: jet (p, q)\n\n");
+                        flint_printf("p = %wd, q = %wd, n = %wd, m = %wd, prec = %wd, j = %wd\n\n", p, q, n, m, prec, j);
+                        flint_printf("w = "); acb_printd(w, 30); flint_printf("\n\n");
+                        flint_printf("r1 = "); acb_printd(r1 + j, 30); flint_printf("\n\n");
+                        flint_printf("r2 = "); acb_printd(r2 + j, 30); flint_printf("\n\n");
+                        flint_abort();
+                    }
+                }
+            }
+        }
+
+        _acb_vec_clear(r1, m);
+        _acb_vec_clear(r2, m);
+        for (j = 0; j < 3; j++)
+        {
+            acb_clear(a + j); acb_clear(alpha + j); acb_clear(b + j); acb_clear(beta + j);
+        }
+        acb_clear(w);
+    }
+
+    if (used == 0)
+    {
+        flint_printf("FAIL: jet (p, q) never used\n");
+        flint_abort();
+    }
+
     TEST_FUNCTION_END(state);
 }

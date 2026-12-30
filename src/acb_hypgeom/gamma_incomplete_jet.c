@@ -370,6 +370,14 @@ gjet_series(acb_ptr res, int upper, int regularized, const acb_t s, const acb_t 
        factor e^(-z)); the form with less */
     kummer = (zr < 0.0);
 
+    /* (as for the values: the first form for |z| < |s|, whose terms
+       decrease from the first, also with Re z < 0; Gamma(1 + 200i + e, 30
+       pi e^(2.5i)) at 256 bits by Kummer's form, 369 terms at 331 bits,
+       9 times the value, which takes the first form, 213 terms at 272
+       bits) */
+    if (kummer && zabs < sabs)
+        kummer = 0;
+
     /* (the upper function where P is below 2^-prec: a few terms, whose
        bound for the rest is as small, and Q = 1 - P; complex s ~ 2^20
        (11 + 3i) / 8, z ~ 0.81 s at 4096 bits 1.3 ms, against 14 ms by

@@ -423,6 +423,12 @@ int _acb_hypgeom_pfq_jet_rs_sum(acb_ptr res, acb_srcptr a, acb_srcptr alpha, slo
 int _acb_hypgeom_pfq_jet_bgs_sum(acb_ptr res, const acb_t b, const acb_t beta,
     const acb_t w, slong n, slong m, slong prec);
 
+/* the same with p upper and q lower parameters, t_(k+1) = t_k w
+   prod_i (a_i + k + alpha_i e) / prod_j (b_j + k + beta_j e), exact
+   parameters and w (pfq_sum_bgs.c); no tail; 0 if not applicable */
+int _acb_hypgeom_pfq_jet_bgs_sum_pq(acb_ptr res, acb_srcptr a, acb_srcptr alpha, slong p,
+    acb_srcptr b, acb_srcptr beta, slong q, const acb_t w, slong n, slong m, slong prec);
+
 /* z rounded to multiples of 2^-r, toward zero (exact) */
 void _acb_hypgeom_bb_trunc(acb_t y, const acb_t z, slong r);
 
