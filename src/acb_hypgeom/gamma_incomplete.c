@@ -1525,17 +1525,19 @@ gamma_incomplete_core_u(acb_t res, const acb_t s, const acb_t z, int upper,
 
     /* Complex s of few bits (|s| <= 256), exact real z > 0 of many bits: the
        same pipeline with complex coefficients (gamma_upper_bb_fmpqi.c),
-       about 3 times the cost of the real one; measured against the other
-       methods (s = (1 + 2i)/2, (1 + 20i)/2, (1 + 200i)/2, (13 + 20i)/4, z =
-       pi c): at 4096 bits 0.65 to 0.87 for c = 1 to 30, 0.2 to 0.57 for c =
-       100 to 300, but 1.43 to 1.49 for c = 1000 (the expansion at z); at
-       16384 and 65536 bits 0.13 to 0.78 for c = 1 to 1000; at 1024 bits 0.3
-       to 0.86 for c = 10 to 100 and |s| <= 10, 1.0 to 1.2 for c <= 3 or
-       |s| ~ 100, 1.6 to 3 for c >= 300; at 256 bits 0.4 to 2.7 */
+       about 3 times the cost of the real one; measured against the series
+       and the expansion at the working precision they need (s = (1 + 2i)/2,
+       (1 + 20i)/2, (1 + 200i)/2, (13 + 20i)/4, z = pi c): at 8192 and 16384
+       bits 0.41 to 0.82 for c = 1 to 1000; at 4096 bits 0.62 to 0.94 for c
+       = 1 to 300, 1.03 to 1.5 for c = 1000 (the expansion at z); at 2048
+       bits 0.72 to 0.99 for c = 100 and 300, 1.0 to 1.9 for c <= 30, 1.4 to
+       2.1 for c = 1000; at 1024 bits 1.03 to 3.6 (against 0.78 to 0.83
+       before the series of 0F1 type with complex parameters took
+       pfq_sum_bgs) */
     if (upper && !inexact && acb_is_real(z) && !arb_is_zero(acb_imagref(s))
         && arb_is_positive(acb_realref(z)) && acb_bits(s) <= 64 && acb_bits(z) > 128
         && num <= 256.0 && zn < 0.4 * prec && zn < 1e15 && goal >= prec
-        && (prec >= 4096 || (prec >= 1024 && zn >= 30.0 && num <= 64.0)))
+        && (prec >= 4096 || (prec >= 2048 && zn >= 200.0)))
     {
         fmpq_t x, y;
         fmpqi_t a;
@@ -1770,14 +1772,21 @@ gamma_incomplete_core_u(acb_t res, const acb_t s, const acb_t z, int upper,
    function as Gamma(s) - Gamma(s, z), Gamma(s, z) with lsm bits less) */
 #define ACOSTR(w) ACOST(FLINT_MAX((w) - lsm, 16))
 
-    asymp_ok = isfinite(asymp_terms(sre, sim, zn, goal + 8, nterm))
+    /* (with 8 guard bits, or for the upper function with 2 where the
+       expansion stops short of 8, still above what is accepted:
+       Gamma(-1/2 + 30i, 30 pi) at 64 bits, where it converges to 70
+       bits; the series took 6.8 times as long) */
+    awpl = goal + 8;
+    if (upper && !isfinite(asymp_terms(sre, sim, zn, goal + 8, nterm))
+            && isfinite(asymp_terms(sre, sim, zn, goal + 2, nterm)))
+        awpl = goal + 2;
+    asymp_ok = isfinite(asymp_terms(sre, sim, zn, awpl, nterm))
         && (upper || aloss == 0.0);
 
     /* The lower function from the expansion, as Gamma(s) - Gamma(s,z):
        where Gamma(s,z) is small compared to Gamma(s), by lsmall bits,
        that many fewer bits of it are needed (and the expansion need not
        converge to more). */
-    awpl = goal + 8;
     if (!upper)
     {
         double zre = arf_get_d(arb_midref(acb_realref(z)), ARF_RND_NEAR);

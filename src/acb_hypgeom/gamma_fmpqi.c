@@ -822,7 +822,7 @@ gamma_incomplete_fmpqi_jet(acb_ptr res, const fmpqi_t s, const acb_t z,
             / fmpz_get_d(fmpqi_denref(s));
 
         if (sd <= 256.0 && zd < 0.4 * prec
-            && (prec >= 4096 || (prec >= 1024 && zd >= 30.0 && sd <= 64.0)))
+            && (prec >= 4096 || (prec >= 2048 && zd >= 200.0)))
         {
             fmpqi_t sc;
             arb_t zm, t, u;
