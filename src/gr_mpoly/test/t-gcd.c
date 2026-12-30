@@ -247,7 +247,7 @@ _shaped_inputs(gr_mpoly_t A, gr_mpoly_t B, flint_rand_t state, slong len,
    version, and outputs may alias inputs. */
 TEST_FUNCTION_START(gr_mpoly_gcd, state)
 {
-    slong iter, tested = 0, hensel_ok, hensel_tried;
+    slong iter, tested = 0, hensel_ok, hensel_tried, sep_ok, sep_tried;
 
     for (iter = 0; iter < 300 * flint_test_multiplier(); iter++)
     {
@@ -474,7 +474,7 @@ TEST_FUNCTION_START(gr_mpoly_gcd, state)
         gr_ctx_clear(cctx);
     }
 
-    hensel_ok = hensel_tried = 0;
+    hensel_ok = hensel_tried = sep_ok = sep_tried = 0;
     /* sparse gcds in 3 to 6 variables over finite fields (Zippel's images
        in the generic version): the gcd is a multiple of the common factor,
        divides both with the cofactors returned, and agrees with the method */
@@ -595,6 +595,41 @@ TEST_FUNCTION_START(gr_mpoly_gcd, state)
                 hensel_ok++;
             }
             hensel_tried++;
+
+            /* separating terms directly (fields of at least 2^16 elements) */
+            if (_gr_mpoly_gcd_separate(G2, Abar, Bbar, A, B, ctx) == GR_SUCCESS)
+            {
+                status |= gr_mpoly_mul(T, G2, Abar, ctx);
+                if (status == GR_SUCCESS && gr_mpoly_equal(T, A, ctx) == T_FALSE)
+                {
+                    flint_printf("FAIL: separate, A != G Abar\n");
+                    flint_abort();
+                }
+                status |= gr_mpoly_mul(T, G2, Bbar, ctx);
+                if (status == GR_SUCCESS && gr_mpoly_equal(T, B, ctx) == T_FALSE)
+                {
+                    flint_printf("FAIL: separate, B != G Bbar\n");
+                    flint_abort();
+                }
+                if (status == GR_SUCCESS && gr_mpoly_equal(G, G2, ctx) == T_FALSE)
+                {
+                    flint_printf("FAIL: separate and generic differ\n");
+                    gr_ctx_println(cctx);
+                    flint_printf("A = "); gr_mpoly_print_pretty(A, ctx); flint_printf("\n");
+                    flint_printf("B = "); gr_mpoly_print_pretty(B, ctx); flint_printf("\n");
+                    flint_printf("G = "); gr_mpoly_print_pretty(G, ctx); flint_printf("\n");
+                    flint_printf("G2 = "); gr_mpoly_print_pretty(G2, ctx); flint_printf("\n");
+                    flint_abort();
+                }
+                sep_ok++;
+            }
+            {
+                fmpz_t q;
+                fmpz_init(q);
+                if (gr_ctx_cardinality_fmpz(q, cctx) == GR_SUCCESS && fmpz_bits(q) > 16)
+                    sep_tried++;
+                fmpz_clear(q);
+            }
         }
 
         gr_mpoly_clear(A, ctx); gr_mpoly_clear(B, ctx); gr_mpoly_clear(F, ctx);
@@ -608,6 +643,12 @@ TEST_FUNCTION_START(gr_mpoly_gcd, state)
     if (hensel_ok < hensel_tried / 4)
     {
         flint_printf("FAIL: hensel succeeded only %wd times of %wd\n", hensel_ok, hensel_tried);
+        flint_abort();
+    }
+
+    if (sep_ok < sep_tried / 2)
+    {
+        flint_printf("FAIL: separate succeeded only %wd times of %wd\n", sep_ok, sep_tried);
         flint_abort();
     }
 
