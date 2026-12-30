@@ -4144,6 +4144,7 @@ _gcd_degree_bounds(slong * bound, const gr_mpoly_t A, const gr_mpoly_t B,
     few points to keep the degrees).
 */
 #define EST_EXT_CARDINALITY 1024
+#define EST_ZECH_MIN_TERMS 256
 
 static int
 _gcd_degree_bounds_small(slong * bound, const gr_mpoly_t A, const gr_mpoly_t B,
@@ -4172,7 +4173,13 @@ _gcd_degree_bounds_small(slong * bound, const gr_mpoly_t A, const gr_mpoly_t B,
     for (k = 1, pk = p; pk < EST_EXT_CARDINALITY; k++)
         pk *= p;
 
-    gr_ctx_init_fq_nmod_packed(E, p, k, "z");
+    /* with Zech logarithms (products by addition, as the typed modules)
+       for inputs of EST_ZECH_MIN_TERMS terms or more (their tables cost
+       more for small ones) */
+    if (A->length + B->length >= EST_ZECH_MIN_TERMS)
+        gr_ctx_init_fq_zech(E, p, k, "z");
+    else
+        gr_ctx_init_fq_nmod_packed(E, p, k, "z");
     _gr_mpoly_ctx_init_same_monomials(Ectx, E, ctx);
     gr_mpoly_init(AE, Ectx);
     gr_mpoly_init(BE, Ectx);
@@ -4194,6 +4201,14 @@ _gcd_degree_bounds_small(slong * bound, const gr_mpoly_t A, const gr_mpoly_t B,
     divides the other; GR_UNABLE otherwise (nothing is changed then). With
     small, the bounds come from _gcd_degree_bounds_small.
 */
+/* the prime of an nmod field, or 0 */
+static ulong
+_small_prime(gr_mpoly_ctx_t ctx)
+{
+    gr_ctx_struct * cctx = GR_MPOLY_CCTX(ctx);
+    return (cctx->which_ring == GR_CTX_NMOD) ? NMOD_CTX(cctx).n : 0;
+}
+
 static int
 _gcd_by_estimates(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
             const gr_mpoly_t A, const gr_mpoly_t B,
@@ -4206,7 +4221,12 @@ _gcd_by_estimates(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
     gr_mpoly_t Q;
 
     bound = flint_malloc(nvars * sizeof(slong));
-    if (!(small ? _gcd_degree_bounds_small(bound, A, B, L, ctx)
+    /* over a small prime field, first in the field itself (as the typed
+       modules do: the bounds are valid wherever the leading coefficients
+       do not vanish), in GF(p^k) where that gives up or p < 8 - nvars */
+    if (!(small ? ((nvars + (slong) _small_prime(ctx) >= 8 &&
+                    _gcd_degree_bounds(bound, A, B, L, ctx)) ||
+                   _gcd_degree_bounds_small(bound, A, B, L, ctx))
                 : _gcd_degree_bounds_full(bound, A, B, L, gbound != NULL, ctx)))
     {
         flint_free(bound);

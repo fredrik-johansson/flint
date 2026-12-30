@@ -657,10 +657,12 @@ and interpolated, unlucky points being recognised by their leading
 monomials, until the interpolant is stable and its primitive part divides
 both inputs. The points are $1, 2, 3, \ldots$ and then, in small
 characteristic, random elements. Over finite fields degree bounds by
-evaluation come first (over prime fields of fewer than 16 elements with
-the evaluations in $GF(p^k)$ of at least 1024 elements, otherwise for at
-least 16 elements), which find a GCD $1$, or one input dividing the
-other, at once; they stop at the first variable that rules out both. Over finite fields of at least
+evaluation come first, which find a GCD $1$, or one input dividing the
+other, at once; they stop at the first variable that rules out both. Over
+prime fields of fewer than 16 elements they are taken in the field itself
+when $p$ plus the number of variables is at least 8 (as in the typed
+modules), else or where that gives up in $GF(p^k)$ of at least 1024
+elements (with Zech logarithms for inputs of 256 terms or more). Over finite fields of at least
 $2^{16}$ elements, sparse inputs (filling less than 1/16 of their degree
 boxes) whose leading coefficients in the main variable have constant
 terms go to Hensel lifting at the point zero, which keeps them sparse,
