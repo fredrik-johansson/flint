@@ -538,10 +538,12 @@ have_loss:
     {
         if (acb_is_int(s) && arb_is_nonpositive(acb_realref(s)))
         {
+            /* (s = -m: a double beyond 2^53 is an integer, and
+               s ~ -1.4 10^58 did not fit in an slong) */
             at_pole = 1;
-            m = -arf_get_si(arb_midref(acb_realref(s)), ARF_RND_DOWN);
-            if (m > 4 * prec + 20)
+            if (arf_cmpabs_ui(arb_midref(acb_realref(s)), 4 * prec + 20) > 0)
                 return 0;
+            m = -arf_get_si(arb_midref(acb_realref(s)), ARF_RND_DOWN);
         }
         else
         {

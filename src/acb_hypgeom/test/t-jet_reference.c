@@ -115,7 +115,7 @@ TEST_FUNCTION_START(acb_hypgeom_jet_reference, state)
         jr_param p;
         slong len, prec, k;
         double xr, xi, za, th;
-        int gamma;
+        int gamma, large;
 
         acb_init(x); acb_init(z); acb_init(xb);
         mag_init(R); mag_init(M); mag_init(t);
@@ -127,8 +127,16 @@ TEST_FUNCTION_START(acb_hypgeom_jet_reference, state)
         A = _acb_vec_init(len);
         B = _acb_vec_init(len);
 
-        /* the order or s: up to 2^12, a quarter of the time up to 2^24 */
-        xr = jr_rand_size(state, -3, n_randint(state, 4) ? 12 : 24);
+        /* the order or s: up to 2^12, a quarter of the time up to 2^24,
+           and an eighth of the time from 2^100 to 2^500, with z of the
+           size of the order or near the turning point (where a Gamma jet
+           at s ~ -1.4 10^58, an integer, overflowed an slong, and a J jet
+           at that order came out at the scale of Y) */
+        large = n_randint(state, 8) == 0;
+        if (large)
+            xr = jr_rand_size(state, 100, 500);
+        else
+            xr = jr_rand_size(state, -3, n_randint(state, 4) ? 12 : 24);
         if (n_randint(state, 3) == 0)
             xr = -xr;
         xi = n_randint(state, 3) ? 0.0 : xr * (n_randint(state, 200) / 100.0 - 1.0);
@@ -140,6 +148,12 @@ TEST_FUNCTION_START(acb_hypgeom_jet_reference, state)
         za = jr_rand_size(state, -4, 12);
         if (n_randint(state, 3) == 0)
             za = hypot(xr, xi) * (0.5 + n_randint(state, 100) / 100.0) + 0.1;
+        if (large)
+        {
+            za = hypot(xr, xi) * ldexp(1.0 + n_randint(state, 64) / 64.0, (int) n_randint(state, 7) - 3);
+            if (n_randint(state, 3) == 0)
+                za = hypot(xr, xi) * (1.0 + (n_randint(state, 200) / 100.0 - 1.0) * 8.0 * pow(hypot(xr, xi), -2.0 / 3.0));
+        }
         th = n_randint(state, 2) ? 0.0 : (n_randint(state, 200) / 100.0 - 1.0) * 3.0;
         acb_set_d_d(z, za * cos(th), za * sin(th));
         p.z = z;

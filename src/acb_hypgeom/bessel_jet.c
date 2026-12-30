@@ -2202,18 +2202,19 @@ bessel_jet_nu(acb_ptr res, int kind, const acb_t nu, const acb_t z, slong len, s
        bits for J_(-113664)(0.32)) and went to the DFT at that precision,
        which did not finish) */
     if ((kind == ACB_HYPGEOM_KIND_BESSEL_J || kind == ACB_HYPGEOM_KIND_BESSEL_I)
-        && acb_is_real(m) && acb_is_int(m) && arf_cmp_si(arb_midref(acb_realref(m)), -1) <= 0
-        && arf_cmpabs_2exp_si(arb_midref(acb_realref(m)), 60) < 0)
+        && acb_is_real(m) && acb_is_int(m) && arf_cmp_si(arb_midref(acb_realref(m)), -1) <= 0)
     {
         acb_ptr A = _acb_vec_init(len), B = _acb_vec_init(len), C = _acb_vec_init(len),
             S = _acb_vec_init(len), T = _acb_vec_init(len);
         acb_t n1, pi;
-        slong wp = prec + 10, n, j2;
-        int ok2;
+        slong wp = prec + 10, j2;
+        int ok2, odd;
 
         acb_init(n1); acb_init(pi);
         acb_neg(n1, m);
-        n = arf_get_si(arb_midref(acb_realref(n1)), ARF_RND_DOWN);
+        /* (any size: J_(-n), n = 1.4 10^58 (a double), at z = 9.2 10^57
+           came out as 0 +- 10^(1.5 10^57), the scale of Y_n) */
+        odd = !arf_is_int_2exp_si(arb_midref(acb_realref(n1)), 1);
         ok2 = bessel_jet_nu(A, kind, n1, mz, len, wp)
             && bessel_jet_nu(B, (kind == ACB_HYPGEOM_KIND_BESSEL_J) ? ACB_HYPGEOM_KIND_BESSEL_Y
                 : ACB_HYPGEOM_KIND_BESSEL_K, n1, mz, len, wp);
@@ -2249,7 +2250,7 @@ bessel_jet_nu(acb_ptr res, int kind, const acb_t nu, const acb_t z, slong len, s
                 _acb_poly_mullow(T, C, len, A, len, len, wp);
                 _acb_poly_mullow(C, S, len, B, len, len, wp);
                 _acb_vec_sub(T, T, C, len, wp);
-                if (n & 1)
+                if (odd)
                     _acb_vec_neg(T, T, len);
             }
             else
@@ -2257,7 +2258,7 @@ bessel_jet_nu(acb_ptr res, int kind, const acb_t nu, const acb_t z, slong len, s
                 _acb_poly_mullow(T, S, len, B, len, len, wp);
                 _acb_vec_scalar_mul_2exp_si(T, T, len, 1);
                 _acb_vec_scalar_div(T, T, len, pi, wp);
-                if (n & 1)
+                if (odd)
                     _acb_vec_neg(T, T, len);
                 _acb_vec_add(T, T, A, len, wp);
             }
