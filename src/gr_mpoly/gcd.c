@@ -4158,6 +4158,33 @@ _hensel_small_suits(const gr_mpoly_t A, const gr_mpoly_t B,
 */
 
 #define MULTIMOD_MAX_PRIMES 2000
+
+/* the primes after 2^(FLINT_BITS - 2), the first ones from a table (the
+   primality tests of n_nextprime cost as much as a small gcd) */
+#if FLINT_BITS == 64
+static const ulong _multimod_primes[] = {
+    UWORD(4611686018427388039), UWORD(4611686018427388073), UWORD(4611686018427388081),
+    UWORD(4611686018427388091), UWORD(4611686018427388093), UWORD(4611686018427388097),
+    UWORD(4611686018427388157), UWORD(4611686018427388181), UWORD(4611686018427388207),
+    UWORD(4611686018427388247), UWORD(4611686018427388273), UWORD(4611686018427388279),
+    UWORD(4611686018427388289), UWORD(4611686018427388291), UWORD(4611686018427388319),
+    UWORD(4611686018427388331)};
+#define MULTIMOD_NUM_TABLE 16
+#else
+#define MULTIMOD_NUM_TABLE 0
+#endif
+
+static ulong
+_multimod_prime(slong i, ulong prev)
+{
+#if FLINT_BITS == 64
+    if (i < MULTIMOD_NUM_TABLE)
+        return _multimod_primes[i];
+#endif
+    if (i == 0)
+        prev = UWORD(1) << (FLINT_BITS - 2);
+    return n_nextprime(prev, 1);
+}
 #define ZC(A) ((fmpz *) (A)->coeffs)
 
 /* Ap = A mod p (zero terms dropped), in the bits of A */
@@ -4266,6 +4293,7 @@ _gr_mpoly_gcd_multimod(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
     fmpz_t cA, cB, g, gamma, m, t;
     ulong p, * cmpmask, * lmH;
     int status = GR_SUCCESS, have_H = 0, done = 0, have_form = 0;
+    int tried_est = 0, tried_a = 0, tried_b = 0, alias_A, alias_B;
     slong nimages = 0, x0, * dG, * dA, * dB;
     _form_struct F;
     flint_rand_t state;
@@ -4276,23 +4304,38 @@ _gr_mpoly_gcd_multimod(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
 
     fmpz_init(cA); fmpz_init(cB); fmpz_init(g); fmpz_init(gamma);
     fmpz_init(m); fmpz_init(t);
-    gr_mpoly_init(Ap, ctx); gr_mpoly_init(Bp, ctx); gr_mpoly_init(H, ctx);
+    gr_mpoly_init(H, ctx);
     gr_mpoly_init(T, ctx); gr_mpoly_init(Gt, ctx); gr_mpoly_init(Qa, ctx);
     gr_mpoly_init(Qb, ctx);
     cmpmask = flint_malloc(2 * N * sizeof(ulong));
     lmH = cmpmask + N;
     mpoly_get_cmpmask(cmpmask, N, bits, mctx);
 
-    /* the primitive parts, and gamma */
+    /* the primitive parts (read-only aliases of A and B where those are
+       primitive in the bits used), and gamma */
     _fmpz_vec_content(cA, ZC(A), A->length);
     _fmpz_vec_content(cB, ZC(B), B->length);
     fmpz_gcd(g, cA, cB);
-    status |= gr_mpoly_set(Ap, A, ctx);
-    status |= gr_mpoly_set(Bp, B, ctx);
-    _fmpz_vec_scalar_divexact_fmpz(ZC(Ap), ZC(Ap), Ap->length, cA);
-    _fmpz_vec_scalar_divexact_fmpz(ZC(Bp), ZC(Bp), Bp->length, cB);
-    status |= _repack_to(Ap, bits, ctx);
-    status |= _repack_to(Bp, bits, ctx);
+    alias_A = fmpz_is_one(cA) && A->bits == bits;
+    alias_B = fmpz_is_one(cB) && B->bits == bits;
+    if (alias_A)
+        *Ap = *A;
+    else
+    {
+        gr_mpoly_init(Ap, ctx);
+        status |= gr_mpoly_set(Ap, A, ctx);
+        _fmpz_vec_scalar_divexact_fmpz(ZC(Ap), ZC(Ap), Ap->length, cA);
+        status |= _repack_to(Ap, bits, ctx);
+    }
+    if (alias_B)
+        *Bp = *B;
+    else
+    {
+        gr_mpoly_init(Bp, ctx);
+        status |= gr_mpoly_set(Bp, B, ctx);
+        _fmpz_vec_scalar_divexact_fmpz(ZC(Bp), ZC(Bp), Bp->length, cB);
+        status |= _repack_to(Bp, bits, ctx);
+    }
     fmpz_gcd(gamma, ZC(Ap) + 0, ZC(Bp) + 0);
     if (status != GR_SUCCESS)
         goto cleanup;
@@ -4310,7 +4353,7 @@ _gr_mpoly_gcd_multimod(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
         ulong gp;
         int cmp, changed;
 
-        p = n_nextprime(p, 1);
+        p = _multimod_prime(nprimes, p);
         nmod_init(&mod, p);
 
         gp = fmpz_get_nmod(gamma, mod);
@@ -4328,6 +4371,62 @@ _gr_mpoly_gcd_multimod(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
 
         _reduce_mod(Am, pctx, Ap, mod, ctx);
         _reduce_mod(Bm, pctx, Bp, mod, ctx);
+
+        /* before the first image, the degree bounds by evaluation: a gcd 1
+           or one input dividing the other at once */
+        if (nimages == 0 && !tried_est)
+        {
+            slong j, nvars = mctx->nvars;
+            gr_mpoly_gcd_limits_struct Lp;
+            ulong * mx;
+            slong * bnd;
+            int one = 1, ta = 1, tb = 1;
+
+            tried_est = 1;
+            mx = flint_malloc(2 * nvars * sizeof(ulong));
+            bnd = flint_malloc(nvars * sizeof(slong));
+            mpoly_degrees_si(dA, Ap->exps, Ap->length, bits, mctx);
+            mpoly_degrees_si(dB, Bp->exps, Bp->length, bits, mctx);
+            for (j = 0; j < nvars; j++)
+            {
+                mx[j] = dA[j];
+                mx[nvars + j] = dB[j];
+            }
+            Lp.Amax = mx;
+            Lp.Bmax = mx + nvars;
+            if (_gcd_degree_bounds(bnd, Am, Bm, &Lp, pctx))
+            {
+                for (j = 0; j < nvars; j++)
+                {
+                    one &= (bnd[j] == 0);
+                    ta &= (bnd[j] == dA[j]);
+                    tb &= (bnd[j] == dB[j]);
+                }
+                if (one)
+                {
+                    status |= gr_mpoly_one(Gt, ctx);
+                    status |= gr_mpoly_set(Qa, Ap, ctx);
+                    status |= gr_mpoly_set(Qb, Bp, ctx);
+                    done = (status == GR_SUCCESS);
+                }
+                else if (ta && (tried_a = 1) && gr_mpoly_divides(Qb, Bp, Ap, ctx) == GR_SUCCESS)
+                {
+                    status |= gr_mpoly_set(Gt, Ap, ctx);
+                    status |= gr_mpoly_one(Qa, ctx);
+                    done = (status == GR_SUCCESS);
+                }
+                else if (tb && (tried_b = 1) && gr_mpoly_divides(Qa, Ap, Bp, ctx) == GR_SUCCESS)
+                {
+                    status |= gr_mpoly_set(Gt, Bp, ctx);
+                    status |= gr_mpoly_one(Qb, ctx);
+                    done = (status == GR_SUCCESS);
+                }
+            }
+            flint_free(mx);
+            flint_free(bnd);
+            if (done)
+                goto next;
+        }
 
         /* the image from the support of the first one (Zippel), else in
            full */
@@ -4383,14 +4482,14 @@ _gr_mpoly_gcd_multimod(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
                 a_divides &= (dG[j] == dA[j]);
                 b_divides &= (dG[j] == dB[j]);
             }
-            if (a_divides && gr_mpoly_divides(Qb, Bp, Ap, ctx) == GR_SUCCESS)
+            if (a_divides && !tried_a && gr_mpoly_divides(Qb, Bp, Ap, ctx) == GR_SUCCESS)
             {
                 status |= gr_mpoly_set(Gt, Ap, ctx);
                 status |= gr_mpoly_one(Qa, ctx);
                 done = (status == GR_SUCCESS);
                 goto next;
             }
-            if (b_divides && gr_mpoly_divides(Qa, Ap, Bp, ctx) == GR_SUCCESS)
+            if (b_divides && !tried_b && gr_mpoly_divides(Qa, Ap, Bp, ctx) == GR_SUCCESS)
             {
                 status |= gr_mpoly_set(Gt, Bp, ctx);
                 status |= gr_mpoly_one(Qb, ctx);
@@ -4487,7 +4586,11 @@ cleanup:
     flint_free(cmpmask);
     fmpz_clear(cA); fmpz_clear(cB); fmpz_clear(g); fmpz_clear(gamma);
     fmpz_clear(m); fmpz_clear(t);
-    gr_mpoly_clear(Ap, ctx); gr_mpoly_clear(Bp, ctx); gr_mpoly_clear(H, ctx);
+    if (!alias_A)
+        gr_mpoly_clear(Ap, ctx);
+    if (!alias_B)
+        gr_mpoly_clear(Bp, ctx);
+    gr_mpoly_clear(H, ctx);
     gr_mpoly_clear(T, ctx); gr_mpoly_clear(Gt, ctx); gr_mpoly_clear(Qa, ctx);
     gr_mpoly_clear(Qb, ctx);
     (void) cctx;
