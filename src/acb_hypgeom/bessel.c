@@ -3100,7 +3100,7 @@ bessel_slack(acb_t res, int kind, int scaled, const acb_t nu, const acb_t z, slo
     acb_t best, t;
     int inexact, real_case, round, series_plausible, intorder;
     int mid_tried = 0, mid_failed = 0, int_ok, int_tried = 0, int_done = 0, int_first, lazy;
-    int easy = 0;
+    int easy = 0, turn_probe = 0;
     slong mprec;
 
     if (res == nu || res == z)
@@ -3450,13 +3450,35 @@ bessel_slack(acb_t res, int kind, int scaled, const acb_t nu, const acb_t z, slo
        kernel succeeds: below, the pieces next to the turning point go to
        the Taylor chords, J_nu(z), nu ~ 2^18 (11 + 3i) / 8, z ~ nu + 1200 of
        few bits, at 10^5 bits 235 s against 21 s by the series) */
+    /* (farther from the turning point, up to |A|^2 ~ |nu| prec, where the
+       series at the turning point applies in a band whose width the
+       estimates do not resolve and outside of which the integration
+       falls back to the quadrature: the integration first without the
+       quadrature, which fails within the planning (4-8 ms at 2048 and
+       4096 bits) where it does not apply; from 4096 bits, for Y, for
+       complex data, and for J with real data from |nu| = 24 prec, where
+       the series is cheaper below.  Measured at z = nu + d nu^(1/3),
+       nu = 12 prec ... 32 prec + 1/4, |d| <= 32: Y at 4096 bits, d = 8,
+       nu = 16 prec, 426 against 41 ms (the 0F1 series at J_-nu fell
+       short and was repeated at a higher precision), geomean 0.75 for J
+       and Y; complex nu, z (1 + 3i/8): Y 1102 against 167 ms, geomean
+       0.70; at 8192 bits Y 0.23-0.47 times where it applies, J at nu =
+       24 prec 0.56-0.66 times, but J at 12 and 16 prec 1.3-6.7 times;
+       at 2048 bits no gain) */
+    turn_probe = 0;
     if (int_ok && !int_first && !inexact && (kind == KIND_J || kind == KIND_Y)
         && prec >= SD_TURN_PREC && acb_bits(nu) <= prec / 64 && acb_bits(z) <= prec / 64)
     {
-        double absA = saddle_curvature(kind, nu, z);
-        if (absA * absA < 0.05 * num * (double) prec && num >= 12.0 * (double) prec
-            && absA >= ((kind == KIND_J && acb_is_real(nu) && acb_is_real(z)) ? 13.0 : 11.0) * pow((double) prec, 2.0 / 3.0))
-            int_first = 1;
+        double absA = saddle_curvature(kind, nu, z), p23 = pow((double) prec, 2.0 / 3.0);
+        if (num >= 12.0 * (double) prec && absA >= 11.0 * p23)
+        {
+            if (absA * absA < 0.05 * num * (double) prec
+                && absA >= ((kind == KIND_J && acb_is_real(nu) && acb_is_real(z)) ? 13.0 : 11.0) * p23)
+                int_first = 1;
+            else if (absA * absA < num * (double) prec && prec >= 4096
+                && (kind == KIND_Y || !(acb_is_real(nu) && acb_is_real(z)) || num >= 24.0 * (double) prec))
+                turn_probe = 1;
+        }
     }
 
     /* (J, Y at real z in the band of a turning point at high precision,
@@ -3501,6 +3523,22 @@ bessel_slack(acb_t res, int kind, int scaled, const acb_t nu, const acb_t z, slo
 
     acb_init(best);
     acb_init(t);
+
+    /* (the integration near a turning point without the quadrature, see
+       above) */
+    if (turn_probe)
+    {
+        int nq = _acb_hypgeom_bessel_noquad;
+        _acb_hypgeom_bessel_noquad = 1;
+        if (_acb_hypgeom_bessel_integration(t, NULL, kind, nu, z, scaled, prec))
+        {
+            int_tried = int_done = 1;
+            keep_best(best, &best_acc, t);
+        }
+        _acb_hypgeom_bessel_noquad = nq;
+        if (best_acc >= accept)
+            goto done;
+    }
     acb_indeterminate(best);
 
     /* (inexact input where the saddle-point series applies: the
