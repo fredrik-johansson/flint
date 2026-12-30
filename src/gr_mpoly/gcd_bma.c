@@ -15,6 +15,8 @@
 #include "fmpz.h"
 #include "fmpz_vec.h"
 #include "fmpz_mod.h"
+#include "fmpz_mod_poly.h"
+#include "fmpz_mod_mpoly_factor.h"
 #include "nmod.h"
 #include "nmod_vec.h"
 #include "nmod_poly.h"
@@ -49,8 +51,11 @@
     division, and its leading monomial in X, Y must be the bound from the
     images, which proves it is the GCD of the primitive parts.
 
-    Missing compared with the typed version: the multiprecision path for
-    Kronecker ranges beyond a word (GR_UNABLE instead).
+    When the Kronecker range for the degrees of A and B does not fit in a
+    word, only H is recovered, with its degrees from trivariate images
+    (deg G and deg lc(G)); when that does not fit either, the
+    Berlekamp-Massey phase is done modulo a larger smooth prime (fmpz_mod),
+    the rest stays modulo word-size primes.
 */
 
 #define BMA_MAX_PRIMES 16
@@ -793,6 +798,530 @@ cleanup:
     return ok;
 }
 
+/* the multiprecision path: a smooth prime beyond a word */
+
+typedef struct
+{
+    slong length;
+    slong alloc;
+    ulong * keys;
+    fmpz_mod_berlekamp_massey_struct * bma;
+    slong pointcount;
+}
+_bma_list_mp_struct;
+
+static void
+_bma_list_mp_clear(_bma_list_mp_struct * L, const fmpz_mod_ctx_t fctx)
+{
+    slong i;
+    for (i = 0; i < L->alloc; i++)
+        fmpz_mod_berlekamp_massey_clear(L->bma + i, fctx);
+    flint_free(L->keys);
+    flint_free(L->bma);
+}
+
+static void
+_bma_list_mp_add(_bma_list_mp_struct * L, const gr_mpoly_t P,
+                    const _bma_info_struct * I, const fmpz_mod_ctx_t fctx)
+{
+    slong i = 0, j = 0, l, NP = mpoly_words_per_exp(P->bits, I->mctx2);
+    ulong e[2], key = 0;
+    const fmpz * c = P->coeffs;
+
+    if (L->length + P->length + 1 > L->alloc)
+    {
+        slong new_alloc = FLINT_MAX(L->length + P->length + 1, 2 * L->alloc);
+        L->keys = flint_realloc(L->keys, new_alloc * sizeof(ulong));
+        L->bma = flint_realloc(L->bma, new_alloc * sizeof(fmpz_mod_berlekamp_massey_struct));
+        for (l = L->alloc; l < new_alloc; l++)
+            fmpz_mod_berlekamp_massey_init(L->bma + l, fctx);
+        L->alloc = new_alloc;
+    }
+
+    if (j < P->length)
+    {
+        mpoly_get_monomial_ui(e, P->exps, P->bits, I->mctx2);
+        key = (e[0] << 32) | e[1];
+    }
+
+    while (i < L->length || j < P->length)
+    {
+        if (i < L->length && j < P->length && L->keys[i] == key)
+        {
+            fmpz_mod_berlekamp_massey_add_point(L->bma + i, c + j, fctx);
+            i++;
+            j++;
+        }
+        else if (i < L->length && (j >= P->length || L->keys[i] > key))
+        {
+            fmpz_mod_berlekamp_massey_add_zeros(L->bma + i, 1, fctx);
+            i++;
+            continue;
+        }
+        else
+        {
+            fmpz_mod_berlekamp_massey_struct t = L->bma[L->length];
+            for (l = L->length; l > i; l--)
+            {
+                L->bma[l] = L->bma[l - 1];
+                L->keys[l] = L->keys[l - 1];
+            }
+            L->bma[i] = t;
+            L->keys[i] = key;
+            L->length++;
+            fmpz_mod_berlekamp_massey_start_over(L->bma + i, fctx);
+            fmpz_mod_berlekamp_massey_add_zeros(L->bma + i, L->pointcount, fctx);
+            fmpz_mod_berlekamp_massey_add_point(L->bma + i, c + j, fctx);
+            i++;
+            j++;
+        }
+
+        if (j < P->length)
+        {
+            mpoly_get_monomial_ui(e, P->exps + NP * j, P->bits, I->mctx2);
+            key = (e[0] << 32) | e[1];
+        }
+    }
+
+    L->pointcount++;
+}
+
+/* out[t] = prod_k pw[k][e_tk] mod p */
+static void
+_monomials_mp(fmpz * out, const ulong * minor, slong len, slong m,
+                                fmpz * const * pw, const fmpz_mod_ctx_t fctx)
+{
+    slong i, k;
+    for (i = 0; i < len; i++)
+    {
+        fmpz_one(out + i);
+        for (k = 0; k < m; k++)
+            if (minor[m * i + k] != 0)
+                fmpz_mod_mul(out + i, out + i, pw[k] + minor[m * i + k], fctx);
+    }
+}
+
+static void
+_powers_mp(fmpz ** pw, const fmpz * x, const _bma_info_struct * I,
+                                                const fmpz_mod_ctx_t fctx)
+{
+    slong k, d;
+    for (k = 0; k < I->m; k++)
+    {
+        fmpz_one(pw[k]);
+        for (d = 1; d <= (slong) I->maxdeg[k]; d++)
+            fmpz_mod_mul(pw[k] + d, pw[k] + d - 1, x + k, fctx);
+    }
+}
+
+/* the image of S (coefficients cm mod p) at the values val, groups by key
+   (ngroups, gstart, gkey as in the structures) */
+static void
+_image_mp(gr_mpoly_t P, const fmpz * cm, const fmpz * val, slong ngroups,
+            const slong * gstart, const ulong * gkey, const _bma_info_struct * I,
+            const fmpz_mod_ctx_t fctx, gr_mpoly_ctx_t ctx2)
+{
+    slong g, t, k = 0, N2 = I->N2;
+    ulong ex[2];
+    fmpz * c;
+    fmpz_t v, u;
+
+    fmpz_init(v);
+    fmpz_init(u);
+    gr_mpoly_fit_length_reset_bits(P, ngroups, I->bits2, ctx2);
+    c = P->coeffs;
+    for (g = 0; g < ngroups; g++)
+    {
+        fmpz_zero(v);
+        for (t = gstart[g]; t < gstart[g + 1]; t++)
+        {
+            fmpz_mod_mul(u, cm + t, val + t, fctx);
+            fmpz_mod_add(v, v, u, fctx);
+        }
+        if (fmpz_is_zero(v))
+            continue;
+        fmpz_swap(c + k, v);
+        ex[0] = gkey[g] >> 32;
+        ex[1] = gkey[g] & UWORD(0xFFFFFFFF);
+        mpoly_set_monomial_ui(P->exps + N2 * k, ex, I->bits2, I->mctx2);
+        k++;
+    }
+    _gr_mpoly_set_length(P, k, ctx2);
+    fmpz_clear(v);
+    fmpz_clear(u);
+}
+
+/* the images at a point (values aval, bval, gamma value gv): 0 if a
+   leading coefficient vanished or the gcd failed */
+static int
+_images_mp(gr_mpoly_t Ai, gr_mpoly_t Bi, gr_mpoly_t Gi, gr_mpoly_t Abi, gr_mpoly_t Bbi,
+            const _bpoly_struct * SA, const _bpoly_struct * SB,
+            const fmpz * acm, const fmpz * bcm, const fmpz * aval, const fmpz * bval,
+            const fmpz_t gv, const _bma_info_struct * I, const fmpz_mod_ctx_t fctx,
+            gr_mpoly_ctx_t ctx2)
+{
+    slong i;
+    _image_mp(Ai, acm, aval, SA->ngroups, SA->gstart, SA->gkey, I, fctx, ctx2);
+    _image_mp(Bi, bcm, bval, SB->ngroups, SB->gstart, SB->gkey, I, fctx, ctx2);
+    if (Ai->length == 0 || Bi->length == 0 || fmpz_is_zero(gv) ||
+        _lead_key(Ai, I) != SA->gkey[0] || _lead_key(Bi, I) != SB->gkey[0])
+        return 0;
+    if (gr_mpoly_gcd_cofactors_generic(Gi, Abi, Bbi, Ai, Bi, ctx2) != GR_SUCCESS)
+        return 0;
+    for (i = 0; i < Gi->length; i++)
+        fmpz_mod_mul(((fmpz *) Gi->coeffs) + i, ((fmpz *) Gi->coeffs) + i, gv, fctx);
+    return 1;
+}
+
+static void
+_value_mp(fmpz_t r, const fmpz * cm, const fmpz * val, slong len, const fmpz_mod_ctx_t fctx)
+{
+    slong i;
+    fmpz_t u;
+    fmpz_init(u);
+    fmpz_zero(r);
+    for (i = 0; i < len; i++)
+    {
+        fmpz_mod_mul(u, cm + i, val + i, fctx);
+        fmpz_mod_add(r, r, u, fctx);
+    }
+    fmpz_clear(u);
+}
+
+/* H from the sequences (points w^(shift + j)); coefficients symmetric */
+static int
+_bma_get_mp(_hpoly_struct * H, _bma_list_mp_struct * L, ulong shift,
+            const fmpz_mod_discrete_log_pohlig_hellman_t dlog,
+            const _bma_info_struct * I, const fmpz_mod_ctx_t fctx)
+{
+    slong i, j, k, m = I->m, total = 0;
+    fmpz * roots, * scratch, * c;
+    fmpz_t E, r, half;
+    int ok = 1;
+
+    for (i = 0; i < L->length; i++)
+        total += fmpz_mod_poly_degree(L->bma[i].V1, fctx);
+
+    if (H->coeffs != NULL)
+        _fmpz_vec_clear(H->coeffs, H->alloc);
+    H->alloc = FLINT_MAX(total, 1);
+    H->coeffs = _fmpz_vec_init(H->alloc);
+    H->minor = flint_realloc(H->minor, (H->alloc * m + 1) * sizeof(ulong));
+    H->cmod = flint_realloc(H->cmod, H->alloc * sizeof(ulong));
+    H->gstart = flint_realloc(H->gstart, (L->length + 1) * sizeof(slong));
+    H->gkey = flint_realloc(H->gkey, (L->length + 1) * sizeof(ulong));
+    H->length = 0;
+    H->ngroups = 0;
+
+    roots = _fmpz_vec_init(total + 1);
+    scratch = _fmpz_vec_init(total + 1);
+    fmpz_init(E);
+    fmpz_init(r);
+    fmpz_init(half);
+    fmpz_fdiv_q_2exp(half, fmpz_mod_ctx_modulus(fctx), 1);
+
+    for (i = 0; i < L->length && ok; i++)
+    {
+        fmpz_mod_berlekamp_massey_struct * B = L->bma + i;
+        slong t = fmpz_mod_poly_degree(B->V1, fctx);
+        c = H->coeffs + H->length;
+
+        if (t < 1 || fmpz_mod_berlekamp_massey_point_count(B) < t ||
+            !fmpz_mod_poly_find_distinct_nonzero_roots(roots, B->V1, fctx) ||
+            _fmpz_mod_zip_vand_solve(c, roots, t, fmpz_mod_berlekamp_massey_points(B),
+                fmpz_mod_berlekamp_massey_point_count(B), B->V1->coeffs, scratch, fctx) < 1)
+        {
+            ok = 0;
+            break;
+        }
+
+        H->gstart[H->ngroups] = H->length;
+        H->gkey[H->ngroups] = L->keys[i];
+        H->ngroups++;
+
+        for (j = 0; j < t && ok; j++)
+        {
+            fmpz_mod_inv(r, roots + j, fctx);
+            fmpz_mod_pow_ui(r, r, shift - 1, fctx);
+            fmpz_mod_mul(c + j, c + j, r, fctx);
+            if (fmpz_is_zero(c + j))
+            {
+                ok = 0;
+                break;
+            }
+            if (fmpz_cmp(c + j, half) > 0)
+                fmpz_sub(c + j, c + j, fmpz_mod_ctx_modulus(fctx));
+
+            fmpz_mod_discrete_log_pohlig_hellman_run(E, dlog, roots + j);
+            for (k = m - 1; k >= 0; k--)
+            {
+                ulong d = fmpz_fdiv_ui(E, I->subdeg[k]);
+                fmpz_fdiv_q_ui(E, E, I->subdeg[k]);
+                if (d > I->degbound[k])
+                    ok = 0;
+                H->minor[m * (H->length + j) + k] = d;
+            }
+            if (!fmpz_is_zero(E))
+                ok = 0;
+        }
+        H->length += t;
+    }
+    H->gstart[H->ngroups] = H->length;
+
+    _fmpz_vec_clear(roots, total + 1);
+    _fmpz_vec_clear(scratch, total + 1);
+    fmpz_clear(E);
+    fmpz_clear(r);
+    fmpz_clear(half);
+    return ok;
+}
+
+/*
+    The Berlekamp-Massey phase modulo a smooth prime p beyond a word:
+    returns 1 with H (support, coefficients modulo p symmetric) and its
+    target, 0 to try another prime (the Kronecker bases may have grown),
+    -1 if the bound for the leading monomial became 0 (the gcd is 1).
+*/
+static int
+_bma_phase_mp(_hpoly_struct * H, int * target, ulong * bound, ulong * expect,
+            const fmpz_t p, const _bpoly_struct * SA, const _bpoly_struct * SB,
+            const _bpoly_struct * SG, const slong * siglen, _bma_info_struct * I,
+            flint_rand_t state, gr_mpoly_ctx_t FLINT_UNUSED(ctx), slong abtotal)
+{
+    slong m = I->m, k, i, img, len[3];
+    fmpz_mod_ctx_t fctx;
+    fmpz_mod_discrete_log_pohlig_hellman_t dlog;
+    gr_ctx_t pcctx;
+    gr_mpoly_ctx_t ctx2;
+    gr_mpoly_t Ai, Bi, Gi, Abi, Bbi, Ti;
+    _bma_list_mp_struct L[3];
+    const _bpoly_struct * S[3];
+    fmpz * cm[3], * cur[3], * inc[3], * x, ** pw;
+    fmpz_t w, gv, pm1;
+    ulong shift;
+    slong unlucky = 0, last_unlucky = -2;
+    int res = 0;
+
+    S[0] = SA; S[1] = SB; S[2] = SG;
+    fmpz_mod_ctx_init(fctx, p);
+    fmpz_mod_discrete_log_pohlig_hellman_init(dlog);
+    fmpz_mod_discrete_log_pohlig_hellman_precompute_prime(dlog, p);
+    fmpz_init_set(w, fmpz_mod_discrete_log_pohlig_hellman_primitive_root(dlog));
+    fmpz_init(gv);
+    fmpz_init(pm1);
+    fmpz_sub_ui(pm1, p, 1);
+    gr_ctx_init_fmpz_mod(pcctx, p);
+    GR_MUST_SUCCEED(gr_ctx_set_is_field(pcctx, T_TRUE));
+    gr_mpoly_ctx_init(ctx2, pcctx, 2, ORD_LEX);
+    gr_mpoly_init(Ai, ctx2); gr_mpoly_init(Bi, ctx2); gr_mpoly_init(Gi, ctx2);
+    gr_mpoly_init(Abi, ctx2); gr_mpoly_init(Bbi, ctx2); gr_mpoly_init(Ti, ctx2);
+    for (k = 0; k < 3; k++)
+    {
+        L[k].length = L[k].alloc = L[k].pointcount = 0;
+        L[k].keys = NULL;
+        L[k].bma = NULL;
+        len[k] = S[k]->length;
+        cm[k] = _fmpz_vec_init(len[k]);
+        cur[k] = _fmpz_vec_init(len[k]);
+        inc[k] = _fmpz_vec_init(len[k]);
+        for (i = 0; i < len[k]; i++)
+            fmpz_mod_set_fmpz(cm[k] + i, S[k]->coeffs + i, fctx);
+    }
+    x = _fmpz_vec_init(m + 1);
+    pw = flint_malloc(m * sizeof(fmpz *));
+    for (k = 0; k < m; k++)
+        pw[k] = _fmpz_vec_init(I->maxdeg[k] + 1);
+
+    /* z_k = w^(j K_k): x_(m-1) = w, x_k = x_(k+1)^subdeg[k+1] */
+    if (m > 0)
+        fmpz_set(x + m - 1, w);
+    for (k = m - 2; k >= 0; k--)
+        fmpz_mod_pow_ui(x + k, x + k + 1, I->subdeg[k + 1], fctx);
+    _powers_mp(pw, x, I, fctx);
+    for (k = 0; k < 3; k++)
+    {
+        _monomials_mp(inc[k], S[k]->minor, len[k], m, pw, fctx);
+        _fmpz_vec_set(cur[k], inc[k], len[k]);
+    }
+
+    shift = 1;
+    for (img = 1; img < 8 * abtotal + 100 && fmpz_cmp_ui(pm1, img) > 0; img++)
+    {
+        ulong gk;
+
+        if (img > 1)
+            for (k = 0; k < 3; k++)
+                for (i = 0; i < len[k]; i++)
+                    fmpz_mod_mul(cur[k] + i, cur[k] + i, inc[k] + i, fctx);
+
+        _value_mp(gv, cm[2], cur[2], len[2], fctx);
+        if (!_images_mp(Ai, Bi, Gi, Abi, Bbi, SA, SB, cm[0], cm[1], cur[0], cur[1],
+                                                        gv, I, fctx, ctx2))
+        {
+            for (k = 0; k < 3; k++)
+                L[k].length = L[k].pointcount = 0;
+            shift = img + 1;
+            continue;
+        }
+
+        gk = _lead_key(Gi, I);
+        if (gk > *bound)
+        {
+            if (img == last_unlucky + 1)
+            {
+                /* the substitution is unlucky: larger bases, a new prime */
+                for (k = 0; k < m; k++)
+                    I->subdeg[k]++;
+                goto cleanup;
+            }
+            if (++unlucky > 2)
+                goto cleanup;
+            last_unlucky = img;
+            for (k = 0; k < 3; k++)
+                L[k].length = L[k].pointcount = 0;
+            shift = img + 1;
+            continue;
+        }
+        else if (gk < *bound)
+        {
+            *bound = gk;
+            expect[0] = gk;
+            if (gk == 0)
+            {
+                res = -1;
+                goto cleanup;
+            }
+            for (k = 0; k < 3; k++)
+                L[k].length = L[k].pointcount = 0;
+            shift = img;
+        }
+
+        _bma_list_mp_add(L + 0, Gi, I, fctx);
+        if (I->ntargets > 1)
+        {
+            _bma_list_mp_add(L + 1, Abi, I, fctx);
+            _bma_list_mp_add(L + 2, Bbi, I, fctx);
+        }
+
+        if ((L[0].pointcount & 1) != 0 ||
+            (L[0].pointcount > 32 && (L[0].pointcount & 7) != 0))
+            continue;
+
+        for (k = 0; k < I->ntargets; k++)
+        {
+            int changed = 0, ok;
+            slong tries;
+
+            if (L[k].pointcount / 2 < siglen[k])
+                continue;
+            for (i = 0; i < L[k].length; i++)
+                changed |= fmpz_mod_berlekamp_massey_reduce(L[k].bma + i, fctx);
+            if (changed || !_bma_get_mp(H, L + k, shift, dlog, I, fctx) ||
+                H->ngroups == 0 || H->gkey[0] != expect[k] ||
+                H->gstart[1] - H->gstart[0] != siglen[k])
+                continue;
+
+            /* check at a random point */
+            ok = 1;
+            {
+                fmpz * y = _fmpz_vec_init(m + 1);
+                fmpz ** qw = flint_malloc(m * sizeof(fmpz *));
+                fmpz * av = _fmpz_vec_init(len[0] + 1), * bv = _fmpz_vec_init(len[1] + 1);
+                fmpz * gvv = _fmpz_vec_init(len[2] + 1), * hv = _fmpz_vec_init(H->length + 1);
+                fmpz * hc = _fmpz_vec_init(H->length + 1);
+
+                for (i = 0; i < m; i++)
+                    qw[i] = _fmpz_vec_init(I->maxdeg[i] + 1);
+                for (i = 0; i < H->length; i++)
+                    fmpz_mod_set_fmpz(hc + i, H->coeffs + i, fctx);
+
+                for (tries = 0; tries < 10; tries++)
+                {
+                    for (i = 0; i < m; i++)
+                        fmpz_mod_rand_not_zero(y + i, state, fctx);
+                    _powers_mp(qw, y, I, fctx);
+                    _monomials_mp(av, SA->minor, len[0], m, qw, fctx);
+                    _monomials_mp(bv, SB->minor, len[1], m, qw, fctx);
+                    _monomials_mp(gvv, SG->minor, len[2], m, qw, fctx);
+                    _value_mp(gv, cm[2], gvv, len[2], fctx);
+                    if (!_images_mp(Ai, Bi, Gi, Abi, Bbi, SA, SB, cm[0], cm[1], av, bv,
+                                                            gv, I, fctx, ctx2))
+                        continue;
+                    gk = _lead_key(Gi, I);
+                    if (gk > *bound)
+                        continue;
+                    if (gk < *bound)
+                    {
+                        ok = -1;
+                        *bound = gk;
+                        expect[0] = gk;
+                        break;
+                    }
+                    _monomials_mp(hv, H->minor, H->length, m, qw, fctx);
+                    _image_mp(Ti, hc, hv, H->ngroups, H->gstart, H->gkey, I, fctx, ctx2);
+                    ok = (gr_mpoly_equal(Ti, (k == 0) ? Gi : (k == 1) ? Abi : Bbi, ctx2) == T_TRUE);
+                    break;
+                }
+
+                for (i = 0; i < m; i++)
+                    _fmpz_vec_clear(qw[i], I->maxdeg[i] + 1);
+                flint_free(qw);
+                _fmpz_vec_clear(y, m + 1);
+                _fmpz_vec_clear(av, len[0] + 1);
+                _fmpz_vec_clear(bv, len[1] + 1);
+                _fmpz_vec_clear(gvv, len[2] + 1);
+                _fmpz_vec_clear(hv, H->length + 1);
+                _fmpz_vec_clear(hc, H->length + 1);
+            }
+
+            if (ok == 1)
+            {
+                *target = k;
+                res = 1;
+                goto cleanup;
+            }
+            if (ok == -1)
+            {
+                if (*bound == 0)
+                {
+                    res = -1;
+                    goto cleanup;
+                }
+                for (i = 0; i < 3; i++)
+                    L[i].length = L[i].pointcount = 0;
+                shift = img + 1;
+                break;
+            }
+        }
+
+        if (L[0].pointcount / 2 > abtotal)
+            break;
+    }
+
+cleanup:
+    for (k = 0; k < m; k++)
+        _fmpz_vec_clear(pw[k], I->maxdeg[k] + 1);
+    flint_free(pw);
+    _fmpz_vec_clear(x, m + 1);
+    for (k = 0; k < 3; k++)
+    {
+        _bma_list_mp_clear(L + k, fctx);
+        _fmpz_vec_clear(cm[k], len[k]);
+        _fmpz_vec_clear(cur[k], len[k]);
+        _fmpz_vec_clear(inc[k], len[k]);
+    }
+    gr_mpoly_clear(Ai, ctx2); gr_mpoly_clear(Bi, ctx2); gr_mpoly_clear(Gi, ctx2);
+    gr_mpoly_clear(Abi, ctx2); gr_mpoly_clear(Bbi, ctx2); gr_mpoly_clear(Ti, ctx2);
+    gr_mpoly_ctx_clear(ctx2);
+    gr_ctx_clear(pcctx);
+    fmpz_clear(w);
+    fmpz_clear(gv);
+    fmpz_clear(pm1);
+    fmpz_mod_discrete_log_pohlig_hellman_clear(dlog);
+    fmpz_mod_ctx_clear(fctx);
+    return res;
+}
+
 /*
     The core over Z on the primitive parts Ap, Bp with lc_XY(Ap) = lcA,
     lc_XY(Bp) = lcB, gamma = gcd(lcA, lcB): Gp = gcd(Ap, Bp) (up to sign)
@@ -921,9 +1450,33 @@ _bma_core(gr_mpoly_t Gp, gr_mpoly_t QA, gr_mpoly_t QB,
         if (fmpz_cmp_ui(pf, UWORD(1) << BMA_MIN_PRIME_BITS) < 0)
             fmpz_set_ui(pf, UWORD(1) << BMA_MIN_PRIME_BITS);
         fmpz_clear(sub);
-        if (!fmpz_next_smooth_prime(pf, pf) || !fmpz_abs_fits_ui(pf) ||
-            fmpz_bits(pf) > FLINT_BITS)
-            goto cleanup;       /* the multiprecision path is missing */
+        if (!fmpz_next_smooth_prime(pf, pf))
+            goto cleanup;
+
+        if (!fmpz_abs_fits_ui(pf))
+        {
+            /* the multiprecision path */
+            int r, bad = 0;
+            for (k = 0; k < 3 && !bad; k++)
+                for (i = 0; i < sig[k]->length && !bad; i++)
+                    bad = fmpz_divisible(ZC(sig[k]) + i, pf);
+            if (bad)
+                continue;
+            r = _bma_phase_mp(H, &target, &bound, expect, pf, SA, SB, SG,
+                                            siglen, I, state, ctx, abtotal);
+            if (r < 0)
+            {
+                status = gr_mpoly_one(Gp, ctx);
+                status |= gr_mpoly_set(QA, Ap, ctx);
+                status |= gr_mpoly_set(QB, Bp, ctx);
+                goto cleanup;
+            }
+            if (r == 0)
+                continue;
+            fmpz_set(Mod, pf);
+            p = 0;
+            goto zip;
+        }
         p = fmpz_get_ui(pf);
 
         /* the leading coefficients must keep their terms */
@@ -1140,6 +1693,7 @@ _bma_core(gr_mpoly_t Gp, gr_mpoly_t QA, gr_mpoly_t QB,
         }
         fmpz_set_ui(Mod, p);
 
+    zip:
         /* the images modulo word-size primes on the support of H */
         q = UWORD(1) << (FLINT_BITS - 2);
         for (zp = 0; zp < BMA_MAX_ZIP_PRIMES; zp++)
@@ -1604,11 +2158,7 @@ _gr_mpoly_gcd_bma(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
         }
         flint_rand_clear(state);
         flint_free(dgam);
-        if (!_range_fits(I->degbound, I->m))
-        {
-            status = GR_UNABLE;
-            goto cleanup;
-        }
+        /* beyond a word: the multiprecision path */
     }
 
     status = _bma_core(Gp, QA, QB, Ap, Bp, lcA, lcB, gamma, I, ctx);

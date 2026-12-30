@@ -493,6 +493,51 @@ TEST_FUNCTION_START(gr_mpoly_gcd, state)
         gr_ctx_clear(cctx);
     }
 
+    /* the BMA core in many variables, where the Kronecker range of the
+       inputs does not fit in a word (the gcd alone, or a larger prime) */
+    for (iter = 0; iter < 2 * flint_test_multiplier(); iter++)
+    {
+        gr_ctx_t cctx;
+        gr_mpoly_ctx_t ctx;
+        gr_mpoly_t A, B, P, Q, C, G, H, Abar, Bbar, T;
+        int status = GR_SUCCESS;
+
+        gr_ctx_init_fmpz(cctx);
+        gr_mpoly_ctx_init(ctx, cctx, 20 + n_randint(state, 16), ORD_LEX);
+        gr_mpoly_init(A, ctx); gr_mpoly_init(B, ctx); gr_mpoly_init(P, ctx);
+        gr_mpoly_init(Q, ctx); gr_mpoly_init(C, ctx); gr_mpoly_init(G, ctx);
+        gr_mpoly_init(H, ctx); gr_mpoly_init(Abar, ctx); gr_mpoly_init(Bbar, ctx);
+        gr_mpoly_init(T, ctx);
+
+        status |= gr_mpoly_randtest_bound(C, state, 1 + n_randint(state, 20), 2 + n_randint(state, 3), ctx);
+        status |= gr_mpoly_randtest_bound(P, state, 1 + n_randint(state, 20), 2 + n_randint(state, 3), ctx);
+        status |= gr_mpoly_randtest_bound(Q, state, 1 + n_randint(state, 20), 2 + n_randint(state, 3), ctx);
+        status |= gr_mpoly_mul(A, P, C, ctx);
+        status |= gr_mpoly_mul(B, Q, C, ctx);
+
+        if (status == GR_SUCCESS && A->length > 0 && B->length > 0 &&
+            gr_mpoly_gcd(G, A, B, ctx) == GR_SUCCESS &&
+            _gr_mpoly_gcd_bma(H, Abar, Bbar, A, B, ctx) == GR_SUCCESS)
+        {
+            status |= gr_mpoly_mul(T, H, Abar, ctx);
+            if (gr_mpoly_equal(G, H, ctx) == T_FALSE || gr_mpoly_equal(T, A, ctx) == T_FALSE ||
+                gr_mpoly_mul(T, H, Bbar, ctx) != GR_SUCCESS || gr_mpoly_equal(T, B, ctx) == T_FALSE)
+            {
+                flint_printf("FAIL: bma over Z, many variables\n");
+                flint_printf("A = "); gr_mpoly_print_pretty(A, ctx); flint_printf("\n");
+                flint_printf("B = "); gr_mpoly_print_pretty(B, ctx); flint_printf("\n");
+                flint_abort();
+            }
+        }
+
+        gr_mpoly_clear(A, ctx); gr_mpoly_clear(B, ctx); gr_mpoly_clear(P, ctx);
+        gr_mpoly_clear(Q, ctx); gr_mpoly_clear(C, ctx); gr_mpoly_clear(G, ctx);
+        gr_mpoly_clear(H, ctx); gr_mpoly_clear(Abar, ctx); gr_mpoly_clear(Bbar, ctx);
+        gr_mpoly_clear(T, ctx);
+        gr_mpoly_ctx_clear(ctx);
+        gr_ctx_clear(cctx);
+    }
+
     if (bma_ok < bma_tried / 2)
     {
         flint_printf("FAIL: bma succeeded only %wd times of %wd\n", bma_ok, bma_tried);

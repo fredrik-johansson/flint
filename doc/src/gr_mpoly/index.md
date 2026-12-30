@@ -736,9 +736,9 @@ theorem. The contents in $X, Y$ are removed first. The result is checked
 by division and by its leading monomial in $X, Y$ against the bound from
 the images. When the Kronecker range of the degrees of `A` and `B` does
 not fit in a word, only $\gamma G / \mathrm{lc}(G)$ is recovered, with
-its degrees from trivariate images; when that does not fit either it
-returns `GR_UNABLE` (the multiprecision path of the typed version is
-missing). Sets `G` canonical (with a positive leading coefficient) and
+its degrees from trivariate images; when that does not fit either, the
+Berlekamp–Massey phase works modulo a larger smooth prime (`fmpz_mod`).
+Sets `G` canonical (with a positive leading coefficient) and
 the cofactors (either may be `NULL`; no output may alias an input), or
 returns `GR_UNABLE`.
 :::
