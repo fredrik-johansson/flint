@@ -747,13 +747,13 @@ $x_l \to (z - \alpha_l) y^{s_l}$ maps a term $c x^e$ to
 $c \prod_l (z - \alpha_l)^{e_l} y^{s \cdot e}$: a term of `G` alone in its
 degree in $y$ is recovered from its coefficient in $y$ (its roots give $e$,
 checked against $s \cdot e$). The bivariate image is the GCD of the images
-of `A` and `B` by Brown's method (univariate GCDs in $y$, Newton
-interpolation in $z$ with early termination, the primitive part in $y$),
-scaled to the value one at a fixed point, so that the images for several
-$s$ are of the same multiple of `G`: the terms found so far are
-subtracted, and the next $s$ (from a range twice to four times the
-number of degrees still unexplained) separates the missing ones. When
-nothing is left, the candidate is checked by division and by degree
+of `A` and `B` by Brown's method (univariate GCDs in $y$, interpolation in
+$z$ with early termination, the primitive part in $y$), scaled to the
+value one at a fixed point, so that the images for several $s$ are of the
+same multiple of `G`: the terms found so far are subtracted, and the
+next $s$ separates the missing ones. As in the paper, a cofactor is
+interpolated instead of `G` when its univariate image has fewer terms.
+When nothing is left, the candidate is checked by division and by degree
 bounds from univariate images, which proves it is the GCD. Sets `G`
 (canonical) and the cofactors (either may be `NULL`; no output may alias
 an input), or returns `GR_UNABLE` (field too small, the bivariate degrees

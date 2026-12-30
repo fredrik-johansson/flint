@@ -22,6 +22,11 @@
         sparse8g     8 variables, G of 400 terms, P, Q of 20, degree <= 15
         sparse12     12 variables, 50 terms of degree <= 6
         sparse16     16 variables, G of 200 terms, P, Q of 10, degree <= 8
+        sparse24     24 variables, G of 100 terms, P, Q of 10, degree <= 3
+        sparse32     32 variables, G of 200 terms, P, Q of 10, degree <= 2
+
+    The generic version is not timed in more than 16 variables (-1), where
+    it takes minutes (recursive Brown).
 
     All compute the cofactors. Output, tab separated:
         ring  shape.seed  #A  #G  separate  generic  method  (seconds)
@@ -105,13 +110,13 @@ rand_poly(gr_mpoly_t A, flint_rand_t st, slong len, ulong deg, gr_mpoly_ctx_t ct
     } while (A->length < 2);
 }
 
-#define NSHAPES 8
+#define NSHAPES 10
 static const char * shapes[NSHAPES] = {"common4", "sparse5", "sparse7", "sparse4big",
-                                       "sparse8", "sparse8g", "sparse12", "sparse16"};
-static const slong shape_nvars[NSHAPES] = {4, 5, 7, 4, 8, 8, 12, 16};
-static const slong shape_lenG[NSHAPES] = {6, 20, 30, 40, 100, 400, 50, 200};
-static const slong shape_lenPQ[NSHAPES] = {6, 20, 30, 40, 30, 20, 50, 10};
-static const ulong shape_deg[NSHAPES] = {4, 6, 4, 10, 12, 15, 6, 8};
+                    "sparse8", "sparse8g", "sparse12", "sparse16", "sparse24", "sparse32"};
+static const slong shape_nvars[NSHAPES] = {4, 5, 7, 4, 8, 8, 12, 16, 24, 32};
+static const slong shape_lenG[NSHAPES] = {6, 20, 30, 40, 100, 400, 50, 200, 100, 200};
+static const slong shape_lenPQ[NSHAPES] = {6, 20, 30, 40, 30, 20, 50, 10, 10, 10};
+static const ulong shape_deg[NSHAPES] = {4, 6, 4, 10, 12, 15, 6, 8, 3, 2};
 
 int main(void)
 {
@@ -170,7 +175,7 @@ int main(void)
             GR_MUST_SUCCEED(gr_mpoly_mul(B, Q, G, ctx));
 
             t0 = timegcd(0, G, A, B, ctx);
-            t1 = timegcd(1, G, A, B, ctx);
+            t1 = (shape_nvars[shape] > 16) ? -1 : timegcd(1, G, A, B, ctx);
             t2 = timegcd(2, G, A, B, ctx);
 
             flint_printf("%s\t%s.%d\t%wd\t%wd\t%.3g\t%.3g\t%.3g\n", rings[ring],

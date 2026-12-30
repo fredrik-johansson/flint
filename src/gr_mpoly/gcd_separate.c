@@ -58,6 +58,12 @@
     like single terms) are corrected by later differences, where they
     show up as terms with the opposite coefficient.
 
+    As in the paper, the polynomial interpolated (the target) may be a
+    cofactor instead of G: the one with the fewest terms in a first
+    univariate image. The images of the cofactor are a(y) / g(y), its
+    scale the leading (trailing) coefficient of phi(A); then G = A / Abar
+    must divide B, with the same degree bounds as certificate.
+
     The entries of s are below N, which starts small (the degrees in y,
     hence the cost of the univariate GCDs, grow with N; collisions are
     rare with many variables) and is doubled when fewer than half the
@@ -97,6 +103,10 @@ typedef struct
     ulong * maxdeg;     /* max(deg A, deg B) in each variable */
     slong * bound;      /* upper bounds for the degrees of G */
     slong tbound;       /* upper bound for the total degree of G */
+    int target;         /* the polynomial interpolated: 0 for G, 1 for
+                           A / G, 2 for B / G (essential parts) */
+    slong * rbound;     /* upper bounds for its degrees, */
+    slong rtbound;      /* and its total degree */
     ulong * s;
     gr_ptr alpha;       /* nvars distinct roots */
     gr_ptr z0;
@@ -342,7 +352,7 @@ _sep_expand(gr_poly_t res, gr_srcptr c, const ulong * e, const _sep_struct * W)
 }
 
 /*
-    Whether f = c prod (z - alpha_l)^(e_l) with e_l <= bound[l]: then sets
+    Whether f = c prod (z - alpha_l)^(e_l) with e_l <= rbound[l]: then sets
     e and c. t and q are scratch.
 */
 static int
@@ -364,7 +374,7 @@ _sep_recover(int * ok, ulong * e, gr_ptr c, const gr_poly_t f, _sep_struct * W,
         gr_srcptr a = GR_ENTRY(W->alpha, l, sz);
 
         e[l] = 0;
-        while (len > 1 && (slong) e[l] < W->bound[l])
+        while (len > 1 && (slong) e[l] < W->rbound[l])
         {
             /* t = (z - a) q + r */
             gr_poly_fit_length(q, len - 1, cctx);
@@ -487,19 +497,25 @@ _sep_end(gr_poly_t lc, _sep_struct * W, const _sep_poly_struct * S, int trail, g
 }
 
 /* gamma = the gcd of the leading (trailing) coefficients of phi(A) and
-   phi(B) in y, a multiple of that of phi(G) */
+   phi(B) in y, a multiple of that of phi(G); for the cofactor targets,
+   that of phi(A) or phi(B) */
 static int
 _sep_end_gcd(gr_poly_t gam, _sep_struct * W, int trail)
 {
     gr_poly_t a, b, t;
-    int status;
+    int status = GR_SUCCESS;
 
     gr_poly_init(a, W->cctx);
     gr_poly_init(b, W->cctx);
     gr_poly_init(t, W->cctx);
-    status = _sep_end(a, W, W->A, trail, t);
-    status |= _sep_end(b, W, W->B, trail, t);
-    status |= gr_poly_gcd(gam, a, b, W->cctx);
+    if (W->target != 2)
+        status |= _sep_end(a, W, W->A, trail, t);
+    if (W->target != 1)
+        status |= _sep_end(b, W, W->B, trail, t);
+    if (W->target == 0)
+        status |= gr_poly_gcd(gam, a, b, W->cctx);
+    else
+        gr_poly_swap(gam, (W->target == 1) ? a : b, W->cctx);
     gr_poly_clear(a, W->cctx);
     gr_poly_clear(b, W->cctx);
     gr_poly_clear(t, W->cctx);
@@ -608,7 +624,7 @@ _sep_image(_sep_struct * W, int * zero_mu, const _sep_scale_struct * sc, slong n
 {
     gr_ctx_struct * cctx = W->cctx;
     slong n = W->nvars, sz = cctx->sizeof_elem;
-    slong k, i, j, o, m, npos = 0, curdeg = -1, attempts, maxattempts, cap = 0;
+    slong k, i, j, o, m, npos = 0, curdeg = -1, imgdeg = -1, attempts, maxattempts, cap = 0;
     slong * pos = NULL, * where = NULL;
     gr_ptr * vals = NULL;   /* vals[i]: the values of position i at the points */
     gr_ptr rc = NULL;       /* the random combination */
@@ -676,6 +692,15 @@ _sep_image(_sep_struct * W, int * zero_mu, const _sep_scale_struct * sc, slong n
         if (curdeg >= 0 && g->length - 1 > curdeg)
             continue;       /* unlucky */
 
+        if (W->target != 0)
+        {
+            /* the image of the cofactor, made monic */
+            status |= gr_poly_divexact(t, (W->target == 1) ? a : bb, g, cctx);
+            status |= gr_poly_make_monic(t, t, cctx);
+            if (status != GR_SUCCESS)
+                break;
+        }
+
         if (g->length - 1 < curdeg || curdeg < 0)
         {
             /* the first point, or the earlier ones were unlucky */
@@ -687,10 +712,14 @@ _sep_image(_sep_struct * W, int * zero_mu, const _sep_scale_struct * sc, slong n
             npos = 0;
             k = 0;
             curdeg = g->length - 1;
-            where = flint_realloc(where, (curdeg + 1) * sizeof(slong));
-            for (j = 0; j <= curdeg; j++)
+            imgdeg = (W->target == 0) ? curdeg : t->length - 1;
+            where = flint_realloc(where, (imgdeg + 1) * sizeof(slong));
+            for (j = 0; j <= imgdeg; j++)
                 where[j] = -1;
         }
+
+        if (W->target != 0)
+            gr_poly_swap(g, t, cctx);   /* g is now the image of the target */
 
         /* the scales sigma(b) / (the coefficient at that end) */
         for (o = 0; o < nsc && !bad; o++)
@@ -715,7 +744,7 @@ _sep_image(_sep_struct * W, int * zero_mu, const _sep_scale_struct * sc, slong n
             continue;
 
         /* new positions (zero at the earlier points), with random weights */
-        for (j = 0; j <= curdeg; j++)
+        for (j = 0; j <= imgdeg; j++)
         {
             if (where[j] >= 0 || gr_is_zero(GR_ENTRY(g->coeffs, j, sz), cctx) == T_TRUE)
                 continue;
@@ -810,7 +839,7 @@ _sep_image(_sep_struct * W, int * zero_mu, const _sep_scale_struct * sc, slong n
     _sep_fit_h(W, npos);
     {
         slong next = 0;
-        for (j = 0; j <= curdeg && status == GR_SUCCESS; j++)
+        for (j = 0; j <= imgdeg && status == GR_SUCCESS; j++)
         {
             gr_poly_struct * h;
             if (where[j] < 0)
@@ -1089,86 +1118,118 @@ _sep_canonicalise(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar, gr_mpoly_ctx_t
 }
 
 /*
-    G* (exponents without the monomial content gmin) is the GCD if it has
-    the degree bounds and G* x^gmin divides A and B: then sets G and the
-    cofactors and returns 1.
+    Whether the target T* (exponents without the monomial content) gives
+    the GCD: G = T* x^gmin dividing A and B (target 0), or G = A / (T*
+    x^(minA - gmin)) dividing B (target 1, and symmetrically), with the
+    degrees of G - gmin equal to the upper bounds (recomputed once if not):
+    then sets G and the cofactors and *done.
 */
 static int
 _sep_certify(int * done, gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
-            const gr_mpoly_t Gs, const ulong * gmin, const gr_mpoly_t A,
-            const gr_mpoly_t B, _sep_struct * W)
+            const gr_mpoly_t Ts, const ulong * gmin, const ulong * minA,
+            const ulong * minB, const gr_mpoly_t A, const gr_mpoly_t B,
+            _sep_struct * W)
 {
     gr_mpoly_ctx_struct * mc = W->ctx;
     mpoly_ctx_struct * mctx = GR_MPOLY_MCTX(mc);
-    slong i, l, n = W->nvars, N = mpoly_words_per_exp(Gs->bits, mctx);
+    slong i, l, n = W->nvars, N;
     slong sz = W->cctx->sizeof_elem;
     slong * deg;
     ulong * e;
-    gr_mpoly_t T, QA, QB;
-    int status = GR_SUCCESS, again;
+    gr_mpoly_t T, Gc, Q;
+    int status = GR_SUCCESS, again, ok = 0, tight = 0;
 
     *done = 0;
-    if (Gs->length == 0)
+    if (Ts->length == 0)
         return GR_SUCCESS;
 
     deg = flint_calloc(n, sizeof(slong));
     e = flint_malloc(n * sizeof(ulong));
-    for (i = 0; i < Gs->length; i++)
-    {
-        mpoly_get_monomial_ui(e, Gs->exps + N * i, Gs->bits, mctx);
-        for (l = 0; l < n; l++)
-            deg[l] = FLINT_MAX(deg[l], (slong) e[l]);
-    }
+    gr_mpoly_init(T, mc);
+    gr_mpoly_init(Gc, mc);
+    gr_mpoly_init(Q, mc);
 
-    /* the bounds may be too large (unlucky points): try once more */
-    for (again = 0; again < 2; again++)
+    /* T = T* times its monomial */
+    N = mpoly_words_per_exp(Ts->bits, mctx);
+    for (i = 0; i < Ts->length; i++)
     {
-        int tight = 1;
+        mpoly_get_monomial_ui(e, Ts->exps + N * i, Ts->bits, mctx);
+        for (l = 0; l < n; l++)
+            e[l] += (W->target == 0) ? gmin[l] : (W->target == 1) ?
+                            minA[l] - gmin[l] : minB[l] - gmin[l];
+        status |= gr_mpoly_push_term_scalar_ui(T, GR_ENTRY(Ts->coeffs, i, sz), e, mc);
+    }
+    gr_mpoly_sort_terms(T, mc);
+
+    if (status != GR_SUCCESS)
+        goto cleanup;
+
+    if (W->target == 0)
+        gr_mpoly_swap(Gc, T, mc);
+    else if (gr_mpoly_divides(Gc, (W->target == 1) ? A : B, T, mc) != GR_SUCCESS)
+        goto cleanup;
+
+    /* the degrees of G, against the bounds (which may be too large, from
+       unlucky points: then computed once more) */
+    N = mpoly_words_per_exp(Gc->bits, mctx);
+    for (i = 0; i < Gc->length; i++)
+    {
+        mpoly_get_monomial_ui(e, Gc->exps + N * i, Gc->bits, mctx);
+        for (l = 0; l < n; l++)
+            deg[l] = FLINT_MAX(deg[l], (slong) (e[l] - gmin[l]));
+    }
+    for (again = 0; again < 2 && status == GR_SUCCESS; again++)
+    {
+        tight = 1;
         for (l = 0; l < n; l++)
             if (deg[l] != W->bound[l])
                 tight = 0;
-        if (tight)
+        if (tight || again == 1)
             break;
-        if (again == 1)
-        {
-            flint_free(deg);
-            flint_free(e);
-            return GR_SUCCESS;
-        }
         for (l = 0; l < n && status == GR_SUCCESS; l++)
             if (deg[l] < W->bound[l])
                 status |= _sep_bound(W->bound + l, W, l);
     }
+    if (!tight || status != GR_SUCCESS)
+        goto cleanup;
 
-    gr_mpoly_init(T, mc);
-    gr_mpoly_init(QA, mc);
-    gr_mpoly_init(QB, mc);
-
-    for (i = 0; i < Gs->length; i++)
+    if (W->target == 0)
     {
-        mpoly_get_monomial_ui(e, Gs->exps + N * i, Gs->bits, mctx);
-        for (l = 0; l < n; l++)
-            e[l] += gmin[l];
-        status |= gr_mpoly_push_term_scalar_ui(T, GR_ENTRY(Gs->coeffs, i, sz), e, mc);
+        ok = (gr_mpoly_divides(T, A, Gc, mc) == GR_SUCCESS &&
+              gr_mpoly_divides(Q, B, Gc, mc) == GR_SUCCESS);
+        if (ok)
+        {
+            if (Abar != NULL)
+                gr_mpoly_swap(Abar, T, mc);
+            if (Bbar != NULL)
+                gr_mpoly_swap(Bbar, Q, mc);
+        }
     }
-    gr_mpoly_sort_terms(T, mc);
+    else
+    {
+        ok = (gr_mpoly_divides(Q, (W->target == 1) ? B : A, Gc, mc) == GR_SUCCESS);
+        if (ok)
+        {
+            gr_mpoly_struct * X = (W->target == 1) ? Abar : Bbar;
+            gr_mpoly_struct * Y = (W->target == 1) ? Bbar : Abar;
+            if (X != NULL)
+                gr_mpoly_swap(X, T, mc);
+            if (Y != NULL)
+                gr_mpoly_swap(Y, Q, mc);
+        }
+    }
 
-    if (status == GR_SUCCESS &&
-        gr_mpoly_divides(QA, A, T, mc) == GR_SUCCESS &&
-        gr_mpoly_divides(QB, B, T, mc) == GR_SUCCESS)
+    if (ok)
     {
         *done = 1;
-        gr_mpoly_swap(G, T, mc);
-        if (Abar != NULL)
-            gr_mpoly_swap(Abar, QA, mc);
-        if (Bbar != NULL)
-            gr_mpoly_swap(Bbar, QB, mc);
+        gr_mpoly_swap(G, Gc, mc);
         status |= _sep_canonicalise(G, Abar, Bbar, mc);
     }
 
+cleanup:
     gr_mpoly_clear(T, mc);
-    gr_mpoly_clear(QA, mc);
-    gr_mpoly_clear(QB, mc);
+    gr_mpoly_clear(Gc, mc);
+    gr_mpoly_clear(Q, mc);
     flint_free(deg);
     flint_free(e);
 
@@ -1193,6 +1254,91 @@ _sep_points(_sep_struct * W)
                 bad = (gr_equal(x, GR_ENTRY(W->alpha, j, sz), W->cctx) == T_TRUE);
         } while (bad && status == GR_SUCCESS);
     }
+
+    return status;
+}
+
+static void
+_sep_set_target(_sep_struct * W, int target)
+{
+    slong l;
+
+    W->target = target;
+    for (l = 0; l < W->nvars; l++)
+        W->rbound[l] = (target == 0) ? W->bound[l] : (target == 1) ?
+                            (slong) W->A->deg[l] : (slong) W->B->deg[l];
+    W->rtbound = (target == 0) ? W->tbound : (target == 1) ?
+                            (slong) W->A->tdeg : (slong) W->B->tdeg;
+}
+
+static slong
+_sep_nonzero(const gr_poly_t a, gr_ctx_t cctx)
+{
+    slong i, c = 0;
+    for (i = 0; i < a->length; i++)
+        c += (gr_is_zero(GR_ENTRY(a->coeffs, i, cctx->sizeof_elem), cctx) != T_TRUE);
+    return c;
+}
+
+/*
+    The target with the fewest terms in its univariate image at a random
+    point (for the current s): G, or a cofactor (the paper's choice of the
+    smallest of G, A / G and B / G).
+*/
+static int
+_sep_choose_target(_sep_struct * W)
+{
+    gr_ctx_struct * cctx = W->cctx;
+    slong i, n = W->nvars, sz = cctx->sizeof_elem, attempt, cnt[3];
+    gr_ptr b, bv;
+    gr_poly_t a, bb, g, q;
+    int status = GR_SUCCESS;
+
+    _sep_set_target(W, 0);
+
+    GR_TMP_INIT(b, cctx);
+    GR_TMP_INIT_VEC(bv, n, cctx);
+    gr_poly_init(a, cctx);
+    gr_poly_init(bb, cctx);
+    gr_poly_init(g, cctx);
+    gr_poly_init(q, cctx);
+
+    for (attempt = 0; attempt < 4 && status == GR_SUCCESS; attempt++)
+    {
+        status |= _sep_rand(b, W);
+        for (i = 0; i < n; i++)
+            status |= gr_sub(GR_ENTRY(bv, i, sz), b, GR_ENTRY(W->alpha, i, sz), cctx);
+        status |= _sep_powers(W, bv);
+        status |= _sep_eval(a, W, W->A);
+        status |= _sep_eval(bb, W, W->B);
+        if (status != GR_SUCCESS ||
+            a->length != (slong) (W->A->ymax - W->A->ymin) + 1 ||
+            bb->length != (slong) (W->B->ymax - W->B->ymin) + 1)
+            continue;
+        status |= gr_poly_gcd(g, a, bb, cctx);
+        if (status != GR_SUCCESS)
+            break;
+        cnt[0] = _sep_nonzero(g, cctx);
+        status |= gr_poly_divexact(q, a, g, cctx);
+        cnt[1] = _sep_nonzero(q, cctx);
+        status |= gr_poly_divexact(q, bb, g, cctx);
+        cnt[2] = _sep_nonzero(q, cctx);
+        if (status == GR_SUCCESS)
+        {
+            if (cnt[1] < cnt[0] && cnt[1] <= cnt[2])
+                _sep_set_target(W, 1);
+            else if (cnt[2] < cnt[0] && cnt[2] < cnt[1])
+                _sep_set_target(W, 2);
+        }
+        break;
+    }
+
+    gr_poly_clear(a, cctx);
+    gr_poly_clear(bb, cctx);
+    gr_poly_clear(g, cctx);
+    gr_poly_clear(q, cctx);
+    GR_TMP_CLEAR_VEC(bv, n, cctx);
+    GR_TMP_CLEAR(b, cctx);
 
     return status;
 }
@@ -1248,6 +1394,8 @@ _gr_mpoly_gcd_separate(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
     W->B = SB;
     W->maxdeg = flint_malloc(n * sizeof(ulong));
     W->bound = flint_malloc(n * sizeof(slong));
+    W->rbound = flint_malloc(n * sizeof(slong));
+    W->target = 0;
     W->s = flint_malloc(n * sizeof(ulong));
     W->pw = flint_malloc(n * sizeof(gr_ptr));
     for (l = 0; l < n; l++)
@@ -1298,7 +1446,8 @@ _gr_mpoly_gcd_separate(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
         }
         status |= gr_one(c, cctx);
         status |= gr_mpoly_push_term_scalar_ui(Gs, c, e, ctx);
-        status |= _sep_certify(&done, G, Abar, Bbar, Gs, gmin, A, B, W);
+        _sep_set_target(W, 0);
+        status |= _sep_certify(&done, G, Abar, Bbar, Gs, gmin, minA, minB, A, B, W);
         if (!done)
             status |= GR_UNABLE;
         goto cleanup;
@@ -1310,6 +1459,18 @@ _gr_mpoly_gcd_separate(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
         status |= gr_mpoly_zero(Gs, ctx);
         N = SEP_N0;
 
+        /* the target, from a first s (zero for the variables not in G) */
+        for (l = 0; l < n; l++)
+            W->s[l] = (W->bound[l] == 0) ? 0 : n_randint(state, N);
+        _sep_set_ydeg(SA, W->s, n);
+        _sep_set_ydeg(SB, W->s, n);
+        if (SA->ymax - SA->ymin > SEP_MAX_YDEG || SB->ymax - SB->ymin > SEP_MAX_YDEG)
+        {
+            status = GR_UNABLE;
+            break;
+        }
+        status |= _sep_choose_target(W);
+
         for (round = 0; round < SEP_ROUNDS && !done && status == GR_SUCCESS; round++)
         {
             slong v = 0, count, ncand = 0, newterms = 0, j, nhc;
@@ -1317,9 +1478,9 @@ _gr_mpoly_gcd_separate(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
             int zero_mu, ok, status_img;
             gr_poly_t t, qq, sigma, gt;
 
-            /* s, zero for the variables not in G */
+            /* s, zero for the variables not in the target */
             for (l = 0; l < n; l++)
-                W->s[l] = (W->bound[l] == 0) ? 0 : n_randint(state, N);
+                W->s[l] = (W->rbound[l] == 0) ? 0 : n_randint(state, N);
             _sep_set_ydeg(SA, W->s, n);
             _sep_set_ydeg(SB, W->s, n);
             if (SA->ymax - SA->ymin > SEP_MAX_YDEG || SB->ymax - SB->ymin > SEP_MAX_YDEG)
@@ -1359,7 +1520,7 @@ _gr_mpoly_gcd_separate(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
                     {
                         sc[nsc].sigma = gt;
                         sc[nsc].trail = 0;
-                        sc[nsc].limit = W->tbound + 2;
+                        sc[nsc].limit = W->rtbound + 2;
                         sc[nsc].need_stable = 1;
                         nsc++;
                     }
@@ -1367,7 +1528,7 @@ _gr_mpoly_gcd_separate(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
 
                 sc[nsc].sigma = sigma;
                 sc[nsc].trail = trail;
-                sc[nsc].limit = sigma->length + W->tbound;
+                sc[nsc].limit = sigma->length + W->rtbound;
                 sc[nsc].need_stable = 0;
                 nsc++;
 
@@ -1389,7 +1550,7 @@ _gr_mpoly_gcd_separate(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
                         gr_mpoly_t One;
                         gr_mpoly_init(One, ctx);
                         status |= gr_mpoly_one(One, ctx);
-                        status |= _sep_certify(&done, G, Abar, Bbar, One, gmin, A, B, W);
+                        status |= _sep_certify(&done, G, Abar, Bbar, One, gmin, minA, minB, A, B, W);
                         gr_mpoly_clear(One, ctx);
                     }
                 }
@@ -1501,7 +1662,7 @@ _gr_mpoly_gcd_separate(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
             if (count == 0 || count == newterms)
             {
                 /* everything is explained (now) */
-                status |= _sep_certify(&done, G, Abar, Bbar, Gs, gmin, A, B, W);
+                status |= _sep_certify(&done, G, Abar, Bbar, Gs, gmin, minA, minB, A, B, W);
                 if (done)
                     break;
             }
@@ -1536,6 +1697,7 @@ cleanup:
     flint_free(W->dpos);
     flint_free(W->maxdeg);
     flint_free(W->bound);
+    flint_free(W->rbound);
     flint_free(W->s);
     gr_mpoly_clear(Gs, ctx);
     GR_TMP_CLEAR3(W->z0, W->tmp, c, cctx);
