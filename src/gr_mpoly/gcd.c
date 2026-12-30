@@ -3820,6 +3820,37 @@ _eval_except(gr_poly_t a, const gr_mpoly_t A, const ulong * e, slong j,
     return status;
 }
 
+/* over nmod: in one pass, for every variable j not done (with degree
+   dmax[j] in A), the coefficients of A with the other variables at the
+   point s (powers pw, inverse powers ipw), as in the typed modules: the
+   value of each term times the inverse power of s_j, added at its degree
+   in x_j; out[j] has room for dmax[j] + 1 coefficients */
+static void
+_eval_except_all_nmod(ulong ** out, const gr_mpoly_t A, const ulong * e,
+        const ulong * dmax, const char * done, ulong * const * pw,
+        ulong * const * ipw, slong nvars, nmod_t mod)
+{
+    slong t, j, l;
+    const ulong * c = (const ulong *) A->coeffs;
+
+    for (j = 0; j < nvars; j++)
+        if (!done[j])
+            _nmod_vec_zero(out[j], dmax[j] + 1);
+
+    for (t = 0; t < A->length; t++)
+    {
+        const ulong * et = e + nvars * t;
+        ulong m = c[t];
+        for (l = 0; l < nvars; l++)
+            if (dmax[l] > 0)
+                m = nmod_mul(m, pw[l][et[l]], mod);
+        for (j = 0; j < nvars; j++)
+            if (!done[j])
+                out[j][et[j]] = nmod_add(out[j][et[j]],
+                                    nmod_mul(m, ipw[j][et[j]], mod), mod);
+    }
+}
+
 /* sets bound[j] for the variables in both (the rest 0); returns 0 if it
    gave up on some variable, whose bound is then min(Amax, Bmax). Unless
    full, it stops (returning 1, with min(Amax, Bmax) for the variables
@@ -3844,9 +3875,25 @@ _gcd_degree_bounds_full(slong * bound, const gr_mpoly_t A, const gr_mpoly_t B,
     void * sc, * sg;
     flint_rand_t state;
     int status = GR_SUCCESS, maybe_one = 1, maybe_a = 1, maybe_b = 1;
+    /* over nmod, the images in all variables at once */
+    int fast = (cctx->which_ring == GR_CTX_NMOD);
+    ulong ** fa = NULL, ** fb = NULL, ** ipw = NULL;
 
     for (j = 0; j < nvars; j++)
         maxd = FLINT_MAX(maxd, FLINT_MAX(L->Amax[j], L->Bmax[j]));
+
+    if (fast)
+    {
+        fa = flint_malloc(3 * nvars * sizeof(ulong *));
+        fb = fa + nvars;
+        ipw = fb + nvars;
+        for (j = 0; j < nvars; j++)
+        {
+            fa[j] = flint_malloc((L->Amax[j] + L->Bmax[j] + 2 + maxd + 1) * sizeof(ulong));
+            fb[j] = fa[j] + L->Amax[j] + 1;
+            ipw[j] = fb[j] + L->Bmax[j] + 1;
+        }
+    }
 
     flint_rand_init(state);
     GR_TMP_INIT_VEC(s, nvars, cctx);
@@ -3906,6 +3953,34 @@ _gcd_degree_bounds_full(slong * bound, const gr_mpoly_t A, const gr_mpoly_t B,
                 status |= gr_mul(GR_ENTRY(pw[l], m, sz), GR_ENTRY(pw[l], m - 1, sz), sl, cctx);
         }
 
+        /* over nmod, all the images; a zero coordinate (no inverse powers)
+           wastes the round */
+        if (fast && status == GR_SUCCESS)
+        {
+            nmod_t mod = NMOD_CTX(cctx);
+            int zero = 0;
+            for (l = 0; l < nvars && !zero; l++)
+            {
+                slong m;
+                ulong inv, * il = ipw[l];
+                if (L->Amax[l] == 0 && L->Bmax[l] == 0)
+                    continue;
+                if (((ulong *) s)[l] == 0)
+                {
+                    zero = 1;
+                    break;
+                }
+                inv = nmod_inv(((ulong *) s)[l], mod);
+                il[0] = 1;
+                for (m = 1; m <= FLINT_MAX(L->Amax[l], L->Bmax[l]); m++)
+                    il[m] = nmod_mul(il[m - 1], inv, mod);
+            }
+            if (zero)
+                continue;
+            _eval_except_all_nmod(fa, A, eA, dmaxA, done, (ulong * const *) pw, ipw, nvars, mod);
+            _eval_except_all_nmod(fb, B, eB, dmaxB, done, (ulong * const *) pw, ipw, nvars, mod);
+        }
+
         for (j = 0; j < nvars && status == GR_SUCCESS; j++)
         {
             slong dA = L->Amax[j], dB = L->Bmax[j];
@@ -3913,12 +3988,26 @@ _gcd_degree_bounds_full(slong * bound, const gr_mpoly_t A, const gr_mpoly_t B,
             if (done[j])
                 continue;
 
-            status |= _eval_except(a, A, eA, j, dA, dmaxA, pw, u, sc, sg, perm, cnt, ctx);
-            if (status != GR_SUCCESS || a->length != dA + 1)
-                continue;       /* a leading coefficient vanished */
-            status |= _eval_except(b, B, eB, j, dB, dmaxB, pw, u, sc, sg, perm, cnt, ctx);
-            if (status != GR_SUCCESS || b->length != dB + 1)
-                continue;
+            if (fast)
+            {
+                if (fa[j][dA] == 0 || fb[j][dB] == 0)
+                    continue;   /* a leading coefficient vanished */
+                gr_poly_fit_length(a, dA + 1, cctx);
+                gr_poly_fit_length(b, dB + 1, cctx);
+                _nmod_vec_set(a->coeffs, fa[j], dA + 1);
+                _nmod_vec_set(b->coeffs, fb[j], dB + 1);
+                _gr_poly_set_length(a, dA + 1, cctx);
+                _gr_poly_set_length(b, dB + 1, cctx);
+            }
+            else
+            {
+                status |= _eval_except(a, A, eA, j, dA, dmaxA, pw, u, sc, sg, perm, cnt, ctx);
+                if (status != GR_SUCCESS || a->length != dA + 1)
+                    continue;       /* a leading coefficient vanished */
+                status |= _eval_except(b, B, eB, j, dB, dmaxB, pw, u, sc, sg, perm, cnt, ctx);
+                if (status != GR_SUCCESS || b->length != dB + 1)
+                    continue;
+            }
 
             status |= gr_poly_gcd(g, a, b, cctx);
             if (status == GR_SUCCESS)
@@ -3944,6 +4033,12 @@ _gcd_degree_bounds_full(slong * bound, const gr_mpoly_t A, const gr_mpoly_t B,
         flint_free(pw[l]);
     }
     flint_free(pw);
+    if (fast)
+    {
+        for (j = 0; j < nvars; j++)
+            flint_free(fa[j]);
+        flint_free(fa);
+    }
     flint_free(sc);
     flint_free(done);
     flint_free(perm);

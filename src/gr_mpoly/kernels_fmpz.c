@@ -13,6 +13,7 @@
    mpoly_ctx_t, so the context casts directly; the polynomials are
    converted to the fmpz_mpoly layout without copying any data. */
 
+#include "fmpz_vec.h"
 #include "fmpz_mpoly.h"
 #include "gr_mpoly.h"
 
@@ -58,6 +59,25 @@ _gr_fmpz_mpoly_mul(gr_mpoly_t A, const gr_mpoly_t B, const gr_mpoly_t C, gr_mpol
 
     _fmpz_binary(A, B, C, ctx, fmpz_mpoly_mul, NULL);
     return GR_SUCCESS;
+}
+
+/* the typed division for divisors with single-word coefficients, where
+   it was 1.1-1.4 times faster than the generic heap division on random
+   exact quotients of 20 to 6000 terms; the generic one was 0.86-0.95
+   times the time of the typed one with larger coefficients */
+int
+_gr_fmpz_mpoly_divides(gr_mpoly_t Q, const gr_mpoly_t A, const gr_mpoly_t B, gr_mpoly_ctx_t ctx)
+{
+    slong bits;
+
+    if (B->length == 0)
+        return gr_mpoly_divides_generic(Q, A, B, ctx);
+
+    bits = _fmpz_vec_max_bits((const fmpz *) B->coeffs, B->length);
+    if (FLINT_ABS(bits) > SMALL_FMPZ_BITCOUNT_MAX)
+        return gr_mpoly_divides_generic(Q, A, B, ctx);
+
+    return _fmpz_binary(Q, A, B, ctx, NULL, fmpz_mpoly_divides) ? GR_SUCCESS : GR_DOMAIN;
 }
 
 int
