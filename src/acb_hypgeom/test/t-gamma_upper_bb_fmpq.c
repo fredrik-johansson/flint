@@ -12,6 +12,7 @@
 
 #include "test_helpers.h"
 #include "fmpq.h"
+#include "fmpzi.h"
 #include "arb.h"
 #include "acb.h"
 #include "arb_hypgeom.h"
@@ -156,6 +157,45 @@ TEST_FUNCTION_START(acb_hypgeom_gamma_upper_bb_fmpq, state)
                     }
                 }
             }
+        }
+
+        /* complex a = (p + i r)/q (gamma_upper_bb_fmpqi.c) */
+        {
+            fmpqi_t sc;
+            acb_t c1, c2, sb;
+            slong cprec = 64 + n_randint(state, 1500);
+
+            fmpqi_init(sc);
+            acb_init(c1); acb_init(c2); acb_init(sb);
+
+            fmpz_set_si(fmpqi_denref(sc), 1 + n_randint(state, 8));
+            fmpz_set_si(fmpzi_realref(fmpqi_numref(sc)), (slong) n_randint(state, 81) - 40);
+            fmpz_set_si(fmpzi_imagref(fmpqi_numref(sc)), (slong) n_randint(state, 401) - 200);
+            if (fmpz_is_zero(fmpzi_imagref(fmpqi_numref(sc))))
+                fmpz_one(fmpzi_imagref(fmpqi_numref(sc)));
+            fmpqi_canonicalise(sc);
+
+            if (_acb_hypgeom_gamma_upper_bb_fmpqi(c1, sc, z, cprec))
+            {
+                succ_bb++;
+                arb_set_fmpz(acb_realref(sb), fmpzi_realref(fmpqi_numref(sc)));
+                arb_set_fmpz(acb_imagref(sb), fmpzi_imagref(fmpqi_numref(sc)));
+                acb_div_fmpz(sb, sb, fmpqi_denref(sc), cprec + 100);
+                acb_set_arb(zz, z);
+                acb_hypgeom_gamma_upper(c2, sb, zz, 0, cprec + 20);
+                if (!acb_overlaps(c1, c2) || acb_rel_accuracy_bits(c1) < cprec - 4)
+                {
+                    flint_printf("FAIL: complex\n\n");
+                    flint_printf("prec = %wd, s = ", cprec); fmpqi_print(sc); flint_printf("\n\n");
+                    flint_printf("z = "); arb_printd(z, 30); flint_printf("\n\n");
+                    flint_printf("c1 = "); acb_printd(c1, 30); flint_printf("\n\n");
+                    flint_printf("c2 = "); acb_printd(c2, 30); flint_printf("\n\n");
+                    flint_abort();
+                }
+            }
+
+            fmpqi_clear(sc);
+            acb_clear(c1); acb_clear(c2); acb_clear(sb);
         }
 
         _arb_vec_clear(J1, len);

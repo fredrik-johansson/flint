@@ -806,6 +806,57 @@ gamma_incomplete_fmpqi_jet(acb_ptr res, const fmpqi_t s, const acb_t z,
     if (s_len <= 0 || z_len <= 0)
         return;
 
+    /* complex s, real z > 0: the pipeline with complex coefficients at the
+       midpoint of z (gamma_upper_bb_fmpqi.c), with the error from the
+       radius of z bounded by sup |t^(a-1) e^(-t)| = sup t^(Re(a)-1) e^(-t);
+       where the dispatch of gamma_incomplete.c would take it for exact s */
+    if (upper && n == 1 && regularized == 0 && !fmpqi_is_real(s)
+        && arb_is_zero(acb_imagref(z)) && arb_is_positive(acb_realref(z))
+        && arf_cmpabs_2exp_si(arb_midref(acb_realref(z)), 50) < 0
+        && arf_cmpabs_2exp_si(arb_midref(acb_realref(z)), -50) > 0
+        && mag_cmp_2exp_si(arb_radref(acb_realref(z)), arf_abs_bound_lt_2exp_si(arb_midref(acb_realref(z))) - 2) <= 0
+        && fmpzi_bits(fmpqi_numref(s)) <= 64 && fmpz_bits(fmpqi_denref(s)) <= 64)
+    {
+        double zd = arf_get_d(arb_midref(acb_realref(z)), ARF_RND_NEAR);
+        double sd = hypot(fmpz_get_d(fmpzi_realref(fmpqi_numref(s))), fmpz_get_d(fmpzi_imagref(fmpqi_numref(s))))
+            / fmpz_get_d(fmpqi_denref(s));
+
+        if (sd <= 256.0 && zd < 0.4 * prec
+            && (prec >= 4096 || (prec >= 1024 && zd >= 30.0 && sd <= 64.0)))
+        {
+            fmpqi_t sc;
+            arb_t zm, t, u;
+            mag_t D;
+            int ok;
+
+            fmpqi_init(sc);
+            arb_init(zm); arb_init(t); arb_init(u);
+            mag_init(D);
+            fmpqi_set(sc, s);
+            fmpqi_canonicalise(sc);
+            arb_get_mid_arb(zm, acb_realref(z));
+            ok = _acb_hypgeom_gamma_upper_bb_fmpqi(res, sc, zm, prec);
+            if (ok && !mag_is_zero(arb_radref(acb_realref(z))))
+            {
+                arb_set_fmpz(u, fmpzi_realref(fmpqi_numref(sc)));
+                arb_div_fmpz(u, u, fmpqi_denref(sc), MAG_BITS + 30);
+                arb_sub_ui(u, u, 1, MAG_BITS + 30);
+                arb_pow(t, acb_realref(z), u, MAG_BITS + 30);
+                arb_neg(u, acb_realref(z));
+                arb_exp(u, u, MAG_BITS + 30);
+                arb_mul(t, t, u, MAG_BITS + 30);
+                arb_get_mag(D, t);
+                mag_mul(D, D, arb_radref(acb_realref(z)));
+                acb_add_error_mag(res, D);
+            }
+            fmpqi_clear(sc);
+            arb_clear(zm); arb_clear(t); arb_clear(u);
+            mag_clear(D);
+            if (ok)
+                return;
+        }
+    }
+
     if (fmpqi_is_real(s) && arb_is_zero(acb_imagref(z)) && arb_is_positive(acb_realref(z)))
     {
         fmpq_t x;

@@ -42,6 +42,7 @@
 
 #include "arb.h"
 #include "fmpq.h"
+#include "fmpzi.h"
 #include "acb.h"
 #include "arb_hypgeom.h"
 #include "acb_hypgeom.h"
@@ -1517,6 +1518,49 @@ gamma_incomplete_core_u(acb_t res, const acb_t s, const acb_t z, int upper,
         if (ok)
             acb_set(res, u);
         fmpq_clear(a);
+        acb_clear(u);
+        if (ok)
+            return;
+    }
+
+    /* Complex s of few bits (|s| <= 256), exact real z > 0 of many bits: the
+       same pipeline with complex coefficients (gamma_upper_bb_fmpqi.c),
+       about 3 times the cost of the real one; measured against the other
+       methods (s = (1 + 2i)/2, (1 + 20i)/2, (1 + 200i)/2, (13 + 20i)/4, z =
+       pi c): at 4096 bits 0.65 to 0.87 for c = 1 to 30, 0.2 to 0.57 for c =
+       100 to 300, but 1.43 to 1.49 for c = 1000 (the expansion at z); at
+       16384 and 65536 bits 0.13 to 0.78 for c = 1 to 1000; at 1024 bits 0.3
+       to 0.86 for c = 10 to 100 and |s| <= 10, 1.0 to 1.2 for c <= 3 or
+       |s| ~ 100, 1.6 to 3 for c >= 300; at 256 bits 0.4 to 2.7 */
+    if (upper && !inexact && acb_is_real(z) && !arb_is_zero(acb_imagref(s))
+        && arb_is_positive(acb_realref(z)) && acb_bits(s) <= 64 && acb_bits(z) > 128
+        && num <= 256.0 && zn < 0.4 * prec && zn < 1e15 && goal >= prec
+        && (prec >= 4096 || (prec >= 1024 && zn >= 30.0 && num <= 64.0)))
+    {
+        fmpq_t x, y;
+        fmpqi_t a;
+        acb_t u;
+        int ok;
+
+        fmpq_init(x); fmpq_init(y);
+        fmpqi_init(a);
+        acb_init(u);
+        arf_get_fmpq(x, arb_midref(acb_realref(s)));
+        arf_get_fmpq(y, arb_midref(acb_imagref(s)));
+        /* (both denominators are powers of two) */
+        if (fmpz_cmp(fmpq_denref(x), fmpq_denref(y)) >= 0)
+            fmpz_set(fmpqi_denref(a), fmpq_denref(x));
+        else
+            fmpz_set(fmpqi_denref(a), fmpq_denref(y));
+        fmpz_divexact(fmpzi_realref(fmpqi_numref(a)), fmpqi_denref(a), fmpq_denref(x));
+        fmpz_mul(fmpzi_realref(fmpqi_numref(a)), fmpzi_realref(fmpqi_numref(a)), fmpq_numref(x));
+        fmpz_divexact(fmpzi_imagref(fmpqi_numref(a)), fmpqi_denref(a), fmpq_denref(y));
+        fmpz_mul(fmpzi_imagref(fmpqi_numref(a)), fmpzi_imagref(fmpqi_numref(a)), fmpq_numref(y));
+        ok = _acb_hypgeom_gamma_upper_bb_fmpqi(u, a, acb_realref(z), prec);
+        if (ok)
+            acb_set(res, u);
+        fmpq_clear(x); fmpq_clear(y);
+        fmpqi_clear(a);
         acb_clear(u);
         if (ok)
             return;
