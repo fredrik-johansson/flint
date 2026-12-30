@@ -1956,9 +1956,47 @@ cleanup:
     return status;
 }
 
+/* whether G Q = P, for Q the primitive part (by its content in x_v) of the
+   stable interpolant L of the cofactor of P, which is then set in Q */
+static int
+_brown_check_mul(gr_mpoly_t Q, const gr_mpoly_t G, const _vpoly_struct * L,
+            const gr_mpoly_t P, slong v, gr_mpoly_ctx_t ctx)
+{
+    gr_ctx_struct * cctx = GR_MPOLY_CCTX(ctx);
+    gr_poly_t h;
+    gr_mpoly_t T;
+    int status, ok;
+
+    gr_poly_init(h, cctx);
+    gr_mpoly_init(T, ctx);
+    status = _vpoly_content(h, L, cctx);
+    status |= _vpoly_get_mpoly_divexact(Q, L, h, v, ctx);
+    status |= gr_mpoly_mul(T, G, Q, ctx);
+    ok = (status == GR_SUCCESS && gr_mpoly_equal(T, P, ctx) == T_TRUE);
+    if (!ok && status == GR_SUCCESS)
+    {
+        /* G Q = u P for a unit u: rescale Q */
+        gr_ptr u;
+        GR_TMP_INIT(u, cctx);
+        if (T->length == P->length && P->length > 0 &&
+            gr_div(u, P->coeffs, T->coeffs, cctx) == GR_SUCCESS &&
+            gr_mpoly_mul_scalar(T, T, u, ctx) == GR_SUCCESS &&
+            gr_mpoly_equal(T, P, ctx) == T_TRUE)
+            ok = (gr_mpoly_mul_scalar(Q, Q, u, ctx) == GR_SUCCESS);
+        GR_TMP_CLEAR(u, cctx);
+    }
+    gr_poly_clear(h, cctx);
+    gr_mpoly_clear(T, ctx);
+    return ok;
+}
+
+/* the trial divisions by the stable interpolant K (which: 0 the gcd, 1 and
+   2 the cofactors of A1 and B1); a product check with the other cofactor
+   instead of its division where that one is stable too (Lother, or NULL) */
 static int
 _brown_try(gr_mpoly_t G, gr_mpoly_t QA, gr_mpoly_t QB, int * done, const _vpoly_struct * K,
-        int which, const gr_mpoly_t A1, const gr_mpoly_t B1, const gr_poly_t c, slong v, gr_mpoly_ctx_t ctx)
+        int which, const _vpoly_struct * Lother, const gr_mpoly_t A1,
+        const gr_mpoly_t B1, const gr_poly_t c, slong v, gr_mpoly_ctx_t ctx)
 {
     gr_ctx_struct * cctx = GR_MPOLY_CCTX(ctx);
     gr_poly_t h;
@@ -1988,7 +2026,8 @@ _brown_try(gr_mpoly_t G, gr_mpoly_t QA, gr_mpoly_t QB, int * done, const _vpoly_
         {
             /* Kp the cofactor of A1 */
             ok = gr_mpoly_divides(T, A1, Kp, ctx) == GR_SUCCESS &&
-                 gr_mpoly_divides(QB, B1, T, ctx) == GR_SUCCESS;
+                 (Lother != NULL ? _brown_check_mul(QB, T, Lother, B1, v, ctx) :
+                  gr_mpoly_divides(QB, B1, T, ctx) == GR_SUCCESS);
             if (ok)
             {
                 gr_mpoly_swap(G, T, ctx);
@@ -1999,7 +2038,8 @@ _brown_try(gr_mpoly_t G, gr_mpoly_t QA, gr_mpoly_t QB, int * done, const _vpoly_
         {
             /* Kp the cofactor of B1 */
             ok = gr_mpoly_divides(T, B1, Kp, ctx) == GR_SUCCESS &&
-                 gr_mpoly_divides(QA, A1, T, ctx) == GR_SUCCESS;
+                 (Lother != NULL ? _brown_check_mul(QA, T, Lother, A1, v, ctx) :
+                  gr_mpoly_divides(QA, A1, T, ctx) == GR_SUCCESS);
             if (ok)
             {
                 gr_mpoly_swap(G, T, ctx);
@@ -3117,7 +3157,10 @@ _gr_mpoly_gcd_brown(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
                         (which == 2 && changedB))
                         continue;
                     status |= _brown_try(G, QA, QB, &done, which == 0 ? &H :
-                        which == 1 ? &PA : &PB, which, A1, B1, c, v, ctx);
+                        which == 1 ? &PA : &PB, which,
+                        (which == 1 && !changedB) ? &PB :
+                        (which == 2 && !changedA) ? &PA : NULL,
+                        A1, B1, c, v, ctx);
                     if (status != GR_SUCCESS)
                         goto cleanup;
                 }
@@ -3139,7 +3182,7 @@ _gr_mpoly_gcd_brown(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
         {
             /* no cofactors to decide by the degrees: divide */
             int done;
-            status |= _brown_try(G, QA, QB, &done, &H, 0, A1, B1, c, v, ctx);
+            status |= _brown_try(G, QA, QB, &done, &H, 0, NULL, A1, B1, c, v, ctx);
             if (status != GR_SUCCESS)
                 goto cleanup;
             if (done)
@@ -4489,6 +4532,28 @@ static int _gcd_core_generic(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
             const gr_mpoly_t A, const gr_mpoly_t B,
             const gr_mpoly_gcd_limits_struct * L, gr_mpoly_ctx_t ctx, void * data);
 
+/*
+    Whether to divide by the primitive part of the stable interpolant H
+    rather than add the primes the heights need, about (bits(bound) -
+    bits(m)) / 62 + 1: the divisions by H cost about len(H) words(H) per
+    term of the inputs, each prime at least a reduction and an image of
+    them (MULTIMOD_DIV_RATIO operations per term, as fitted on the
+    fmpz_mpoly_q benchmarks, where H of 3 terms needed 30 more primes and
+    one of 3512 terms one more).
+*/
+#define MULTIMOD_DIV_RATIO 4
+
+static int
+_multimod_divide_first(const gr_mpoly_t H, const fmpz_t m, const fmpz_t bound)
+{
+    slong hbits = FLINT_ABS(_fmpz_vec_max_bits((const fmpz *) H->coeffs, H->length));
+    slong more = (slong) fmpz_bits(bound) - (slong) fmpz_bits(m);
+    double primes = FLINT_MAX(more, 0) / 62.0 + 1;
+    double cost = (double) H->length * (hbits / FLINT_BITS + 1);
+
+    return cost < MULTIMOD_DIV_RATIO * primes;
+}
+
 /* H = Gm (mod p) lifted symmetrically, in the bits of Gm (N words) */
 static void
 _lift_image(gr_mpoly_t H, const gr_mpoly_t Gm, ulong p, slong N, gr_mpoly_ctx_t ctx)
@@ -4566,7 +4631,7 @@ _gr_mpoly_gcd_multimod(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
     ulong p, * cmpmask, * lmH;
     int status = GR_SUCCESS, have_H = 0, done = 0, have_form = 0;
     int tried_est = 0, tried_a = 0, tried_b = 0, alias_A, alias_B, cof = 1;
-    int est_ok = 0;
+    int est_ok = 0, tried_div = 0;
     gr_mpoly_t HA, HB, Abm, Bbm;
     fmpz_t bound;
     slong nimages = 0, x0, * dG, * dA, * dB;
@@ -4726,6 +4791,12 @@ _gr_mpoly_gcd_multimod(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
             status = _skel_image(Gm, Am, Bm, &F, state, pctx);
             if (status != GR_SUCCESS && status != GR_UNABLE)
                 goto next;
+            /* the cofactors by exact division mod p, which also checks the
+               image (else it is computed in full) */
+            if (status == GR_SUCCESS && cof &&
+                (gr_mpoly_divides(Abm, Am, Gm, pctx) != GR_SUCCESS ||
+                 gr_mpoly_divides(Bbm, Bm, Gm, pctx) != GR_SUCCESS))
+                status = GR_UNABLE;
         }
         if (status == GR_UNABLE)
         {
@@ -4735,8 +4806,6 @@ _gr_mpoly_gcd_multimod(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
                                         cof ? Bbm : NULL, Am, Bm, pctx,
                                         _gcd_core_generic, skip ? &skip : NULL);
         }
-        else
-            cof = 0;
         if (status == GR_SUCCESS)
             status = _repack_to(Gm, bits, pctx);
         if (status == GR_SUCCESS && cof)
@@ -4857,9 +4926,13 @@ _gr_mpoly_gcd_multimod(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
             goto next;
         }
 
-        /* stable: the primitive part of H, if it divides both */
-        if (!changed)
+        /* once stable: the primitive part of H, if it divides both; with
+           the cofactors only where these divisions, by an H of few terms
+           and words, cost less than the primes the heights still need */
+        if (!changed && (!cof || (!tried_div &&
+                _multimod_divide_first(H, m, bound))))
         {
+            tried_div = 1;
             status |= gr_mpoly_set(Gt, H, ctx);
             _fmpz_vec_content(t, ZC(Gt), Gt->length);
             if (fmpz_sgn(ZC(Gt) + 0) < 0)

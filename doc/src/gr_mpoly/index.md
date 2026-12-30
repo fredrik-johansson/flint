@@ -732,9 +732,11 @@ the GCD, with no division. After the first image, a GCD $1$ or one input
 dividing the other is found at once, and when the image is sparse (and
 the skeleton is cheap, as in `_gr_mpoly_gcd_brown`) the later ones come
 from its support by Zippel's sparse interpolation over the new prime,
-falling back to the full GCD; then the cofactors are not interpolated,
-and once a prime leaves the GCD unchanged, its primitive part is the GCD
-if it divides both inputs over $\mathbb{Z}$. Sets `G` canonical (with a positive leading
+with the cofactors by exact division modulo $p$ (which also checks the
+image), falling back to the full GCD. Once a prime leaves $H$ unchanged,
+it is divided into both inputs over $\mathbb{Z}$ instead, if these
+divisions (about the terms and words of $H$ per term of the inputs) cost
+less than the primes the heights still need. Sets `G` canonical (with a positive leading
 coefficient), or returns `GR_UNABLE`.
 :::
 
