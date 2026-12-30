@@ -400,14 +400,32 @@ cz_asymp_choose_N(mag_t err, const fmpz_t p, const fmpz_t r, const fmpz_t q,
     mag_init(t); mag_init(u);
     acb_init(aj);
     mag_one(t);
-    for (j = 1; j <= N; j++)
     {
-        cz_a(aj, p, r, q, 30);
-        acb_sub_ui(aj, aj, j, 30);
-        acb_get_mag(u, aj);
-        mag_mul(t, t, u);
-        acb_get_mag_lower(u, z0);
-        mag_div(t, t, u);
+        /* |a - j| <= |Re(a) - j| + |Im(a)| <= max(|ceil(Re a) - j|, |floor(Re
+           a) - j|) + ceil(|Im a|) */
+        mag_t zl;
+        fmpz_t c1, c2, ci;
+        mag_init(zl);
+        fmpz_init(c1); fmpz_init(c2); fmpz_init(ci);
+        acb_get_mag_lower(zl, z0);
+        fmpz_fdiv_q(c1, p, q);
+        fmpz_cdiv_q(c2, p, q);
+        fmpz_abs(ci, r);
+        fmpz_cdiv_q(ci, ci, q);
+        for (j = 1; j <= N; j++)
+        {
+            fmpz_sub_ui(c1, c1, 1);
+            fmpz_sub_ui(c2, c2, 1);
+            if (fmpz_cmpabs(c1, c2) >= 0)
+                mag_set_fmpz(u, c1);
+            else
+                mag_set_fmpz(u, c2);
+            mag_add_ui(u, u, fmpz_get_ui(ci));
+            mag_mul(t, t, u);
+            mag_div(t, t, zl);
+        }
+        mag_clear(zl);
+        fmpz_clear(c1); fmpz_clear(c2); fmpz_clear(ci);
     }
     cz_pow_exp_mag(u, p, r, q, z0, -1);
     mag_mul(t, t, u);
@@ -453,18 +471,47 @@ cz_lower_choose_N(mag_t err, double * lmax, const fmpz_t p, const fmpz_t r, cons
         return -1;
 
     /* |z0|^N / |(a+1)_N|, the tail at most twice that, times |z0^a e^(-z0)
-       / a| */
+       / a| (|a + j| >= floor(Re a) + j where that is positive: magnitudes
+       only, the factors in ball arithmetic took a tenth of the time of the
+       kernel at 4096 bits with N ~ 2000) */
     mag_init(t); mag_init(u);
     acb_init(aj);
     mag_one(t);
-    for (j = 1; j <= N; j++)
     {
-        acb_get_mag(u, z0);
-        mag_mul(t, t, u);
-        cz_a(aj, p, r, q, 30);
-        acb_add_ui(aj, aj, j, 30);
-        acb_get_mag_lower(u, aj);
-        mag_div(t, t, u);
+        mag_t zm, im2, v;
+        fmpz_t fl;
+        slong f;
+        mag_init(zm); mag_init(im2); mag_init(v);
+        fmpz_init(fl);
+        acb_get_mag(zm, z0);
+        fmpz_fdiv_q(fl, p, q);
+        f = fmpz_fits_si(fl) ? fmpz_get_si(fl) : WORD_MIN;
+        /* |Im a|^2 from below */
+        fmpz_abs(fl, r);
+        fmpz_fdiv_q(fl, fl, q);
+        mag_set_fmpz_lower(im2, fl);
+        mag_mul_lower(im2, im2, im2);
+        for (j = 1; j <= N; j++)
+        {
+            mag_mul(t, t, zm);
+            if (f != WORD_MIN && f > -(WORD_MAX / 4) && f + j > 0)
+            {
+                /* sqrt((floor(Re a) + j)^2 + floor(|Im a|)^2) from below */
+                mag_set_ui_lower(u, f + j);
+                mag_mul_lower(u, u, u);
+                mag_add_lower(u, u, im2);
+                mag_sqrt_lower(u, u);
+            }
+            else
+            {
+                cz_a(aj, p, r, q, 30);
+                acb_add_ui(aj, aj, j, 30);
+                acb_get_mag_lower(u, aj);
+            }
+            mag_div(t, t, u);
+        }
+        mag_clear(zm); mag_clear(im2); mag_clear(v);
+        fmpz_clear(fl);
     }
     mag_mul_2exp_si(t, t, 1);
     cz_pow_exp_mag(u, p, r, q, z0, 0);
