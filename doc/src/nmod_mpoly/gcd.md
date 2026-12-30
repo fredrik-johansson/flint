@@ -21,12 +21,22 @@ exponents beyond $2^{\bits}$. The outputs are then undefined.
 
 ## Algorithms {#algorithms}
 
-After the trivial cases (a zero or monomial input, cofactors that are
-monomials, inputs sharing at most one variable, a variable present in
-only one input), `nmod_mpoly_gcd` estimates the degrees of the GCD from
-evaluations at random points and chooses, from the number of variables,
-the density of the inputs and the size of $p$ compared with the degrees,
-among four algorithms, trying the next one when an algorithm fails:
+`nmod_mpoly_gcd` is the generic GCD of [`gr_mpoly`](gr_mpoly) (see
+`gr_mpoly_gcd_cofactors_generic`). After the trivial cases (a zero or
+monomial input, cofactors that are monomials, inputs sharing at most one
+variable, a variable present in only one input), it estimates the degrees
+of the GCD from evaluations at random points, which settle a GCD $1$ or
+one input dividing the other at once. Sparse inputs then go to Hensel
+lifting at the point zero unless Brown's dense recursion is estimated to
+be cheap; otherwise Brown's algorithm runs, finding later images from the
+support of the first by Zippel's sparse interpolation when the GCD is
+sparse. Over fields of more than $2^{20}$ elements the images of Brown's
+algorithm are computed without checks, the result of each level being
+proved by its own product or division checks. Over small fields the
+estimates and the GCD are computed in an extension field.
+
+The single-algorithm functions use the typed implementations of four
+algorithms, which `nmod_mpoly_gcd` chose among before:
 
 - `nmod_mpoly_gcd_brown`: Brown's dense algorithm [@Bro1971], which
   evaluates one variable at many points, computes the GCDs of the images
@@ -44,7 +54,7 @@ among four algorithms, trying the next one when an algorithm fails:
   approach [@Wan1980]), which needs only one good evaluation point.
 
 When $p$ is small, random evaluation points in $\mathbb{F}_p$ often fail
-or do not exist. The algorithms then work with images over extension
+or do not exist. These algorithms then work with images over extension
 fields: Hensel lifting over $\mathbb{F}_{p^k}$ represented with Zech
 logarithms, and Brown's and Zippel's algorithms modulo irreducible
 polynomials of increasing degree in one variable, combined by the Chinese
@@ -52,7 +62,7 @@ remainder theorem. This is transparent: the result is the GCD over
 $\mathbb{F}_p$ in all cases. The details, including the exact selection
 rules, are described in [](algorithms/multivariate/modp-gcd).
 
-The individual algorithms are exported mainly for testing and
+The single-algorithm functions are exported mainly for testing and
 benchmarking. They treat zero inputs and the trivial cases like
 `nmod_mpoly_gcd`, and otherwise return 0 when the method cannot be applied
 (for example when the degree bounds would overflow the dense

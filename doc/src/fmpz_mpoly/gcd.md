@@ -8,9 +8,10 @@ polynomials have a GCD, unique up to sign. `fmpz_mpoly_gcd` returns the
 GCD with positive leading coefficient (in the monomial ordering of the
 context), and `fmpz_mpoly_gcd_cofactors` also returns the cofactors
 $\bar A = A/G$ and $\bar B = B/G$, which several algorithms produce at no
-extra cost. Both first look for structure that makes the problem easy, and
-otherwise choose between modular algorithms with a cost model. The
-functions `fmpz_mpoly_gcd_brown`, `fmpz_mpoly_gcd_zippel`,
+extra cost. Both are the generic GCD of [`gr_mpoly`](gr_mpoly) (see
+`gr_mpoly_gcd_cofactors_generic`): they first look for structure that
+makes the problem easy, and otherwise choose between modular algorithms.
+The functions `fmpz_mpoly_gcd_brown`, `fmpz_mpoly_gcd_zippel`,
 `fmpz_mpoly_gcd_zippel2`, `fmpz_mpoly_gcd_hensel` and
 `fmpz_mpoly_gcd_subresultant` force a particular algorithm after the same
 preprocessing.
@@ -53,31 +54,28 @@ both.
 
 ## Degree bounds and the choice of algorithm {#choice}
 
-Next, $A$ and $B$ are reduced modulo a 63-bit prime and evaluated at
-random points in all variables but one, for each variable in turn; the
-degrees of the univariate GCDs give upper bounds for the degrees of $G$ in
-each variable (correct with high probability) and the numbers of their
-nonzero coefficients estimate the number of terms. If all bounds are zero,
-the GCD is the GCD of the term contents. If the bounds equal the degrees
-of $A$, the code tests whether $A$ divides $B$, and symmetrically.
+Next, $A$ and $B$ are reduced modulo a word-size prime and evaluated at
+random points in all variables but one; the degrees of the univariate
+GCDs give upper bounds for the degrees of $G$ in each variable (correct
+with high probability). Bounds that rule out a nontrivial GCD, or show
+that one input may divide the other, are settled at once (the GCD of the
+term contents, or a trial division).
 
-Otherwise the polynomials are converted to a lex context in the variables
-that occur, in an order chosen for each algorithm, and an algorithm is
-selected:
-
-- with two variables, Brown's dense modular algorithm;
-- with three or more, Brown's algorithm and the Berlekamp–Massey based
-  sparse algorithm (`zippel2`) are both tried, the sparse one first if its
-  estimated cost is lower and the inputs are sparse (the number of
-  variables times the sum of the densities of $A$ and $B$ is less than 1)
-  or its estimated cost is less than 1% of Brown's;
-- Zippel's sparse algorithm is the last resort.
-
-Hensel lifting and subresultant sequences are not used by `fmpz_mpoly_gcd`;
-they are available through `fmpz_mpoly_gcd_hensel` and
-`fmpz_mpoly_gcd_subresultant`.
+Sparse inputs in five or more variables go to the Berlekamp–Massey based
+algorithm (`_gr_mpoly_gcd_bma`); the others to a multimodular algorithm
+(`_gr_mpoly_gcd_multimod`). It computes the GCD and the cofactors modulo
+word-size primes with the generic GCD over $\mathbb{Z}/p\mathbb{Z}$
+(Brown's algorithm with Zippel's sparse images, or Hensel lifting), scaled
+to the GCD $\gamma$ of the leading coefficients, and combines them by
+the Chinese remainder theorem until the modulus exceeds a bound from the
+norms of the GCD and the cofactors, which proves the result without
+trial division (unless the division is estimated to be cheaper than the
+primes still needed).
 
 ## The algorithms {#algorithms}
+
+The single-algorithm functions use these typed implementations, which
+`fmpz_mpoly_gcd` chose among before it became the generic GCD:
 
 - **Brown** [@Bro1971] (`fmpz_mpolyl_gcd_brown`): the GCD and both
   cofactors are computed modulo word-size primes by dense evaluation and

@@ -845,9 +845,12 @@ int nmod_mpoly_gcd_cofactors(nmod_mpoly_t G, nmod_mpoly_t Abar, nmod_mpoly_t Bba
 Set `G` to the monic GCD of `A` and `B`; the GCD of zero and zero is zero.
 `nmod_mpoly_gcd_cofactors` also sets $\bar{A} = A/G$ and $\bar{B} = B/G$.
 Return 1 for success and 0 for failure, in which case the outputs are
-undefined. The algorithm is chosen from the shapes and estimated densities
-of the inputs; over small fields the evaluation-based algorithms work with
-images over extension fields.
+undefined. The computation is done by the generic GCD of
+[`gr_mpoly`](gr_mpoly) (Brown's, Zippel's and Hensel's algorithms, chosen
+from degree estimates and the density of the inputs; over small fields
+with images over extension fields); `G` is returned in the smaller
+exponent bits of `A` and `B`, and the cofactors in those of `A` and `B`.
+Unlike the single-algorithm functions below, it does not use threads.
 :::
 
 ::: function
@@ -1446,7 +1449,8 @@ three fields have the same layout.
 
 ### GCD algorithms
 
-These implement the methods selected by `nmod_mpoly_gcd`; see
+These implement the single-algorithm functions above (and were the
+methods of `nmod_mpoly_gcd` before it became the generic GCD); see
 [](algorithms/multivariate/modp-gcd). The suffix `smprime` marks versions
 working over $\mathbb{F}_p$ itself, `medprime` versions that work over an
 extension $\mathbb{F}_{p^k}$ represented with Zech logarithms, and

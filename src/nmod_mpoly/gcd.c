@@ -1734,9 +1734,10 @@ _gcd_core(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
                 L, d->ctx, d->algo) ? GR_SUCCESS : GR_UNABLE;
 }
 
-/* The reductions (monomial and univariate cases, monomial cofactors,
-   missing variables, deflation) are those of the generic gr_mpoly gcd,
-   with the core above. The modulus is assumed prime. */
+/* With MPOLY_GCD_USE_ALL, the generic gcd of gr_mpoly; for a single
+   algorithm, the reductions (monomial and univariate cases, monomial
+   cofactors, missing variables, deflation) of the generic gcd with the
+   core above. The modulus is assumed prime. */
 int _nmod_mpoly_gcd_algo(
     nmod_mpoly_t G,
     nmod_mpoly_t Abar,
@@ -1749,12 +1750,37 @@ int _nmod_mpoly_gcd_algo(
     gr_ctx_t cctx;
     gr_mpoly_ctx_t gctx;
     _nmod_mpoly_gcd_core_data_struct d;
+    /* the bits of the typed algorithms, which callers rely on (G in the
+       smaller bits of the inputs, the cofactors in those of A and B) */
+    flint_bitcnt_t gbits = FLINT_MIN(A->bits, B->bits), abits = A->bits, bbits = B->bits;
 
     FLINT_ASSERT(!nmod_mpoly_is_zero(A, ctx));
     FLINT_ASSERT(!nmod_mpoly_is_zero(B, ctx));
 
     _gr_mpoly_ctx_view_nmod_mpoly(gctx, cctx, ctx);
     GR_MUST_SUCCEED(gr_ctx_set_is_field(cctx, T_TRUE));
+
+    if (algo == MPOLY_GCD_USE_ALL)
+    {
+        int ok = 1;
+
+        if (gr_mpoly_gcd_cofactors_generic((gr_mpoly_struct *) G,
+                (gr_mpoly_struct *) Abar, (gr_mpoly_struct *) Bbar,
+                (const gr_mpoly_struct *) A, (const gr_mpoly_struct *) B,
+                gctx) != GR_SUCCESS)
+            return 0;
+
+        if (G->bits != gbits)
+            ok &= nmod_mpoly_repack_bits_inplace(G, gbits, ctx);
+        if (Abar != NULL && Abar->bits != abits)
+            ok &= nmod_mpoly_repack_bits_inplace(Abar, abits, ctx);
+        if (Bbar != NULL && Bbar->bits != bbits)
+            ok &= nmod_mpoly_repack_bits_inplace(Bbar, bbits, ctx);
+        FLINT_ASSERT(ok);
+        (void) ok;
+
+        return 1;
+    }
 
     d.ctx = ctx;
     d.algo = algo;

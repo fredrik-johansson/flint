@@ -700,10 +700,11 @@ $\mathbb{F}_{27}$. On the inputs of `src/nmod_mpoly/profile/p-gcd.c` it
 takes 0.4 to 1.4 times the time of the typed GCD.
 Over `nmod` and word-size `fmpz_mod` with prime moduli, `fmpz`, `fmpq`
 (by clearing denominators) and the packed `fq_nmod` ring, the methods
-call the typed modules (`nmod_mpoly_gcd` and so on), which use the
-same reductions with cores of Brown's, Zippel's and Hensel algorithms.
-Over `fmpz_mod` with larger moduli, `fmpz_mod_mpoly_gcd` itself is this
-generic GCD, and so is `fmpz_mpoly_gcd` (thus also over `fmpq`).
+call the typed modules (`nmod_mpoly_gcd` and so on). Of these,
+`fmpz_mpoly_gcd` (thus also over `fmpq`) and `nmod_mpoly_gcd` are this
+generic GCD, as is `fmpz_mod_mpoly_gcd` over `fmpz_mod` with larger
+moduli; the others use the same reductions with cores of Brown's,
+Zippel's and Hensel algorithms.
 :::
 
 ::: function
