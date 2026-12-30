@@ -1403,7 +1403,8 @@ gamma_incomplete_core_u(acb_t res, const acb_t s, const acb_t z, int upper,
 {
     double num, zn, sre, sim = 0.0, ssim = 0.0, c_int, c_first, cancel, nterm = 0.0, aloss = 0.0, afac = 0.0;
     int asymp_ok, asymp_first, intpar;
-    slong wp_next, need_wp, awpl, lsm = 0, amin = 0;
+    slong wp_next, need_wp, awpl, aterms_wp, lsm = 0, amin = 0;
+    double aterms;
     slong wp, acc_in, goal, target, accept, best_acc = -WORD_MAX;
     acb_t best, t;
     int inexact, round, series_plausible, mid_tried = 0, int_ok, int_tried = 0, int_done = 0, int_first;
@@ -1772,16 +1773,25 @@ gamma_incomplete_core_u(acb_t res, const acb_t s, const acb_t z, int upper,
    function as Gamma(s) - Gamma(s, z), Gamma(s, z) with lsm bits less) */
 #define ACOSTR(w) ACOST(FLINT_MAX((w) - lsm, 16))
 
-    /* (with 8 guard bits, or for the upper function with 2 where the
-       expansion stops short of 8, still above what is accepted:
+    /* (with 8 guard bits, or for the upper function, where the
+       expansion stops short of them, with 2 bits above what is accepted:
        Gamma(-1/2 + 30i, 30 pi) at 64 bits, where it converges to 70
-       bits; the series took 6.8 times as long) */
+       bits, and Gamma(1/4, 30 pi) at 128 bits, 132 bits; the series took
+       6.8 and 3.3 times as long) */
     awpl = goal + 8;
-    if (upper && !isfinite(asymp_terms(sre, sim, zn, goal + 8, nterm))
-            && isfinite(asymp_terms(sre, sim, zn, goal + 2, nterm)))
-        awpl = goal + 2;
-    asymp_ok = isfinite(asymp_terms(sre, sim, zn, awpl, nterm))
-        && (upper || aloss == 0.0);
+    aterms = asymp_terms(sre, sim, zn, awpl, nterm);
+    if (upper && !isfinite(aterms))
+    {
+        double t2 = asymp_terms(sre, sim, zn, accept + 2, nterm);
+
+        if (isfinite(t2))
+        {
+            awpl = accept + 2;
+            aterms = t2;
+        }
+    }
+    aterms_wp = awpl;
+    asymp_ok = isfinite(aterms) && (upper || aloss == 0.0);
 
     /* The lower function from the expansion, as Gamma(s) - Gamma(s,z):
        where Gamma(s,z) is small compared to Gamma(s), by lsmall bits,
@@ -1834,7 +1844,15 @@ gamma_incomplete_core_u(acb_t res, const acb_t s, const acb_t z, int upper,
     asymp_first = 0;
     if (asymp_ok)
     {
-        double ca = ACOST(awpl + (slong) aloss);
+        double ca;
+
+        /* (the number of terms found above, where it applies: the
+           estimate costs as much as a fifth of the evaluation at 53
+           bits) */
+        if (afac == 0.0 && aloss == 0.0 && awpl == aterms_wp && amin <= awpl)
+            ca = 4.0 + aterms * (0.15 + 0.0005 * (double) awpl);
+        else
+            ca = ACOST(awpl + (slong) aloss);
         if (ca <= c_first)
         {
             c_first = ca;
@@ -2065,7 +2083,21 @@ gamma_incomplete_core_u(acb_t res, const acb_t s, const acb_t z, int upper,
                 }
                 else if (asymp_first)
                 {
-                    method_asymp(t, s, z, upper, AWP((inexact ? FLINT_MIN(wp, goal + 20) : p0) + (slong) aloss), lsm);
+                    slong pa = p0;
+
+                    /* (at low precision, the guard bits only up to the
+                       end of the last limb: the expansion loses some 3
+                       bits, against the 5 accepted, and a further limb
+                       costs it 1.5 times as much; Gamma(1 + 1.5i, 30 pi)
+                       at 128 bits 37 -> 23 us) */
+                    if (!inexact && prec <= 4 * FLINT_BITS)
+                    {
+                        slong B = ((prec + FLINT_BITS - 1) / FLINT_BITS) * FLINT_BITS;
+                        if (p0 > B)
+                            pa = B;
+                    }
+
+                    method_asymp(t, s, z, upper, AWP((inexact ? FLINT_MIN(wp, goal + 20) : pa) + (slong) aloss), lsm);
                     asymp_done = 1;
                 }
                 else if (!inexact)
