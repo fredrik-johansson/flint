@@ -659,6 +659,14 @@ _acb_hypgeom_bessel_integration_contour(acb_t res, acb_t res2, int kind, const a
     return ok;
 }
 
+/* |Im nu| < 2^-8, nu exact: the reflections below for an order close to the
+   negative real axis (cos(pi nu), sin(pi nu) of size about 1) */
+static int
+bessel_small_imag(const acb_t nu)
+{
+    return acb_is_exact(nu) && arf_cmpabs_2exp_si(arb_midref(acb_imagref(nu)), -8) < 0;
+}
+
 /* The integration along a contour planned in advance, or known in advance
    (sd_series.c) for real order and argument, and for real negative order
    I from I_-a = I_a + (2/pi) sin(pi a) K_a (and I_-n = I_n), J and Y from
@@ -671,9 +679,10 @@ _acb_hypgeom_bessel_integration(acb_t res, acb_t res2, int kind, const acb_t nu,
     if (!acb_is_finite(nu) || !acb_is_finite(z) || acb_contains_zero(z))
         return 0;
 
-    if (kind == KIND_I && res2 == NULL && acb_is_real(nu) && arb_is_negative(acb_realref(nu)))
+    if (kind == KIND_I && res2 == NULL && arb_is_negative(acb_realref(nu))
+        && (acb_is_real(nu) || bessel_small_imag(nu)))
     {
-        if (arb_is_int(acb_realref(nu)))
+        if (acb_is_int(nu))
         {
             /* I_-n = I_n */
             acb_t a;
@@ -694,8 +703,7 @@ _acb_hypgeom_bessel_integration(acb_t res, acb_t res2, int kind, const acb_t nu,
                 && _acb_hypgeom_bessel_integration(K, NULL, KIND_K, a, z, scaled, wp);
             if (ok)
             {
-                arb_sin_pi(acb_realref(s), acb_realref(a), wp);
-                arb_zero(acb_imagref(s));
+                acb_sin_pi(s, a, wp);
                 acb_mul(K, K, s, wp);
                 acb_const_pi(s, wp);
                 acb_div(K, K, s, wp);
@@ -723,7 +731,8 @@ _acb_hypgeom_bessel_integration(acb_t res, acb_t res2, int kind, const acb_t nu,
        saddles of size Y_-nu, which cancel near the negative integers:
        J_nu(5 10^5), nu = -10^6 (1 + 2^-128) at 128 bits, 35 bits */
     if ((kind == KIND_J || kind == KIND_Y || kind == KIND_JY) && !scaled
-        && acb_is_real(nu) && arb_is_negative(acb_realref(nu)) && !acb_is_int(nu))
+        && arb_is_negative(acb_realref(nu)) && !acb_is_int(nu)
+        && (acb_is_real(nu) || bessel_small_imag(nu)))
     {
         acb_t a, J, Y, c, s, t;
         slong wp = prec + 10;
@@ -735,7 +744,7 @@ _acb_hypgeom_bessel_integration(acb_t res, acb_t res2, int kind, const acb_t nu,
         {
             /* (the reduction of the exact argument: no loss near the
                integers) */
-            arb_sin_cos_pi(acb_realref(s), acb_realref(c), acb_realref(a), wp);
+            acb_sin_cos_pi(s, c, a, wp);
             if (kind == KIND_J || kind == KIND_JY)
             {
                 acb_mul(t, c, J, wp);

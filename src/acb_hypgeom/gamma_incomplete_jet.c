@@ -1833,7 +1833,7 @@ cleanup:
     return ok;
 }
 
-/* (exact real s within 2^-L of an integer n <= 0, L > 8: with L more
+/* (exact s within 2^-L of an integer n <= 0, L > 8: with L more
    bits, the methods lose about that many where they take s at the
    working precision (the series and 1 / Gamma(s + e) near the pole):
    gamma*(s, 100), s = -10^4 - 2^-100, len 3, at 128 bits fell 61 bits
@@ -1844,38 +1844,44 @@ gjet_s(acb_ptr res, int upper, int regularized, const acb_t s, const acb_t z,
 {
     slong extra = 0;
 
-    if (acb_is_exact(s) && arb_is_zero(acb_imagref(s))
-        && arf_cmp_2exp_si(arb_midref(acb_realref(s)), -1) < 0 && !acb_is_int(s))
+    if (acb_is_exact(s) && arf_cmp_2exp_si(arb_midref(acb_realref(s)), -1) < 0 && !acb_is_int(s)
+        && arf_cmpabs_2exp_si(arb_midref(acb_realref(s)), FLINT_MIN(prec, 1000)) < 0
+        && arf_cmpabs_2exp_si(arb_midref(acb_imagref(s)), -8) < 0)
     {
         fmpz_t f;
-        arf_t d;
+        acb_t dc;
         slong L;
 
         fmpz_init(f);
-        arf_init(d);
+        acb_init(dc);
         arf_get_fmpz(f, arb_midref(acb_realref(s)), ARF_RND_NEAR);
-        arf_sub_fmpz(d, arb_midref(acb_realref(s)), f, ARF_PREC_EXACT, ARF_RND_DOWN);
-        L = -arf_abs_bound_lt_2exp_si(d);
-        /* (beyond 4 prec: at the integer, with the variation over the
-           ball [n +- d] by Cauchy, as for inexact s) */
+        acb_sub_fmpz(dc, s, f, ARF_PREC_EXACT);
+        {
+            slong er = arf_is_zero(arb_midref(acb_realref(dc))) ? -WORD_MAX : arf_abs_bound_lt_2exp_si(arb_midref(acb_realref(dc)));
+            slong ei = arf_is_zero(arb_midref(acb_imagref(dc))) ? -WORD_MAX : arf_abs_bound_lt_2exp_si(arb_midref(acb_imagref(dc)));
+            L = -FLINT_MAX(er, ei);
+        }
+        /* (beyond 4 prec: at the integer, moved by d) */
         if (fmpz_sgn(f) <= 0 && L > 4 * prec + 10)
         {
             /* the jet at n of length len + 2, moved by d: c_k(s) = c_k(n)
                + (k + 1) c_(k+1)(n) d + the rest, at most
-               sum_(j>=2) binom(k + j, j) M R^-(k+j) |d|^j
+               sum_(j>=2) binom(k + j, j) M R^-k (|d| / R)^j
                <= 2 binom(k + 2, 2) M R^-k (|d| / R)^2 for |d| / R
                <= 1 / (4 (k + 3)), M >= sup |F| on |s - n| <= R */
             acb_t b, dd;
             acb_ptr c;
-            mag_t R, M, t, u;
+            mag_t R, M, t, u, dm;
             slong k;
             int ok;
 
             acb_init(b); acb_init(dd);
-            mag_init(R); mag_init(M); mag_init(t); mag_init(u);
+            mag_init(R); mag_init(M); mag_init(t); mag_init(u); mag_init(dm);
             c = _acb_vec_init(len + 2);
             acb_set_fmpz(b, f);
-            arb_set_arf(acb_realref(dd), d);
+            acb_set(dd, dc);
+            acb_get_mag(dm, dc);
+
 
             gjet_scale(R, b, z);
             ok = gjet_s_impl(c, upper, regularized, b, z, len + 2, prec + 10);
@@ -1896,8 +1902,7 @@ gjet_s(acb_ptr res, int upper, int regularized, const acb_t s, const acb_t z,
                 acb_mul_ui(res + k, res + k, k + 1, prec + 10);
                 acb_add(res + k, res + k, c + k, prec + 10);
                 /* 2 binom(k + 2, 2) M R^-k (d / R)^2 */
-                arf_get_mag(t, d);
-                mag_div(t, t, R);
+                mag_div(t, dm, R);
                 mag_mul(t, t, t);
                 mag_mul(t, t, M);
                 mag_mul_ui(t, t, (k + 2) * (k + 1));
@@ -1908,21 +1913,21 @@ gjet_s(acb_ptr res, int upper, int regularized, const acb_t s, const acb_t z,
             }
             ok = ok && _acb_vec_is_finite(res, len);
             /* (real for real s and z > 0) */
-            if (ok && acb_is_real(z) && arb_is_positive(acb_realref(z)))
+            if (ok && acb_is_real(s) && acb_is_real(z) && arb_is_positive(acb_realref(z)))
                 for (k = 0; k < len; k++)
                     arb_zero(acb_imagref(res + k));
 
             _acb_vec_clear(c, len + 2);
             acb_clear(b); acb_clear(dd);
-            mag_clear(R); mag_clear(M); mag_clear(t); mag_clear(u);
+            mag_clear(R); mag_clear(M); mag_clear(t); mag_clear(u); mag_clear(dm);
             fmpz_clear(f);
-            arf_clear(d);
+            acb_clear(dc);
             return ok;
         }
         if (fmpz_sgn(f) <= 0 && L > 8)
             extra = L + 10;
         fmpz_clear(f);
-        arf_clear(d);
+        acb_clear(dc);
     }
 
     if (extra == 0)

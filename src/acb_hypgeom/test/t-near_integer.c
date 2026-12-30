@@ -18,7 +18,7 @@
 /* The Bessel functions and the incomplete gamma functions, values and
    jets in the order, at orders exactly at or extremely close to the
    integers (either sign): nu = n (1 + d) or n + d with d = 2^-(p/2),
-   2^-p, 2^-2p and 2^-(4p + 50) at the precision p, which take the
+   2^-p, 2^-2p and 2^-(4p + 50) at the precision p (also times i or 3 + 5i), which take the
    parameters with more bits than the working precision near the poles
    of Gamma.  The results overlap with those at a higher precision, are
    finite where those are, and are accurate to within a few bits of the
@@ -125,6 +125,17 @@ TEST_FUNCTION_START(acb_hypgeom_near_integer, state)
             acb_zero(d);
         if (n_randint(state, 2))
             acb_neg(d, d);
+        /* (also complex offsets: i d, (3 + 5i) d) */
+        if (n_randint(state, 3) == 0)
+            acb_mul_onei(d, d);
+        else if (n_randint(state, 4) == 0)
+        {
+            acb_t u;
+            acb_init(u);
+            acb_set_si_si(u, 3, 5);
+            acb_mul(d, d, u, ARF_PREC_EXACT);
+            acb_clear(u);
+        }
         if (rel)
             acb_mul_si(d, d, n, ARF_PREC_EXACT);
         acb_set_si(x, n);
