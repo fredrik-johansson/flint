@@ -22,6 +22,11 @@ double arf_get_d_log2_abs_approx_clamped(const arf_t x);
 int _arf_increment_fast(arf_t x, slong prec);
 void _arb_increment_fast(arb_t x, slong prec);
 
+/* the sums of the expansion at infinity (lower = 0) and of the series at 0
+   (lower = 1) of Gamma(a, z) for exact z of few bits (gamma_fmpq_sum_bsplit_pow.c);
+   returns 0 if not applicable */
+int _arb_hypgeom_gamma_fmpq_sum_bsplit_pow(arb_t res, const fmpq_t a, const arb_t z, int lower, slong N, slong prec);
+
 /* roots of Legendre polynomials */
 #define ARB_HYPGEOM_LEGENDRE_ROOT_MIN_N 64
 /* n(n+1) and (j+1)(j+2), j <= n + 2, must fit in a slong */

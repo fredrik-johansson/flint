@@ -808,6 +808,114 @@ _arb_hypgeom_gamma_lower_fmpq_0_bsplit_jet(arb_ptr res, const fmpq_t a, const ar
 #define GAMMA_JET_ALPHA 0.55
 #endif
 
+/*
+    Gamma(a+eps) for an integer or half-integer a from the zeta values:
+    log Gamma(1+eps) = -gamma eps + sum_{k>=2} (-1)^k zeta(k) eps^k / k, and
+    by the duplication formula log Gamma(1/2+eps) = log sqrt(pi)
+    - 2 log(2) eps + log Gamma(1+2eps) - log Gamma(1+eps); then the rising
+    factorial to a. The constants are cached, so this costs far less than
+    the incomplete gamma functions below (for Gamma(1+eps) at 4096 bits,
+    about 1/100).
+*/
+static void
+_arb_hypgeom_gamma_half_jet(arb_ptr res, const fmpq_t a, slong len, slong prec)
+{
+    arb_ptr u, v, w;
+    arb_t t;
+    slong k, m, wp;
+    int half;
+
+    half = fmpz_equal_ui(fmpq_denref(a), 2);
+    /* a = m + 1 or a = m + 1/2 */
+    if (half)
+        m = (fmpz_get_si(fmpq_numref(a)) - 1) / 2;   /* the numerator is odd */
+    else
+        m = fmpz_get_si(fmpq_numref(a)) - 1;
+
+    wp = prec + 10 + 2 * FLINT_BIT_COUNT(len) + FLINT_BIT_COUNT(FLINT_ABS(m));
+
+    u = _arb_vec_init(len);
+    v = _arb_vec_init(len);
+    w = _arb_vec_init(len + 1);
+    arb_init(t);
+
+    /* u = log Gamma(1+eps), or log Gamma(1/2+eps) - log sqrt(pi) */
+    arb_zero(u);
+    if (len > 1)
+        arb_const_euler(u + 1, wp);
+    /* zeta(3) is a cached constant, which arb_zeta_ui_vec does not use */
+    if (len > 2 && len <= 12)
+        for (k = 2; k < len; k++)
+            arb_zeta_ui(u + k, k, wp);
+    else if (len > 2)
+        arb_zeta_ui_vec(u + 2, 2, len - 2, wp);
+    for (k = 2; k < len; k++)
+        arb_div_ui(u + k, u + k, k, wp);
+    for (k = 1; k < len; k += 2)
+        arb_neg(u + k, u + k);
+
+    if (half)
+    {
+        for (k = 1; k < len; k++)
+        {
+            /* (2^k - 1) u_k */
+            arb_mul_2exp_si(t, u + k, k);
+            arb_sub(u + k, t, u + k, wp);
+        }
+        if (len > 1)
+        {
+            arb_const_log2(t, wp);
+            arb_mul_2exp_si(t, t, 1);
+            arb_sub(u + 1, u + 1, t, wp);
+        }
+    }
+
+    _arb_poly_exp_series(v, u, len, len, wp);
+
+    if (half)
+    {
+        arb_const_sqrt_pi(t, wp);
+        _arb_vec_scalar_mul(v, v, len, t, wp);
+    }
+
+    if (m != 0)
+    {
+        /* (the rising factorial writes min(len, |m| + 1) coefficients) */
+        _arb_vec_zero(u, len);
+
+        /* c + eps with c = 1 or 1/2 */
+        arb_one(w);
+        if (half)
+            arb_mul_2exp_si(w, w, -1);
+        arb_one(w + 1);
+
+        if (m > 0)
+        {
+            /* times (c+eps)(c+1+eps)...(c+m-1+eps) */
+            _arb_poly_rising_ui_series(u, w, FLINT_MIN(2, len), m, len, wp);
+            _arb_poly_mullow(res, v, len, u, len, len, wp);
+        }
+        else
+        {
+            /* divided by (c+m+eps)...(c-1+eps) */
+            arb_add_si(w, w, m, wp);
+            _arb_poly_rising_ui_series(u, w, FLINT_MIN(2, len), -m, len, wp);
+            _arb_poly_div_series(res, v, len, u, len, len, wp);
+        }
+    }
+    else
+    {
+        _arb_vec_set(res, v, len);
+    }
+
+    _arb_vec_set_round(res, res, len, prec);
+
+    _arb_vec_clear(u, len);
+    _arb_vec_clear(v, len);
+    _arb_vec_clear(w, len + 1);
+    arb_clear(t);
+}
+
 void
 _arb_hypgeom_gamma_fmpq_jet(arb_ptr res, const fmpq_t a, slong len, slong prec)
 {
@@ -838,6 +946,13 @@ _arb_hypgeom_gamma_fmpq_jet(arb_ptr res, const fmpq_t a, slong len, slong prec)
     if (!(fabs(ad) < 1e15))
     {
         _arb_vec_indeterminate(res, len);
+        return;
+    }
+
+    /* integer or half-integer a of moderate size: from the zeta values */
+    if (fmpz_cmp_ui(fmpq_denref(a), 2) <= 0 && fabs(ad) <= 1000 + prec / 4.0)
+    {
+        _arb_hypgeom_gamma_half_jet(res, a, len, prec);
         return;
     }
 

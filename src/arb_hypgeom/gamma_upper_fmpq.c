@@ -12,6 +12,7 @@
 #include "fmpq.h"
 #include "arb.h"
 #include "arb_hypgeom.h"
+#include "arb_hypgeom/impl.h"
 
 static void
 mag_div_fmpq(mag_t res, const mag_t x, const fmpq_t a)
@@ -191,6 +192,9 @@ _arb_hypgeom_gamma_upper_fmpq_inf_bsplit_sum(arb_t res, const fmpq_t a, const ar
 {
     arb_t M, S, Q;
 
+    if (_arb_hypgeom_gamma_fmpq_sum_bsplit_pow(res, a, z, 0, N, prec))
+        return;
+
     arb_init(M);
     arb_init(S);
     arb_init(Q);
@@ -364,6 +368,9 @@ void
 _arb_hypgeom_gamma_lower_fmpq_0_bsplit_sum(arb_t res, const fmpq_t a, const arb_t z, slong N, slong prec)
 {
     arb_t M, S, Q;
+
+    if (_arb_hypgeom_gamma_fmpq_sum_bsplit_pow(res, a, z, 1, N, prec))
+        return;
 
     arb_init(M);
     arb_init(S);

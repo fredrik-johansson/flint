@@ -470,6 +470,17 @@ int _acb_hypgeom_bessel_bb_jet(acb_ptr res, int kind, const acb_t nu, const acb_
 /* Gamma(s, z) by the bit-burst algorithm for exact s of few bits and
    exact z of many bits (gamma_upper_bb.c); returns 0 if not applicable */
 int _acb_hypgeom_gamma_upper_bb(acb_t res, const acb_t s, const acb_t z, slong prec);
+/* Gamma(a, z) for rational a and exact real z > 0 with the real kernels of
+   arb_hypgeom: the bit-burst algorithm and its start at z itself for z of
+   few bits (gamma_upper_bb_fmpq.c; values and jets in a), and Legendre's
+   continued fraction for z of few bits (gamma_upper_cf_fmpq.c); these
+   return 0 if not applicable or short of the precision */
+int _acb_hypgeom_gamma_upper_bb_fmpq(arb_t res, const fmpq_t a, const arb_t z, slong prec);
+double _acb_hypgeom_gamma_upper_bb_fmpq_zmin(const acb_t s, slong prec);
+int _acb_hypgeom_gamma_upper_bb_fmpq_jet(arb_ptr res, const fmpq_t a, const arb_t z,
+    slong len, slong prec);
+int _acb_hypgeom_gamma_upper_cf_fmpq(arb_t res, const fmpq_t a, const arb_t z, slong prec);
+slong _acb_hypgeom_gamma_upper_cf_steps(double z, slong prec);
 int _acb_hypgeom_gamma_lower_bb(acb_t res, const acb_t s, const acb_t z, slong prec);
 /* the bits added to the precision of the series and expansions for
    arguments beyond the range of doubles (bessel.c) */

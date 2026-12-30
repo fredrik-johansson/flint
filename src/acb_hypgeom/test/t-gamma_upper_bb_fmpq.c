@@ -1,0 +1,149 @@
+/*
+    Copyright (C) 2026 Fredrik Johansson
+    Developed using Claude Opus 5.5
+
+    This file is part of FLINT.
+
+    FLINT is free software: you can redistribute it and/or modify it under
+    the terms of the GNU Lesser General Public License (LGPL) as published
+    by the Free Software Foundation; either version 3 of the License, or
+    (at your option) any later version.  See <https://www.gnu.org/licenses/>.
+*/
+
+#include "test_helpers.h"
+#include "fmpq.h"
+#include "arb.h"
+#include "acb.h"
+#include "arb_hypgeom.h"
+#include "acb_hypgeom.h"
+#include "acb_hypgeom/impl.h"
+
+/* Gamma(a, z) for rational a and exact real z > 0 by the real kernels of
+   arb_hypgeom (gamma_upper_bb_fmpq.c: values, jets in a), by the continued
+   fraction (gamma_upper_cf_fmpq.c), against the general code with s as a
+   ball of radius 2^-(prec+100) around a (which does not take these paths);
+   the same a several times, at growing precision (the cached Gamma(a + e)) */
+TEST_FUNCTION_START(acb_hypgeom_gamma_upper_bb_fmpq, state)
+{
+    slong iter, succ_bb = 0, succ_cf = 0, succ_jet = 0;
+
+    for (iter = 0; iter < 300 * 0.1 * flint_test_multiplier(); iter++)
+    {
+        fmpq_t a;
+        arb_t z, r1;
+        acb_t s, zz, r2;
+        arb_ptr J1;
+        acb_ptr J2;
+        slong prec, zbits, e, len, k, rep;
+        int ok;
+
+        fmpq_init(a);
+        arb_init(z); arb_init(r1);
+        acb_init(s); acb_init(zz); acb_init(r2);
+
+        /* a = p/q, |a| <= 40, the denominators of the special cases and others */
+        {
+            static const slong qs[] = { 1, 2, 3, 4, 5, 6, 7, 8, 12 };
+            slong q = qs[n_randint(state, 9)];
+            fmpq_set_si(a, (slong) n_randint(state, 80 * q + 1) - 40 * q, q);
+        }
+
+        len = 1 + n_randint(state, 3);
+        J1 = _arb_vec_init(len);
+        J2 = _acb_vec_init(len);
+
+        for (rep = 0; rep < 2; rep++)
+        {
+            prec = 64 + n_randint(state, 1200) + 300 * rep;
+
+            /* z of few or many bits, from 2^-6 to 2^13 */
+            zbits = n_randint(state, 2) ? 2 + n_randint(state, 30) : 2 + n_randint(state, 2 * prec);
+            e = (slong) n_randint(state, 20) - 6;
+            arb_urandom(z, state, zbits);
+            mag_zero(arb_radref(z));
+            arb_mul_2exp_si(z, z, e);
+            if (arb_is_zero(z))
+                arb_one(z);
+
+            arb_set_fmpq(acb_realref(s), a, prec + 200);
+            arb_get_mid_arb(acb_realref(s), acb_realref(s));
+            mag_set_ui_2exp_si(arb_radref(acb_realref(s)), 1, -prec - 100);
+            arb_zero(acb_imagref(s));
+            acb_set_arb(zz, z);
+
+            /* the values */
+            ok = _acb_hypgeom_gamma_upper_bb_fmpq(r1, a, z, prec);
+            if (ok)
+            {
+                succ_bb++;
+                acb_hypgeom_gamma_upper(r2, s, zz, 0, prec);
+                if (!arb_overlaps(r1, acb_realref(r2)) || arb_rel_accuracy_bits(r1) < prec - 4)
+                {
+                    flint_printf("FAIL: values\n\n");
+                    flint_printf("prec = %wd, a = ", prec); fmpq_print(a); flint_printf("\n\n");
+                    flint_printf("z = "); arb_printd(z, 30); flint_printf("\n\n");
+                    flint_printf("r1 = "); arb_printd(r1, 30); flint_printf("\n\n");
+                    flint_printf("r2 = "); acb_printd(r2, 30); flint_printf("\n\n");
+                    flint_abort();
+                }
+            }
+
+            /* the continued fraction (z of few bits) */
+            if (arf_bits(arb_midref(z)) <= 64)
+            {
+                ok = _acb_hypgeom_gamma_upper_cf_fmpq(r1, a, z, prec);
+                if (ok)
+                {
+                    succ_cf++;
+                    acb_hypgeom_gamma_upper(r2, s, zz, 0, prec);
+                    if (!arb_overlaps(r1, acb_realref(r2)) || arb_rel_accuracy_bits(r1) < prec - 4)
+                    {
+                        flint_printf("FAIL: continued fraction\n\n");
+                        flint_printf("prec = %wd, a = ", prec); fmpq_print(a); flint_printf("\n\n");
+                        flint_printf("z = "); arb_printd(z, 30); flint_printf("\n\n");
+                        flint_printf("r1 = "); arb_printd(r1, 30); flint_printf("\n\n");
+                        flint_printf("r2 = "); acb_printd(r2, 30); flint_printf("\n\n");
+                        flint_abort();
+                    }
+                }
+            }
+
+            /* the jets */
+            if (len > 1)
+            {
+                ok = _acb_hypgeom_gamma_upper_bb_fmpq_jet(J1, a, z, len, prec);
+                if (ok)
+                {
+                    succ_jet++;
+                    acb_hypgeom_gamma_upper_jet(J2, s, zz, len, 1, 0, prec);
+                    for (k = 0; k < len; k++)
+                    {
+                        if (!arb_overlaps(J1 + k, acb_realref(J2 + k)) || arb_rel_accuracy_bits(J1 + k) < prec - 4)
+                        {
+                            flint_printf("FAIL: jets\n\n");
+                            flint_printf("prec = %wd, len = %wd, k = %wd, a = ", prec, len, k); fmpq_print(a); flint_printf("\n\n");
+                            flint_printf("z = "); arb_printd(z, 30); flint_printf("\n\n");
+                            flint_printf("J1 = "); arb_printd(J1 + k, 30); flint_printf("\n\n");
+                            flint_printf("J2 = "); acb_printd(J2 + k, 30); flint_printf("\n\n");
+                            flint_abort();
+                        }
+                    }
+                }
+            }
+        }
+
+        _arb_vec_clear(J1, len);
+        _acb_vec_clear(J2, len);
+        fmpq_clear(a);
+        arb_clear(z); arb_clear(r1);
+        acb_clear(s); acb_clear(zz); acb_clear(r2);
+    }
+
+    if (succ_bb == 0 || succ_cf == 0 || succ_jet == 0)
+    {
+        flint_printf("FAIL: not exercised (%wd, %wd, %wd)\n", succ_bb, succ_cf, succ_jet);
+        flint_abort();
+    }
+
+    TEST_FUNCTION_END(state);
+}

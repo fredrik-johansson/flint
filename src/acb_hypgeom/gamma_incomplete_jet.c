@@ -1192,6 +1192,28 @@ gjet_from_upper(acb_ptr res, int upper, int regularized, const acb_t s, const ac
    z ~ s - 2 s^(1/3), len 2: 260000 terms at 33220 bits, 0.37 against 2.0 s
    by the integration (two pieces of 23000 terms of products of long
    numbers), 470000 terms at 10^5 bits, 0.8 against 23.5 s. */
+
+/* the real bit-burst algorithm (gamma_upper_bb_fmpq.c) for real s, z */
+static int
+gjet_bb_fmpq(acb_ptr res, const acb_t s, const acb_t z, slong len, slong prec)
+{
+    fmpq_t a;
+    arb_ptr r;
+    slong k;
+    int ok;
+
+    fmpq_init(a);
+    r = _arb_vec_init(len);
+    arf_get_fmpq(a, arb_midref(acb_realref(s)));
+    ok = _acb_hypgeom_gamma_upper_bb_fmpq_jet(r, a, acb_realref(z), len, prec);
+    if (ok)
+        for (k = 0; k < len; k++)
+            acb_set_arb(res + k, r + k);
+    fmpq_clear(a);
+    _arb_vec_clear(r, len);
+    return ok;
+}
+
 static int
 gjet_fmpq(acb_ptr res, int upper, int regularized, const acb_t s, const acb_t z,
     slong len, slong prec)
@@ -1448,7 +1470,27 @@ gjet_s(acb_ptr res, int upper, int regularized, const acb_t s, const acb_t z,
         bb_ok = bb_ok && !bb_first && hypot(zr, zi) >= 0.5 * sa
                 && hypot(zr, zi) >= prec / 8.0 * fmin(1.0, pow(30000.0 / prec, 0.6));
 
-        if ((bb_first && _acb_hypgeom_gamma_upper_bb_jet(res, m, mz, len, prec))
+        /* (real rational s of few bits, exact real z > 0: the
+           bit-burst algorithm with the real kernels of arb_hypgeom, as
+           for the values, gamma_upper_bb_fmpq.c; at a nonpositive integer
+           s for all such z, where the series at z for the jets costs more:
+           len 2, Gamma(-1, 0.94) at 16384 bits 16 against 51 ms, Gamma(0,
+           0.094) at 256 bits 0.05 against 0.10 ms, but at 1024 bits 0.27
+           against 0.21 ms; and below 512 bits for all such z, where the
+           other methods cost 1.2 to 1.8 times as much for z < 64; for
+           |s| > 256 below |z| ~ 1.2 |s|: Gamma(10000.25, z) at 4096 bits,
+           z ~ 1.1 s 9.3 against 15 ms, z ~ 2 s 8.4 against 3.5 ms; for z
+           of few bits (the start at z itself) at all z, 0.4 to 0.85 times
+           the cost of the other methods from 256 to 4096 bits; from 96
+           bits, 0.55 to 0.95 times at 96 to 192 bits) */
+        int rbb = prec >= 96 && acb_is_real(m) && acb_is_real(mz)
+            && arb_is_positive(acb_realref(mz)) && acb_bits(m) <= 64
+            && (zr >= _acb_hypgeom_gamma_upper_bb_fmpq_zmin(m, prec) || prec < 512
+                || acb_bits(mz) <= 128 || (acb_is_int(m) && arb_is_nonpositive(acb_realref(m))))
+            && zr < 1e15 && sa < 1e9 && (sa <= 256.0 || zr < 1.2 * sa);
+
+        if ((rbb && gjet_bb_fmpq(res, m, mz, len, prec))
+            || (bb_first && _acb_hypgeom_gamma_upper_bb_jet(res, m, mz, len, prec))
             || (hypot(zr, zi) > fmax(2.0 * sa, 0.5 * prec) && gjet_asymp(res, m, mz, len, prec))
             || (bb_ok && _acb_hypgeom_gamma_upper_bb_jet(res, m, mz, len, prec)))
         {

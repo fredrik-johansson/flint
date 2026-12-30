@@ -41,6 +41,7 @@
 #include <math.h>
 
 #include "arb.h"
+#include "fmpq.h"
 #include "acb.h"
 #include "arb_hypgeom.h"
 #include "acb_hypgeom.h"
@@ -1487,6 +1488,40 @@ gamma_incomplete_core_u(acb_t res, const acb_t s, const acb_t z, int upper,
        has more bits for less by raising the precision. */
     lazy = inexact && uprec <= 1000 && acc_in >= uprec - 16;
 
+    /* Real rational s of few bits and exact real z > 0 of many bits:
+       the bit-burst algorithm with the real kernels of arb_hypgeom
+       (gamma_upper_bb_fmpq.c), from the |z| where it costs less than the
+       series and the expansion at z itself (see there); for |s| > 256 only
+       below the transition region, where the start at z_0 costs little
+       (Gamma(10000.25, z) at 4096 bits, z ~ 0.9 s: 2.0 against 3.9 ms; z ~ s
+       7.8 against 4.9 ms, z ~ 2 s 3.4 against 1.2 ms; but Gamma(100.25, z),
+       z ~ 4 s, 1.05 against 1.7 ms); and at a nonpositive integer s also
+       from 128 bits for |z| >= 20, as in the terms of approximate
+       functional equations at decreasing precision (Gamma(-1, 47) at 128
+       bits: 0.25 times the cost of the other methods) */
+    if (upper && !inexact
+        && (prec >= 256 || (prec >= 128 && zn >= 20.0 && acb_is_int(s) && arb_is_nonpositive(acb_realref(s))))
+        && acb_is_real(s) && acb_is_real(z)
+        && arb_is_positive(acb_realref(z)) && acb_bits(s) <= 64 && acb_bits(z) > 128
+        && zn >= _acb_hypgeom_gamma_upper_bb_fmpq_zmin(s, prec) && zn < 1e15 && num < 1e9
+        && (num <= 256.0 || zn < 0.95 * num) && goal >= prec)
+    {
+        fmpq_t a;
+        acb_t u;
+        int ok;
+
+        fmpq_init(a);
+        acb_init(u);
+        arf_get_fmpq(a, arb_midref(acb_realref(s)));
+        ok = _acb_hypgeom_gamma_upper_bb_fmpq(acb_realref(u), a, acb_realref(z), prec);
+        if (ok)
+            acb_set(res, u);
+        fmpq_clear(a);
+        acb_clear(u);
+        if (ok)
+            return;
+    }
+
     /* nothing is attainable: direct interval propagation is as good as
        anything, quickly */
     if (goal <= 0 || target < 4)
@@ -1541,6 +1576,36 @@ gamma_incomplete_core_u(acb_t res, const acb_t s, const acb_t z, int upper,
             acb_set_round(res, res, prec);
             return;
         }
+    }
+
+    /* Real rational s of few bits, exact real z > 0 of few bits: the
+       expansion at infinity, the continued fraction or the series at 0 at z
+       itself, by binary splitting with the real kernels of arb_hypgeom
+       (gamma_upper_bb_fmpq.c): at 4096 bits, Gamma(1/2, z) for z = 50, 300,
+       1229, 4096 in 0.11, 0.23, 0.45, 0.11 ms against 0.29, 0.53, 1.3,
+       0.28 ms; for |s| > 64 below the transition region (Gamma(10000.25, z)
+       at 4096 bits, z ~ 0.3 s, 0.04 against 0.85 ms, but Gamma(100.25, 127)
+       0.49 against 0.39 ms); from 128 bits as above */
+    if (upper && !inexact
+        && (prec >= 256 || (prec >= 128 && zn >= 20.0 && acb_is_int(s) && arb_is_nonpositive(acb_realref(s))))
+        && acb_is_real(s) && acb_is_real(z)
+        && arb_is_positive(acb_realref(z)) && acb_bits(s) <= 64 && acb_bits(z) <= 128
+        && zn < 1e15 && num < 1e9 && (num <= 64.0 || zn < 0.95 * num) && goal >= prec)
+    {
+        fmpq_t a;
+        acb_t u;
+        int ok;
+
+        fmpq_init(a);
+        acb_init(u);
+        arf_get_fmpq(a, arb_midref(acb_realref(s)));
+        ok = _acb_hypgeom_gamma_upper_bb_fmpq(acb_realref(u), a, acb_realref(z), prec);
+        if (ok)
+            acb_set(res, u);
+        fmpq_clear(a);
+        acb_clear(u);
+        if (ok)
+            return;
     }
 
     /* with s near the negative real axis and large, the terms of the
