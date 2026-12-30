@@ -723,6 +723,28 @@ monotone_route(acb_t res, const acb_t s, const acb_t z, int upper, int regulariz
    for the lower function (Re(s) > 0 on the disk),
    gamma(s,z) = z^s int_0^1 u^(s-1) e^(-z u) du gives |gamma(s,z)| <= |z^s| / sigma,
    and also |gamma(s,z)| <= |Gamma(s)| + |Gamma(s,z)|. */
+/* Gamma(x, y) for the bounds at 30 bits, real x and y > 0: the series or
+   the expansion directly where they give a few bits, else the full
+   function (whose estimates cost as much as an evaluation at 64 bits:
+   Gamma(1/4 +- 2^-66, pi) at 64 bits 5.1 times the exact s) */
+static void
+gamma_upper_bound30(arb_t g, const arb_t x, const arb_t y)
+{
+    acb_t u, v;
+    acb_init(u);
+    acb_init(v);
+    arb_set(acb_realref(u), x);
+    arb_set(acb_realref(v), y);
+    acb_hypgeom_gamma_upper_nointegration(u, u, v, 0, 30);
+    if (acb_is_finite(u) && arb_is_zero(acb_imagref(u))
+            && arb_rel_accuracy_bits(acb_realref(u)) >= 4)
+        arb_set(g, acb_realref(u));
+    else
+        arb_hypgeom_gamma_upper(g, x, y, 0, 30);
+    acb_clear(u);
+    acb_clear(v);
+}
+
 static int
 midpoint_route_cauchy(acb_t res, const acb_t s, const acb_t z, int upper,
     double num, double zn, slong mprec)
@@ -780,7 +802,7 @@ midpoint_route_cauchy(acb_t res, const acb_t s, const acb_t z, int upper,
             /* e^(|z| - Re z) Gamma(sigma, |z|) */
             arb_set_arf(x, smax);
             arb_set_arf(y, e);
-            arb_hypgeom_gamma_upper(g, x, y, 0, 30);
+            gamma_upper_bound30(g, x, y);
             arb_sub_arf(y, y, xl, 30);
         }
         else
@@ -793,7 +815,7 @@ midpoint_route_cauchy(acb_t res, const acb_t s, const acb_t z, int upper,
             arb_add_ui(x, x, 1, 30);
             arb_set_arf(y, e);
             arb_add_ui(y, y, 1, 30);
-            arb_hypgeom_gamma_upper(g, x, y, 0, 30);
+            gamma_upper_bound30(g, x, y);
             arb_sub_arf(y, y, xl, 30);
             if (arf_cmp_si(smin, 1) < 0 && arf_cmp_si(xl, 1) < 0)
             {
@@ -2088,8 +2110,9 @@ gamma_incomplete_core_u(acb_t res, const acb_t s, const acb_t z, int upper,
                s with exact z, Re z > 0, which goes to the midpoint below
                where the series cancels: on the ball s it falls short and
                it cannot take the bit-burst kernels; Gamma(1/4 +- 2^-258,
-               30 pi) at 256 bits 7.4 times the exact s) */
-            int narrow_s = inexact && !acb_is_exact(s) && acb_is_exact(z) && prec >= 128
+               30 pi) at 256 bits 7.4 times the exact s, Gamma(1/4 +-
+               2^-66, pi) at 64 bits 5.1 -> 2.5) */
+            int narrow_s = inexact && !acb_is_exact(s) && acb_is_exact(z)
                 && acc_in >= prec - 64 && arb_is_positive(acb_realref(z));
 
             if (easy || !(inexact && (acb_is_exact(s) || narrow_s) && cancel >= 4.0 && !asymp_ok))
