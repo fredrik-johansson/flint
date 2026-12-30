@@ -19,6 +19,8 @@
 #include "gr_vec.h"
 #include "gr_poly.h"
 #include "gr_mat.h"
+#include "nmod_poly.h"
+#include "fq_nmod.h"
 #include "gr_mpoly.h"
 
 /*
@@ -2616,10 +2618,11 @@ cleanup:
 /*
     Whether to use Zippel's images at this level, judging by the first
     image G (in two or more variables, over a finite field): when G fills
-    less than 1/ZIP_SPARSITY of its degree box. The main variable x0 is
+    less than 1/ZIP_SPARSITY of its degree box (2 was 0.88-0.93x the time
+    of 8 on the p-gcd shapes, geometric means by ring; below 2 no gain). The main variable x0 is
     the one of largest degree in G, for the smallest groups.
 */
-#define ZIP_SPARSITY 8
+#define ZIP_SPARSITY 2
 
 static int
 _zip_choose(slong * x0, const gr_mpoly_t G, slong v, gr_mpoly_ctx_t ctx)
@@ -3159,8 +3162,9 @@ cleanup:
     over F, and in canonical form (monic) its coefficients, like those of
     the cofactors, lie in F. Over a prime field E is GF(p^k) packed, with
     the coefficients mapped as integers; over GF(p^d) with the finite field
-    methods, GF(p^(dk)) packed with an embedding; otherwise E = F[x]/(m)
-    for a random irreducible m.
+    methods, GF(p^(dk)) packed with an embedding (k prime to p, for the
+    traces); otherwise E = F[x]/(m) for a random irreducible m. Packed
+    extensions get sparse moduli (_ext_packed_init).
 */
 #define EXT_SMALL_FIELD 4096            /* q below this: use E ... */
 #define EXT_MIN_TERMS 200               /* ... for this many terms; else
@@ -3169,7 +3173,6 @@ cleanup:
 #define EXT_POINTS_PER_DEGREE 64        /* ... this times the degrees */
 #define EXT_ZECH_MAX 65536              /* Zech logarithms up to this size */
 #define EXT_ZECH_MIN_TERMS 64
-#define EXT_PACKED_MIN 1048576          /* the packed embeddings at least this */
 
 static int
 _ext_map_mpoly(gr_mpoly_t B, gr_mpoly_ctx_t Bctx, const gr_mpoly_t A,
@@ -3324,6 +3327,48 @@ _ext_embed_clear(_ext_embed_struct * X, gr_ctx_t E, gr_ctx_t F)
     nmod_mat_clear(X->TEinv);
 }
 
+/* E = GF(p^n) packed, with a sparse modulus (at most 5 terms, which
+   fq_nmod reduces by shifts; the dense reduction is a Newton division,
+   which took 40% of the GCD time over GF(3^15)): the Conway polynomial
+   where it is sparse, else a random sparse irreducible from a fixed seed */
+static void
+_ext_packed_init(gr_ctx_t E, ulong p, slong n)
+{
+    fq_nmod_ctx_struct * fctx = flint_malloc(sizeof(fq_nmod_ctx_struct));
+
+    fq_nmod_ctx_init_ui(fctx, p, n, "z");
+    if (!fctx->sparse_modulus)
+    {
+        nmod_poly_t m;
+        flint_rand_t state;
+        slong tries;
+
+        flint_rand_init(state);
+        nmod_poly_init(m, p);
+        for (tries = 0; tries < 100; tries++)
+        {
+            nmod_poly_randtest_sparse_irreducible(m, state, n + 1);
+            nmod_poly_make_monic(m, m);
+            if (m->length == n + 1)
+            {
+                slong i, nz = 0;
+                for (i = 0; i <= n; i++)
+                    nz += (m->coeffs[i] != 0);
+                if (nz < 6)
+                {
+                    fq_nmod_ctx_clear(fctx);
+                    fq_nmod_ctx_init_modulus(fctx, m, "z");
+                    break;
+                }
+            }
+        }
+        nmod_poly_clear(m);
+        flint_rand_clear(state);
+    }
+
+    _gr_ctx_init_fq_nmod_packed_from_ref(E, fctx);
+}
+
 /* E = GF(p^(dk)) packed (or with Zech logarithms) with the embedding, for
    F = GF(p^d) with the finite field methods; GR_UNABLE where that does not
    work */
@@ -3354,7 +3399,7 @@ _ext_embed_init(_ext_embed_struct * X, gr_ctx_t E, gr_ctx_t F, slong k, int zech
     if (zech)
         gr_ctx_init_fq_zech(E, pu, d * k, "z");
     else
-        gr_ctx_init_fq_nmod_packed(E, pu, d * k, "z");
+        _ext_packed_init(E, pu, d * k);
 
     X->zpow = gr_heap_init_vec(d, F);
     X->rpow = gr_heap_init_vec(d, E);
@@ -3512,7 +3557,7 @@ _gr_mpoly_gcd_extension(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
         if (zech)
             gr_ctx_init_fq_zech(E, fmpz_get_ui(q), k, "z");
         else
-            gr_ctx_init_fq_nmod_packed(E, fmpz_get_ui(q), k, "z");
+            _ext_packed_init(E, fmpz_get_ui(q), k);
     }
     else
     {
@@ -3531,20 +3576,6 @@ _gr_mpoly_gcd_extension(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
             while (ke % pu == 0)
                 ke++;
             ezech = zech && n_pow(pu, d * ke) <= EXT_ZECH_MAX;
-
-            if (!ezech)
-            {
-                /* packed, of at least EXT_PACKED_MIN elements */
-                fmpz_t t;
-                fmpz_init(t);
-                fmpz_pow_ui(t, q, ke);
-                while (fmpz_cmp_ui(t, EXT_PACKED_MIN) < 0 || ke % pu == 0)
-                {
-                    ke++;
-                    fmpz_pow_ui(t, q, ke);
-                }
-                fmpz_clear(t);
-            }
 
             if (ezech || cctx->which_ring != GR_CTX_FQ_ZECH)
                 embed = (_ext_embed_init(&X, E, cctx, ke, ezech) == GR_SUCCESS);

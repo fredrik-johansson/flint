@@ -657,8 +657,8 @@ finite fields of fewer than 4096
 elements, for larger inputs or when Brown's algorithm runs out of
 points, the GCD is computed over an extension $GF(q^k)$ and mapped back:
 of at least 4096 elements and 64 times the degrees, with Zech logarithms
-up to $2^{16}$ elements for inputs of 64 terms or more, else packed (of
-at least $2^{20}$ elements, with an embedding, where $q$ is not prime). Over other unique factorization domains, the core takes the
+up to $2^{16}$ elements for inputs of 64 terms or more, else packed
+(with an embedding where $q$ is not prime, and a sparse modulus). Over other unique factorization domains, the core takes the
 GCD of the contents with respect to one variable (recursively) times the
 primitive part of the subresultant pseudo-GCD of the primitive parts
 (Ducos's algorithm, see `gr_mpoly_univar_pseudo_gcd`), the variable
