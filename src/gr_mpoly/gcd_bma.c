@@ -64,6 +64,15 @@
 #define BMA_MAX_FINAL_FAILS 3
 #define ZC(A) ((fmpz *) (A)->coeffs)
 
+/* the leading XY keys expected for the targets G, A / G, B / G (the keys
+   subtract componentwise, as lm(A) = lm(G) lm(A / G)) */
+#define _SET_EXPECT(expect, bnd, SA, SB) \
+    do { \
+        (expect)[0] = (bnd); \
+        (expect)[1] = (SA)->gkey[0] - (bnd); \
+        (expect)[2] = (SB)->gkey[0] - (bnd); \
+    } while (0)
+
 static int
 _key_cmp(const void * a, const void * b)
 {
@@ -1200,7 +1209,7 @@ _bma_phase_mp(_hpoly_struct * H, int * target, ulong * bound, ulong * expect,
         else if (gk < *bound)
         {
             *bound = gk;
-            expect[0] = gk;
+            _SET_EXPECT(expect, gk, SA, SB);
             if (gk == 0)
             {
                 res = -1;
@@ -1278,7 +1287,7 @@ _bma_phase_mp(_hpoly_struct * H, int * target, ulong * bound, ulong * expect,
                     {
                         ok = -1;
                         *bound = gk;
-                        expect[0] = gk;
+                        _SET_EXPECT(expect, gk, SA, SB);
                         break;
                     }
                     _monomials_mp(hv, H->minor, H->length, m, qw, fctx);
@@ -1394,8 +1403,6 @@ _bma_core(gr_mpoly_t Gp, gr_mpoly_t QA, gr_mpoly_t QB,
     sig[0] = gamma; sig[1] = lcA; sig[2] = lcB;
     for (k = 0; k < 3; k++)
         siglen[k] = sig[k]->length;
-    expect[1] = SA->gkey[0];
-    expect[2] = SB->gkey[0];
 
     gr_ctx_init_nmod(pcctx, 2);
     gr_mpoly_ctx_init(ctx2, pcctx, 2, ORD_LEX);
@@ -1450,7 +1457,7 @@ _bma_core(gr_mpoly_t Gp, gr_mpoly_t QA, gr_mpoly_t QB,
         status |= gr_mpoly_set(QB, Bp, ctx);
         goto cleanup;
     }
-    expect[0] = bound;
+    _SET_EXPECT(expect, bound, SA, SB);
 
     fmpz_zero(pf);
     for (nprime = 0; nprime < BMA_MAX_PRIMES && !done; nprime++)
@@ -1603,7 +1610,7 @@ _bma_core(gr_mpoly_t Gp, gr_mpoly_t QA, gr_mpoly_t QB,
             else if (gk < bound)
             {
                 bound = gk;
-                expect[0] = bound;
+                _SET_EXPECT(expect, bound, SA, SB);
                 if (bound == 0)
                 {
                     status = gr_mpoly_one(Gp, ctx);
@@ -1667,7 +1674,7 @@ _bma_core(gr_mpoly_t Gp, gr_mpoly_t QA, gr_mpoly_t QB,
                         {
                             res = -1;
                             bound = gk;
-                            expect[0] = bound;
+                            _SET_EXPECT(expect, bound, SA, SB);
                             break;
                         }
                         _monomials(hv, H->minor, H->length, m, qw, mod);
@@ -1803,7 +1810,7 @@ _bma_core(gr_mpoly_t Gp, gr_mpoly_t QA, gr_mpoly_t QB,
                     if (_lead_key(Gi, I) < bound)
                     {
                         bound = _lead_key(Gi, I);
-                        expect[0] = bound;
+                        _SET_EXPECT(expect, bound, SA, SB);
                         back = 1;
                     }
                     break;
