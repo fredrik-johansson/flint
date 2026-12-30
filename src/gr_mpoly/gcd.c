@@ -1176,6 +1176,20 @@ _next_point(gr_ptr a, _points_struct * P, gr_ctx_t cctx)
     return GR_UNABLE;
 }
 
+/* marks a as used and returns 1 if it was not */
+static int
+_point_reserve(gr_srcptr a, _points_struct * P, gr_ctx_t cctx)
+{
+    slong i;
+
+    for (i = 0; i < P->used->length; i++)
+        if (gr_equal(a, gr_vec_entry_srcptr(P->used, i, cctx), cctx) != T_FALSE)
+            return 0;
+
+    /* should the integers to come reach a, _next_point skips it */
+    return gr_vec_append(P->used, a, cctx) == GR_SUCCESS;
+}
+
 /* A in K[x_v][other variables]: monomials keys (packed in bits, the
    exponent of x_v zero) in decreasing order, with coefficients in K[x_v] */
 typedef struct
@@ -1603,6 +1617,143 @@ _vpoly_eval_univar(gr_poly_t p, const _vpoly_struct * V, gr_srcptr a, slong w, g
     return status;
 }
 
+/* the coefficients of V split into their even and odd parts, for the
+   evaluation at a and -a together: c(+-a) = c_e(a^2) +- a c_o(a^2) */
+typedef struct
+{
+    slong length;
+    gr_poly_struct * even;
+    gr_poly_struct * odd;
+}
+_vsplit_struct;
+
+static int
+_vsplit_init(_vsplit_struct * S, const _vpoly_struct * V, gr_ctx_t cctx)
+{
+    slong i, j, sz = cctx->sizeof_elem;
+    int status = GR_SUCCESS;
+
+    S->length = V->length;
+    S->even = flint_malloc(2 * FLINT_MAX(V->length, 1) * sizeof(gr_poly_struct));
+    S->odd = S->even + V->length;
+    for (i = 0; i < V->length; i++)
+    {
+        const gr_poly_struct * c = V->coeffs + i;
+        slong le = (c->length + 1) / 2, lo = c->length / 2;
+
+        gr_poly_init2(S->even + i, le, cctx);
+        gr_poly_init2(S->odd + i, lo, cctx);
+        for (j = 0; j < le; j++)
+            status |= gr_set(GR_ENTRY(S->even[i].coeffs, j, sz), GR_ENTRY(c->coeffs, 2 * j, sz), cctx);
+        for (j = 0; j < lo; j++)
+            status |= gr_set(GR_ENTRY(S->odd[i].coeffs, j, sz), GR_ENTRY(c->coeffs, 2 * j + 1, sz), cctx);
+        _gr_poly_set_length(S->even + i, le, cctx);
+        _gr_poly_set_length(S->odd + i, lo, cctx);
+        _gr_poly_normalise(S->even + i, cctx);
+        _gr_poly_normalise(S->odd + i, cctx);
+    }
+
+    return status;
+}
+
+static void
+_vsplit_clear(_vsplit_struct * S, gr_ctx_t cctx)
+{
+    slong i;
+    for (i = 0; i < S->length; i++)
+    {
+        gr_poly_clear(S->even + i, cctx);
+        gr_poly_clear(S->odd + i, cctx);
+    }
+    flint_free(S->even);
+}
+
+/* e = c_e(a2), o = a c_o(a2) */
+static int
+_vsplit_eval(gr_ptr e, gr_ptr o, const _vsplit_struct * S, slong i,
+                                gr_srcptr a, gr_srcptr a2, gr_ctx_t cctx)
+{
+    int status;
+    status = _gr_poly_evaluate(e, S->even[i].coeffs, S->even[i].length, a2, cctx);
+    status |= _gr_poly_evaluate(o, S->odd[i].coeffs, S->odd[i].length, a2, cctx);
+    status |= gr_mul(o, o, a, cctx);
+    return status;
+}
+
+/* Ap = V(x_v = a), Am = V(x_v = -a) */
+static int
+_vpoly_eval2(gr_mpoly_t Ap, gr_mpoly_t Am, const _vpoly_struct * V,
+            const _vsplit_struct * S, gr_srcptr a, gr_srcptr a2, gr_mpoly_ctx_t ctx)
+{
+    gr_ctx_struct * cctx = GR_MPOLY_CCTX(ctx);
+    slong i, kp, km, N = V->N, sz = cctx->sizeof_elem;
+    gr_ptr e, o;
+    int status = GR_SUCCESS;
+
+    GR_TMP_INIT2(e, o, cctx);
+    gr_mpoly_fit_length_reset_bits(Ap, V->length, V->bits, ctx);
+    gr_mpoly_fit_length_reset_bits(Am, V->length, V->bits, ctx);
+    kp = km = 0;
+    for (i = 0; i < V->length; i++)
+    {
+        status |= _vsplit_eval(e, o, S, i, a, a2, cctx);
+        status |= gr_add(GR_ENTRY(Ap->coeffs, kp, sz), e, o, cctx);
+        status |= gr_sub(GR_ENTRY(Am->coeffs, km, sz), e, o, cctx);
+        if (gr_is_zero(GR_ENTRY(Ap->coeffs, kp, sz), cctx) != T_TRUE)
+        {
+            mpoly_monomial_set(Ap->exps + N * kp, V->keys + N * i, N);
+            kp++;
+        }
+        if (gr_is_zero(GR_ENTRY(Am->coeffs, km, sz), cctx) != T_TRUE)
+        {
+            mpoly_monomial_set(Am->exps + N * km, V->keys + N * i, N);
+            km++;
+        }
+    }
+    _gr_mpoly_set_length(Ap, kp, ctx);
+    _gr_mpoly_set_length(Am, km, ctx);
+    GR_TMP_CLEAR2(e, o, cctx);
+
+    return status;
+}
+
+/* pp = V(x_v = a), pm = V(x_v = -a), as univariate polynomials in x_w */
+static int
+_vpoly_eval2_univar(gr_poly_t pp, gr_poly_t pm, const _vpoly_struct * V,
+                const _vsplit_struct * S, gr_srcptr a, gr_srcptr a2, slong w, gr_mpoly_ctx_t ctx)
+{
+    gr_ctx_struct * cctx = GR_MPOLY_CCTX(ctx);
+    slong i, off, sh, len = 0, N = V->N, sz = cctx->sizeof_elem;
+    ulong mask = (-UWORD(1)) >> (FLINT_BITS - V->bits);
+    gr_ptr e, o;
+    int status = GR_SUCCESS;
+
+    mpoly_gen_offset_shift_sp(&off, &sh, w, V->bits, GR_MPOLY_MCTX(ctx));
+
+    for (i = 0; i < V->length; i++)
+        len = FLINT_MAX(len, (slong) ((V->keys[N * i + off] >> sh) & mask) + 1);
+
+    GR_TMP_INIT2(e, o, cctx);
+    gr_poly_fit_length(pp, len, cctx);
+    gr_poly_fit_length(pm, len, cctx);
+    status |= _gr_vec_zero(pp->coeffs, len, cctx);
+    status |= _gr_vec_zero(pm->coeffs, len, cctx);
+    for (i = 0; i < V->length; i++)
+    {
+        slong k = (V->keys[N * i + off] >> sh) & mask;
+        status |= _vsplit_eval(e, o, S, i, a, a2, cctx);
+        status |= gr_add(GR_ENTRY(pp->coeffs, k, sz), e, o, cctx);
+        status |= gr_sub(GR_ENTRY(pm->coeffs, k, sz), e, o, cctx);
+    }
+    _gr_poly_set_length(pp, len, cctx);
+    _gr_poly_set_length(pm, len, cctx);
+    _gr_poly_normalise(pp, cctx);
+    _gr_poly_normalise(pm, cctx);
+    GR_TMP_CLEAR2(e, o, cctx);
+
+    return status;
+}
+
 /* G = the monic gcd of the univariate images, as a polynomial in x_w in
    bits; GR_UNABLE if an image vanishes */
 static int
@@ -1886,6 +2037,8 @@ _brown_try(gr_mpoly_t G, gr_mpoly_t QA, gr_mpoly_t QB, int * done, const _vpoly_
 }
 
 #define BROWN_BIVAR_SWAP_DEG 64
+#define BROWN_PAIR_MIN_LEN 16
+#define BROWN_PAIR_MIN_POINTS 16
 
 /* G = the canonical gcd of A and B, nonzero with every variable in both */
 int
@@ -1906,6 +2059,11 @@ _gr_mpoly_gcd_brown(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
     gr_ptr a, ga, la, lb, ma;
     ulong * lm, * lmH, * zero, * dmax;
     _points_struct P;
+    _vsplit_struct SA, SB;
+    gr_poly_t pam, pbm;
+    gr_mpoly_t Aam, Bam;
+    gr_ptr am, a2;
+    int pairs = 0, have_split = 0, have_partner = 0;
     int have_H = 0, status = GR_SUCCESS, cmp, changed;
 
     /* the variable of smallest degree, for the fewest points */
@@ -1944,6 +2102,9 @@ _gr_mpoly_gcd_brown(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
     gr_mpoly_init(Ba, ctx); gr_mpoly_init(Ga, ctx); gr_mpoly_init(Hm, ctx);
     gr_mpoly_init(QA, ctx); gr_mpoly_init(QB, ctx);
     GR_TMP_INIT5(a, ga, la, lb, ma, cctx);
+    GR_TMP_INIT2(am, a2, cctx);
+    gr_poly_init(pam, cctx); gr_poly_init(pbm, cctx);
+    gr_mpoly_init(Aam, ctx); gr_mpoly_init(Bam, ctx);
     lm = flint_malloc(4 * nvars * sizeof(ulong));
     lmH = lm + nvars;
     zero = lmH + nvars;
@@ -2018,9 +2179,80 @@ _gr_mpoly_gcd_brown(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
 
     status |= gr_poly_one(M, cctx);
 
+    /* the points come in pairs a, -a where 2 != 0, evaluated together */
+    {
+        gr_ptr two;
+        GR_TMP_INIT(two, cctx);
+        pairs = (gr_set_ui(two, 2, cctx) == GR_SUCCESS &&
+                 gr_is_zero(two, cctx) == T_FALSE);
+        GR_TMP_CLEAR(two, cctx);
+    }
+    if (pairs)
+    {
+        /* only worth the split copy for long coefficients in x_v and
+           many points */
+        slong tot = 0;
+        for (j = 0; j < VA.length; j++)
+            tot += VA.coeffs[j].length;
+        if (tot < BROWN_PAIR_MIN_LEN * VA.length || bound2 < BROWN_PAIR_MIN_POINTS)
+            pairs = 0;
+    }
+    if (pairs)
+    {
+        status |= _vsplit_init(&SA, &VA, cctx);
+        status |= _vsplit_init(&SB, &VB, cctx);
+        have_split = 1;
+    }
+
     for (npoints = 0; npoints < maxpoints && status == GR_SUCCESS; npoints++)
     {
-        status = _next_point(a, &P, cctx);
+        int evaluated = 0;
+
+        if (have_partner)
+        {
+            /* -a, whose images were computed with a */
+            have_partner = 0;
+            status |= gr_neg(a, a, cctx);
+            if (w >= 0)
+            {
+                gr_poly_swap(pa, pam, cctx);
+                gr_poly_swap(pb, pbm, cctx);
+            }
+            else
+            {
+                gr_mpoly_swap(Aa, Aam, ctx);
+                gr_mpoly_swap(Ba, Bam, ctx);
+            }
+            evaluated = 1;
+        }
+        else
+        {
+            status = _next_point(a, &P, cctx);
+            if (status != GR_SUCCESS)
+                goto cleanup;
+
+            if (pairs)
+            {
+                /* pair a with -a, unless -a was used */
+                status |= gr_neg(am, a, cctx);
+                if (_point_reserve(am, &P, cctx))
+                {
+                    status |= gr_sqr(a2, a, cctx);
+                    if (w >= 0)
+                    {
+                        status |= _vpoly_eval2_univar(pa, pam, &VA, &SA, a, a2, w, ctx);
+                        status |= _vpoly_eval2_univar(pb, pbm, &VB, &SB, a, a2, w, ctx);
+                    }
+                    else
+                    {
+                        status |= _vpoly_eval2(Aa, Aam, &VA, &SA, a, a2, ctx);
+                        status |= _vpoly_eval2(Ba, Bam, &VB, &SB, a, a2, ctx);
+                    }
+                    have_partner = 1;
+                    evaluated = 1;
+                }
+            }
+        }
         if (status != GR_SUCCESS)
             goto cleanup;
 
@@ -2035,14 +2267,20 @@ _gr_mpoly_gcd_brown(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
            when it is univariate */
         if (w >= 0)
         {
-            status |= _vpoly_eval_univar(pa, &VA, a, w, ctx);
-            status |= _vpoly_eval_univar(pb, &VB, a, w, ctx);
+            if (!evaluated)
+            {
+                status |= _vpoly_eval_univar(pa, &VA, a, w, ctx);
+                status |= _vpoly_eval_univar(pb, &VB, a, w, ctx);
+            }
             status |= _univar_image_gcd(Ga, pa, pb, pg, w, bits, ctx);
         }
         else
         {
-            status |= _vpoly_eval(Aa, &VA, a, ctx);
-            status |= _vpoly_eval(Ba, &VB, a, ctx);
+            if (!evaluated)
+            {
+                status |= _vpoly_eval(Aa, &VA, a, ctx);
+                status |= _vpoly_eval(Ba, &VB, a, ctx);
+            }
             status |= _gr_mpoly_gcd_cofactors_reduce(Ga, Ca, Cb, Aa, Ba, ctx,
                                                     _gcd_core_brown_only, NULL);
         }
@@ -2231,6 +2469,14 @@ cleanup:
     gr_mpoly_clear(Ba, ctx); gr_mpoly_clear(Ga, ctx); gr_mpoly_clear(Hm, ctx);
     gr_mpoly_clear(QA, ctx); gr_mpoly_clear(QB, ctx);
     GR_TMP_CLEAR5(a, ga, la, lb, ma, cctx);
+    GR_TMP_CLEAR2(am, a2, cctx);
+    gr_poly_clear(pam, cctx); gr_poly_clear(pbm, cctx);
+    gr_mpoly_clear(Aam, ctx); gr_mpoly_clear(Bam, ctx);
+    if (have_split)
+    {
+        _vsplit_clear(&SA, cctx);
+        _vsplit_clear(&SB, cctx);
+    }
     flint_free(lm);
     gr_vec_clear(P.used, cctx);
     flint_rand_clear(P.state);
