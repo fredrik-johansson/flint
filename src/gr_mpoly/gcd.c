@@ -1299,16 +1299,19 @@ _vpoly_set_mpoly(_vpoly_struct * V, const gr_mpoly_t A, slong v, gr_mpoly_ctx_t 
     ev = TMP_ALLOC(nvars * sizeof(ulong));
     mpoly_get_cmpmask(cmpmask, N, V->bits, mctx);
 
-    if (A->bits == V->bits && N == 1 && mctx->ord == ORD_LEX)
+    if (A->bits == V->bits && N == 1)
     {
-        /* the key is the exponent word with the field of x_v cleared */
-        slong off, shift;
+        /* the key is the exponent word with the field of x_v cleared, and
+           in a degree ordering e less in the total degree (field nvars) */
+        slong off, shift, dshift = mctx->nvars * A->bits;
         ulong mask = (-UWORD(1)) >> (FLINT_BITS - A->bits);
         mpoly_gen_offset_shift_sp(&off, &shift, v, A->bits, mctx);
         for (i = 0; i < len; i++)
         {
             e[i] = (A->exps[i] >> shift) & mask;
             keys[i] = A->exps[i] & ~(mask << shift);
+            if (mctx->deg)
+                keys[i] -= e[i] << dshift;
         }
     }
     else
@@ -3148,15 +3151,19 @@ _gr_mpoly_gcd_brown(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
             /* one of the three stable before Brown's bound: try it */
             if (status == GR_SUCCESS && M->length - 1 + 1 < bound2)
             {
-                int done = 0, which;
+                int done = 0, which, all = 0;
                 if (!changed && !changedA && !changedB)
                 {
                     status |= _brown_try_mul(G, QA, QB, &done, &H, &PA, &PB,
                                             gamma, A1, B1, c, v, ctx);
                     if (status != GR_SUCCESS)
                         goto cleanup;
+                    all = 1;
                 }
-                for (which = 0; which < 3 && !done; which++)
+                /* the divisions, unless the three stable ones failed the
+                   products (then they are not right yet, and nor would the
+                   divisions succeed) */
+                for (which = 0; which < 3 && !done && !all; which++)
                 {
                     if ((which == 0 && changed) || (which == 1 && changedA) ||
                         (which == 2 && changedB))
