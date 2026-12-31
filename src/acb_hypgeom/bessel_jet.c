@@ -302,7 +302,7 @@ bessel_u_asymp_jet(acb_ptr res, const acb_t nu, const acb_t zz, slong len, slong
             sl += r;
             smax = FLINT_MAX(smax, sl);
             target = -(double) (prec + moreprec + 2 * len + 40) - extra
-                + ((lsize > -HUGE_VAL) ? FLINT_MIN(lsize, smax) - smax : -smax);
+                + ((lsize > -HUGE_VAL) ? FLINT_MIN(lsize, smax) : -smax);
             if (sl < target)
             {
                 n = j + 1;
@@ -311,7 +311,11 @@ bessel_u_asymp_jet(acb_ptr res, const acb_t nu, const acb_t zz, slong len, slong
         }
         if (n < 0)
             goto cleanup;
-        prec += (slong) (smax + extra) + 10;
+        /* (the sum cancels by smax - log2 |U*|; unknown |U*|: smax) */
+        if (lsize > -HUGE_VAL)
+            prec += (slong) (smax - FLINT_MIN(lsize, smax) + extra) + 10;
+        else
+            prec += (slong) (smax + extra) + 10;
     }
 
     /* the bound on the disk: a +- r, b +- 2r; |t_n| = |(a)_n (c)_n w^n / n!| */
@@ -378,6 +382,53 @@ cleanup:
     return ok;
 }
 
+/* an estimate of log2 |U*(nu + 1/2, 2 nu + 1, 2 sz)| (sz = sign * z) for
+   bessel_u_asymp_jet, from the functions at 64 bits, or -HUGE_VAL:
+   U*(2z) = K_nu(z) (2z/pi)^(1/2) e^z, and U*(-2z) ~ I_nu(z) (2 pi z)^(1/2)
+   e^(-z) where the other term of I (with e^(-z)) is negligible, Re z
+   >> 0; a high estimate only gives fewer terms and a wider ball */
+static double
+bessel_u_lsize(const acb_t nu, const acb_t z, int sign)
+{
+    acb_t f;
+    mag_t m;
+    double zr, az, ls = -HUGE_VAL;
+
+    zr = arf_get_d(arb_midref(acb_realref(z)), ARF_RND_NEAR);
+    az = hypot(zr, arf_get_d(arb_midref(acb_imagref(z)), ARF_RND_NEAR));
+    if (!(az > 0.0 && az < 1e300) || (sign < 0 && !(zr > 32.0)))
+        return ls;
+    /* (only where the terms grow first, |a c| ~ |nu|^2 > 2 |z|, by more
+       than a few bits: else the default costs nothing more, and the
+       functions at 64 bits cost some 10 percent of a jet at 128 bits) */
+    {
+        double an = hypot(arf_get_d(arb_midref(acb_realref(nu)), ARF_RND_NEAR),
+                          arf_get_d(arb_midref(acb_imagref(nu)), ARF_RND_NEAR));
+        if (!(an * an > 16.0 * az))
+            return ls;
+    }
+
+    acb_init(f);
+    mag_init(m);
+    if (sign > 0)
+        acb_hypgeom_bessel_k(f, nu, z, 64);
+    else
+        acb_hypgeom_bessel_i(f, nu, z, 64);
+    if (acb_is_finite(f) && !acb_contains_zero(f))
+    {
+        acb_get_mag_lower(m, f);
+        if (sign > 0)
+            ls = mag_get_d_log2_approx(m) + 0.5 * log2(2.0 * az / 3.14159265358979)
+                + zr * 1.4426950408889634 - 2.0;
+        else
+            ls = mag_get_d_log2_approx(m) + 0.5 * log2(2.0 * 3.14159265358979 * az)
+                - zr * 1.4426950408889634 - 2.0;
+    }
+    acb_clear(f);
+    mag_clear(m);
+    return ls;
+}
+
 /* J, Y by the Hankel expansion with nu as a series (Y = -i C (A1 U1 - A2 U2)),
    K = (pi / (2z))^(1/2) e^(-z) U*(nu + 1/2, 2 nu + 1, 2z) (no factor
    depending on nu), and, from K_nu(z e^(-+pi i)) = e^(+-nu pi i) K_nu(z)
@@ -410,20 +461,10 @@ bessel_asymp_jet(acb_ptr res, int kind, const acb_t nu, const acb_t z, slong len
 
     if (kind == ACB_HYPGEOM_KIND_BESSEL_K)
     {
-        /* (|U*| = |K| (2z/pi)^(1/2) |e^z| at 64 bits: for large orders
-           the terms grow first, and U* is about the largest; K_nu(1.05
-           nu), nu = 5632.25, len 2, at 4096 bits was refused, 0.18 s by
-           the DFT) */
-        double ls = -HUGE_VAL;
-        acb_hypgeom_bessel_k(u, nu, z, 64);
-        if (acb_is_finite(u) && !acb_contains_zero(u))
-        {
-            acb_get_mag_lower(m, u);
-            ls = mag_get_d_log2_approx(m)
-                + 0.5 * log2(2.0 * hypot(arf_get_d(arb_midref(acb_realref(z)), ARF_RND_NEAR),
-                    arf_get_d(arb_midref(acb_imagref(z)), ARF_RND_NEAR)) / 3.14159265358979)
-                + arf_get_d(arb_midref(acb_realref(z)), ARF_RND_NEAR) * 1.4426950408889634 - 2.0;
-        }
+        /* (for large orders the terms grow first, and U* is about the
+           largest: K_nu(1.05 nu), nu = 5632.25, len 2, at 4096 bits was
+           refused, 0.18 s by the DFT) */
+        double ls = bessel_u_lsize(nu, z, 1);
         acb_mul_2exp_si(t, z, 1);
         if (!bessel_u_asymp_jet(res, nu, t, len, prec, ls))
             goto cleanup;
@@ -448,10 +489,10 @@ bessel_asymp_jet(acb_ptr res, int kind, const acb_t nu, const acb_t z, slong len
 
         /* U1 = U*(.., -2z), U2 = U*(.., 2z) */
         acb_mul_2exp_si(t, z, 1);
-        if (!bessel_u_asymp_jet(U2, nu, t, len, prec, -HUGE_VAL))
+        if (!bessel_u_asymp_jet(U2, nu, t, len, prec, bessel_u_lsize(nu, z, 1)))
             goto cleanup;
         acb_neg(t, t);
-        if (!bessel_u_asymp_jet(U1, nu, t, len, prec, -HUGE_VAL))
+        if (!bessel_u_asymp_jet(U1, nu, t, len, prec, bessel_u_lsize(nu, z, -1)))
             goto cleanup;
 
         /* +- i e^(+-nu pi i) e^(-2z) as a series: the constant c and the
@@ -1059,18 +1100,25 @@ bessel_k_0f1_cancel(const acb_t nu, const acb_t z, slong prec)
     double an = hypot(arf_get_d(arb_midref(acb_realref(nu)), ARF_RND_NEAR),
                       arf_get_d(arb_midref(acb_imagref(nu)), ARF_RND_NEAR));
 
-    if (prec >= 1024 && an >= 1e4 && an > 4.0 * zr && c > 64.0)
+    /* (also from |nu| >= 1000 where the default exceeds 4 prec, the limit
+       of the caller: K_nu(1.05 nu), nu = 5632.25 + 1536i, len 3, at 4096
+       bits, 17000 bits by the default against some 5300, went to the DFT;
+       then with I_nu too, of the size of I_(-nu) there) */
+    if (prec >= 1024 && c > 64.0 && ((an >= 1e4 && an > 4.0 * zr) || (an >= 1000.0 && c > 4.0 * prec)))
     {
         acb_t a, k, t;
         mag_t ma, mk;
         acb_init(a); acb_init(k); acb_init(t);
         mag_init(ma); mag_init(mk);
+        acb_hypgeom_bessel_i(a, nu, z, 64);
+        acb_get_mag(mk, a);
         acb_neg(t, nu);
         acb_hypgeom_bessel_i(a, t, z, 64);
         acb_hypgeom_bessel_k(k, nu, z, 64);
         acb_sin_pi(t, nu, 64);
         acb_mul(k, k, t, 64);
         acb_get_mag(ma, a);
+        mag_max(ma, ma, mk);
         acb_get_mag_lower(mk, k);
         if (mag_is_finite(ma) && !mag_is_zero(mk))
         {
