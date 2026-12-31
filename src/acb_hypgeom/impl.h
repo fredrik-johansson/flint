@@ -548,6 +548,7 @@ int _acb_hypgeom_gamma_lower_bb_jet(acb_ptr res, const acb_t s, const acb_t z, s
    |n| >= 64 and |z|^2 << |n| from the truncated finite sum of the limit
    formula (bessel_int_order.c); returns 0 if not applicable. */
 int _acb_hypgeom_bessel_yk_int_order(acb_t res, int kind, int scaled, const acb_t nu, const acb_t z, slong prec);
+int _acb_hypgeom_bessel_yk_int_limit(acb_t res, int kind, int scaled, const acb_t nu, const acb_t z, slong prec);
 
 /* Taylor coefficients res[k] = F^(k)(x0) / k!, k < len, of a function F
    analytic on the disk of radius R around (every point of) x0, from its

@@ -132,6 +132,9 @@ acb_hypgeom_bessel_k_0f1_series(acb_poly_t res,
 void
 acb_hypgeom_bessel_k_0f1(acb_t res, const acb_t nu, const acb_t z, int scaled, slong prec)
 {
+    if (acb_is_int(nu) && _acb_hypgeom_bessel_yk_int_limit(res, ACB_HYPGEOM_KIND_BESSEL_K, scaled, nu, z, prec))
+        return;
+
     if (acb_is_int(nu))
     {
         acb_poly_t nux, zx, rx;

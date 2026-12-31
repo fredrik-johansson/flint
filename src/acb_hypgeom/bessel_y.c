@@ -195,6 +195,14 @@ acb_hypgeom_bessel_jy_nointegration(acb_t res1, acb_t res2, const acb_t nu, cons
         int is_real = acb_is_real(nu) && acb_is_real(z)
             && arb_is_positive(acb_realref(z));
 
+        /* (the limit formula directly: see bessel_int_order.c) */
+        if (_acb_hypgeom_bessel_yk_int_limit(res2, ACB_HYPGEOM_KIND_BESSEL_Y, 0, nu, z, prec))
+        {
+            if (is_real)
+                arb_zero(acb_imagref(res2));
+            goto int_done;
+        }
+
         acb_mul_onei(t, z);
         acb_hypgeom_bessel_k_nointegration(t, nu, t, prec);
         /* i^nu = exp(pi i nu / 2), with the exact reduction of nu */
@@ -214,6 +222,8 @@ acb_hypgeom_bessel_jy_nointegration(acb_t res1, acb_t res2, const acb_t nu, cons
 
         if (is_real)
             arb_zero(acb_imagref(res2));
+int_done:
+        ;
     }
     else
     {

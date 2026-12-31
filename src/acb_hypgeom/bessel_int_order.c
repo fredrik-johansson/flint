@@ -36,6 +36,7 @@
 
 #include <math.h>
 #include "acb.h"
+#include "acb_poly.h"
 #include "acb_hypgeom.h"
 #include "acb_hypgeom/impl.h"
 
@@ -267,5 +268,204 @@ _acb_hypgeom_bessel_yk_int_order(acb_t res, int kind, int scaled,
     arb_clear(nn); arb_clear(c);
     mag_clear(err); mag_clear(m); mag_clear(un); mag_clear(tmp);
     fmpz_clear(n);
+    return ok;
+}
+
+/*
+    Y_n(z) and K_n(z) of integer order by the full limit formulas (DLMF
+    10.8.1, 10.31.1), with x = -z^2/4 for Y and x = z^2/4 for K:
+
+      Y_n = -(1/pi) (z/2)^(-n) (n-1)! F + (z/2)^n ((2/pi) log(z/2) S - (1/pi) Psi),
+      K_n = (1/2) (z/2)^(-n) (n-1)! F + (-1)^n (z/2)^n (-log(z/2) S + Psi / 2),
+
+    F = sum_(k<n) x^k / (k! (1-n)_k) (the finite sum; (n-k-1)!/(n-1)! =
+    (-1)^k / (1-n)_k), S = sum_k x^k / (k! (n+k)!) and
+    Psi = sum_k (psi(k+1) + psi(n+k+1)) x^k / (k! (n+k)!).  With
+    P(e) = sum_k x^k / ((1+e)_k (n+1+e)_k) = P0 + P1 e + ..., the
+    derivative of 1/((1+e)_k (n+1+e)_k) gives -(H_k + H_(n+k) - H_n), so
+    that S = P0 / n! and Psi = (-P1 + (H_n - 2 gamma) P0) / n!.  F is a
+    hypergeometric sum and P a series in e of length 2 without poles, so
+    both are summed by the generic code in O(sqrt) full products.  The
+    series of K_0F1 with the order as a series asks for n terms in series
+    arithmetic and the cancellation of 1/sin(pi (n + e)): Y_1000(1) at
+    33220 bits took 60 ms by it (Y_1000.25(1): 2.7 ms).
+*/
+int
+_acb_hypgeom_bessel_yk_int_limit(acb_t res, int kind, int scaled,
+    const acb_t nu, const acb_t z, slong prec)
+{
+    acb_t x, F, P0, P1, w, t, lz;
+    acb_struct b[2];
+    acb_poly_struct bp[2];
+    acb_poly_t zp, Pp;
+    arb_t c;
+    ulong n;
+    slong wp;
+    int neg = 0, ok;
+
+    if (!acb_is_int(nu) || !acb_is_finite(z) || acb_contains_zero(z)
+        || arf_cmpabs_2exp_si(arb_midref(acb_realref(nu)), 30) > 0)
+        return 0;
+
+    {
+        slong ns = arf_get_si(arb_midref(acb_realref(nu)), ARF_RND_DOWN);
+        if (ns < 0)
+        {
+            neg = 1;
+            ns = -ns;
+        }
+        n = ns;
+    }
+    /* (the finite sum and n! cost about n small steps and the bits of n!) */
+    if (n > 4 * (ulong) prec + 1000)
+        return 0;
+
+    wp = prec + 10;
+
+    acb_init(x); acb_init(F); acb_init(P0); acb_init(P1); acb_init(w); acb_init(t);
+    acb_init(lz); acb_init(b + 0); acb_init(b + 1);
+    acb_poly_init(bp + 0); acb_poly_init(bp + 1);
+    acb_poly_init(zp); acb_poly_init(Pp);
+    arb_init(c);
+
+    /* x = -+ z^2 / 4 */
+    acb_mul(x, z, z, wp);
+    acb_mul_2exp_si(x, x, -2);
+    if (kind == ACB_HYPGEOM_KIND_BESSEL_Y)
+        acb_neg(x, x);
+
+    /* F (n terms), times (n-1)! (z/2)^(-n).  For |x| <= (n-1)/2 the
+       ratios |x| / ((k+1)(n-k-1)) are at most 1/2, and the sum is
+       truncated once a term is below 2^(-wp) of it (the rest is at most
+       that term); otherwise the generic sum of n - 1 terms */
+    acb_zero(F);
+    if (n > 0)
+    {
+        mag_t xm, tm, sm;
+        mag_init(xm); mag_init(tm); mag_init(sm);
+        acb_get_mag(xm, x);
+        if (mag_cmp_2exp_si(xm, 60) < 0 && 2.0 * mag_get_d(xm) <= (double) (n - 1))
+        {
+            slong k;
+            acb_one(t);
+            acb_one(F);
+            for (k = 0; k + 1 < (slong) n; k++)
+            {
+                acb_mul(t, t, x, wp);
+                acb_div_si(t, t, (k + 1), wp);
+                acb_div_si(t, t, (k + 1) - (slong) n, wp);
+                acb_add(F, F, t, wp);
+                acb_get_mag(tm, t);
+                acb_get_mag_lower(sm, F);
+                mag_mul_2exp_si(sm, sm, -wp - 4);
+                if (k + 2 < (slong) n && mag_cmp(tm, sm) < 0)
+                {
+                    acb_add_error_mag(F, tm);
+                    break;
+                }
+            }
+        }
+        else
+        {
+            /* (the terms k < n - 1, and the term n - 1, (-x)^(n-1) /
+               (n-1)!^2, apart: with n terms the sum would form
+               (1-n)_n = 0, and the next term that it returns is not
+               accurate) */
+            acb_set_si(b + 0, 1 - (slong) n);
+            acb_one(b + 1);
+            acb_hypgeom_pfq_sum(F, t, NULL, 0, b, 2, x, n - 1, wp);
+            acb_neg(t, x);
+            acb_pow_ui(t, t, n - 1, wp);
+            arb_fac_ui(c, n - 1, wp);
+            acb_div_arb(t, t, c, wp);
+            acb_div_arb(t, t, c, wp);
+            acb_add(F, F, t, wp);
+        }
+        mag_clear(xm); mag_clear(tm); mag_clear(sm);
+        arb_fac_ui(c, n - 1, wp);
+        acb_mul_arb(F, F, c, wp);
+    }
+
+    /* P0, P1 */
+    acb_poly_set_coeff_si(bp + 0, 0, 1);
+    acb_poly_set_coeff_si(bp + 0, 1, 1);
+    acb_poly_set_coeff_si(bp + 1, 0, n + 1);
+    acb_poly_set_coeff_si(bp + 1, 1, 1);
+    acb_poly_set_acb(zp, x);
+    acb_hypgeom_pfq_series_direct(Pp, NULL, 0, bp, 2, zp, 0, -1, 2, wp);
+    acb_poly_get_coeff_acb(P0, Pp, 0);
+    acb_poly_get_coeff_acb(P1, Pp, 1);
+
+    /* Psi n! = -P1 + (H_n - 2 gamma) P0, in P1; S n! = P0 */
+    arb_set_ui(c, n + 1);
+    arb_digamma(c, c, wp);      /* H_n - gamma */
+    {
+        arb_t g;
+        arb_init(g);
+        arb_const_euler(g, wp);
+        arb_sub(c, c, g, wp);
+        arb_clear(g);
+    }
+    acb_mul_arb(t, P0, c, wp);
+    acb_sub(P1, t, P1, wp);
+
+    /* lz = log(z/2), w = (z/2)^n / n! */
+    acb_mul_2exp_si(lz, z, -1);
+    acb_pow_ui(w, lz, n, wp);
+    acb_log(lz, lz, wp);
+    arb_fac_ui(c, n, wp);
+    acb_div_arb(w, w, c, wp);
+
+    if (kind == ACB_HYPGEOM_KIND_BESSEL_Y)
+    {
+        /* (z/2)^n ((2/pi) log(z/2) S - (1/pi) Psi) - (1/pi) (z/2)^(-n) (n-1)! F */
+        acb_mul(t, lz, P0, wp);
+        acb_mul_2exp_si(t, t, 1);
+        acb_sub(t, t, P1, wp);
+        acb_mul(t, t, w, wp);
+        if (n > 0)
+        {
+            acb_mul_2exp_si(P0, z, -1);
+            acb_pow_ui(P0, P0, n, wp);
+            acb_div(F, F, P0, wp);
+            acb_sub(t, t, F, wp);
+        }
+        arb_const_pi(c, wp);
+        acb_div_arb(t, t, c, wp);
+        if (neg && (n & 1))
+            acb_neg(t, t);
+    }
+    else
+    {
+        /* (1/2) (z/2)^(-n) (n-1)! F + (-1)^n (z/2)^n (Psi / 2 - log(z/2) S) */
+        acb_mul(t, lz, P0, wp);
+        acb_mul_2exp_si(P1, P1, -1);
+        acb_sub(t, P1, t, wp);
+        acb_mul(t, t, w, wp);
+        if (n & 1)
+            acb_neg(t, t);
+        if (n > 0)
+        {
+            acb_mul_2exp_si(P0, z, -1);
+            acb_pow_ui(P0, P0, n, wp);
+            acb_div(F, F, P0, wp);
+            acb_mul_2exp_si(F, F, -1);
+            acb_add(t, t, F, wp);
+        }
+        if (scaled)
+        {
+            acb_exp(w, z, wp);
+            acb_mul(t, t, w, wp);
+        }
+    }
+
+    acb_set_round(res, t, prec);
+    ok = acb_is_finite(res);
+
+    acb_clear(x); acb_clear(F); acb_clear(P0); acb_clear(P1); acb_clear(w); acb_clear(t);
+    acb_clear(lz); acb_clear(b + 0); acb_clear(b + 1);
+    acb_poly_clear(bp + 0); acb_poly_clear(bp + 1);
+    acb_poly_clear(zp); acb_poly_clear(Pp);
+    arb_clear(c);
     return ok;
 }
