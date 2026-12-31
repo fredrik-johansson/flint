@@ -4602,8 +4602,8 @@ _mpoly_deflate_perm(gr_mpoly_t A, flint_bitcnt_t bits, const ulong * strides,
 /* B, primitive in each variable, of degree 2 in x = x_v: B = a x^2 + b x +
    c factors if and only if the discriminant D = b^2 - 4 a c is a square
    s^2, as the primitive parts of 2 a x + b +- s. With done, Af is set to
-   the irreducible factors of B; without, the square root could not be
-   decided (as in characteristic 2). */
+   the irreducible factors of B; without, the characteristic is 2 or the
+   square root could not be decided. */
 static int
 _factor_quadratic(int * done, gr_mpoly_vec_t Af, const gr_mpoly_t B, slong v,
                                                         gr_mpoly_ctx_t ctx)
@@ -4614,6 +4614,18 @@ _factor_quadratic(int * done, gr_mpoly_vec_t Af, const gr_mpoly_t B, slong v,
     int status = GR_SUCCESS, sq;
 
     *done = 0;
+
+    /* odd characteristic only */
+    {
+        gr_ptr two;
+        truth_t z;
+        GR_TMP_INIT(two, GR_MPOLY_CCTX(ctx));
+        status = gr_set_ui(two, 2, GR_MPOLY_CCTX(ctx));
+        z = gr_is_zero(two, GR_MPOLY_CCTX(ctx));
+        GR_TMP_CLEAR(two, GR_MPOLY_CCTX(ctx));
+        if (status != GR_SUCCESS || z != T_FALSE)
+            return GR_SUCCESS;
+    }
 
     gr_mpoly_univar_init(Bu, ctx);
     gr_mpoly_init(a, ctx);

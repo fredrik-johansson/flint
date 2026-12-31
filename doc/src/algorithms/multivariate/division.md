@@ -184,9 +184,12 @@ coefficient of $x^{\nu_0 + \nu_k}$ in $A - (q_0 x^{\nu_0} + \cdots + q_{k-1}
 x^{\nu_{k-1}})^2$ is $2 q_0 q_k$, its leading term. So the terms of $Q$
 can be computed one by one like the quotient terms of a division by $2
 q_0 x^{\nu_0}$, with a heap supplying the products $2 q_i q_j$, $0 < i <
-j$, of the partial square root. FLINT's `fmpz_mpoly_sqrt_heap`
-and `nmod_mpoly_sqrt_heap` do this, accumulating the cross products once
-and doubling.
+j$, of the partial square root. FLINT's `fmpz_mpoly_sqrt_heap` and `gr_mpoly_sqrt` (which
+`nmod_mpoly_sqrt_heap`, `fmpz_mod_mpoly_sqrt_heap` and
+`fq_nmod_mpoly_sqrt_heap` call) do this; `fmpz_mpoly_sqrt_heap`
+accumulates the cross products once and doubles, `gr_mpoly_sqrt` keeps
+$2 q_i$ beside $q_i$ and accumulates all products of a monomial in one
+dot product.
 
 A polynomial that is not a square is usually recognised quickly:
 
@@ -215,7 +218,9 @@ implies $A(\alpha) = Q(\alpha)^2$ in $\F_p$.
 `mpoly_is_proved_not_square` implements (1); `fmpz_mpoly_sqrt_heap` checks
 (2) and (3) as it goes and, when the partial square root becomes longer
 than $A$, tries (4) at a few random points modulo word-size primes before
-continuing. `fmpz_mpoly_is_square` returns as soon as the square root is
+continuing; `gr_mpoly_sqrt` does the same at random points of the
+coefficient ring (of an extension if it is a field with at most 1000
+elements). `fmpz_mpoly_is_square` returns as soon as the square root is
 determined.
 
 ## Generic and specialised implementations {#use}
@@ -229,7 +234,7 @@ with remainder (typically over fields),
 pseudo-division, and the *weak* variants `gr_mpoly_divrem_weak` and
 `gr_mpoly_divrem_ideal_weak`, which divide coefficients with remainder
 when an exact division is impossible, like `fmpz_mpoly_divrem` over
-$\Z$. The specialised modules
+$\Z$; and `gr_mpoly_sqrt` over integral domains. The specialised modules
 implement the same algorithms with packed coefficient accumulation:
 
 - `fmpz_mpoly`: `fmpz_mpoly_divides` ([](#lem-early); heap:
@@ -246,8 +251,10 @@ implement the same algorithms with packed coefficient accumulation:
   providing the remainder over $\Q$.
 - `nmod_mpoly`: `nmod_mpoly_divides` (heap, threaded heap, and a dense
   method `nmod_mpoly_divides_dense`), `nmod_mpoly_divrem` and
-  `nmod_mpoly_divrem_ideal` (Monagan–Pearce heap), `nmod_mpoly_sqrt_heap`.
-- `fmpz_mod_mpoly`, `fq_nmod_mpoly`, `fq_zech_mpoly`: heap division and
-  square roots with the same structure.
+  `nmod_mpoly_divrem_ideal` (Monagan–Pearce heap); square roots by
+  `gr_mpoly_sqrt`.
+- `fmpz_mod_mpoly`, `fq_nmod_mpoly`, `fq_zech_mpoly`: heap division with
+  the same structure; square roots by `gr_mpoly_sqrt` (none for
+  `fq_zech_mpoly`).
 
 ::: functions fmpz_mpoly_divides fmpz_mpoly_divrem fmpz_mpoly_quasidivrem fmpz_mpoly_divrem_ideal fmpz_mpoly_divides_heap_threaded fmpz_mpoly_sqrt_heap mpoly_is_proved_not_square gr_mpoly_divides :::

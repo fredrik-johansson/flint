@@ -634,12 +634,24 @@ $10^{18}$).
 ::: function
 int gr_mpoly_sqrt(gr_mpoly_t Q, const gr_mpoly_t A, gr_mpoly_ctx_t ctx)
 
-Sets `Q` to a square root of `A` over a field in which 2 is invertible,
-computed term by term in the monomial order (the leading term from the
-square root of the leading coefficient, each later one from the leading
-term of the remainder). Returns `GR_DOMAIN` if `A` is not a square and
-`GR_UNABLE` if 2 is not invertible or a square root of a coefficient
-cannot be decided.
+Sets `Q` to a square root of `A` over an integral domain, returning
+`GR_DOMAIN` if `A` is not a square and `GR_UNABLE` if this cannot be
+decided (as when the ring is not known to be an integral domain, or a
+square root of a coefficient cannot be computed). The leading
+coefficient of `Q` is the square root of that of `A` chosen by `gr_sqrt`.
+
+If 2 is not zero, the terms of `Q` are computed in the monomial order by
+the heap algorithm of Monagan and Pearce (after the typed
+`nmod_mpoly_sqrt_heap` of Daniel Schultz): each new term is the
+coefficient of the leading monomial of $A - Q^2$ so far, divided by twice
+the leading coefficient of `Q` (exactly, over an integral domain that is
+not a field). A term of `Q` below the square root of the last term of
+`A` proves that `A` is not a square, and when `Q` grows longer than `A`,
+random evaluations (in an extension of a small finite field) may prove
+it too. In characteristic 2, `A` is a square exactly when its exponents
+are even and its coefficients squares, and the root is obtained by halving
+the exponents and taking the square roots of the coefficients (the
+Frobenius to the power $d - 1$ over $\mathbb{F}_{2^d}$).
 :::
 
 ## GCD {#gcd}

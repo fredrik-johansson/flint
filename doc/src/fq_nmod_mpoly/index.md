@@ -604,9 +604,10 @@ int fq_nmod_mpoly_sqrt_heap(fq_nmod_mpoly_t Q, const fq_nmod_mpoly_t A, const fq
 int fq_nmod_mpoly_is_square(const fq_nmod_mpoly_t A, const fq_nmod_mpoly_ctx_t ctx)
 
 If `A` is a square, set `Q` to a square root and return 1; otherwise
-return 0. In characteristic 2 the square root exists exactly when all
-exponents are even, and it is obtained by halving the exponents and
-taking the square roots $c^{2^{d-1}}$ of the coefficients.
+return 0. The root is computed by `gr_mpoly_sqrt`; in characteristic 2 it
+exists exactly when all exponents are even, and it is obtained by halving
+the exponents and taking the square roots $c^{2^{d-1}}$ of the
+coefficients.
 :::
 
 ::: function

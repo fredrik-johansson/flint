@@ -799,10 +799,11 @@ int nmod_mpoly_is_square(const nmod_mpoly_t A, const nmod_mpoly_ctx_t ctx)
 
 If $A = Q^2$ for some $Q$, set `Q` to such a square root and return 1;
 otherwise return 0 (and set `Q` to zero). `nmod_mpoly_is_square` only
-returns whether `A` is a square. The modulus must be prime. For odd $p$ the
-root is computed term by term with a heap, as for division; for $p = 2$,
-$A$ is a square exactly when all its exponents are even, and the root is
-obtained by halving them. Even moduli other than 2 throw `FLINT_IMPINV`.
+returns whether `A` is a square. The modulus must be prime. The root is
+computed by `gr_mpoly_sqrt`: for odd $p$ term by term with a heap, as for
+division; for $p = 2$, $A$ is a square exactly when all its exponents are
+even, and the root is obtained by halving them. Even moduli other than 2
+throw `FLINT_IMPINV`.
 :::
 
 ::: function

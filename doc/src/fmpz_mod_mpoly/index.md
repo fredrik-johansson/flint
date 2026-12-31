@@ -623,7 +623,7 @@ int fmpz_mod_mpoly_is_square(const fmpz_mod_mpoly_t A, const fmpz_mod_mpoly_ctx_
 
 If `A` is a square, set `Q` to a square root and return 1, otherwise
 return 0. The modulus must be prime. A word-size modulus is handled by
-`nmod_mpoly_sqrt`.
+`nmod_mpoly_sqrt`, a larger one by `gr_mpoly_sqrt`.
 :::
 
 ::: function
