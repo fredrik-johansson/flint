@@ -637,32 +637,61 @@ sdr_take_rad(mag_t e, acb_t x, ulong f)
    and the working precision is lowered along the recurrence by the
    majorant of sd_series.c (an error made at step k reaches the sum by
    a factor of about max_(k' > k) m_k' c_k' / m_k); the result is an
-   enclosure whatever the precision. */
+   enclosure whatever the precision.
+
+   The terms are kept for the Horner scheme, which needs only products
+   by short integers; where they would take more than some hundred
+   megabytes (K wp beyond SDR_SEQ_MAXBITS; complex sums of 280000 terms at
+   4 10^5 bits took over 7 GB), the sum is formed by blocks of at most
+   SDR_SEQ_BLOCK terms in a ring (5 to 10 percent slower where both
+   apply), each by the Horner scheme and times the running prefactor
+   (2j - 1)!! w^j, which is updated by the exact product of the factors of
+   a block (one full product per block; J_nu(13 nu / 11), nu = 2^32 11/8
+   + 1/4, at 10^5 bits: 1.5 s in 42 MB, against 1.6 s in 390 MB). */
+#define SDR_SEQ_MAXBITS 2e9
+#define SDR_SEQ_BLOCK 512
+
 static void
 sdr_seq_eval(acb_t S, const sdr_ctx * ctx, slong K, slong wp)
 {
-    acb_ptr r;
+    acb_ptr r, Sb;
     mag_ptr e;
-    fmpzi_t c0, c2, c4, cA;
-    fmpz_t q, Dk;
-    mag_t m0, m2, m4, mA, mD, em, tm;
+    acb_t P, t;
+    fmpzi_t c0, c2, c4, cA, ca;
+    fmpz_t q, Dk, den;
+    mag_t m0, m2, m4, mA, mD, em, tm, mw;
     double * lm, * smax, * lr;
     double aA, anu, adl, lx, la0, la2, la4;
-    slong k, J = K / 2, cur;
+    slong k, J = K / 2, cur, L, B, j0, j1, kdone;
     int real = ctx->real;
 
-    r = _acb_vec_init(K + 5);
-    r += 5;
-    e = _mag_vec_init(K + 5);
-    e += 5;
+    /* the ring of terms: index k at (k + 5) mod L; the blocks short
+       enough that the exact product of their factors (2k + 1) w, of
+       about the height of D a each, stays below wp/4 bits */
+    B = J;
+    if ((double) K * (double) wp * (real ? 1.0 : 2.0) > SDR_SEQ_MAXBITS)
+    {
+        slong hw = 2 * fmpz_bits(&ctx->D) + 2 * FLINT_MAX(fmpz_bits(fmpzi_realref(&ctx->a)),
+                       fmpz_bits(fmpzi_imagref(&ctx->a))) + FLINT_BIT_COUNT(K) + 4;
+        B = FLINT_MAX(8, FLINT_MIN(SDR_SEQ_BLOCK, wp / (4 * hw)));
+        B = FLINT_MIN(B, J);
+    }
+    L = (B < J) ? 2 * B + 8 : K + 5;
+#define RK(kk) (r + ((kk) + 5) % L)
+#define EK(kk) (e + ((kk) + 5) % L)
+
+    r = _acb_vec_init(L);
+    e = _mag_vec_init(L);
     lm = flint_malloc(sizeof(double) * (K + 1));
     smax = flint_malloc(sizeof(double) * (K + 2));
     lr = flint_malloc(sizeof(double) * (K + 6));
     lr += 5;
-    fmpzi_init(c0); fmpzi_init(c2); fmpzi_init(c4); fmpzi_init(cA);
-    fmpz_init(q); fmpz_init(Dk);
+    fmpzi_init(c0); fmpzi_init(c2); fmpzi_init(c4); fmpzi_init(cA); fmpzi_init(ca);
+    fmpz_init(q); fmpz_init(Dk); fmpz_init(den);
     mag_init(m0); mag_init(m2); mag_init(m4); mag_init(mA); mag_init(mD);
-    mag_init(em); mag_init(tm);
+    mag_init(em); mag_init(tm); mag_init(mw);
+    acb_init(P); acb_init(t);
+    Sb = _acb_vec_init(1);
 
     aA = sdr_ratio_d(&ctx->a, &ctx->D);
     anu = sdr_ratio_d(&ctx->n, &ctx->D);
@@ -696,108 +725,115 @@ sdr_seq_eval(acb_t S, const sdr_ctx * ctx, slong K, slong wp)
     sdr_mag_fmpzi(m2, c2);
     sdr_mag_fmpzi(m4, c4);
 
+    /* the Horner scheme with w = -D / (4a) = -D conj(a) / (4 |a|^2):
+       S_k = S_(k+1) w (2k+1) + rho_(2k), on midpoints with the error
+       eS_k <= eS_(k+1) |w| (2k+1) + e_(2k) + rounding */
+    if (real)
+    {
+        fmpz_neg(fmpzi_realref(ca), &ctx->D);
+        fmpz_mul_2exp(den, fmpzi_realref(&ctx->a), 2);
+    }
+    else
+    {
+        fmpzi_conj(ca, &ctx->a);
+        fmpz_mul(fmpzi_realref(ca), fmpzi_realref(ca), &ctx->D);
+        fmpz_mul(fmpzi_imagref(ca), fmpzi_imagref(ca), &ctx->D);
+        fmpzi_neg(ca, ca);
+        fmpzi_norm(den, &ctx->a);
+        fmpz_mul_2exp(den, den, 2);
+    }
+    /* |w| from above */
+    sdr_mag_fmpzi(mw, ca);
+    mag_set_fmpz_lower(tm, den);
+    mag_div(mw, mw, tm);
+
     for (k = -5; k <= 0; k++)
         lr[k] = -1e300;
     lr[0] = 0.0;
-    acb_one(r + 0);
+    acb_one(RK(0));
+    kdone = 0;      /* the terms up to index kdone are known */
 
-    for (k = 0; k + 1 < K - 1; k++)
+    acb_zero(S);
+    acb_one(P);     /* (2 j0 - 1)!! w^j0 */
+    for (j0 = 0; j0 < J; j0 = j1)
     {
-        double lsum;
+        slong klim;
+        double ltmax;
 
-        /* (log2 of the largest term of the step, roughly) */
-        lsum = FLINT_MAX(FLINT_MAX(lr[k] + la0, lr[k - 1] + log2(2.0 * k + 1.0)),
-                         FLINT_MAX(lr[k - 2] + la2, FLINT_MAX(lr[k - 3] + log2(fabs(1.0 - k) + 8.0 * aA),
-                                                              lr[k - 5] + la4))) + 2.4 - log2(k + 1.0);
-        if (lsum < -1e100 || smax[k + 1] < -1e100 || lm[k + 1] < -1e100)
-            cur = 64;
-        else
-            cur = wp + (slong) ceil(FLINT_MIN(lsum + smax[k + 1] - lm[k + 1], 0.0)) + 4;
-        cur = FLINT_MAX(cur, 64);
-        cur = FLINT_MIN(cur, wp);
+        j1 = FLINT_MIN(j0 + B, J);
+        klim = FLINT_MIN(2 * (j1 - 1), K - 2);
 
-        /* (1 - k) D + 8a */
-        fmpz_mul_si(fmpzi_realref(cA), &ctx->D, 1 - k);
-        fmpz_addmul_ui(fmpzi_realref(cA), fmpzi_realref(&ctx->a), 8);
-        fmpz_mul_ui(fmpzi_imagref(cA), fmpzi_imagref(&ctx->a), 8);
-        fmpz_mul_si(q, &ctx->D, 2 * k);
-        fmpz_mul_ui(Dk, &ctx->D, k + 1);
-
-        /* on exact midpoints, with the rounding error moved to em */
-        if (real)
+        /* the terms up to index 2 (j1 - 1) */
+        for (k = kdone; k + 1 <= klim; k++)
         {
-            arb_ptr x = acb_realref(r + k + 1);
-            arb_mul_fmpz(x, acb_realref(r + k), fmpzi_realref(c0), cur);
-            arb_addmul_fmpz(x, acb_realref(r + k - 1), q, cur);
-            arb_addmul_fmpz(x, acb_realref(r + k - 2), fmpzi_realref(c2), cur);
-            arb_addmul_fmpz(x, acb_realref(r + k - 3), fmpzi_realref(cA), cur);
-            arb_addmul_fmpz(x, acb_realref(r + k - 5), fmpzi_realref(c4), cur);
-            arb_div_fmpz(x, x, Dk, cur);
-            lr[k + 1] = arf_is_zero(arb_midref(x)) ? -1e300
-                : (double) arf_abs_bound_lt_2exp_si(arb_midref(x));
-            continue;
+            double lsum;
+
+            /* (log2 of the largest term of the step, roughly) */
+            lsum = FLINT_MAX(FLINT_MAX(lr[k] + la0, lr[k - 1] + log2(2.0 * k + 1.0)),
+                             FLINT_MAX(lr[k - 2] + la2, FLINT_MAX(lr[k - 3] + log2(fabs(1.0 - k) + 8.0 * aA),
+                                                                  lr[k - 5] + la4))) + 2.4 - log2(k + 1.0);
+            if (lsum < -1e100 || smax[k + 1] < -1e100 || lm[k + 1] < -1e100)
+                cur = 64;
+            else
+                cur = wp + (slong) ceil(FLINT_MIN(lsum + smax[k + 1] - lm[k + 1], 0.0)) + 4;
+            cur = FLINT_MAX(cur, 64);
+            cur = FLINT_MIN(cur, wp);
+
+            /* (1 - k) D + 8a */
+            fmpz_mul_si(fmpzi_realref(cA), &ctx->D, 1 - k);
+            fmpz_addmul_ui(fmpzi_realref(cA), fmpzi_realref(&ctx->a), 8);
+            fmpz_mul_ui(fmpzi_imagref(cA), fmpzi_imagref(&ctx->a), 8);
+            fmpz_mul_si(q, &ctx->D, 2 * k);
+            fmpz_mul_ui(Dk, &ctx->D, k + 1);
+
+            /* on exact midpoints, with the rounding error moved to em */
+            if (real)
+            {
+                arb_ptr x = acb_realref(RK(k + 1));
+                arb_mul_fmpz(x, acb_realref(RK(k)), fmpzi_realref(c0), cur);
+                arb_addmul_fmpz(x, acb_realref(RK(k - 1)), q, cur);
+                arb_addmul_fmpz(x, acb_realref(RK(k - 2)), fmpzi_realref(c2), cur);
+                arb_addmul_fmpz(x, acb_realref(RK(k - 3)), fmpzi_realref(cA), cur);
+                arb_addmul_fmpz(x, acb_realref(RK(k - 5)), fmpzi_realref(c4), cur);
+                arb_div_fmpz(x, x, Dk, cur);
+                lr[k + 1] = arf_is_zero(arb_midref(x)) ? -1e300
+                    : (double) arf_abs_bound_lt_2exp_si(arb_midref(x));
+                continue;
+            }
+            else
+            {
+                sdr_mul_fmpzi(RK(k + 1), RK(k), c0, 0, real, cur);
+                acb_addmul_fmpz(RK(k + 1), RK(k - 1), q, cur);
+                sdr_mul_fmpzi(RK(k + 1), RK(k - 2), c2, 1, real, cur);
+                sdr_mul_fmpzi(RK(k + 1), RK(k - 3), cA, 1, real, cur);
+                sdr_mul_fmpzi(RK(k + 1), RK(k - 5), c4, 1, real, cur);
+                acb_div_fmpz(RK(k + 1), RK(k + 1), Dk, cur);
+                sdr_take_rad(em, RK(k + 1), 1);
+            }
+
+            /* plus the propagated errors over D (k+1) */
+            mag_mul(tm, EK(k), m0);
+            mag_set_fmpz(mD, q);
+            mag_addmul(tm, EK(k - 1), mD);
+            mag_addmul(tm, EK(k - 2), m2);
+            sdr_mag_fmpzi(mA, cA);
+            mag_addmul(tm, EK(k - 3), mA);
+            mag_addmul(tm, EK(k - 5), m4);
+            mag_set_fmpz_lower(mD, Dk);
+            mag_div(tm, tm, mD);
+            mag_add(EK(k + 1), em, tm);
+
+            acb_get_mag(tm, RK(k + 1));
+            lr[k + 1] = mag_is_zero(tm) ? -1e300 : mag_get_d_log2_approx(tm);
         }
-        else
-        {
-            sdr_mul_fmpzi(r + k + 1, r + k, c0, 0, real, cur);
-            acb_addmul_fmpz(r + k + 1, r + k - 1, q, cur);
-            sdr_mul_fmpzi(r + k + 1, r + k - 2, c2, 1, real, cur);
-            sdr_mul_fmpzi(r + k + 1, r + k - 3, cA, 1, real, cur);
-            sdr_mul_fmpzi(r + k + 1, r + k - 5, c4, 1, real, cur);
-            acb_div_fmpz(r + k + 1, r + k + 1, Dk, cur);
-            sdr_take_rad(em, r + k + 1, 1);
-        }
+        kdone = FLINT_MAX(kdone, klim);
 
-        /* plus the propagated errors over D (k+1) */
-        mag_mul(tm, e + k, m0);
-        mag_set_fmpz(mD, q);
-        mag_addmul(tm, e + k - 1, mD);
-        mag_addmul(tm, e + k - 2, m2);
-        sdr_mag_fmpzi(mA, cA);
-        mag_addmul(tm, e + k - 3, mA);
-        mag_addmul(tm, e + k - 5, m4);
-        mag_set_fmpz_lower(mD, Dk);
-        mag_div(tm, tm, mD);
-        mag_add(e + k + 1, em, tm);
-
-        acb_get_mag(tm, r + k + 1);
-        lr[k + 1] = mag_is_zero(tm) ? -1e300 : mag_get_d_log2_approx(tm);
-    }
-
-    /* Horner with w = -D / (4a) = -D conj(a) / (4 |a|^2):
-       S_k = S_(k+1) w (2k+1) + rho_(2k), on midpoints with the error
-       eS_k <= eS_(k+1) |w| (2k+1) + e_(2k) + rounding */
-    {
-        fmpzi_t ca;
-        fmpz_t den;
-        mag_t mw;
-        double ltmax = -1e300;
-
-        fmpzi_init(ca);
-        fmpz_init(den);
-        mag_init(mw);
-        if (real)
-        {
-            fmpz_neg(fmpzi_realref(ca), &ctx->D);
-            fmpz_mul_2exp(den, fmpzi_realref(&ctx->a), 2);
-        }
-        else
-        {
-            fmpzi_conj(ca, &ctx->a);
-            fmpz_mul(fmpzi_realref(ca), fmpzi_realref(ca), &ctx->D);
-            fmpz_mul(fmpzi_imagref(ca), fmpzi_imagref(ca), &ctx->D);
-            fmpzi_neg(ca, ca);
-            fmpzi_norm(den, &ctx->a);
-            fmpz_mul_2exp(den, den, 2);
-        }
-        /* |w| from above */
-        sdr_mag_fmpzi(mw, ca);
-        mag_set_fmpz_lower(tm, den);    /* (|den|) */
-        mag_div(mw, mw, tm);
-
-        acb_set(S, r + 2 * (J - 1));
-        mag_set(em, e + 2 * (J - 1));
-        for (k = J - 2; k >= 0; k--)
+        /* the block j0 <= j < j1 by the Horner scheme, relative to
+           (2 j0 - 1)!! w^j0 (the later terms by their majorant) */
+        ltmax = (j1 < J) ? smax[2 * j1] : -1e300;
+        acb_set(Sb, RK(2 * (j1 - 1)));
+        mag_set(em, EK(2 * (j1 - 1)));
+        for (k = j1 - 2; k >= j0; k--)
         {
             slong p2;
             double lt = lr[2 * k + 2] + sdr_lfac_dfac(k + 1) + (k + 1) * lx;
@@ -810,31 +846,60 @@ sdr_seq_eval(acb_t S, const sdr_ctx * ctx, slong K, slong wp)
 
             mag_mul(em, em, mw);
             mag_mul_ui(em, em, 2 * k + 1);
-            mag_add(em, em, e + 2 * k);
+            mag_add(em, em, EK(2 * k));
 
-            sdr_mul_fmpzi(S, S, ca, 0, real, p2);
-            acb_mul_ui(S, S, 2 * k + 1, p2);
-            acb_div_fmpz(S, S, den, p2);
-            acb_add(S, S, r + 2 * k, p2);
-            sdr_take_rad(tm, S, 1);
+            sdr_mul_fmpzi(Sb, Sb, ca, 0, real, p2);
+            acb_mul_ui(Sb, Sb, 2 * k + 1, p2);
+            acb_div_fmpz(Sb, Sb, den, p2);
+            acb_add(Sb, Sb, RK(2 * k), p2);
+            sdr_take_rad(tm, Sb, 1);
             mag_add(em, em, tm);
         }
-        acb_add_error_mag(S, em);
+        acb_add_error_mag(Sb, em);
 
-        fmpzi_clear(ca);
-        fmpz_clear(den);
-        mag_clear(mw);
+        if (j0 == 0)
+            acb_swap(S, Sb);
+        else
+        {
+            acb_mul(t, Sb, P, wp);
+            acb_add(S, S, t, wp);
+        }
+
+        /* the prefactor (2 j1 - 1)!! w^j1 for the next block, by the
+           exact product of the factors of the block, at the precision
+           for the largest of the later terms */
+        if (j1 < J)
+        {
+            slong pp = wp + (slong) ceil(FLINT_MIN(smax[2 * j1], 0.0)) + 4;
+
+            pp = FLINT_MAX(pp, 64);
+            pp = FLINT_MIN(pp, wp);
+            fmpzi_one(cA);
+            for (k = j0; k < j1; k++)
+            {
+                fmpzi_mul(cA, cA, ca);
+                fmpz_mul_ui(fmpzi_realref(cA), fmpzi_realref(cA), 2 * k + 1);
+                fmpz_mul_ui(fmpzi_imagref(cA), fmpzi_imagref(cA), 2 * k + 1);
+            }
+            fmpz_pow_ui(q, den, j1 - j0);
+            sdr_mul_fmpzi(P, P, cA, 0, real, pp);
+            acb_div_fmpz(P, P, q, pp);
+        }
     }
+#undef RK
+#undef EK
 
-    _acb_vec_clear(r - 5, K + 5);
-    _mag_vec_clear(e - 5, K + 5);
+    _acb_vec_clear(r, L);
+    _mag_vec_clear(e, L);
+    _acb_vec_clear(Sb, 1);
+    acb_clear(P); acb_clear(t);
     flint_free(lm);
     flint_free(smax);
     flint_free(lr - 5);
-    fmpzi_clear(c0); fmpzi_clear(c2); fmpzi_clear(c4); fmpzi_clear(cA);
-    fmpz_clear(q); fmpz_clear(Dk);
+    fmpzi_clear(c0); fmpzi_clear(c2); fmpzi_clear(c4); fmpzi_clear(cA); fmpzi_clear(ca);
+    fmpz_clear(q); fmpz_clear(Dk); fmpz_clear(den);
     mag_clear(m0); mag_clear(m2); mag_clear(m4); mag_clear(mA); mag_clear(mD);
-    mag_clear(em); mag_clear(tm);
+    mag_clear(em); mag_clear(tm); mag_clear(mw);
 }
 
 void

@@ -144,7 +144,17 @@ sdl_rational_choice(const acb_t alpha, const acb_t nu, slong prec, int real)
        h = 23 to 63: binary splitting 1.2 to 2.5 times faster from about
        3000 h bits; J_nu(nu/17), nu ~ 1.5 10^9 at 2 10^5 bits, 1.0 s
        against 1.9 s) */
-    if (prec >= 80000 && (prec >= 8000 * h || (h <= 64 && prec >= 3000 * h)))
+    /* (for a complex piece, as for J and Y above the turning point, the
+       binary splitting over Z[i] costs about twice as much as step by
+       step at 10^5 bits and 1.2 to 1.3 times at 2 10^5 bits, h = 30 to
+       55: J_nu(13 nu / 11), nu = 2^32 11/8 + 1/4, at 10^5 bits 3.3 s
+       against 1.7 s; the threshold is raised fourfold there) */
+    if (!real)
+    {
+        if (prec >= 320000 && (prec >= 32000 * h || (h <= 64 && prec >= 12000 * h)))
+            return 2;
+    }
+    else if (prec >= 80000 && (prec >= 8000 * h || (h <= 64 && prec >= 3000 * h)))
         return 2;
     if (h <= prec / 16)
         return 1;
