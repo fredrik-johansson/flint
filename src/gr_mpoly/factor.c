@@ -202,8 +202,10 @@ _split(int * split, gr_mpoly_t f, gr_mpoly_t g, const gr_mpoly_t a,
     return GR_SUCCESS;
 }
 
-/* c = the leading coefficient of A, and f = the monic factors of A
-   primitive in each variable (variables with their powers first) */
+/* c = the leading coefficient of A (over Z, its content with the sign of
+   the leading coefficient), and f = the monic (over Z, primitive with
+   positive leading coefficients) factors of A primitive in each variable
+   (variables with their powers first) */
 static int
 _factor_content(gr_ptr c, _fac_t f, const gr_mpoly_t A, gr_mpoly_ctx_t ctx)
 {
@@ -222,7 +224,16 @@ _factor_content(gr_ptr c, _fac_t f, const gr_mpoly_t A, gr_mpoly_ctx_t ctx)
     if (A->length == 0)
         return gr_zero(c, cctx);
 
-    status |= gr_set(c, A->coeffs, cctx);
+    if (cctx->which_ring == GR_CTX_FMPZ)
+    {
+        status |= _gr_vec_content(c, A->coeffs, A->length, cctx);
+        if (fmpz_sgn((const fmpz *) A->coeffs) < 0)
+            status |= gr_neg(c, c, cctx);
+    }
+    else
+    {
+        status |= gr_set(c, A->coeffs, cctx);
+    }
 
     if (_is_scalar(A, ctx))
         return status;
@@ -241,7 +252,19 @@ _factor_content(gr_ptr c, _fac_t f, const gr_mpoly_t A, gr_mpoly_ctx_t ctx)
     for (t = 0; t < galloc; t++)
         gr_mpoly_init(g + t, ctx);
 
-    status |= _monic(g + 0, A, ctx);
+    if (cctx->which_ring == GR_CTX_FMPZ)
+    {
+        /* the primitive part */
+        gr_mpoly_fit_length_reset_bits(g + 0, A->length, A->bits, ctx);
+        status |= _gr_vec_divexact_scalar(g[0].coeffs, A->coeffs, A->length, c, cctx);
+        mpoly_copy_monomials(g[0].exps, A->exps, A->length,
+                                mpoly_words_per_exp(A->bits, mctx));
+        _gr_mpoly_set_length(g + 0, A->length, ctx);
+    }
+    else
+    {
+        status |= _monic(g + 0, A, ctx);
+    }
 
     /* the monomial divisor */
     mpoly_remove_var_powers(pows, g[0].exps, g[0].bits, g[0].length, mctx);
@@ -496,9 +519,18 @@ _factor_separable_rec(_fac_t f, const gr_mpoly_t A, int sep, gr_mpoly_ctx_t ctx)
     _fac_reset(f);
     status |= gr_mpoly_set(C, A, ctx);
 
+    /* In characteristic 0, A primitive in each variable, the squarefree
+       factorization in one variable is complete, and squarefree factors
+       are prime to their derivatives (as in fmpz_mpoly_factor_squarefree):
+       the first variable with a nonzero derivative, and no separability
+       checks */
+    if (fmpz_is_zero(p))
+        sep = 0;
+
     for (j = 0; j < nvars && status == GR_SUCCESS; j++)
     {
-        /* the next variable with the shortest derivative */
+        /* the next variable with the shortest derivative (in
+           characteristic 0, the first one with a nonzero derivative) */
         var = -1;
         for (v = 0; v < nvars && status == GR_SUCCESS; v++)
         {
@@ -512,6 +544,9 @@ _factor_separable_rec(_fac_t f, const gr_mpoly_t A, int sep, gr_mpoly_ctx_t ctx)
                 var = v;
                 gr_mpoly_swap(G, U, ctx);
             }
+
+            if (fmpz_is_zero(p) && G->length > 0)
+                break;
         }
 
         if (status != GR_SUCCESS)
@@ -542,6 +577,10 @@ _factor_separable_rec(_fac_t f, const gr_mpoly_t A, int sep, gr_mpoly_ctx_t ctx)
 
         if (status == GR_SUCCESS)
             status |= _append_factor_sep(f, W, k, vars_left, sep, U, ctx);
+
+        /* nothing left to split */
+        if (_is_scalar(C, ctx))
+            break;
     }
 
     if (status != GR_SUCCESS || _is_scalar(C, ctx))
@@ -1217,7 +1256,8 @@ _gr_mpoly_factor_reduce(gr_ptr c, gr_mpoly_vec_t fac, fmpz_vec_t exp,
     _fac_t f;
     int status;
 
-    if (gr_ctx_is_field(GR_MPOLY_CCTX(ctx)) != T_TRUE)
+    if (gr_ctx_is_field(GR_MPOLY_CCTX(ctx)) != T_TRUE &&
+        GR_MPOLY_CCTX(ctx)->which_ring != GR_CTX_FMPZ)
         return GR_UNABLE;
 
     _fac_init(f, ctx);

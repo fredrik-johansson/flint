@@ -15,6 +15,7 @@
 #include "fmpz_poly.h"
 #include "mpoly.h"
 #include "fmpz_mpoly_factor.h"
+#include "gr_mpoly.h"
 
 /* A has degree 2 wrt gen(0) */
 static void _apply_quadratic(
@@ -631,170 +632,76 @@ cleanup:
 }
 
 
-/*
-    append factor(f)^e to g
-    assumping f is compressed and content free
-*/
-static int _compressed_content_to_irred(
-    fmpz_mpoly_factor_t g,
-    fmpz_mpoly_t f,
-    const fmpz_t e,
-    const fmpz_mpoly_ctx_t ctx,
-    unsigned int algo)
+/* the core of the generic reductions of gr_mpoly over Z: A in two or more
+   variables, primitive with positive leading coefficient, separable,
+   primitive in each variable, every variable used, in lex order */
+static int
+_gr_core(gr_mpoly_vec_t Af, gr_mpoly_t A, gr_mpoly_ctx_t gctx, void * data)
 {
+    const fmpz_mpoly_ctx_struct * ctx = (const fmpz_mpoly_ctx_struct *) GR_MPOLY_MCTX(gctx);
+    fmpz_mpoly_t TA;
+    fmpz_mpolyv_t TAf;
+    slong i;
     int success;
-    slong j, k;
-    fmpz_mpoly_factor_t h;
-    fmpz_mpolyv_t v;
 
-    fmpz_mpoly_factor_init(h, ctx);
-    fmpz_mpolyv_init(v, ctx);
+    fmpz_mpoly_init(TA, ctx);
+    fmpz_mpolyv_init(TAf, ctx);
 
-    success = _fmpz_mpoly_factor_squarefree(h, f, e, ctx);
-    if (!success)
-        goto cleanup;
+    _gr_mpoly_swap_fmpz_mpoly(A, TA, gctx);
+    success = _factor_irred_compressed(TAf, TA, ctx, *(const unsigned int *) data);
 
-    for (j = 0; j < h->num; j++)
+    if (success)
     {
-        success = h->num > 1 ? _factor_irred(v, h->poly + j, ctx, algo) :
-                           _factor_irred_compressed(v, h->poly + j, ctx, algo);
-        if (!success)
-            goto cleanup;
-
-        fmpz_mpoly_factor_fit_length(g, g->num + v->length, ctx);
-        for (k = 0; k < v->length; k++)
-        {
-            fmpz_set(g->exp + g->num, h->exp + j);
-            fmpz_mpoly_swap(g->poly + g->num, v->coeffs + k, ctx);
-            g->num++;
-        }
+        gr_mpoly_vec_set_length(Af, TAf->length, gctx);
+        for (i = 0; i < TAf->length; i++)
+            _gr_mpoly_swap_fmpz_mpoly(Af->entries + i, TAf->coeffs + i, gctx);
     }
 
-cleanup:
+    fmpz_mpoly_clear(TA, ctx);
+    fmpz_mpolyv_clear(TAf, ctx);
 
-    fmpz_mpoly_factor_clear(h, ctx);
-    fmpz_mpolyv_clear(v, ctx);
-
-    return success;
+    return success ? GR_SUCCESS : GR_UNABLE;
 }
 
-
-/*
-    no assumptions on A,
-    returned factors are irreducible
-*/
-static int _factor(
-    fmpz_mpoly_factor_t f,
-    const fmpz_mpoly_t A,
-    const fmpz_mpoly_ctx_t ctx,
-    unsigned int algo)
+/* The reductions (content, squarefree factorization, compression, one
+   variable) are those of the generic gr_mpoly factorization over Z, with
+   the core above. */
+static int
+_factor(fmpz_mpoly_factor_t f, const fmpz_mpoly_t A,
+                            const fmpz_mpoly_ctx_t ctx, unsigned int algo)
 {
-    int success;
-    slong i, j;
-    flint_bitcnt_t bits;
-    fmpz_mpoly_factor_t g;
-    mpoly_compression_t M;
+    gr_ctx_t cctx;
+    gr_mpoly_ctx_t gctx;
+    gr_mpoly_t GA;
+    gr_mpoly_vec_t fac;
+    fmpz_vec_t exp;
+    slong i;
+    int status;
 
-    if (!fmpz_mpoly_factor_content(f, A, ctx))
-        return 0;
+    _gr_mpoly_ctx_view_fmpz_mpoly(gctx, cctx, ctx);
+    gr_mpoly_vec_init(fac, 0, gctx);
+    fmpz_vec_init(exp, 0);
 
-    fmpz_mpoly_factor_init(g, ctx);
-    mpoly_compression_init(M);
+    _gr_mpoly_shallow_from_fmpz_mpoly(GA, A, gctx);
+    status = _gr_mpoly_factor_reduce(f->constant, fac, exp, GA, gctx, _gr_core, &algo);
 
-    /* write into g */
-    fmpz_swap(g->constant, f->constant);
-    g->num = 0;
-    for (i = 0; i < f->num; i++)
+    if (status == GR_SUCCESS)
     {
-        if (f->poly[i].length < 2)
+        fmpz_mpoly_factor_fit_length(f, fac->length, ctx);
+        f->num = fac->length;
+        for (i = 0; i < fac->length; i++)
         {
-            fmpz_mpoly_factor_fit_length(g, g->num + 1, ctx);
-            fmpz_mpoly_swap(g->poly + g->num, f->poly + i, ctx);
-            fmpz_swap(g->exp + g->num, f->exp + i);
-            g->num++;
-            continue;
-        }
-
-        if (f->poly[i].bits > FLINT_BITS &&
-            !fmpz_mpoly_repack_bits_inplace(f->poly + i, FLINT_BITS, ctx))
-        {
-            success = 0;
-            goto cleanup;
-        }
-
-        bits = f->poly[i].bits;
-
-        mpoly_compression_set(M, f->poly[i].exps, bits, f->poly[i].length, ctx->minfo);
-        if (M->is_irred)
-        {
-            fmpz_mpoly_factor_fit_length(g, g->num + 1, ctx);
-            fmpz_mpoly_swap(g->poly + g->num, f->poly + i, ctx);
-            fmpz_swap(g->exp + g->num, f->exp + i);
-            g->num++;
-        }
-        else if (M->is_trivial)
-        {
-            success = _compressed_content_to_irred(g, f->poly + i, f->exp + i, ctx, algo);
-            if (!success)
-                goto cleanup;
-        }
-        else
-        {
-            fmpz_mpoly_ctx_t Lctx;
-            fmpz_mpoly_t L;
-            fmpz_mpoly_factor_t h;
-
-            /* compression may have messed up the content factorization */
-            fmpz_mpoly_ctx_init(Lctx, M->mvars, ORD_LEX);
-            fmpz_mpoly_init(L, Lctx);
-            fmpz_mpoly_factor_init(h, Lctx);
-
-            fmpz_mpoly_compression_do(L, Lctx, f->poly[i].coeffs,
-                                               f->poly[i].length, M);
-            if (M->is_perm)
-            {
-                success = _compressed_content_to_irred(h, L, f->exp + i, Lctx, algo);
-                fmpz_one(f->exp + i);
-            }
-            else
-            {
-                success = fmpz_mpoly_factor_squarefree(h, L, Lctx) &&
-                          fmpz_mpoly_factor_irred(h, Lctx, algo);
-            }
-
-            if (success)
-            {
-                FLINT_ASSERT(fmpz_is_one(h->constant));
-                fmpz_mpoly_factor_fit_length(g, g->num + h->num, ctx);
-                for (j = 0; j < h->num; j++)
-                {
-                    fmpz_mul(g->exp + g->num, f->exp + i, h->exp + j);
-                    fmpz_mpoly_compression_undo(g->poly + g->num, bits, ctx,
-                                                         h->poly + j, Lctx, M);
-                    g->num++;
-                }
-            }
-
-            fmpz_mpoly_factor_clear(h, Lctx);
-            fmpz_mpoly_clear(L, Lctx);
-            fmpz_mpoly_ctx_clear(Lctx);
-
-            if (!success)
-                goto cleanup;
+            _gr_mpoly_swap_fmpz_mpoly(fac->entries + i, f->poly + i, gctx);
+            fmpz_swap(f->exp + i, exp->entries + i);
         }
     }
 
-    fmpz_mpoly_factor_swap(f, g, ctx);
+    gr_mpoly_vec_clear(fac, gctx);
+    fmpz_vec_clear(exp);
+    gr_ctx_clear(cctx);
 
-    success = 1;
-
-cleanup:
-
-    fmpz_mpoly_factor_clear(g, ctx);
-    mpoly_compression_clear(M);
-
-    FLINT_ASSERT(!success || fmpz_mpoly_factor_matches(A, f, ctx));
-    return success;
+    FLINT_ASSERT(status != GR_SUCCESS || fmpz_mpoly_factor_matches(A, f, ctx));
+    return status == GR_SUCCESS;
 }
 
 int fmpz_mpoly_factor(
