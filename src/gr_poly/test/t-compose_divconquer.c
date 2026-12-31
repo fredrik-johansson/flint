@@ -11,6 +11,7 @@
 
 #include "test_helpers.h"
 #include "ulong_extras.h"
+#include "gr_vec.h"
 #include "gr_poly.h"
 
 TEST_FUNCTION_START(gr_poly_compose_divconquer, state)
@@ -73,6 +74,51 @@ TEST_FUNCTION_START(gr_poly_compose_divconquer, state)
         gr_poly_clear(FxGx, ctx);
         gr_poly_clear(FGx, ctx);
 
+        gr_ctx_clear(ctx);
+    }
+
+    /* the underscore version against Horner, on sparse inputs whose top
+       coefficients may be zero */
+    for (iter = 0; iter < 1000; iter++)
+    {
+        gr_ctx_t ctx;
+        gr_ptr f, g, r1, r2;
+        slong i, len1, len2, lenr, sz;
+
+        gr_ctx_init_nmod(ctx, n_randint(state, 2) ? 17 : 2);
+        sz = ctx->sizeof_elem;
+
+        len1 = 3 + n_randint(state, 40);
+        len2 = 2 + n_randint(state, 3);
+        lenr = (len1 - 1) * (len2 - 1) + 1;
+
+        f = gr_heap_init_vec(len1, ctx);
+        g = gr_heap_init_vec(len2, ctx);
+        r1 = gr_heap_init_vec(lenr, ctx);
+        r2 = gr_heap_init_vec(lenr, ctx);
+
+        for (i = 0; i < len1; i++)
+            if (n_randint(state, 4) == 0)
+                GR_MUST_SUCCEED(gr_randtest(GR_ENTRY(f, i, sz), state, ctx));
+        for (i = 0; i < len2; i++)
+            GR_MUST_SUCCEED(gr_randtest(GR_ENTRY(g, i, sz), state, ctx));
+        GR_MUST_SUCCEED(gr_one(GR_ENTRY(g, len2 - 1, sz), ctx));
+
+        GR_MUST_SUCCEED(_gr_poly_compose_divconquer(r1, f, len1, g, len2, ctx));
+        GR_MUST_SUCCEED(_gr_poly_compose_horner(r2, f, len1, g, len2, ctx));
+
+        if (_gr_vec_equal(r1, r2, lenr, ctx) != T_TRUE)
+        {
+            flint_printf("FAIL: sparse input\n\n");
+            flint_printf("f = "); _gr_vec_print(f, len1, ctx); flint_printf("\n");
+            flint_printf("g = "); _gr_vec_print(g, len2, ctx); flint_printf("\n");
+            flint_abort();
+        }
+
+        gr_heap_clear_vec(f, len1, ctx);
+        gr_heap_clear_vec(g, len2, ctx);
+        gr_heap_clear_vec(r1, lenr, ctx);
+        gr_heap_clear_vec(r2, lenr, ctx);
         gr_ctx_clear(ctx);
     }
 
