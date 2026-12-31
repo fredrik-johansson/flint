@@ -7650,6 +7650,41 @@ _z2_suits(const gr_mpoly_t A, const gr_mpoly_t B,
     return present >= 3 && A->length / boxA + B->length / boxB < Z2_MAX_DENSITY;
 }
 
+/* Whether to use Brown's algorithm over a small field F of q elements
+   before an extension: in at most BROWN_SMALL_MAX_VARS variables, where
+   it likely has enough points, q odd and above 1 + max(deg A, deg B) in
+   each variable (the bound on the points, but for the degree of the gcd
+   of the leading coefficients, usually small) with some to spare for
+   unlucky ones; where it runs out, the extension follows. On random
+   inputs over GF(101) it was then 1.1 to 3.6 times faster than the
+   extension in two to five variables, and mostly slower in more, Dec
+   2026. */
+#define BROWN_SMALL_SPARE 8
+#define BROWN_SMALL_MAX_VARS 5
+
+static int
+_brown_points_suffice(const gr_mpoly_gcd_limits_struct * L, const fmpz_t q,
+                                                        gr_mpoly_ctx_t ctx)
+{
+    slong j, nvars = GR_MPOLY_NVARS(ctx), present = 0;
+    ulong need = 0;
+
+    if (!fmpz_abs_fits_ui(q) || fmpz_is_even(q))
+        return 0;
+
+    for (j = 0; j < nvars; j++)
+    {
+        ulong a = L->Amax[j], b = L->Bmax[j];
+        if (a > WORD(1) << (FLINT_BITS / 2 - 2) || b > WORD(1) << (FLINT_BITS / 2 - 2))
+            return 0;
+        present += (a != 0 || b != 0);
+        need = FLINT_MAX(need, 1 + FLINT_MAX(a, b));
+    }
+
+    return present <= BROWN_SMALL_MAX_VARS &&
+           need + BROWN_SMALL_SPARE < fmpz_get_ui(q);
+}
+
 /* the generic core, with the cofactors by division */
 static int
 _gcd_core_generic(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
@@ -7781,7 +7816,8 @@ _gcd_core_generic(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
         if (small && _z2_suits(A, B, L, ctx))
             status = _gr_mpoly_gcd_extension(G, Abar, Bbar, A, B, q, 1, ctx);
         if (status == GR_UNABLE)
-            status = small ? GR_UNABLE : _gr_mpoly_gcd_brown(G, Abar, Bbar, A, B, L, ctx);
+            status = (small && !_brown_points_suffice(L, q, ctx)) ? GR_UNABLE :
+                            _gr_mpoly_gcd_brown(G, Abar, Bbar, A, B, L, ctx);
         if (status == GR_UNABLE && gr_ctx_is_finite(GR_MPOLY_CCTX(ctx)) == T_TRUE &&
             gr_ctx_cardinality_fmpz(q, GR_MPOLY_CCTX(ctx)) == GR_SUCCESS)
             status = _gr_mpoly_gcd_extension(G, Abar, Bbar, A, B, q, 0, ctx);

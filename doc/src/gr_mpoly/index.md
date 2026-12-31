@@ -681,8 +681,10 @@ fewer than 200 terms with a degree above $q/2$ in some variable, filling
 more than 1/1000 of their degree boxes or total-degree simplices, go to
 Hensel lifting at random points first (as in the typed modules). Over
 finite fields of fewer than 4096
-elements, for larger inputs or when Brown's algorithm runs out of
-points, the GCD is computed over an extension $GF(q^k)$ and mapped back:
+elements, for larger inputs (unless, in at most five variables, $q$ is
+odd and exceeds every degree of the inputs by at least 10: then Brown's
+algorithm over $GF(q)$ comes first) or when Brown's algorithm runs out
+of points, the GCD is computed over an extension $GF(q^k)$ and mapped back:
 of at least 4096 elements and 64 times the degrees, with Zech logarithms
 up to $2^{16}$ elements for inputs of 64 terms or more, else packed
 (with an embedding where $q$ is not prime, and a sparse modulus). Where
