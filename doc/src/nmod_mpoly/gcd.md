@@ -33,7 +33,12 @@ support of the first by Zippel's sparse interpolation when the GCD is
 sparse. Over fields of more than $2^{20}$ elements the images of Brown's
 algorithm are computed without checks, the result of each level being
 proved by its own product or division checks. Over small fields the
-estimates and the GCD are computed in an extension field.
+estimates and the GCD are computed in an extension field. Where that
+extension would be too large for Zech logarithms (more than $2^{16}$
+elements, as for moduli from 257 to 4095), sparse inputs in three or
+more variables use Zippel's algorithm with two main variables instead,
+in the field itself when it has at least 512 elements and eight per
+degree, else in a smaller extension with Zech logarithms.
 
 The single-algorithm functions use the typed implementations of four
 algorithms, which `nmod_mpoly_gcd` chose among before:

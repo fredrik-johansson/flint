@@ -23,14 +23,13 @@ values in and out.
 Multiplication uses Johnson's heap algorithm [@Joh1974]
 ([](algorithms/multivariate/multiplication)) and division the heap
 algorithm of Monagan and Pearce [@MonPea2011]
-([](algorithms/multivariate/division)). GCDs use Brown's, Zippel's and
-Hensel-lifting algorithms ([](algorithms/multivariate/gcd),
+([](algorithms/multivariate/division)). `fq_nmod_mpoly_gcd` is the generic
+GCD of [`gr_mpoly`](gr_mpoly) over the packed `fq_nmod` ring, with Brown's,
+Zippel's and Hensel-lifting algorithms ([](algorithms/multivariate/gcd),
 [](algorithms/multivariate/hensel-lifting)) with evaluation points in
-$\mathbb{F}_q$;
-when $\mathbb{F}_q$ is too small, they work over extensions
-$\mathbb{F}_{q^n}$ obtained by reducing one variable modulo an irreducible
-polynomial over $\mathbb{F}_q$
-([](algorithms/multivariate/modp-gcd)). Factorisation is in
+$\mathbb{F}_q$, or in an extension field $\mathbb{F}_{q^k}$ when
+$\mathbb{F}_q$ is too small ([](algorithms/multivariate/modp-gcd)).
+Factorisation is in
 `fq_nmod_mpoly_factor.h`. The module `fq_zech_mpoly` provides the same
 polynomials with coefficients in Zech logarithm representation. The guide
 [](fq_nmod_mpoly/getting-started) shows how to set up a context and work
@@ -644,10 +643,19 @@ int fq_nmod_mpoly_gcd_cofactors(fq_nmod_mpoly_t G, fq_nmod_mpoly_t Abar, fq_nmod
 
 Set `G` to the monic GCD of `A` and `B` (zero if both are zero), and
 `fq_nmod_mpoly_gcd_cofactors` also $\bar{A} = A/G$ and $\bar{B} = B/G$.
-The algorithm is chosen as for `nmod_mpoly_gcd`; when $\mathbb{F}_q$ is
-too small, Brown's and Zippel's algorithms continue with images over
-$\mathbb{F}_q[x]/(h) \cong \mathbb{F}_{q^n}$ for irreducible $h$ in one of
-the variables.
+This is the generic GCD of [`gr_mpoly`](gr_mpoly) over the packed
+`fq_nmod` ring (see `gr_mpoly_gcd_cofactors_generic`), chosen and computed
+as for `nmod_mpoly_gcd`. When $\mathbb{F}_q$ is too small for the
+evaluation points, the GCD is computed over an extension
+$\mathbb{F}_{q^k}$, with Zech logarithms when it has at most $2^{16}$
+elements, and mapped back; sparse inputs in three or more variables
+whose extension would be larger use Zippel's algorithm with two main
+variables in a smaller extension with Zech logarithms (or in a copy of
+$\mathbb{F}_q$ with them). On the inputs of
+`src/fq_nmod_mpoly/profile/p-gcd.c` it takes 0.55 times the time in
+total (0.2 to 1.15 per input) of the typed algorithms that
+`fq_nmod_mpoly_gcd` chose among before, which remain available through
+the single-algorithm functions below.
 :::
 
 ::: function
@@ -1042,7 +1050,11 @@ int _fq_nmod_mpoly_gcd_algo(fq_nmod_mpoly_t G, fq_nmod_mpoly_t Abar, fq_nmod_mpo
 
 Computes the GCD `G` and, if `Abar` and `Bbar` are not `NULL`, the
 cofactors of the nonzero `A` and `B` with the algorithms in the bit mask
-`algo` (the `MPOLY_GCD_USE_` constants). Returns 1 for success.
+`algo` (the `MPOLY_GCD_USE_` constants): with `MPOLY_GCD_USE_ALL`, the
+generic GCD of `gr_mpoly`, the outputs in the bits of the typed
+algorithms (`G` in the smaller bits of `A` and `B`, the cofactors in
+those of `A` and `B`); otherwise the typed algorithms asked for, with the
+reductions of the generic GCD. Returns 1 for success.
 :::
 
 ::: function

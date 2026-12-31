@@ -1443,9 +1443,10 @@ _gcd_core(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
     return success ? GR_SUCCESS : GR_UNABLE;
 }
 
-/* The reductions (monomial and univariate cases, monomial cofactors,
-   missing variables, deflation) are those of the generic gr_mpoly gcd,
-   with the core above. */
+/* With MPOLY_GCD_USE_ALL, the generic gcd of gr_mpoly over the packed
+   fq_nmod ring; for a single algorithm, the reductions (monomial and
+   univariate cases, monomial cofactors, missing variables, deflation) of
+   the generic gcd with the core above. */
 int _fq_nmod_mpoly_gcd_algo(
     fq_nmod_mpoly_t G,
     fq_nmod_mpoly_t Abar,
@@ -1460,6 +1461,9 @@ int _fq_nmod_mpoly_gcd_algo(
     _gcd_core_data_struct d;
     slong deg;
     int alias_A, alias_B, status;
+    /* the bits of the typed algorithms, which callers rely on (G in the
+       smaller bits of the inputs, the cofactors in those of A and B) */
+    flint_bitcnt_t gbits = FLINT_MIN(A->bits, B->bits), abits = A->bits, bbits = B->bits;
 
     FLINT_ASSERT(!fq_nmod_mpoly_is_zero(A, ctx));
     FLINT_ASSERT(!fq_nmod_mpoly_is_zero(B, ctx));
@@ -1483,7 +1487,13 @@ int _fq_nmod_mpoly_gcd_algo(
     if (!alias_B && B != A)
         _gr_mpoly_from_fq_nmod_mpoly_inplace((void *) B, 1, deg);
 
-    status = _gr_mpoly_gcd_cofactors_reduce((gr_mpoly_struct *) G,
+    if (algo == MPOLY_GCD_USE_ALL)
+        status = gr_mpoly_gcd_cofactors_generic((gr_mpoly_struct *) G,
+                (gr_mpoly_struct *) Abar, (gr_mpoly_struct *) Bbar,
+                (const gr_mpoly_struct *) A, (const gr_mpoly_struct *) B,
+                gctx);
+    else
+        status = _gr_mpoly_gcd_cofactors_reduce((gr_mpoly_struct *) G,
                 (gr_mpoly_struct *) Abar, (gr_mpoly_struct *) Bbar,
                 (const gr_mpoly_struct *) A, (const gr_mpoly_struct *) B,
                 gctx, _gcd_core, &d);
@@ -1497,6 +1507,19 @@ int _fq_nmod_mpoly_gcd_algo(
     if (Abar != NULL)
         _gr_mpoly_to_fq_nmod_mpoly_inplace(Abar, 1, deg);
     _gr_mpoly_to_fq_nmod_mpoly_inplace(G, 1, deg);
+
+    if (status == GR_SUCCESS && algo == MPOLY_GCD_USE_ALL)
+    {
+        int ok = 1;
+        if (G->bits != gbits)
+            ok &= fq_nmod_mpoly_repack_bits_inplace(G, gbits, ctx);
+        if (Abar != NULL && Abar->bits != abits)
+            ok &= fq_nmod_mpoly_repack_bits_inplace(Abar, abits, ctx);
+        if (Bbar != NULL && Bbar->bits != bbits)
+            ok &= fq_nmod_mpoly_repack_bits_inplace(Bbar, bbits, ctx);
+        FLINT_ASSERT(ok);
+        (void) ok;
+    }
 
     return status == GR_SUCCESS;
 }

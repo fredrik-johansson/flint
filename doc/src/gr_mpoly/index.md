@@ -658,7 +658,11 @@ monomials, until the interpolant is stable and its primitive part divides
 both inputs. The points are $1, 2, 3, \ldots$ and then, in small
 characteristic, random elements. Over finite fields degree bounds by
 evaluation come first, which find a GCD $1$, or one input dividing the
-other, at once; they stop at the first variable that rules out both. Over
+other, at once; they stop at the first variable that rules out both
+(unless all the bounds are wanted, for Hensel lifting). For three or more
+variables the images come from one pass over the terms: their values at
+the point, summed by degree in each variable and divided by the powers of
+its coordinate. Over
 prime fields of fewer than 16 elements they are taken in the field itself
 when $p$ plus the number of variables is at least 8 (as in the typed
 modules), else or where that gives up in $GF(p^k)$ of at least 1024
@@ -683,9 +687,12 @@ of at least 4096 elements and 64 times the degrees, with Zech logarithms
 up to $2^{16}$ elements for inputs of 64 terms or more, else packed
 (with an embedding where $q$ is not prime, and a sparse modulus). Where
 that extension would be packed, sparse inputs in three or more variables
-(filling less than 1/20 of their degree boxes) go first to a smaller one
-with Zech logarithms, of at least 512 elements and 16 times the degrees,
-where the GCD is computed by Zippel's algorithm with two main variables:
+(filling less than 1/20 of their degree boxes) go first to the smallest
+field $GF(q^k)$ with at least 512 elements and 8 times the degrees, if it
+has at most $2^{16}$ elements: $GF(q)$ itself when $k = 1$ (a copy with
+Zech logarithms where $q$ is not prime and the arithmetic is packed),
+else an extension with Zech logarithms. There the GCD is computed by
+Zippel's algorithm with two main variables:
 bivariate image GCDs (by Brown's algorithm) scaled by the GCD of the
 leading coefficients in the main variables, dense interpolation in the
 third variable and sparse interpolation (transposed Vandermonde systems)
@@ -710,10 +717,10 @@ $\mathbb{F}_{27}$. On the inputs of `src/nmod_mpoly/profile/p-gcd.c` it
 takes 0.4 to 1.4 times the time of the typed GCD.
 Over `nmod` and word-size `fmpz_mod` with prime moduli, `fmpz`, `fmpq`
 (by clearing denominators) and the packed `fq_nmod` ring, the methods
-call the typed modules (`nmod_mpoly_gcd` and so on). Of these,
-`fmpz_mpoly_gcd` (thus also over `fmpq`), `nmod_mpoly_gcd` and
-`fmpz_mod_mpoly_gcd` are this generic GCD; `fq_nmod_mpoly_gcd` uses the
-same reductions with cores of Brown's, Zippel's and Hensel algorithms.
+call the typed modules (`nmod_mpoly_gcd` and so on), which are all this
+generic GCD: `fmpz_mpoly_gcd` (thus also over `fmpq`), `nmod_mpoly_gcd`,
+`fmpz_mod_mpoly_gcd` (for word-size moduli) and `fq_nmod_mpoly_gcd` (thus
+also `fq_zech_mpoly_gcd`).
 :::
 
 ::: function

@@ -4403,7 +4403,7 @@ static int _gr_mpoly_gcd_zippel2(gr_mpoly_t G, gr_mpoly_t Abar,
    smallest extension with Zech logarithms of at least Z2_EXT_MIN elements
    and Z2_EXT_POINTS_PER_DEGREE times the degrees */
 #define Z2_EXT_MIN 512
-#define Z2_EXT_POINTS_PER_DEGREE 16
+#define Z2_EXT_POINTS_PER_DEGREE 8
 
 /* the degree k of the extension GF(q^k) for A and B with at least need
    elements and ppd times the degrees, and in qk its size */
@@ -4487,10 +4487,15 @@ _gr_mpoly_gcd_extension(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
     zech = (fmpz_cmp_ui(qk, EXT_ZECH_MAX) <= 0 &&
             (zippel2 || A->length + B->length >= EXT_ZECH_MIN_TERMS));
     fmpz_clear(qk);
-    if (k == 1 || (zippel2 && !zech))
+    if ((k == 1 && !zippel2) || (zippel2 && !zech))
         return GR_UNABLE;
 
     prime = fmpz_abs_fits_ui(q) && n_is_prime(fmpz_get_ui(q));
+
+    /* F itself has enough points: in F, unless its arithmetic is packed
+       (then in a copy of F with Zech logarithms) */
+    if (k == 1 && (prime || cctx->which_ring == GR_CTX_FQ_ZECH))
+        return _gr_mpoly_gcd_zippel2(G, Abar, Bbar, A, B, ctx);
 
     if (prime)
     {
@@ -4677,12 +4682,63 @@ _eval_except(gr_poly_t a, const gr_mpoly_t A, const ulong * e, slong j,
     return status;
 }
 
+/* in one pass for every variable j not done (with dmax[j] > 0), out[j] =
+   A with the other variables at the point whose powers are pw: the values
+   of the terms (u, by one vector product per variable) added at their
+   degrees d in x_j, each sum times the inverse power ipw[j][d] of the
+   point in x_j. For e the unpacked exponents of A (nvars per term); sg has
+   room for A->length raw entries, u as many initialised ones. */
+static int
+_eval_except_all(gr_poly_struct * out, const gr_mpoly_t A, const ulong * e,
+        const ulong * dmax, const char * done, gr_ptr const * pw,
+        gr_ptr const * ipw, gr_ptr u, void * sg, gr_mpoly_ctx_t ctx)
+{
+    gr_ctx_struct * cctx = GR_MPOLY_CCTX(ctx);
+    slong nvars = GR_MPOLY_NVARS(ctx), sz = cctx->sizeof_elem;
+    slong t, l, j, len = A->length;
+    int status = GR_SUCCESS, first = 1;
+
+    for (l = 0; l < nvars; l++)
+    {
+        if (dmax[l] == 0)
+            continue;
+        for (t = 0; t < len; t++)
+            memcpy((char *) sg + sz * t, GR_ENTRY(pw[l], e[nvars * t + l], sz), sz);
+        status |= _gr_vec_mul(u, first ? (gr_srcptr) A->coeffs : u, sg, len, cctx);
+        first = 0;
+    }
+    if (first)
+        status |= _gr_vec_set(u, A->coeffs, len, cctx);
+
+    for (j = 0; j < nvars && status == GR_SUCCESS; j++)
+    {
+        gr_ptr c;
+
+        if (done[j] || dmax[j] == 0)
+            continue;
+
+        gr_poly_fit_length(out + j, dmax[j] + 1, cctx);
+        c = out[j].coeffs;
+        status |= _gr_vec_zero(c, dmax[j] + 1, cctx);
+        for (t = 0; t < len; t++)
+        {
+            gr_ptr ct = GR_ENTRY(c, e[nvars * t + j], sz);
+            status |= gr_add(ct, ct, GR_ENTRY(u, t, sz), cctx);
+        }
+        status |= _gr_vec_mul(c, c, ipw[j], dmax[j] + 1, cctx);
+        _gr_poly_set_length(out + j, dmax[j] + 1, cctx);
+        _gr_poly_normalise(out + j, cctx);
+    }
+
+    return status;
+}
+
 /* over nmod: in one pass, for every variable j not done (with degree
    dmax[j] in A), the coefficients of A with the other variables at the
-   point s (powers pw, inverse powers ipw), as in the typed modules: the
-   value of each term times the inverse power of s_j, added at its degree
-   in x_j, reading the packed exponents (at most one word); out[j] has
-   room for dmax[j] + 1 coefficients */
+   point s (powers pw, inverse powers ipw): the values of the terms added
+   at their degrees d in x_j, each sum times the inverse power of s_j^d,
+   reading the packed exponents (at most one word); out[j] has room for
+   dmax[j] + 1 coefficients */
 static void
 _eval_except_all_nmod(ulong ** out, const gr_mpoly_t A, const ulong * dmax,
         const char * done, ulong * const * pw, ulong * const * ipw,
@@ -4714,9 +4770,12 @@ _eval_except_all_nmod(ulong ** out, const gr_mpoly_t A, const ulong * dmax,
         }
         for (j = 0; j < nvars; j++)
             if (!done[j])
-                out[j][et[j]] = nmod_add(out[j][et[j]],
-                                    nmod_mul(m, ipw[j][et[j]], mod), mod);
+                out[j][et[j]] = nmod_add(out[j][et[j]], m, mod);
     }
+
+    for (j = 0; j < nvars; j++)
+        if (!done[j])
+            _nmod_vec_mul(out[j], out[j], ipw[j], dmax[j] + 1, mod);
 
     flint_free(off);
     flint_free(et);
@@ -4751,6 +4810,10 @@ _gcd_degree_bounds_full(slong * bound, const gr_mpoly_t A, const gr_mpoly_t B,
     int fast = (cctx->which_ring == GR_CTX_NMOD &&
                 A->bits <= FLINT_BITS && B->bits <= FLINT_BITS);
     ulong ** fa = NULL, ** fb = NULL, ** ipw = NULL;
+    /* otherwise, where the bounds of three or more variables are all
+       wanted, the images of each input in one pass (_eval_except_all) */
+    gr_poly_struct * oa = NULL, * ob = NULL;
+    gr_ptr * gipw = NULL;
 
     for (j = 0; j < nvars; j++)
         maxd = FLINT_MAX(maxd, FLINT_MAX(L->Amax[j], L->Bmax[j]));
@@ -4802,6 +4865,23 @@ _gcd_degree_bounds_full(slong * bound, const gr_mpoly_t A, const gr_mpoly_t B,
 
     left = 0;
     for (j = 0; j < nvars; j++)
+        left += (L->Amax[j] > 0 && L->Bmax[j] > 0);
+    if (!fast && left >= 3)
+    {
+        oa = flint_malloc(2 * nvars * sizeof(gr_poly_struct));
+        ob = oa + nvars;
+        gipw = flint_malloc(nvars * sizeof(gr_ptr));
+        for (l = 0; l < nvars; l++)
+        {
+            gr_poly_init(oa + l, cctx);
+            gr_poly_init(ob + l, cctx);
+            gipw[l] = flint_malloc((maxd + 1) * sz);
+            _gr_vec_init(gipw[l], maxd + 1, cctx);
+        }
+    }
+
+    left = 0;
+    for (j = 0; j < nvars; j++)
     {
         dmaxA[j] = L->Amax[j];
         dmaxB[j] = L->Bmax[j];
@@ -4816,6 +4896,8 @@ _gcd_degree_bounds_full(slong * bound, const gr_mpoly_t A, const gr_mpoly_t B,
 
     for (attempt = 0; attempt < EST_ATTEMPTS && left > 0 && status == GR_SUCCESS; attempt++)
     {
+        int all;
+
         for (l = 0; l < nvars; l++)
         {
             slong m;
@@ -4858,6 +4940,28 @@ _gcd_degree_bounds_full(slong * bound, const gr_mpoly_t A, const gr_mpoly_t B,
             _eval_except_all_nmod(fb, B, dmaxB, done, (ulong * const *) pw, ipw, nvars, mod, mctx);
         }
 
+        /* otherwise in one pass, if every coordinate is invertible */
+        all = (oa != NULL && status == GR_SUCCESS);
+        for (l = 0; l < nvars && all; l++)
+        {
+            slong m;
+            if (L->Amax[l] == 0 && L->Bmax[l] == 0)
+                continue;
+            if (gr_inv(tmp, GR_ENTRY(s, l, sz), cctx) != GR_SUCCESS)
+            {
+                all = 0;
+                break;
+            }
+            status |= gr_one(gipw[l], cctx);
+            for (m = 1; m <= FLINT_MAX(L->Amax[l], L->Bmax[l]); m++)
+                status |= gr_mul(GR_ENTRY(gipw[l], m, sz), GR_ENTRY(gipw[l], m - 1, sz), tmp, cctx);
+        }
+        if (all && status == GR_SUCCESS)
+        {
+            status |= _eval_except_all(oa, A, eA, dmaxA, done, pw, gipw, u, sc, ctx);
+            status |= _eval_except_all(ob, B, eB, dmaxB, done, pw, gipw, u, sc, ctx);
+        }
+
         for (j = 0; j < nvars && status == GR_SUCCESS; j++)
         {
             slong dA = L->Amax[j], dB = L->Bmax[j];
@@ -4875,6 +4979,13 @@ _gcd_degree_bounds_full(slong * bound, const gr_mpoly_t A, const gr_mpoly_t B,
                     continue;   /* a leading coefficient vanished */
                 gr_poly_fit_length(g, lQ, cctx);
                 glen = _nmod_poly_gcd(g->coeffs, P, lP, Q, lQ, NMOD_CTX(cctx));
+            }
+            else if (all)
+            {
+                if (oa[j].length != dA + 1 || ob[j].length != dB + 1)
+                    continue;       /* a leading coefficient vanished */
+                status |= gr_poly_gcd(g, oa + j, ob + j, cctx);
+                glen = g->length;
             }
             else
             {
@@ -4916,6 +5027,18 @@ _gcd_degree_bounds_full(slong * bound, const gr_mpoly_t A, const gr_mpoly_t B,
         for (j = 0; j < nvars; j++)
             flint_free(fa[j]);
         flint_free(fa);
+    }
+    if (oa != NULL)
+    {
+        for (l = 0; l < nvars; l++)
+        {
+            gr_poly_clear(oa + l, cctx);
+            gr_poly_clear(ob + l, cctx);
+            _gr_vec_clear(gipw[l], maxd + 1, cctx);
+            flint_free(gipw[l]);
+        }
+        flint_free(oa);
+        flint_free(gipw);
     }
     flint_free(sc);
     flint_free(done);

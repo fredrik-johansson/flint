@@ -204,11 +204,25 @@ int main(void)
         else if (ring == 1) gr_ctx_init_fmpz(cctx);
         else if (ring == 2) gr_ctx_init_fmpq(cctx);
         else if (ring == 3) { gr_ctx_init_fmpz_mod(cctx, p); GR_MUST_SUCCEED(gr_ctx_set_is_field(cctx, T_TRUE)); }
-        else if (ring == 4) gr_ctx_init_fq_nmod_packed(cctx, 3, 3, "a");
+        else if (ring == 4)
+        {
+            /* P_GCD_FQ="p d" for another field (named fq_nmod_packed(3^3)) */
+            ulong fp = 3, fd = 3;
+            if ((s = getenv("P_GCD_FQ")) != NULL)
+                sscanf(s, "%lu %lu", &fp, &fd);
+            gr_ctx_init_fq_nmod_packed(cctx, fp, fd, "a");
+        }
         else if (ring == 5) gr_ctx_init_fq_zech(cctx, 3, 3, "a");
         else if (ring == 6) { GR_MUST_SUCCEED(gr_ctx_init_mpn_mod(cctx, p)); GR_MUST_SUCCEED(gr_ctx_set_is_field(cctx, T_TRUE)); }
         else if (ring == 7) gr_ctx_init_nmod(cctx, 3);
-        else gr_ctx_init_nmod(cctx, 17);
+        else
+        {
+            /* P_GCD_NMOD=n for another small modulus (named nmod17) */
+            ulong n = 17;
+            if ((s = getenv("P_GCD_NMOD")) != NULL)
+                n = strtoul(s, NULL, 10);
+            gr_ctx_init_nmod(cctx, n);
+        }
 
         for (shape = 0; shape < 10; shape++)
         for (seed = 0; seed < nseeds; seed++)
