@@ -3173,7 +3173,9 @@ cleanup:
 typedef struct
 {
     slong P;
-    gr_mat_t V, W;
+    gr_mat_t V, W;      /* V[i][c] = x_i^c, W = V^-1 */
+    gr_mat_t VT, WT;    /* their transposes: rows of coefficients times VT
+                           are rows of values, and back by WT */
 }
 _yeval_struct;
 
@@ -3188,6 +3190,8 @@ _yeval_init(int * ok, _yeval_struct * E, slong P, const _field_info_struct * F, 
     E->P = P;
     gr_mat_init(E->V, P, P, K);
     gr_mat_init(E->W, P, P, K);
+    gr_mat_init(E->VT, P, P, K);
+    gr_mat_init(E->WT, P, P, K);
 
     if (F->q != 0 && F->q <= (ulong) P)
         return GR_SUCCESS;
@@ -3200,7 +3204,9 @@ _yeval_init(int * ok, _yeval_struct * E, slong P, const _field_info_struct * F, 
     }
     GR_TMP_CLEAR(x, K);
 
-    if (status == GR_SUCCESS && gr_mat_inv(E->W, E->V, K) == GR_SUCCESS)
+    if (status == GR_SUCCESS && gr_mat_inv(E->W, E->V, K) == GR_SUCCESS &&
+        gr_mat_transpose(E->VT, E->V, K) == GR_SUCCESS &&
+        gr_mat_transpose(E->WT, E->W, K) == GR_SUCCESS)
         *ok = 1;
 
     return GR_SUCCESS;
@@ -3211,37 +3217,24 @@ _yeval_clear(_yeval_struct * E, gr_ctx_t K)
 {
     gr_mat_clear(E->V, K);
     gr_mat_clear(E->W, K);
+    gr_mat_clear(E->VT, K);
+    gr_mat_clear(E->WT, K);
 }
 
-/* v = the values of f (of length at most P) */
+/* the rows of C (coefficients, padded with zeros) set from the
+   polynomials f[0], ..., f[n-1] */
 static int
-_yeval_from(gr_ptr v, const gr_poly_t f, const _yeval_struct * E, gr_ctx_t K)
+_yeval_coeff_rows(gr_mat_t C, const gr_poly_struct * f, slong n, gr_ctx_t K)
 {
-    slong i, sz = K->sizeof_elem;
+    slong i, P = gr_mat_ncols(C, K);
     int status = GR_SUCCESS;
 
-    if (f->length == 0)
-        return _gr_vec_zero(v, E->P, K);
-
-    for (i = 0; i < E->P; i++)
-        status |= _gr_vec_dot(GR_ENTRY(v, i, sz), NULL, 0,
-                    gr_mat_entry_srcptr(E->V, i, 0, K), f->coeffs, f->length, K);
-    return status;
-}
-
-/* f = the polynomial with the values v */
-static int
-_yeval_to(gr_poly_t f, gr_srcptr v, const _yeval_struct * E, gr_ctx_t K)
-{
-    slong i, sz = K->sizeof_elem;
-    int status = GR_SUCCESS;
-
-    gr_poly_fit_length(f, E->P, K);
-    for (i = 0; i < E->P; i++)
-        status |= _gr_vec_dot(GR_ENTRY(f->coeffs, i, sz), NULL, 0,
-                    gr_mat_entry_srcptr(E->W, i, 0, K), v, E->P, K);
-    _gr_poly_set_length(f, E->P, K);
-    _gr_poly_normalise(f, K);
+    for (i = 0; i < n; i++)
+    {
+        slong len = FLINT_MIN(f[i].length, P);
+        status |= _gr_vec_set(gr_mat_entry_ptr(C, i, 0, K), f[i].coeffs, len, K);
+        status |= _gr_vec_zero(gr_mat_entry_ptr(C, i, len, K), P - len, K);
+    }
     return status;
 }
 
@@ -3255,29 +3248,39 @@ _ylift_eval(int * ok, gr_poly_struct ** B, slong r, const gr_poly_struct * A,
                         slong Dy, const _yeval_struct * E, gr_ctx_t K)
 {
     slong i, j, k, l, P = E->P, sz = K->sizeof_elem;
-    gr_poly_struct * s;
-    gr_ptr * Be, * Ue, Me, te, ce;
+    gr_poly_struct * s, * dl;
+    gr_poly_preinv_struct * Pinv;
+    gr_ptr * Ue, Me, te;
+    gr_mat_t BeM, Cm, Dc, Dv, ce, cc;
     gr_poly_t e, t, g, u;
     int status = GR_SUCCESS;
 
     *ok = 0;
 
-#define BE(k, l) GR_ENTRY(Be[k], (l) * P, sz)
+    /* the values of B[k][l] are the row k (Dy + 1) + l of BeM */
+#define BE(k, l) gr_mat_entry_ptr(BeM, (k) * (Dy + 1) + (l), 0, K)
 #define UE(k, l) ((k) == r - 1 ? BE(k, l) : GR_ENTRY(Ue[k], (l) * P, sz))
 #define ME(k) GR_ENTRY(Me, (k) * P, sz)
 
-    s = FLINT_ARRAY_ALLOC(r, gr_poly_struct);
-    Be = FLINT_ARRAY_ALLOC(2 * r, gr_ptr);
-    Ue = Be + r;
+    s = FLINT_ARRAY_ALLOC(2 * r, gr_poly_struct);
+    dl = s + r;
+    Pinv = FLINT_ARRAY_ALLOC(r, gr_poly_preinv_struct);
+    Ue = FLINT_ARRAY_ALLOC(r, gr_ptr);
     for (i = 0; i < r; i++)
     {
         gr_poly_init(s + i, K);
-        Be[i] = gr_heap_init_vec((Dy + 1) * P, K);
+        gr_poly_init(dl + i, K);
+        gr_poly_preinv_init(Pinv + i, K);
         Ue[i] = (i >= 1 && i + 1 < r) ? gr_heap_init_vec((Dy + 1) * P, K) : NULL;
     }
-    Me = gr_heap_init_vec((r + 2) * P, K);
+    gr_mat_init(BeM, r * (Dy + 1), P, K);
+    gr_mat_init(Cm, r * (Dy + 1), P, K);
+    gr_mat_init(Dc, r, P, K);
+    gr_mat_init(Dv, r, P, K);
+    gr_mat_init(ce, 1, P, K);
+    gr_mat_init(cc, 1, P, K);
+    Me = gr_heap_init_vec((r + 1) * P, K);
     te = ME(r);
-    ce = ME(r + 1);
     gr_poly_init(e, K);
     gr_poly_init(t, K);
     gr_poly_init(g, K);
@@ -3297,17 +3300,33 @@ _ylift_eval(int * ok, gr_poly_struct ** B, slong r, const gr_poly_struct * A,
             status |= gr_inv(g->coeffs, g->coeffs, K);
             status |= gr_poly_mul_scalar(s + i, s + i, g->coeffs, K);
         }
+        /* for the reductions mod B[i][0] in every step */
+        status |= gr_poly_preinv_set(Pinv + i, B[i] + 0, K);
     }
 
+    /* the values of the B[i][l], by one product per factor (of length at
+       most deg B[i][0] + 1 in x) */
     for (i = 0; i < r; i++)
-        for (l = 0; l <= Dy; l++)
-            status |= _yeval_from(BE(i, l), B[i] + l, E, K);
+    {
+        gr_mat_t w, wv, wo;
+        slong n = B[i][0].length;
+        gr_mat_window_init(w, Cm, i * (Dy + 1), 0, (i + 1) * (Dy + 1), n, K);
+        gr_mat_window_init(wv, E->VT, 0, 0, n, P, K);
+        gr_mat_window_init(wo, BeM, i * (Dy + 1), 0, (i + 1) * (Dy + 1), P, K);
+        status |= _yeval_coeff_rows(w, B[i], Dy + 1, K);
+        status |= gr_mat_mul(wo, w, wv, K);
+        gr_mat_window_clear(w, K);
+        gr_mat_window_clear(wv, K);
+        gr_mat_window_clear(wo, K);
+    }
 
     for (k = r - 2; k >= 1; k--)
         status |= _gr_vec_mul(UE(k, 0), BE(k, 0), UE(k + 1, 0), P, K);
 
     for (j = 1; j <= Dy && status == GR_SUCCESS; j++)
     {
+        slong nd;
+
         /* M[k] = sum_(0 < l < j) B[k][l] U[k+1][j-l] */
         for (k = 0; k + 1 < r; k++)
         {
@@ -3327,26 +3346,49 @@ _ylift_eval(int * ok, gr_poly_struct ** B, slong r, const gr_poly_struct * A,
             status |= _gr_vec_add(UE(k, j), UE(k, j), te, P, K);
         }
 
-        status |= _gr_vec_mul(te, BE(0, 0), UE(1, j), P, K);
-        status |= _gr_vec_add(ce, ME(0), te, P, K);
-        status |= _gr_vec_mul(te, BE(0, j), UE(1, 0), P, K);
-        status |= _gr_vec_add(ce, ce, te, P, K);
-        status |= _yeval_to(t, ce, E, K);
+        /* the coefficient j of the product, interpolated */
+        {
+            gr_ptr cv = gr_mat_entry_ptr(ce, 0, 0, K);
+            status |= _gr_vec_mul(te, BE(0, 0), UE(1, j), P, K);
+            status |= _gr_vec_add(cv, ME(0), te, P, K);
+            status |= _gr_vec_mul(te, BE(0, j), UE(1, 0), P, K);
+            status |= _gr_vec_add(cv, cv, te, P, K);
+            status |= gr_mat_mul(cc, ce, E->WT, K);
+            gr_poly_fit_length(t, P, K);
+            status |= _gr_vec_set(t->coeffs, gr_mat_entry_srcptr(cc, 0, 0, K), P, K);
+            _gr_poly_set_length(t, P, K);
+            _gr_poly_normalise(t, K);
+        }
         status |= gr_poly_sub(e, A + j, t, K);
 
         if (e->length == 0)
             continue;
 
-        for (i = 0; i < r; i++)
+        /* the corrections, evaluated by one product */
+        for (i = 0, nd = 0; i < r; i++)
         {
-            status |= gr_poly_rem(t, e, B[i] + 0, K);
-            status |= gr_poly_mul(t, t, s + i, K);
-            status |= gr_poly_rem(t, t, B[i] + 0, K);
-            if (t->length == 0)
+            status |= gr_poly_preinv_rem(t, e, Pinv + i, K);
+            status |= gr_poly_preinv_mulmod(dl + i, t, s + i, Pinv + i, K);
+            status |= gr_poly_add(B[i] + j, B[i] + j, dl + i, K);
+            nd += (dl[i].length > 0);
+        }
+
+        /* the values of the corrections (each shorter than its factor) */
+        for (i = 0; i < r && nd > 0; i++)
+        {
+            gr_mat_t w, wv, wo;
+            slong n = dl[i].length;
+            if (n == 0)
                 continue;
-            status |= gr_poly_add(B[i] + j, B[i] + j, t, K);
-            status |= _yeval_from(te, t, E, K);
-            status |= _gr_vec_add(BE(i, j), BE(i, j), te, P, K);
+            gr_mat_window_init(w, Dc, i, 0, i + 1, n, K);
+            gr_mat_window_init(wv, E->VT, 0, 0, n, P, K);
+            gr_mat_window_init(wo, Dv, i, 0, i + 1, P, K);
+            status |= _gr_vec_set(gr_mat_entry_ptr(Dc, i, 0, K), dl[i].coeffs, n, K);
+            status |= gr_mat_mul(wo, w, wv, K);
+            status |= _gr_vec_add(BE(i, j), BE(i, j), gr_mat_entry_srcptr(Dv, i, 0, K), P, K);
+            gr_mat_window_clear(w, K);
+            gr_mat_window_clear(wv, K);
+            gr_mat_window_clear(wo, K);
         }
 
         for (k = r - 2; k >= 1; k--)
@@ -3365,13 +3407,21 @@ cleanup:
     for (i = 0; i < r; i++)
     {
         gr_poly_clear(s + i, K);
-        gr_heap_clear_vec(Be[i], (Dy + 1) * P, K);
+        gr_poly_clear(dl + i, K);
+        gr_poly_preinv_clear(Pinv + i, K);
         if (Ue[i] != NULL)
             gr_heap_clear_vec(Ue[i], (Dy + 1) * P, K);
     }
-    gr_heap_clear_vec(Me, (r + 2) * P, K);
+    gr_mat_clear(BeM, K);
+    gr_mat_clear(Cm, K);
+    gr_mat_clear(Dc, K);
+    gr_mat_clear(Dv, K);
+    gr_mat_clear(ce, K);
+    gr_mat_clear(cc, K);
+    gr_heap_clear_vec(Me, (r + 1) * P, K);
     flint_free(s);
-    flint_free(Be);
+    flint_free(Pinv);
+    flint_free(Ue);
     gr_poly_clear(e, K);
     gr_poly_clear(t, K);
     gr_poly_clear(g, K);
