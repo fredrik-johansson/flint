@@ -3651,7 +3651,10 @@ bessel_slack(acb_t res, int kind, int scaled, const acb_t nu, const acb_t z, slo
     if (goal < prec)
         wp = FLINT_MIN(prec, goal + (slong) FLINT_MIN((double) goal, 1.45 * zn));
     else if (series_plausible && !asymp_first)
-        wp = goal + (slong) FLINT_MIN(cancel, 4.0 * (double) goal);
+        /* (at most four times the goal, but up to 1024 bits in any case:
+           J_1000.25(900) at 128 bits loses 598 bits, which the estimate
+           gives within 10, and the cap at 4 goal took a second sum) */
+        wp = goal + (slong) FLINT_MIN(cancel, fmax(4.0 * (double) goal, 1024.0));
 
     for (wp = wp + 30, round = 0; wp <= 16 * goal + 480;
             wp = wp_next, round++)

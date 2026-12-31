@@ -47,6 +47,69 @@ _pfq_param_fmpq(fmpq_t r, const acb_t c, int lower, slong n)
     return 1;
 }
 
+/* a bound for |(c)_n|, an upper one or a lower one, from rising
+   factorials of positive numbers at low precision: for c < 0 with m =
+   ceil(-c) negative factors, |(c)_m| = (-c-m+1)_m and (c)_n = (c)_m (c+m)_(n-m)
+   (zero for a nonpositive integer c > -n) */
+static void
+_pfq_rising_abs_mag(mag_t res, const fmpq_t c, slong n, int lower)
+{
+    arb_t u, v;
+    fmpq_t e;
+    fmpz_t m;
+    slong mm;
+
+    arb_init(u);
+    arb_init(v);
+    fmpq_init(e);
+    fmpz_init(m);
+
+    if (fmpz_sgn(fmpq_numref(c)) > 0)
+    {
+        arb_set_fmpq(u, c, MAG_BITS + 8);
+        arb_hypgeom_rising_ui(u, u, n, MAG_BITS + 8);
+    }
+    else
+    {
+        /* m = ceil(-c) */
+        fmpz_neg(m, fmpq_numref(c));
+        fmpz_cdiv_q(m, m, fmpq_denref(c));
+        mm = fmpz_cmp_si(m, n) >= 0 ? n : fmpz_get_si(m);
+
+        if (fmpz_is_one(fmpq_denref(c)) && fmpz_cmp_si(m, n) < 0)
+        {
+            /* a nonpositive integer > -n: a vanishing factor */
+            arb_zero(u);
+        }
+        else
+        {
+            /* (-c-m+1)_m, with m the number of factors taken */
+            fmpq_neg(e, c);
+            fmpq_sub_si(e, e, mm - 1);
+            arb_set_fmpq(u, e, MAG_BITS + 8);
+            arb_hypgeom_rising_ui(u, u, mm, MAG_BITS + 8);
+
+            if (mm < n)
+            {
+                fmpq_add_si(e, c, mm);
+                arb_set_fmpq(v, e, MAG_BITS + 8);
+                arb_hypgeom_rising_ui(v, v, n - mm, MAG_BITS + 8);
+                arb_mul(u, u, v, MAG_BITS + 8);
+            }
+        }
+    }
+
+    if (lower)
+        arb_get_mag_lower(res, u);
+    else
+        arb_get_mag(res, u);
+
+    arb_clear(u);
+    arb_clear(v);
+    fmpq_clear(e);
+    fmpz_clear(m);
+}
+
 /* With real parameters that are short rational numbers and a real z,
    the sum by arb_hypgeom_sum_fmpq_arb_rs, which forms exact integer block
    numerators and divides once per block: about a third of the time
@@ -63,7 +126,6 @@ _acb_hypgeom_pfq_sum_rs_fmpq(acb_t res, acb_t term, acb_srcptr a, slong p,
     fmpq * c;
     slong i;
     int ok = 1;
-    arb_t u;
     mag_t B, C;
 
     if (n < 2 || p + q > 8 || !arb_is_zero(acb_imagref(z)))
@@ -76,7 +138,6 @@ _acb_hypgeom_pfq_sum_rs_fmpq(acb_t res, acb_t term, acb_srcptr a, slong p,
 
     if (ok)
     {
-        arb_init(u);
         mag_init(B);
         mag_init(C);
 
@@ -85,42 +146,7 @@ _acb_hypgeom_pfq_sum_rs_fmpq(acb_t res, acb_t term, acb_srcptr a, slong p,
         mag_pow_ui(B, B, n);
         for (i = 0; i < p + q; i++)
         {
-            /* (the rising factorial of a positive parameter at low
-               precision; factor by factor otherwise, where the product
-               passes near zero or is zero) */
-            if (fmpz_sgn(fmpq_numref(c + i)) > 0)
-            {
-                arb_set_fmpq(u, c + i, MAG_BITS + 8);
-                arb_hypgeom_rising_ui(u, u, n, MAG_BITS + 8);
-                if (i < p)
-                    arb_get_mag(C, u);
-                else
-                    arb_get_mag_lower(C, u);
-            }
-            else
-            {
-                arb_t v;
-                mag_t D;
-                slong k;
-                arb_init(v);
-                mag_init(D);
-                arb_set_fmpq(u, c + i, MAG_BITS + 8);
-                mag_one(C);
-                for (k = 0; k < n; k++)
-                {
-                    arb_add_ui(v, u, k, MAG_BITS + 8);
-                    if (i < p)
-                        arb_get_mag(D, v);
-                    else
-                        arb_get_mag_lower(D, v);
-                    mag_mul(C, C, D);
-                    if (mag_is_zero(C))
-                        break;
-                }
-                arb_clear(v);
-                mag_clear(D);
-            }
-
+            _pfq_rising_abs_mag(C, c + i, n, i >= p);
             if (i < p)
                 mag_mul(B, B, C);
             else if (mag_is_zero(C))
@@ -136,7 +162,6 @@ _acb_hypgeom_pfq_sum_rs_fmpq(acb_t res, acb_t term, acb_srcptr a, slong p,
         acb_zero(term);
         arb_add_error_mag(acb_realref(term), B);
 
-        arb_clear(u);
         mag_clear(B);
         mag_clear(C);
     }

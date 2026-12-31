@@ -16,6 +16,7 @@
 #include "acb.h"
 #include "acb_hypgeom.h"
 #include "dfloat.h"
+#include "acb_hypgeom/impl.h"
 
 /*
     The forward recurrence of the hypergeometric sum in double-double
@@ -605,4 +606,136 @@ acb_hypgeom_pfq_sum_dfloat(acb_t s, acb_t t, acb_srcptr a, slong p,
         return _pfq_sum_d2_real(s, t, a, p, b, q, z, n, prec);
     else
         return _pfq_sum_d2_complex(s, t, a, p, b, q, z, n, prec);
+}
+
+/* ------------------------------------------------------------------ */
+/* the series in e of the integer-order limit formula of Y_n and K_n   */
+/* ------------------------------------------------------------------ */
+
+static inline void
+rb_neg(rb_struct * z, const rb_struct * x)
+{
+    z->m.d[0] = -x->m.d[0];
+    z->m.d[1] = -x->m.d[1];
+    z->r = x->r;
+}
+
+static inline void
+rb_set_d(rb_struct * z, double c)
+{
+    z->m.d[0] = c;
+    z->m.d[1] = 0.0;
+    z->r = 0.0;
+}
+
+/*
+    P0 = sum_(k<N) T_k, P1 = sum_(k<N) T'_k and T = T_N for real x, with
+    T_(k+1) = x T_k / d_k, T'_(k+1) = (x T'_k - c_k T_(k+1)) / d_k,
+    d_k = (k+1)(n+k+1), c_k = n+2k+2 (see bessel_int_order.c), in the
+    real balls above.  Over the common denominators Q_k = d_0 ... d_(k-1),
+    T_k = N_k / Q_k, T'_k = M_k / Q_k^2 and the sums U_k / Q_k, V_k / Q_k^2:
+
+      N' = x N,  M' = x (M d - c N Q),  U' = (U + N) d,
+      V' = (V + M) d^2,  Q' = Q d,
+
+    products and sums only.  N and U carry the scale 2^E1, Q the scale
+    2^E2, M and V the scale 2^(E1 + E2).  Returns 0 if it does not apply
+    (the caller then takes ball arithmetic).
+*/
+int
+_acb_hypgeom_bessel_int_limit_P_d2(acb_t P0, acb_t P1, acb_t T, const acb_t x,
+    ulong n, slong N, slong prec)
+{
+    rb_struct X, Nn, M, U, V, Q, d, c, w, w2;
+    slong k, e, E1 = 0, E2 = 0;
+    arb_t y, q;
+
+    if (!dfloat_is_supported() || !acb_is_real(x) || N < 1
+        || N > (WORD(1) << 20) || n > (UWORD(1) << 20)
+        || !_acb_is_finite_small(x, 300))
+        return 0;
+
+    rb_set_arb(&X, acb_realref(x));
+    if (!(X.r <= 1e300) || X.m.d[0] == 0.0 || !EXP_OK(_d_exp(X.m.d[0])))
+        return 0;
+
+    rb_set_d(&Nn, 1.0);
+    rb_set_d(&M, 0.0);
+    rb_set_d(&U, 0.0);
+    rb_set_d(&V, 0.0);
+    rb_set_d(&Q, 1.0);
+
+    for (k = 0; k < N; k++)
+    {
+        /* (exact: below 2^42) */
+        rb_set_d(&d, (double) (k + 1) * (double) (n + k + 1));
+        rb_set_d(&c, (double) (n + 2 * k + 2));
+
+        /* U' = (U + N) d, V' = (V + M) d^2 */
+        rb_add(&w, &U, &Nn);
+        rb_mul(&U, &w, &d);
+        rb_add(&w, &V, &M);
+        rb_mul(&w, &w, &d);
+        rb_mul(&V, &w, &d);
+
+        /* M' = x (M d - c N Q), N' = x N, Q' = Q d */
+        rb_mul(&w, &M, &d);
+        rb_mul(&w2, &Nn, &Q);
+        rb_mul(&w2, &w2, &c);
+        rb_neg(&w2, &w2);
+        rb_add(&w, &w, &w2);
+        rb_mul(&M, &w, &X);
+        rb_mul(&Nn, &Nn, &X);
+        rb_mul(&Q, &Q, &d);
+
+        /* (within 2^(+-250) each, so that M ~ h N Q and V stay in
+           range) */
+        e = FLINT_MAX(_d_exp(Nn.m.d[0]), _d_exp(U.m.d[0]));
+        if (e > 250 || (e < -250 && e > -1022))
+        {
+            rb_scale(&Nn, e);
+            rb_scale(&U, e);
+            rb_scale(&M, e);
+            rb_scale(&V, e);
+            E1 += e;
+        }
+
+        e = _d_exp(Q.m.d[0]);
+        if (e > 250 || (e < -250 && e > -1022))
+        {
+            rb_scale(&Q, e);
+            rb_scale(&M, e);
+            rb_scale(&V, e);
+            E2 += e;
+        }
+
+        /* (M and V can also leave the range on their own) */
+        if (!(Nn.r <= 1e300) || !(U.r <= 1e300) || !(M.r <= 1e300)
+            || !(V.r <= 1e300) || !(Q.r <= 1e300)
+            || _d_exp(M.m.d[0]) > 900 || _d_exp(V.m.d[0]) > 900)
+            return 0;
+    }
+
+    arb_init(y);
+    arb_init(q);
+
+    rb_get_arb(q, &Q, 0);
+    rb_get_arb(y, &U, 0);
+    arb_div(y, y, q, prec);
+    arb_mul_2exp_si(y, y, E1 - E2);
+    acb_set_arb(P0, y);
+    rb_get_arb(y, &Nn, 0);
+    arb_div(y, y, q, prec);
+    arb_mul_2exp_si(y, y, E1 - E2);
+    acb_set_arb(T, y);
+    rb_get_arb(y, &V, 0);
+    arb_div(y, y, q, prec);
+    arb_div(y, y, q, prec);
+    arb_mul_2exp_si(y, y, E1 - E2);
+    acb_set_arb(P1, y);
+
+    arb_clear(y);
+    arb_clear(q);
+
+    return 1;
 }

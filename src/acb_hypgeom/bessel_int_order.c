@@ -335,6 +335,14 @@ yk_int_P_forward(acb_t P0, acb_t P1, const acb_t x, ulong n, slong N, slong wp)
 
     real = acb_is_real(x);
     acb_init(T); acb_init(Td); acb_init(U); acb_init(V);
+
+    /* (in double-double arithmetic up to 96 bits, and up to 112 for
+       x > 0, where the terms are positive: Y_5(3) at 64 bits 9.7 -> 7.4
+       us, K_1(1) at 53 bits 4.6 -> 3.3, Y_10(13.75) 16.8 -> 12.5) */
+    if (real && (wp <= 96 || (wp <= 112 && arb_is_positive(acb_realref(x))))
+        && _acb_hypgeom_bessel_int_limit_P_d2(P0, P1, T, x, n, N, wp))
+        goto rest;
+
     acb_one(T);
     acb_zero(Td);
     acb_zero(P0);
@@ -367,6 +375,7 @@ yk_int_P_forward(acb_t P0, acb_t P1, const acb_t x, ulong n, slong N, slong wp)
         }
     }
 
+rest:
     /* the rest */
     acb_get_mag(tm, T);
     mag_mul_2exp_si(xm, tm, 1);

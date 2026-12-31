@@ -188,6 +188,17 @@ acb_hypgeom_bessel_jy_nointegration(acb_t res1, acb_t res2, const acb_t nu, cons
     acb_init(&rg.rg);
     rg.wp = 0;
 
+    /* (Y alone at an integer order by the limit formula, which does not
+       take J: J_10(13.75) took a third of the 12 us of Y_10(13.75) at 53
+       bits) */
+    if (res1 == NULL && acb_is_int(nu)
+        && _acb_hypgeom_bessel_yk_int_limit(res2, ACB_HYPGEOM_KIND_BESSEL_Y, 0, nu, z, prec))
+    {
+        if (acb_is_real(nu) && acb_is_real(z) && arb_is_positive(acb_realref(z)))
+            arb_zero(acb_imagref(res2));
+        goto cleanup;
+    }
+
     _acb_hypgeom_bessel_j_nointegration_rg(jnu, nu, z, prec, acb_is_int(nu) ? NULL : &rg);
 
     if (acb_is_int(nu))
@@ -195,8 +206,9 @@ acb_hypgeom_bessel_jy_nointegration(acb_t res1, acb_t res2, const acb_t nu, cons
         int is_real = acb_is_real(nu) && acb_is_real(z)
             && arb_is_positive(acb_realref(z));
 
-        /* (the limit formula directly: see bessel_int_order.c) */
-        if (_acb_hypgeom_bessel_yk_int_limit(res2, ACB_HYPGEOM_KIND_BESSEL_Y, 0, nu, z, prec))
+        /* (the limit formula directly: see bessel_int_order.c; tried
+           above if J is not wanted) */
+        if (res1 != NULL && _acb_hypgeom_bessel_yk_int_limit(res2, ACB_HYPGEOM_KIND_BESSEL_Y, 0, nu, z, prec))
         {
             if (is_real)
                 arb_zero(acb_imagref(res2));
@@ -238,6 +250,7 @@ int_done:
     if (res1 != NULL)
         acb_set(res1, jnu);
 
+cleanup:
     acb_clear(&rg.nu);
     acb_clear(&rg.rg);
     acb_clear(jnu);
