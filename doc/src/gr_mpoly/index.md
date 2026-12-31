@@ -654,6 +654,21 @@ the exponents and taking the square roots of the coefficients (the
 Frobenius to the power $d - 1$ over $\mathbb{F}_{2^d}$).
 :::
 
+::: function
+int gr_mpoly_quadratic_root(gr_mpoly_t Q, const gr_mpoly_t A, const gr_mpoly_t B, gr_mpoly_ctx_t ctx)
+
+Sets `Q` to a solution of $Q^2 + A Q = B$ over a field, returning
+`GR_DOMAIN` if there is none and `GR_UNABLE` if this cannot be decided.
+If $A = 0$ this is `gr_mpoly_sqrt`. In odd characteristic it completes
+the square, $Q = s - A/2$ with $s^2 = B + A^2/4$. In characteristic 2,
+over a finite field $\mathbb{F}_{2^d}$ (after Daniel Schultz's
+`fq_nmod_mpoly_quadratic_root`), it finds the terms of `Q` one at a time
+with a heap holding $B$, $Q^2$ and $A Q$, solving $z^2 + z = c$ in
+$\mathbb{F}_{2^d}$ with an element of trace 1 where the term of `Q` meets
+the leading monomial of `A`; see
+[](algorithms/multivariate/modp-factoring#quadratic).
+:::
+
 ## GCD {#gcd}
 
 ::: function

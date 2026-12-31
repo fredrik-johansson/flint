@@ -13,6 +13,7 @@
 #include "fmpz_mod.h"
 #include "nmod_mpoly.h"
 #include "fmpz_mod_mpoly.h"
+#include "gr_mpoly.h"
 
 int fmpz_mod_mpoly_quadratic_root(
     fmpz_mod_mpoly_t Q,
@@ -57,32 +58,19 @@ int fmpz_mod_mpoly_quadratic_root(
     }
     else
     {
-        fmpz_t c, c2;
-        fmpz_mod_mpoly_t t1, t2;
+        gr_ctx_t cctx;
+        gr_mpoly_ctx_t gctx;
 
-        fmpz_init(c);
-        fmpz_init(c2);
+        _gr_mpoly_ctx_view_fmpz_mod_mpoly(gctx, cctx, ctx);
+        GR_MUST_SUCCEED(gr_ctx_set_is_field(cctx, T_TRUE));
 
-        FLINT_ASSERT(fmpz_is_odd(fmpz_mod_ctx_modulus(ctx->ffinfo)));
+        if (gr_mpoly_quadratic_root((gr_mpoly_struct *) Q, (const gr_mpoly_struct *) A,
+                                (const gr_mpoly_struct *) B, gctx) != GR_SUCCESS)
+        {
+            fmpz_mod_mpoly_zero(Q, ctx);
+            return 0;
+        }
 
-        fmpz_fdiv_q_2exp(c, fmpz_mod_ctx_modulus(ctx->ffinfo), 1);
-        fmpz_mod_mul(c2, c, c, ctx->ffinfo);
-
-        fmpz_mod_mpoly_init(t1, ctx);
-        fmpz_mod_mpoly_init(t2, ctx);
-
-        fmpz_mod_mpoly_mul(t1, A, A, ctx);
-        fmpz_mod_mpoly_scalar_addmul_fmpz(t2, B, t1, c2, ctx);
-        success = fmpz_mod_mpoly_sqrt(t1, t2, ctx);
-        if (success)
-            fmpz_mod_mpoly_scalar_addmul_fmpz(Q, t1, A, c, ctx);
-
-        fmpz_mod_mpoly_clear(t1, ctx);
-        fmpz_mod_mpoly_clear(t2, ctx);
-
-        fmpz_clear(c);
-        fmpz_clear(c2);
-
-        return success;
+        return 1;
     }
 }

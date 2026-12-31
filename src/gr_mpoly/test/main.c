@@ -36,6 +36,7 @@
 #include "t-mul_heap.c"
 #include "t-mul_heap_threaded.c"
 #include "t-mul_monomial.c"
+#include "t-quadratic_root.c"
 #include "t-sqr.c"
 #include "t-sqr_commutative_heap.c"
 #include "t-sqr_commutative_heap_threaded.c"
@@ -72,6 +73,7 @@ test_struct tests[] =
     TEST_FUNCTION(gr_mpoly_mul_heap),
     TEST_FUNCTION(gr_mpoly_mul_heap_threaded),
     TEST_FUNCTION(gr_mpoly_mul_monomial),
+    TEST_FUNCTION(gr_mpoly_quadratic_root),
     TEST_FUNCTION(gr_mpoly_ring),
     TEST_FUNCTION(gr_mpoly_sqr),
     TEST_FUNCTION(gr_mpoly_sqr_commutative_heap),

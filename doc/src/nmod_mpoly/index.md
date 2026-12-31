@@ -810,9 +810,10 @@ throw `FLINT_IMPINV`.
 int nmod_mpoly_quadratic_root(nmod_mpoly_t Q, const nmod_mpoly_t A, const nmod_mpoly_t B, const nmod_mpoly_ctx_t ctx)
 
 If $Q^2 + AQ = B$ has a solution, sets `Q` to a solution and returns 1;
-otherwise returns 0. The modulus must be prime. For odd $p$ this completes
-the square; in characteristic 2, where that is impossible, the equation is
-solved term by term ([](algorithms/multivariate/modp-factoring#quadratic)).
+otherwise returns 0. The modulus must be prime. This is
+`gr_mpoly_quadratic_root`: for odd $p$ it completes the square; in
+characteristic 2, where that is impossible, the equation is solved term by
+term ([](algorithms/multivariate/modp-factoring#quadratic)).
 :::
 
 ## Greatest common divisors {#gcd}

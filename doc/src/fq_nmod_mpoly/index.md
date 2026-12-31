@@ -614,8 +614,9 @@ coefficients.
 int fq_nmod_mpoly_quadratic_root(fq_nmod_mpoly_t Q, const fq_nmod_mpoly_t A, const fq_nmod_mpoly_t B, const fq_nmod_mpoly_ctx_t ctx)
 
 If $Q^2 + AQ = B$ has a solution, sets `Q` to one and returns 1;
-otherwise returns 0. In characteristic 2 the equation is solved term by
-term ([](algorithms/multivariate/modp-factoring#quadratic)).
+otherwise returns 0. This is `gr_mpoly_quadratic_root`; in characteristic
+2 the equation is solved term by term
+([](algorithms/multivariate/modp-factoring#quadratic)).
 :::
 
 ## Greatest common divisors {#gcd}

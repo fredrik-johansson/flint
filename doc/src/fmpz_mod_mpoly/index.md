@@ -630,7 +630,9 @@ return 0. The modulus must be prime. A word-size modulus is handled by
 int fmpz_mod_mpoly_quadratic_root(fmpz_mod_mpoly_t Q, const fmpz_mod_mpoly_t A, const fmpz_mod_mpoly_t B, const fmpz_mod_mpoly_ctx_t ctx)
 
 If $Q^2 + AQ = B$ has a solution, sets `Q` to one and returns 1;
-otherwise returns 0. The modulus must be prime.
+otherwise returns 0. The modulus must be prime. A word-size modulus is
+handled by `nmod_mpoly_quadratic_root`, a larger one by
+`gr_mpoly_quadratic_root`.
 :::
 
 ## Greatest common divisors {#gcd}

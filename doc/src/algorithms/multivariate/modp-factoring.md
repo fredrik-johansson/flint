@@ -263,12 +263,13 @@ gives $\sum_\rho 1/(\rho P'(\rho)) = -1/P(0) = 1$, and the left side is the
 trace of $1/(\theta P'(\theta))$.
 :::
 
-`fq_nmod_mpoly_quadratic_root` and `nmod_mpoly_quadratic_root` (to which
-`fmpz_mod_mpoly_quadratic_root` reduces for a word-size modulus)
-implement this: in odd characteristic
-by a square root, in characteristic 2 by [](#alg-quad2) with the static
-heap function `_fq_nmod_mpoly_quadratic_root_heap` and the trace formula
-of [](#lem-trace). Over $\mathbb{F}_2$ itself case 2 never applies, since
+`gr_mpoly_quadratic_root`, which `nmod_mpoly_quadratic_root`,
+`fq_nmod_mpoly_quadratic_root` and `fmpz_mod_mpoly_quadratic_root` call,
+implements this: in odd characteristic by a square root, in
+characteristic 2 by [](#alg-quad2) with the static heap function
+`_gr_mpoly_quadratic_root_heap`. The element of trace 1 is 1 for odd $d$
+and otherwise the first power of the generator of trace 1 (the former
+typed code took the element of [](#lem-trace)). Over $\mathbb{F}_2$ itself case 2 never applies, since
 $\mathrm{Tr}(1) = 1$. The factoring code splits squarefree factors of
 degree 2 in some variable only in odd characteristic (by `gr_mpoly_sqrt`);
 in characteristic 2 they go to the lifting algorithms.
@@ -475,7 +476,7 @@ modulus, and `fq_zech_mpoly_factor` converts to `fq_nmod_mpoly`.
 - Bivariate: `_gr_mpoly_factor_irred_bivar`, with Hensel lifting and
   linear-algebra recombination ([](#lem-cld)), using
   `mpoly_bivar_cld_bounds`.
-- Quadratics: `nmod_mpoly_quadratic_root`, `fq_nmod_mpoly_quadratic_root`
+- Quadratics: `gr_mpoly_quadratic_root` and its typed wrappers
   ([](#alg-quad2), [](#lem-trace)).
 - Leading coefficients ([](#lcc)), lifting and the choice of methods:
   `_gr_mpoly_factor_irred_multivar`; extensions and Frobenius
