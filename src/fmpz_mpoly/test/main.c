@@ -90,6 +90,7 @@
 #include "t-sqrt_heap.c"
 #include "t-symmetric.c"
 #include "t-term_content.c"
+#include "t-to_from_fmpz_poly.c"
 #include "t-total_degree.c"
 #include "t-univar.c"
 #include "t-univar_pseudo_rem.c"
@@ -181,6 +182,7 @@ test_struct tests[] =
     TEST_FUNCTION(fmpz_mpoly_sqrt_heap),
     TEST_FUNCTION(fmpz_mpoly_symmetric),
     TEST_FUNCTION(fmpz_mpoly_term_content),
+    TEST_FUNCTION(fmpz_mpoly_to_from_fmpz_poly),
     TEST_FUNCTION(fmpz_mpoly_total_degree),
     TEST_FUNCTION(fmpz_mpoly_univar),
     TEST_FUNCTION(fmpz_mpoly_univar_pseudo_rem),

@@ -461,6 +461,23 @@ if the context has no variables.
 :::
 
 ::: function
+void fmpz_mpoly_to_fmpz_poly(fmpz_poly_t poly1, slong * poly1_shift, const fmpz_mpoly_t poly2, slong var, const fmpz_mpoly_ctx_t ctx)
+void fmpz_mpoly_from_fmpz_poly(fmpz_mpoly_t poly1, const fmpz_poly_t poly2, slong shift2, slong var, const fmpz_mpoly_ctx_t ctx)
+
+Convert between a polynomial in the single variable `var` and a
+univariate polynomial with a shift. The first sets `poly1` and
+`*poly1_shift` so that `poly2` equals
+$\mathit{poly1}(x_{\mathit{var}}) x_{\mathit{var}}^{\mathit{poly1\_shift}}$,
+the shift being the smallest exponent of $x_{\mathit{var}}$ in `poly2`
+(zero if `poly2` is zero); `poly2` must not involve any other variable,
+and it throws `FLINT_EXPOF` if the exponents of `poly2` use more than one
+word. The second sets `poly1` to
+$\mathit{poly2}(x_{\mathit{var}}) x_{\mathit{var}}^{\mathit{shift2}}$
+($\mathit{shift2} \ge 0$), throwing `FLINT_EXPOF` if the degree does
+not fit in one word.
+:::
+
+::: function
 void _fmpz_mpoly_set_fmpz_poly(fmpz_mpoly_t A, flint_bitcnt_t Abits, const fmpz * Bcoeffs, slong Blen, slong var, const fmpz_mpoly_ctx_t ctx)
 
 Sets `A` to $\sum_i \mathit{Bcoeffs}[i] x_{\mathit{var}}^i$ with
