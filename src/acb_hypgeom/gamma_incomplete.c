@@ -1729,6 +1729,42 @@ gamma_incomplete_core_u(acb_t res, const acb_t s, const acb_t z, int upper,
        has more bits for less by raising the precision. */
     lazy = inexact && uprec <= 1000 && acc_in >= uprec - 16;
 
+    /* Real s >= 1000 and exact real z > 0 near the transition, 0.9 s <=
+       z <= 1.15 s, up to 160 bits: Gamma(s, z) = e^(-z) U(1 - s, 1 - s, z)
+       by the integral on the real line (arb_hypgeom_u_integration, the
+       real exp-log engine), which costs less there than the integration
+       along the steepest-descent contour in complex arithmetic and the
+       other methods (review of 31 Dec): s = 30000.25, z = s + pi/1000 at
+       128 bits 9.6 times faster, s = 1000.25 ... 10^6, z/s = 0.97 ... 1.1
+       at 53 and 128 bits 1.3 to 4 times; from 256 bits mostly slower. */
+    if (upper && !inexact && prec <= 160 && acb_is_real(s) && acb_is_real(z)
+        && arb_is_positive(acb_realref(z)) && goal >= prec)
+    {
+        double sd = arf_get_d(arb_midref(acb_realref(s)), ARF_RND_NEAR);
+
+        if (sd >= 1000.0 && sd < 1e15 && zn >= 0.95 * sd && zn <= 1.15 * sd)
+        {
+            arb_t a, u, e;
+            slong wp = prec + 10;
+
+            arb_init(a); arb_init(u); arb_init(e);
+            arb_sub_ui(a, acb_realref(s), 1, wp);
+            arb_neg(a, a);
+            arb_hypgeom_u_integration(u, a, a, acb_realref(z), wp);
+            arb_neg(e, acb_realref(z));
+            arb_exp(e, e, wp);
+            arb_mul(u, u, e, wp);
+            if (arb_is_finite(u) && arb_rel_accuracy_bits(u) >= accept)
+            {
+                arb_set_round(acb_realref(res), u, prec);
+                arb_zero(acb_imagref(res));
+                arb_clear(a); arb_clear(u); arb_clear(e);
+                return;
+            }
+            arb_clear(a); arb_clear(u); arb_clear(e);
+        }
+    }
+
     /* Real rational s of few bits and exact real z > 0 of many bits:
        the bit-burst algorithm with the real kernels of arb_hypgeom
        (gamma_upper_bb_fmpq.c), from the |z| where it costs less than the
