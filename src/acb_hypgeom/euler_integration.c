@@ -5202,13 +5202,33 @@ _acb_hypgeom_euler_integrate(acb_t best, slong * bestacc, int which,
 {
     acb_t t;
     slong acc, racc = -WORD_MAX;
-    int real;
+    int real, paths_done = 0;
 
     acb_init(t);
 
     real = acb_is_real(a) && acb_is_real(b) && acb_is_real(z)
         && (which != ACB_HYPGEOM_EULER_2F1 || acb_is_real(c))
         && (which != ACB_HYPGEOM_EULER_U || arb_is_positive(acb_realref(z)));
+
+    /* (1F1 from 4096 bits: the paths first, which have chords by binary
+       splitting; the real integral cost 2 to 8.8 times as much for a, b
+       up to 2000 (review of 31 Dec), 0.6 to 2.4 at 1536 to 3072 bits) */
+    if (real && which == ACB_HYPGEOM_EULER_1F1 && prec >= 4096)
+    {
+        _acb_hypgeom_1f1_integration_paths(t, a, b, z, flags, prec);
+        paths_done = 1;
+        acc = acb_rel_accuracy_bits(t);
+        if (acc > *bestacc || (acb_is_finite(t) && !acb_is_finite(best)))
+        {
+            acb_swap(best, t);
+            *bestacc = acc;
+        }
+        if (acc >= enough)
+        {
+            acb_clear(t);
+            return;
+        }
+    }
 
     if (real)
     {
@@ -5231,7 +5251,7 @@ _acb_hypgeom_euler_integrate(acb_t best, slong * bestacc, int which,
         }
     }
 
-    if (racc < enough)
+    if (racc < enough && !paths_done)
     {
         if (which == ACB_HYPGEOM_EULER_1F1)
             _acb_hypgeom_1f1_integration_paths(t, a, b, z, flags, prec);
