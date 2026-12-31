@@ -21,8 +21,8 @@
 
 /*
     Gamma(a, z) for a = (p + i r) / q in Q(i) (not a nonpositive integer)
-    and exact non-real z, by the pipeline of
-    gamma_upper_bb_fmpqi.c with a complex z: Gamma(a, z_0) at the
+    and exact z, non-real or real positive, by the real pipeline of
+    gamma_upper_bb_fmpq.c with complex coefficients and argument: Gamma(a, z_0) at the
     truncation z_0 of z (both parts, to 64 bits) by binary splitting of the
     expansion at infinity or of Gamma(a) - gamma(a, z_0) by the series at
     0, with Gaussian integer leaves, then the Taylor steps to the longer
@@ -121,7 +121,7 @@ cz_ptab_clear(cz_ptab_struct * T)
 
 /* the expansion at infinity: sum_(k<N) prod_(j=1)^k (a - j) / z_0, with
    u_j = q (a - j) 2^sh and w = q W 2^(e+) (z_0 = W 2^e), as in
-   gamma_upper_bb_fmpqi.c */
+   gamma_upper_bb_fmpq.c */
 static void
 cz_asymp_bsplit(acb_t S, acb_t M, cz_ptab_struct * T, const fmpz_t p, const fmpz_t r,
     const fmpz_t q, slong sh, slong na, slong nb, int cont, slong prec)
@@ -401,31 +401,31 @@ cz_asymp_choose_N(mag_t err, const fmpz_t p, const fmpz_t r, const fmpz_t q,
     acb_init(aj);
     mag_one(t);
     {
-        /* |a - j| <= |Re(a) - j| + |Im(a)| <= max(|ceil(Re a) - j|, |floor(Re
-           a) - j|) + ceil(|Im a|) */
-        mag_t zl;
-        fmpz_t c1, c2, ci;
-        mag_init(zl);
-        fmpz_init(c1); fmpz_init(c2); fmpz_init(ci);
+        /* |a - j| = hypot(|p - j q|, |r|) / q, in mag arithmetic (the
+           cruder |Re(a) - j| + |Im(a)| with the integers around Re(a)
+           gave a bound some 2^15 above the estimate at N ~ 230, beyond
+           the margin of the estimate: Gamma(3 + 2i, 300.125) at 256 bits
+           then took the series at 0, 14 times longer) */
+        mag_t zl, qm, im;
+        fmpz_t pj;
+        mag_init(zl); mag_init(qm); mag_init(im);
+        fmpz_init(pj);
         acb_get_mag_lower(zl, z0);
-        fmpz_fdiv_q(c1, p, q);
-        fmpz_cdiv_q(c2, p, q);
-        fmpz_abs(ci, r);
-        fmpz_cdiv_q(ci, ci, q);
+        mag_set_fmpz_lower(qm, q);
+        mag_set_fmpz(im, r);
+        mag_div(im, im, qm);
+        fmpz_set(pj, p);
         for (j = 1; j <= N; j++)
         {
-            fmpz_sub_ui(c1, c1, 1);
-            fmpz_sub_ui(c2, c2, 1);
-            if (fmpz_cmpabs(c1, c2) >= 0)
-                mag_set_fmpz(u, c1);
-            else
-                mag_set_fmpz(u, c2);
-            mag_add_ui(u, u, fmpz_get_ui(ci));
+            fmpz_sub(pj, pj, q);
+            mag_set_fmpz(u, pj);
+            mag_div(u, u, qm);
+            mag_hypot(u, u, im);
             mag_mul(t, t, u);
             mag_div(t, t, zl);
         }
-        mag_clear(zl);
-        fmpz_clear(c1); fmpz_clear(c2); fmpz_clear(ci);
+        mag_clear(zl); mag_clear(qm); mag_clear(im);
+        fmpz_clear(pj);
     }
     cz_pow_exp_mag(u, p, r, q, z0, -1);
     mag_mul(t, t, u);
@@ -722,7 +722,7 @@ cz_taylor_choose(slong * res_N, mag_t err, const fmpz_t p, const fmpz_t r, const
     return ok;
 }
 
-/* the matrix product of the Taylor recurrence (gamma_upper_bb_fmpqi.c), z0
+/* the matrix product of the Taylor recurrence (as in gamma_upper_bb_fmpq.c), z0
    and x complex */
 static void
 cz_taylor_bsplit(acb_mat_t M, acb_t Q, const fmpz_t p, const fmpz_t r, const fmpz_t q,
@@ -849,6 +849,69 @@ cz_trunc(acb_t t, const acb_t z, slong b)
     acb_mul_2exp_si(t, t, -b);
 }
 
+/* The last Gamma(s), kept for repeated evaluations at a fixed s (as in
+   approximate functional equations: Gamma((1 + 20 i) / 2) at 4096 bits
+   costs 0.9 ms, a third of Gamma(s, z) at z ~ 94); recomputed with a
+   quarter more precision when the precision falls short for the same s */
+typedef struct
+{
+    fmpqi_t s;
+    acb_t v;
+    slong prec;
+    int init;
+}
+gamma_fmpqi_cache_struct;
+
+static FLINT_TLS_PREFIX gamma_fmpqi_cache_struct gamma_fmpqi_cache;
+static FLINT_TLS_PREFIX int gamma_fmpqi_cache_registered = 0;
+
+static void
+gamma_fmpqi_cache_cleanup(void)
+{
+    if (gamma_fmpqi_cache.init)
+    {
+        fmpqi_clear(gamma_fmpqi_cache.s);
+        acb_clear(gamma_fmpqi_cache.v);
+    }
+    gamma_fmpqi_cache.init = 0;
+    gamma_fmpqi_cache_registered = 0;
+}
+
+static void
+gamma_fmpqi_cached(acb_t res, const fmpqi_t s, slong prec)
+{
+    gamma_fmpqi_cache_struct * C = &gamma_fmpqi_cache;
+    slong wp = prec;
+
+    if (C->init && fmpqi_equal(C->s, s))
+    {
+        if (C->prec >= prec)
+        {
+            acb_set_round(res, C->v, prec);
+            return;
+        }
+        wp = prec + prec / 4;
+    }
+
+    if (!gamma_fmpqi_cache_registered)
+    {
+        flint_register_cleanup_function(gamma_fmpqi_cache_cleanup);
+        gamma_fmpqi_cache_registered = 1;
+    }
+
+    if (!C->init)
+    {
+        fmpqi_init(C->s);
+        acb_init(C->v);
+        C->init = 1;
+    }
+
+    fmpqi_set(C->s, s);
+    acb_hypgeom_gamma_fmpqi(C->v, s, wp);
+    C->prec = wp;
+    acb_set_round(res, C->v, prec);
+}
+
 int
 _acb_hypgeom_gamma_upper_bb_cz(acb_t res, const fmpqi_t s, const acb_t z, slong prec)
 {
@@ -861,10 +924,11 @@ _acb_hypgeom_gamma_upper_bb_cz(acb_t res, const fmpqi_t s, const acb_t z, slong 
     double m, zabs, zre, sd, ad;
     int ok = 0;
 
-    if (!acb_is_exact(z) || arb_is_zero(acb_imagref(z))
+    /* (real z only if positive; |Im z| not tiny unless zero) */
+    if (!acb_is_exact(z) || (arb_is_zero(acb_imagref(z)) && !arb_is_positive(acb_realref(z)))
         || arf_cmpabs_2exp_si(arb_midref(acb_realref(z)), 60) >= 0
         || arf_cmpabs_2exp_si(arb_midref(acb_imagref(z)), 60) >= 0
-        || arf_cmpabs_2exp_si(arb_midref(acb_imagref(z)), -60) <= 0
+        || (!arb_is_zero(acb_imagref(z)) && arf_cmpabs_2exp_si(arb_midref(acb_imagref(z)), -60) <= 0)
         || (!arb_is_zero(acb_realref(z)) && arf_cmpabs_2exp_si(arb_midref(acb_realref(z)), -60) <= 0))
         return 0;
     if (fmpz_bits(p) > 64 || fmpz_bits(r) > 64 || fmpz_bits(q) > 64)
@@ -886,7 +950,7 @@ _acb_hypgeom_gamma_upper_bb_cz(acb_t res, const fmpqi_t s, const acb_t z, slong 
     zabs = hypot(zre, arf_get_d(arb_midref(acb_imagref(z)), ARF_RND_NEAR));
     start_bits = (prec >= 2048 && zabs >= prec / 16.0 && zabs <= prec / 2.0) ? 32 : 64;
     while ((!arb_is_zero(acb_realref(z)) && arf_cmpabs_2exp_si(arb_midref(acb_realref(z)), -start_bits / 4) < 0)
-        || arf_cmpabs_2exp_si(arb_midref(acb_imagref(z)), -start_bits / 4) < 0)
+        || (!arb_is_zero(acb_imagref(z)) && arf_cmpabs_2exp_si(arb_midref(acb_imagref(z)), -start_bits / 4) < 0))
         start_bits *= 2;
     cz_trunc(z0, z, start_bits);
     /* (z_0 on the side of z: the segments and disks of the steps keep
@@ -915,7 +979,10 @@ _acb_hypgeom_gamma_upper_bb_cz(acb_t res, const fmpqi_t s, const acb_t z, slong 
         m = mag_get_d_log2_approx(err) - 3.0;
     }
 
-    wp = prec + 10;
+    /* (exp(-z_0) and z_0^a = exp(a log z_0) lose about the bits of
+       their arguments: Gamma(1 + 1000 i, 3000.5 + 1000 i) had 251 bits
+       at 256 + 10) */
+    wp = prec + 10 + (slong) log2(1.0 + zabs + ad * (fabs(log(zabs)) + 3.15));
     mag_set_ui_2exp_si(tol, 1, (slong) m - wp);
 
     acb_neg(e0, z0);
@@ -987,7 +1054,7 @@ _acb_hypgeom_gamma_upper_bb_cz(acb_t res, const fmpqi_t s, const acb_t z, slong 
         cz_ptab_clear(T);
         flint_free(T);
 
-        acb_hypgeom_gamma_fmpqi(v, s, wpl);
+        gamma_fmpqi_cached(v, s, wpl);
         acb_sub(G0, v, G0, wp);
     }
 
@@ -1025,5 +1092,27 @@ cleanup:
     acb_clear(z0); acb_clear(z1); acb_clear(e0); acb_clear(t);
     acb_clear(G0); acb_clear(G1); acb_clear(u); acb_clear(v);
     mag_clear(err); mag_clear(tol);
+    return ok;
+}
+
+/* Real z > 0 and a with Im(a) != 0 (the real a are the business of
+   gamma_upper_bb_fmpq.c): the case Im z = 0 of the above.  (This had a
+   file of its own, a copy of the above with real z_0; with the tighter
+   bound for |a - j| in cz_asymp_choose_N, the guard bits of wp and the
+   cached Gamma(s), the complex version on real z takes 0.5 to 1.03 times
+   the time of the copy, 0.8 on average, at 256 to 16384 bits.) */
+int
+_acb_hypgeom_gamma_upper_bb_fmpqi(acb_t res, const fmpqi_t s, const arb_t z, slong prec)
+{
+    acb_t w;
+    int ok;
+
+    if (fmpz_is_zero(fmpzi_imagref(fmpqi_numref(s))) || !arb_is_exact(z) || !arb_is_positive(z))
+        return 0;
+
+    acb_init(w);
+    acb_set_arb(w, z);
+    ok = _acb_hypgeom_gamma_upper_bb_cz(res, s, w, prec);
+    acb_clear(w);
     return ok;
 }

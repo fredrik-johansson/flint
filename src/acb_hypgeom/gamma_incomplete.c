@@ -1771,7 +1771,7 @@ gamma_incomplete_core_u(acb_t res, const acb_t s, const acb_t z, int upper,
     }
 
     /* Complex s of few bits (|s| <= 256), exact real z > 0 of many bits: the
-       same pipeline with complex coefficients (gamma_upper_bb_fmpqi.c),
+       same pipeline with complex coefficients (gamma_upper_bb_cz.c),
        about 3 times the cost of the real one; measured against the series
        and the expansion at the working precision they need (s = (1 + 2i)/2,
        (1 + 20i)/2, (1 + 200i)/2, (13 + 20i)/4, z = pi c): at 8192 and 16384

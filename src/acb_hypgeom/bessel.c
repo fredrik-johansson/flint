@@ -117,7 +117,13 @@
 #define KIND_K ACB_HYPGEOM_KIND_BESSEL_K
 
 /* see impl.h */
-FLINT_TLS_PREFIX acb_hypgeom_bessel_trace_struct * _acb_hypgeom_bessel_trace = NULL;
+static FLINT_TLS_PREFIX acb_hypgeom_bessel_trace_struct * _acb_hypgeom_bessel_trace = NULL;
+
+void
+_acb_hypgeom_bessel_trace_set(acb_hypgeom_bessel_trace_struct * T)
+{
+    _acb_hypgeom_bessel_trace = T;
+}
 
 /* (note an attempt; returns 1, for use in conditions) */
 static int

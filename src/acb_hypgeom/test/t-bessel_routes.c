@@ -16,7 +16,7 @@
 #include "acb_hypgeom/impl.h"
 
 /* The routes of the Bessel dispatcher (the method attempts of the
-   outermost evaluation, see _acb_hypgeom_bessel_trace in impl.h) for a
+   outermost evaluation, see _acb_hypgeom_bessel_trace_set in impl.h) for a
    table of cases, pinned: a change of route shows up here, to be
    checked against the cost it was made for and the table updated.  The
    routes are compared on x86-64 only, where they were recorded (the
@@ -142,9 +142,9 @@ TEST_FUNCTION_START(acb_hypgeom_bessel_routes, state)
         }
 
         memset(&T, 0, sizeof(T));
-        _acb_hypgeom_bessel_trace = &T;
+        _acb_hypgeom_bessel_trace_set(&T);
         bessel_route_eval(r, c->F, c->scaled, nu, z, c->prec);
-        _acb_hypgeom_bessel_trace = NULL;
+        _acb_hypgeom_bessel_trace_set(NULL);
 
         for (j = n = 0; j < FLINT_MIN(T.n, ACB_HYPGEOM_BESSEL_TRACE_LEN); j++)
             if (T.level[j] == 1)

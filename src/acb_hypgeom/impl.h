@@ -241,8 +241,8 @@ int _acb_hypgeom_bessel_integration_contour(acb_t res, acb_t res2, int kind, con
    turning point) */
 #define ACB_HYPGEOM_BESSEL_NOQUAD 1
 
-/* The route of the Bessel dispatcher, for tests: while
-   _acb_hypgeom_bessel_trace points to a record, each method attempt of
+/* The route of the Bessel dispatcher, for tests: while a record is set
+   by _acb_hypgeom_bessel_trace_set (per thread; NULL to stop), each method attempt of
    the dispatcher is noted in it (a letter, the working precision and
    the depth of nesting: 1 for the outermost evaluation).  The letters:
    n the implementation without integration (series or expansion by
@@ -264,7 +264,8 @@ typedef struct
 }
 acb_hypgeom_bessel_trace_struct;
 
-extern FLINT_TLS_PREFIX acb_hypgeom_bessel_trace_struct * _acb_hypgeom_bessel_trace;
+/* (a function: a DLL cannot export thread-local data) */
+void _acb_hypgeom_bessel_trace_set(acb_hypgeom_bessel_trace_struct * T);
 int _acb_hypgeom_bessel_integration_flags(acb_t res, acb_t res2, int kind, const acb_t nu, const acb_t z, int scaled, slong prec, int flags);
 void _acb_hypgeom_bessel_flags(acb_t res, int kind, int scaled, const acb_t nu, const acb_t z, slong prec, int flags);
 int _acb_hypgeom_bessel_jy_band(acb_t res, int kind, const acb_t nu, const acb_t z, slong prec);
@@ -529,7 +530,7 @@ slong _acb_hypgeom_gamma_upper_cf_steps(double z, slong prec);
 int _acb_hypgeom_gamma_lower_bb_fmpq(arb_t res, const fmpq_t a, const arb_t z, slong prec);
 int _acb_hypgeom_gamma_lower_bb_fmpq_jet(arb_ptr res, const fmpq_t a, const arb_t z, slong len, slong prec);
 /* Gamma(s, z) for s in Q(i) \ Q and exact real z > 0 by the same pipeline with
-   complex coefficients (gamma_upper_bb_fmpqi.c); 0 if not applicable */
+   complex coefficients (gamma_upper_bb_cz.c); 0 if not applicable */
 int _acb_hypgeom_gamma_upper_bb_fmpqi(acb_t res, const fmpqi_t s, const arb_t z, slong prec);
 
 /* Gamma(s, z) for s in Q(i) of few bits, not a nonpositive integer, and

@@ -807,7 +807,7 @@ gamma_incomplete_fmpqi_jet(acb_ptr res, const fmpqi_t s, const acb_t z,
         return;
 
     /* complex s, real z > 0: the pipeline with complex coefficients at the
-       midpoint of z (gamma_upper_bb_fmpqi.c), with the error from the
+       midpoint of z (gamma_upper_bb_cz.c), with the error from the
        radius of z bounded by sup |t^(a-1) e^(-t)| = sup t^(Re(a)-1) e^(-t);
        where the dispatch of gamma_incomplete.c would take it for exact s */
     if (upper && n == 1 && regularized == 0 && !fmpqi_is_real(s)

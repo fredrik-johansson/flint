@@ -159,7 +159,7 @@ TEST_FUNCTION_START(acb_hypgeom_gamma_upper_bb_fmpq, state)
             }
         }
 
-        /* complex a = (p + i r)/q (gamma_upper_bb_fmpqi.c) */
+        /* complex a = (p + i r)/q (gamma_upper_bb_cz.c) */
         {
             fmpqi_t sc;
             acb_t c1, c2, sb;
