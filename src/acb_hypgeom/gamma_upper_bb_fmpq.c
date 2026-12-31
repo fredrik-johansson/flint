@@ -361,12 +361,14 @@ _acb_hypgeom_gamma_upper_bb_fmpq_jet(arb_ptr res, const fmpq_t a, const arb_t z,
         || arf_cmpabs_2exp_si(arb_midref(z), 60) >= 0
         || arf_cmpabs_2exp_si(arb_midref(z), -60) <= 0)
         return 0;
-    /* (|a| up to 4 prec beyond 256: the start at z ~ |a| takes some |a|
+    /* (|a| up to 64 prec beyond 256: the start at z ~ |a| takes some |a|
        terms, Gamma(4.5 10^8 + e, ~ 5 10^8) at 623 bits, len 4, more than
-       10 minutes) */
+       10 minutes; Gamma(10000.25 + e, 0.8 s) at 1024 bits 2.2 ms against
+       4.3 ms, and at 2048 bits for s = 100000.25, z = 0.9 s 9.6 against
+       19 ms, but from z ~ s 1.5 to 4 times slower: see gjet) */
     if (fmpz_bits(fmpq_numref(a)) > 64 || fmpz_bits(fmpq_denref(a)) > 64
         || fabs(fmpq_get_d(a)) > 1e9
-        || (fabs(fmpq_get_d(a)) > 256.0 && fabs(fmpq_get_d(a)) > 4.0 * prec))
+        || (fabs(fmpq_get_d(a)) > 256.0 && fabs(fmpq_get_d(a)) > 64.0 * prec))
         return 0;
     /* (as for the values) */
     if (fmpq_get_d(a) < -256.0

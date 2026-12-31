@@ -1548,7 +1548,10 @@ gjet_s_impl(acb_ptr res, int upper, int regularized, const acb_t s, const acb_t 
            against 0.21 ms; and below 512 bits for all such z, where the
            other methods cost 1.2 to 1.8 times as much for z < 64; for
            |s| > 256 below |z| ~ 1.2 |s|: Gamma(10000.25, z) at 4096 bits,
-           z ~ 1.1 s 9.3 against 15 ms, z ~ 2 s 8.4 against 3.5 ms; for z
+           z ~ 1.1 s 9.3 against 15 ms, z ~ 2 s 8.4 against 3.5 ms; for
+           |s| up to 64 prec below z ~ 0.95 |s|: Gamma(10000.25 + e, 0.8 s),
+           len 4, at 1024 bits 2.2 against 4.3 ms, at 0.5 s 0.03 against 0.12
+           ms, at 0.9 s 3.8 against 5.5 ms; for z
            of few bits (the start at z itself) at all z, 0.4 to 0.85 times
            the cost of the other methods from 256 to 4096 bits; from 96
            bits, 0.55 to 0.95 times at 96 to 192 bits) */
@@ -1556,7 +1559,8 @@ gjet_s_impl(acb_ptr res, int upper, int regularized, const acb_t s, const acb_t 
             && arb_is_positive(acb_realref(mz)) && acb_bits(m) <= 64
             && (zr >= _acb_hypgeom_gamma_upper_bb_fmpq_zmin(m, prec) || prec < 512
                 || acb_bits(mz) <= 128 || (acb_is_int(m) && arb_is_nonpositive(acb_realref(m))))
-            && zr < 1e15 && sa < 1e9 && (sa <= 256.0 || (zr < 1.2 * sa && sa <= 4.0 * prec));
+            && zr < 1e15 && sa < 1e9 && (sa <= 256.0 || (zr < 1.2 * sa && sa <= 4.0 * prec)
+                                          || (zr < 0.95 * sa && sa <= 64.0 * prec));
 
         /* (regularized: Q(s + e, z) = Gamma(s + e, z) / Gamma(s + e) is
            close to 1 for z < s, and the coefficients of its jet cancel by
