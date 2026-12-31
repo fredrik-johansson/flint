@@ -681,7 +681,17 @@ elements, for larger inputs or when Brown's algorithm runs out of
 points, the GCD is computed over an extension $GF(q^k)$ and mapped back:
 of at least 4096 elements and 64 times the degrees, with Zech logarithms
 up to $2^{16}$ elements for inputs of 64 terms or more, else packed
-(with an embedding where $q$ is not prime, and a sparse modulus). Over $\mathbb{Z}$ the core is `_gr_mpoly_gcd_bma` for sparse inputs in
+(with an embedding where $q$ is not prime, and a sparse modulus). Where
+that extension would be packed, sparse inputs in three or more variables
+(filling less than 1/20 of their degree boxes) go first to a smaller one
+with Zech logarithms, of at least 512 elements and 16 times the degrees,
+where the GCD is computed by Zippel's algorithm with two main variables:
+bivariate image GCDs (by Brown's algorithm) scaled by the GCD of the
+leading coefficients in the main variables, dense interpolation in the
+third variable and sparse interpolation (transposed Vandermonde systems)
+in the others from the support of the previous level; the result is
+checked by division and by its degrees in the main variables against the
+images. Over $\mathbb{Z}$ the core is `_gr_mpoly_gcd_bma` for sparse inputs in
 five or more variables, else the multimodular `_gr_mpoly_gcd_multimod`;
 over $\mathbb{Q}$ the same, after clearing denominators (the GCD made
 monic, the cofactors scaled back). Over
