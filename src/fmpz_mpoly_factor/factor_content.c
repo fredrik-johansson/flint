@@ -10,188 +10,47 @@
 */
 
 #include "fmpz.h"
-#include "fmpz_vec.h"
-#include "mpoly.h"
 #include "fmpz_mpoly_factor.h"
+#include "fmpz_vec.h"
+#include "gr_mpoly.h"
 
-/*
-    either give a non-trivial split a = f*g
-    or establish that a is primitive wrt all variables
-
-    return:
-        1: split a = f*g
-        0: a is primitive wrt all variables (f & g undefined)
-       -1: failed
-*/
-static int _split(
-    fmpz_mpoly_t f,
-    fmpz_mpoly_t g,
-    fmpz_mpoly_t a, fmpz_t a_vars_left,
-    const fmpz_mpoly_ctx_t ctx,
-    fmpz_mpoly_univar_struct * u,   /* temp */
-    slong * vars)
-{
-    slong i, j, v;
-    slong nvars = ctx->minfo->nvars;
-    slong mvars = 0;
-
-    for (v = 0; v < nvars; v++)
-    {
-        if (!fmpz_tstbit(a_vars_left, v))
-            continue;
-
-        fmpz_mpoly_to_univar(u + v, a, v, ctx);
-        vars[mvars] = v;
-        mvars++;
-    }
-
-    if (mvars < 1)
-        return 0;
-
-    /* sort vars by decreasing length */
-    for (i = 1; i < mvars; i++)
-        for (j = i; j > 0 && u[vars[j]].length > u[vars[j - 1]].length; j--)
-            FLINT_SWAP(slong, vars[j], vars[j - 1]);
-
-    for (i = 0; i < mvars; i++)
-    {
-        v = vars[i];
-
-        FLINT_ASSERT(fmpz_tstbit(a_vars_left, v));
-        fmpz_clrbit(a_vars_left, v);
-
-        if (u[v].length < 2)
-        {
-            FLINT_ASSERT(u[v].length == 1);
-            FLINT_ASSERT(fmpz_is_zero(u[v].exps + 0));
-            continue;
-        }
-
-        if (!_fmpz_mpoly_vec_content_mpoly(g, u[v].coeffs, u[v].length, ctx))
-            return -1;
-
-        if (g->length < 2)
-        {
-            FLINT_ASSERT(fmpz_mpoly_is_one(g, ctx));
-            continue;
-        }
-
-        fmpz_mpoly_divides(f, a, g, ctx);
-        FLINT_ASSERT(f->length > 1);
-
-        return 1;
-    }
-
-    return 0;
-}
-
-
-/* return factors that are primitive wrt each variable */
+/* the content factorization of the generic gr_mpoly factorization: the
+   factors are primitive with respect to each variable */
 int fmpz_mpoly_factor_content(
     fmpz_mpoly_factor_t f,
     const fmpz_mpoly_t A,
     const fmpz_mpoly_ctx_t ctx)
 {
-    int success;
-    slong nvars = ctx->minfo->nvars;
-    slong v;
-    fmpz_mpoly_univar_struct * u;
-    fmpz_mpoly_factor_t g; /* exponents are bitsets */
-    slong * vars;
+    gr_ctx_t cctx;
+    gr_mpoly_ctx_t gctx;
+    gr_mpoly_t GA;
+    gr_mpoly_vec_t fac;
+    fmpz_vec_t exp;
+    slong i;
+    int status;
 
-    f->num = 0;
-    if (fmpz_mpoly_is_fmpz(A, ctx))
+    _gr_mpoly_ctx_view_fmpz_mpoly(gctx, cctx, ctx);
+    gr_mpoly_vec_init(fac, 0, gctx);
+    fmpz_vec_init(exp, 0);
+
+    _gr_mpoly_shallow_from_fmpz_mpoly(GA, A, gctx);
+    status = _gr_mpoly_factor_content(f->constant, fac, exp, GA, gctx);
+
+    if (status == GR_SUCCESS)
     {
-        fmpz_mpoly_get_fmpz(f->constant, A, ctx);
-        return 1;
-    }
-
-    vars = FLINT_ARRAY_ALLOC(nvars, slong);
-    fmpz_mpoly_factor_init(g, ctx);
-    u = FLINT_ARRAY_ALLOC(nvars, fmpz_mpoly_univar_struct);
-    for (v = 0; v < nvars; v++)
-        fmpz_mpoly_univar_init(u + v, ctx);
-
-    /* remove leading coefficient */
-    FLINT_ASSERT(A->length > 0);
-    _fmpz_vec_content(f->constant, A->coeffs, A->length);
-    if (fmpz_sgn(A->coeffs + 0) < 0)
-        fmpz_neg(f->constant, f->constant);
-    fmpz_mpoly_factor_fit_length(g, nvars, ctx);
-    fmpz_mpoly_scalar_divexact_fmpz(g->poly + 0, A, f->constant, ctx);
-
-    /* remove monomial divisors */
-    mpoly_remove_var_powers(g->exp, g->poly[0].exps, g->poly[0].bits,
-                                                g->poly[0].length, ctx->minfo);
-    for (v = 0; v < nvars; v++)
-    {
-        if (fmpz_is_zero(g->exp + v))
-            continue;
-
-        fmpz_mpoly_factor_fit_length(f, f->num + 1, ctx);
-        fmpz_mpoly_gen(f->poly + f->num, v, ctx);
-        fmpz_swap(f->exp + f->num, g->exp + v);
-        f->num++;
-    }
-
-    /* done if g->poly[0] is constant */
-    if (g->poly[0].length == 1)
-    {
-        FLINT_ASSERT(fmpz_mpoly_is_one(g->poly + 0, ctx));
-        success = 1;
-        goto cleanup;
-    }
-
-    /* g has length one and no variable has been checked yet */
-    fmpz_one(g->exp + 0);
-    fmpz_mul_2exp(g->exp + 0, g->exp + 0, nvars);
-    fmpz_sub_ui(g->exp + 0, g->exp + 0, 1);
-	g->num = 1;
-
-    while (g->num > 0)
-    {
-        slong t = g->num - 1;
-
-        fmpz_mpoly_factor_fit_length(g, t + 3, ctx);
-        success = _split(g->poly + t + 2, g->poly + t + 1, g->poly + t,
-                                                     g->exp + t, ctx, u, vars);
-        if (success < 0)
+        fmpz_mpoly_factor_fit_length(f, fac->length, ctx);
+        f->num = fac->length;
+        for (i = 0; i < fac->length; i++)
         {
-            success = 0;
-            goto cleanup;
-        }
-        else if (success == 0)
-        {
-            FLINT_ASSERT(!fmpz_mpoly_is_fmpz(g->poly + t, ctx));
-
-            fmpz_mpoly_factor_fit_length(f, f->num + 1, ctx);
-            fmpz_mpoly_swap(f->poly + f->num, g->poly + t, ctx);
-            fmpz_one(f->exp + f->num);
-            f->num++;
-            g->num = t;
-        }
-        else
-        {
-            FLINT_ASSERT(!fmpz_mpoly_is_fmpz(g->poly + t + 1, ctx));
-            FLINT_ASSERT(!fmpz_mpoly_is_fmpz(g->poly + t + 2, ctx));
-
-            fmpz_mpoly_swap(g->poly + t, g->poly + t + 2, ctx);
-            fmpz_set(g->exp + t + 1, g->exp + t);
-            g->num = t + 2;
+            _gr_mpoly_swap_fmpz_mpoly(fac->entries + i, f->poly + i, gctx);
+            fmpz_swap(f->exp + i, exp->entries + i);
         }
     }
 
-    success = 1;
+    gr_mpoly_vec_clear(fac, gctx);
+    fmpz_vec_clear(exp);
+    gr_ctx_clear(cctx);
 
-cleanup:
-
-    fmpz_mpoly_factor_clear(g, ctx);
-    for (v = 0; v < nvars; v++)
-        fmpz_mpoly_univar_clear(u + v, ctx);
-    flint_free(u);
-    flint_free(vars);
-
-    FLINT_ASSERT(!success || fmpz_mpoly_factor_matches(A, f, ctx));
-
-    return success;
+    FLINT_ASSERT(status != GR_SUCCESS || fmpz_mpoly_factor_matches(A, f, ctx));
+    return status == GR_SUCCESS;
 }
