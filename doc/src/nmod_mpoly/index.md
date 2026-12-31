@@ -1106,12 +1106,6 @@ reduced modulo $n$ when a chunk is complete.
 :::
 
 ::: function
-void nmod_mpoly_pow_rmul(nmod_mpoly_t A, const nmod_mpoly_t B, ulong k, const nmod_mpoly_ctx_t ctx)
-
-Set `A` to $B^k$ by repeated multiplication (`gr_mpoly_pow_rmul`).
-:::
-
-::: function
 int _nmod_mpoly_divides_threaded_pool(nmod_mpoly_t Q, const nmod_mpoly_t A, const nmod_mpoly_t B, const nmod_mpoly_ctx_t ctx, const thread_pool_handle * handles, slong num_handles)
 int _nmod_mpoly_divides_monagan_pearce(nmod_mpoly_t Q, const ulong * coeff2, const ulong * exp2, slong len2, const ulong * coeff3, const ulong * exp3, slong len3, flint_bitcnt_t bits, slong N, const ulong * cmpmask, nmod_t fctx)
 
@@ -1145,8 +1139,6 @@ implements substitutions of monomials for variables.
 
 ::: function
 void _nmod_mpoly_set_nmod_poly(nmod_mpoly_t A, flint_bitcnt_t Abits, const ulong * Bcoeffs, slong Blen, slong var, const nmod_mpoly_ctx_t ctx)
-void _nmod_mpoly_to_nmod_poly_deflate(nmod_poly_t A, const nmod_mpoly_t B, slong var, const ulong * Bshift, const ulong * Bstride, const nmod_mpoly_ctx_t ctx)
-void _nmod_mpoly_from_nmod_poly_inflate(nmod_mpoly_t A, flint_bitcnt_t Abits, const nmod_poly_t B, slong var, const ulong * Ashift, const ulong * Astride, const nmod_mpoly_ctx_t ctx)
 
 Conversions between `nmod_mpoly` and univariate polynomials in the
 variable of index `var`, with given exponent bits, shifts and strides.
@@ -1239,11 +1231,9 @@ void nmod_mpolyd_ctx_init(nmod_mpolyd_ctx_t dctx, slong nvars)
 void nmod_mpolyd_ctx_clear(nmod_mpolyd_ctx_t dctx)
 void nmod_mpolyd_init(nmod_mpolyd_t poly, slong nvars)
 void nmod_mpolyd_clear(nmod_mpolyd_t poly)
-void nmod_mpolyd_swap(nmod_mpolyd_t poly1, nmod_mpolyd_t poly2)
 void nmod_mpolyd_fit_length(nmod_mpolyd_t poly, slong len)
 int nmod_mpolyd_set_degbounds_perm(nmod_mpolyd_t A, const nmod_mpolyd_ctx_t dctx, slong * bounds)
 slong nmod_mpolyd_length(const nmod_mpolyd_t A)
-void nmod_mpolyd_print(nmod_mpolyd_t poly)
 
 Memory management and basic operations of dense polynomials. The
 `set_degbounds` functions set the degree bounds and allocate the
@@ -1261,32 +1251,13 @@ Conversions between sparse and dense polynomials, used by
 ::: function
 void nmod_mpolyu_init(nmod_mpolyu_t A, flint_bitcnt_t bits, const nmod_mpoly_ctx_t ctx)
 void nmod_mpolyu_clear(nmod_mpolyu_t A, const nmod_mpoly_ctx_t uctx)
-void nmod_mpolyu_swap(nmod_mpolyu_t A, nmod_mpolyu_t B, const nmod_mpoly_ctx_t uctx)
 void nmod_mpolyu_zero(nmod_mpolyu_t A, const nmod_mpoly_ctx_t uctx)
 void nmod_mpolyu_fit_length(nmod_mpolyu_t A, slong length, const nmod_mpoly_ctx_t uctx)
 nmod_mpoly_struct * _nmod_mpolyu_get_coeff(nmod_mpolyu_t A, ulong pow, const nmod_mpoly_ctx_t uctx)
-ulong nmod_mpolyu_leadcoeff(nmod_mpolyu_t A, const nmod_mpoly_ctx_t ctx)
 
 Memory management, assignment, printing and access for `nmod_mpolyu_t`.
 `_nmod_mpolyu_get_coeff` returns the coefficient of $x^{\mathit{pow}}$,
-inserting a zero term if necessary, and `nmod_mpolyu_leadcoeff` the
-leading coefficient of the leading coefficient.
-:::
-
-::: function
-void nmod_mpolyn_print_pretty(const nmod_mpolyn_t A, const char ** x_in, const nmod_mpoly_ctx_t ctx)
-ulong nmod_mpolyn_leadcoeff(nmod_mpolyn_t A, const nmod_mpoly_ctx_t ctx)
-n_poly_struct * nmod_mpolyn_leadcoeff_poly(nmod_mpolyn_t A, const nmod_mpoly_ctx_t ctx)
-
-Printing and inspection of `nmod_mpolyn_t`.
-:::
-
-::: function
-void nmod_mpolyun_swap(nmod_mpolyun_t A, nmod_mpolyun_t B)
-ulong nmod_mpolyun_leadcoeff(nmod_mpolyun_t A, const nmod_mpoly_ctx_t ctx)
-n_poly_struct * nmod_mpolyun_leadcoeff_poly(nmod_mpolyun_t A, const nmod_mpoly_ctx_t ctx)
-
-The same operations for `nmod_mpolyun_t`.
+inserting a zero term if necessary.
 :::
 
 ::: function

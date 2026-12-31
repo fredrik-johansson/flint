@@ -27,8 +27,6 @@
 
 /*****************************************************************************/
 
-void tuple_print(fmpz * alpha, slong n);
-
 void tuple_saturate(fmpz * alpha, slong n, slong m);
 
 void tuple_next(fmpz * alpha, slong n);
@@ -145,8 +143,6 @@ void fmpz_mpoly_factor_append_ui(fmpz_mpoly_factor_t f, const fmpz_mpoly_t A, ul
 
 /*****************************************************************************/
 
-/*****************************************************************************/
-
 typedef struct
 {
     fmpz_mpoly_struct * coeffs;
@@ -174,9 +170,6 @@ void fmpz_mpolyv_swap(fmpz_mpolyv_t A, fmpz_mpolyv_t B,
 }
 
 void fmpz_mpolyv_clear(fmpz_mpolyv_t A, const fmpz_mpoly_ctx_t ctx);
-
-void fmpz_mpolyv_print_pretty(const fmpz_mpolyv_t poly,
-                                  const char ** x, const fmpz_mpoly_ctx_t ctx);
 
 void fmpz_mpolyv_fit_length(fmpz_mpolyv_t A, slong length,
                                                    const fmpz_mpoly_ctx_t ctx);
@@ -338,9 +331,6 @@ void fmpz_bpoly_fit_length(fmpz_bpoly_t A, slong len)
         fmpz_bpoly_realloc(A, len);
 }
 
-void fmpz_bpoly_print_pretty(fmpz_bpoly_t A,
-                                         const char * var0, const char * var1);
-
 FMPZ_MPOLY_FACTOR_INLINE
 fmpz_poly_struct * fmpz_bpoly_lead(fmpz_bpoly_t A)
 {
@@ -394,14 +384,6 @@ void fmpz_tpoly_init(fmpz_tpoly_t A)
     A->coeffs = NULL;
     A->alloc = 0;
     A->length = 0;
-}
-
-FMPZ_MPOLY_FACTOR_INLINE
-void fmpz_tpoly_swap(fmpz_tpoly_t A, fmpz_tpoly_t B)
-{
-    fmpz_tpoly_struct t = *A;
-    *A = *B;
-    *B = t;
 }
 
 void fmpz_tpoly_fit_length(fmpz_tpoly_t A, slong len);

@@ -1,6 +1,6 @@
 ---
 title: Factoring over finite fields
-summary: The multivariate factorisation pipeline of `nmod_mpoly_factor` and `fq_nmod_mpoly_factor`, with what is specific to characteristic $p$: separable factorisation with $p$-th roots, deflation by powers of $p$, factoring over extension fields with recombination of Frobenius orbits when the field is too small for good evaluation points, quadratic equations in characteristic 2, bivariate factorisation with recombination by linear algebra, and Wang's leading coefficients along random curves.
+summary: The multivariate factorisation pipeline of `gr_mpoly_factor` over finite fields (used by `nmod_mpoly_factor` and `fq_nmod_mpoly_factor`), with what is specific to characteristic $p$: separable factorisation with $p$-th roots, deflation by powers of $p$, factoring over extension fields with recombination of Frobenius orbits when the field is too small for good evaluation points, quadratic equations in characteristic 2, bivariate factorisation with recombination by linear algebra, and Wang's leading coefficients along random curves.
 complexity: Polynomial in the degrees and the number of terms in practice (randomised); the extension degree is $O(\log_p)$ of the number of terms, and the Frobenius recombination costs $O(k)$ coefficient powerings per factor for an extension of degree $k$.
 order: 75
 ---
@@ -23,11 +23,13 @@ author [@Sch-mpoly].
 
 ## The pipeline {#pipeline}
 
-`nmod_mpoly_factor_algo` (and `fq_nmod_mpoly_factor_algo`) proceeds as
+`nmod_mpoly_factor`, `fmpz_mod_mpoly_factor` and `fq_nmod_mpoly_factor`
+call the generic factorisation of `gr_mpoly` (`_gr_mpoly_factor_reduce`
+with the core `_gr_mpoly_factor_irred_generic`), which proceeds as
 follows. Throughout, factors are made monic and the leading coefficient
 of $A$ is kept as the constant of the factorisation.
 
-1. *Content.* `nmod_mpoly_factor_content` removes the monomial content
+1. *Content.* `_gr_mpoly_factor_content` removes the monomial content
    (powers of variables dividing $A$) and splits $A$ into factors that are
    primitive with respect to every variable, by repeatedly computing the
    content with respect to one variable.
@@ -37,7 +39,7 @@ of $A$ is kept as the constant of the factorisation.
    projections of its Newton polytope may prove the factor irreducible at
    this point (an indecomposable Newton polytope implies irreducibility
    [@Gao2001]).
-3. *Separable decomposition* (`nmod_mpoly_factor_separable` with `sep`
+3. *Separable decomposition* (`_gr_mpoly_factor_separable` with `sep`
    = 1): see [](#separable). Each resulting factor $g$ is squarefree and
    satisfies, for every variable, $\partial g/\partial x_i = 0$ or
    $\gcd(g, \partial g / \partial x_i) = 1$, with at least one nonzero
@@ -45,12 +47,15 @@ of $A$ is kept as the constant of the factorisation.
 4. *Deflation by powers of $p$* ([](#deflation)) and a permutation that
    puts a variable with $\gcd(g, \partial g/\partial x_0) = 1$ first.
 5. *Irreducible factorisation* of each factor: univariate factorisation
-   (`nmod_poly_factor`) for one variable; bivariate factorisation
-   (`n_bpoly_mod_factor_smprime`, else `n_bpoly_mod_factor_lgprime`) for
-   two; for more variables, polynomials of degree 1 in $x_0$ are
-   irreducible, those of degree 2 are split by solving a quadratic
-   equation with `nmod_mpoly_quadratic_root` ([](#quadratic)), and the
-   others are factored by the lifting algorithms of [](#irreducible).
+   (the method `GR_METHOD_POLY_FACTOR` of the coefficient ring, such as
+   `nmod_poly_factor`) for one variable; bivariate factorisation
+   (`_gr_mpoly_factor_irred_bivar`, over an extension field if
+   $\mathbb{F}_q$ has too few points) for two; for more variables
+   (`_gr_mpoly_factor_irred_multivar`), polynomials of degree 1 in some
+   variable are irreducible, in odd characteristic those of degree 2 are
+   split by a square root of the discriminant (`gr_mpoly_sqrt`; see
+   [](#quadratic) for characteristic 2), and the others are factored by
+   the lifting algorithms of [](#irreducible).
 6. The factors are inflated, uncompressed, and multiplied by the
    multiplicities of the separable decomposition.
 
@@ -264,8 +269,9 @@ implement this: in odd characteristic
 by a square root, in characteristic 2 by [](#alg-quad2) with the static
 heap function `_fq_nmod_mpoly_quadratic_root_heap` and the trace formula
 of [](#lem-trace). Over $\mathbb{F}_2$ itself case 2 never applies, since
-$\mathrm{Tr}(1) = 1$. The factoring code uses them for squarefree
-factors of degree 2 in the main variable (`_apply_quadratic`).
+$\mathrm{Tr}(1) = 1$. The factoring code splits squarefree factors of
+degree 2 in some variable only in odd characteristic (by `gr_mpoly_sqrt`);
+in characteristic 2 they go to the lifting algorithms.
 
 ## Evaluation points and extension fields {#irreducible}
 
@@ -280,16 +286,15 @@ probability ([](algorithms/multivariate/modp-gcd#lem-sz)). Over a small
 field they may all fail, and the bivariate factorisation itself needs a
 value $y = \alpha$ for which the univariate image is separable.
 
-FLINT therefore tries, in order: points in $\mathbb{F}_p$ (`smprime`),
-points in an extension $\mathbb{F}_{p^k}$ with $p^k \le 10^6$, where field
-arithmetic uses Zech logarithms (`medprime`, via `fq_zech_mpoly`), and
-points in extensions of any degree (`lgprime`, via `fq_nmod_mpoly`). The
-extension degree starts at about $\max(2, 1 + \log_p \ell)$ for $\ell$
-terms (half that for Wang's and Zassenhaus's methods) and is increased
-each time the algorithm runs out of points. In the bivariate algorithm,
-`n_bpoly_mod_factor_lgprime` reduces $y$ modulo irreducible polynomials
-$m(y)$ of increasing degree and lifts $m$-adically instead of
-$(y-\alpha)$-adically.
+FLINT therefore tries points in $\mathbb{F}_q$ first, then points in
+extensions $\mathbb{F}_{q^k}$ (`_gr_mpoly_ext_init`; the arithmetic uses
+Zech logarithms up to $2^{16}$ elements). The extension degree starts at
+about $\max(2, 1 + \log_q \ell)$ for $\ell$ terms (half that for Wang's
+method) and is increased each time the algorithm runs out of points; if
+this fails, the whole factorisation is repeated over extensions. In two
+variables, a field without a good point $y = \alpha$ is replaced by an
+extension with at least 64 elements and 4 times the product of the degree
+bounds.
 
 A factorisation over $\mathbb{F}_{q^k}$ is turned into one over
 $\mathbb{F}_q$ as follows.
@@ -336,21 +341,21 @@ as many factors as the polynomial itself and recombination is cheap
 ([](algorithms/multivariate/factorisation#bivariate)). Over a finite
 field this fails: a univariate image of an irreducible polynomial
 typically splits into several factors, and recombination needs a better
-method than trying subsets [@BHKS2009]. `n_bpoly_mod_factor_smprime`
-factors $A \in \mathbb{F}_p[y][x]$, separable in $x$, as follows:
+method than trying subsets [@BHKS2009]. `_gr_mpoly_factor_irred_bivar`
+factors $A \in \mathbb{F}_q[y][x]$, separable in $x$, as follows:
 
-1. Remove the content in $\mathbb{F}_p[y]$.
+1. Remove the content in $\mathbb{F}_q[y]$.
 2. For $\alpha = 0, 1, 2, \ldots$ with $\deg_x A(x, \alpha) = \deg_x A$,
-   factor $A(x, \alpha)$ with `nmod_poly_factor`, record the degrees of
+   factor $A(x, \alpha)$ with the univariate factorisation, record the degrees of
    the factors for the degree pruning of
    [](algorithms/multivariate/factorisation#lem-prune) (which may prove
    $A$ irreducible), and skip $\alpha$ if the image is not squarefree. Of
    the first two good points, keep the one with fewer factors.
 3. Shift $y \gets y + \alpha$, make $A$ monic in $x$ as a power series in
    $y$, and lift the $r$ monic local factors to $g_1, \ldots, g_r \in
-   \mathbb{F}_p[[y]][x]$ modulo $y^\lambda$.
+   \mathbb{F}_q[[y]][x]$ modulo $y^\lambda$.
 4. Find the true factors as products of the $g_i$ by linear algebra over
-   $\mathbb{F}_p$, increasing $\lambda$ until this succeeds.
+   $\mathbb{F}_q$, increasing $\lambda$ until this succeeds.
 
 The linear algebra is the function field version of van Hoeij's method
 [@vHo2002; @BHKS2009], with the logarithmic derivative bounds used by
@@ -381,12 +386,11 @@ the logarithmic derivative of the product gives $\sum_{i \in S} \ell_i
 \equiv A\, \partial_x F / F$, so by [](#lem-cld) the coefficients of $y^j
 x^i$ in $\sum_i e_i \ell_i$ vanish for $H(i + 1) < j < \lambda$ when $e \in
 \{0, 1\}^r$ is the indicator vector of $S$. These coefficients are linear
-forms in $e$ over $\mathbb{F}_p$, and the indicator vectors of the
+forms in $e$ over $\mathbb{F}_q$, and the indicator vectors of the
 irreducible factors of $A$ lie in their common kernel. FLINT keeps a basis
 of this kernel in reduced row echelon form, starting from the identity
 matrix and intersecting with the kernel of the new equations
-(`nmod_mat_init_nullspace_tr`, tested with `nmod_mat_is_reduced`) as the
-precision grows:
+(`gr_mat_nullspace`) as the precision grows:
 
 - if the kernel has dimension 1, $A$ is irreducible, since the indicator
   vectors of its irreducible factors are linearly independent and lie in
@@ -402,12 +406,8 @@ precision grows:
 When groups of local factors are known to belong together, they are
 multiplied together and the lifting continues with fewer factors. Each
 returned factor is verified by division, so the result is correct
-whatever the precision. `n_bpoly_mod_factor_lgprime` does the same with
-$y - \alpha$ replaced by an irreducible polynomial $m(y)$ of increasing
-degree, for fields without good points: $A$ is factored over
-$\mathbb{F}_p[y]/(m)$ and the factors are lifted $m$-adically. The
-`fq_nmod` versions `n_fq_bpoly_factor_smprime` and
-`n_fq_bpoly_factor_lgprime` are analogous.
+whatever the precision. Fields without good points are handled by an
+extension ([](#irreducible)).
 
 ## Leading coefficients over a finite field {#lcc}
 
@@ -431,17 +431,17 @@ of the $i$-th factor is the multiplicity of $q$ in the leading
 coefficient of the $i$-th bivariate factor times the content, divided by
 the multiplicity of $q$ in $L_j(\alpha(Y))$.
 
-`nmod_mpoly_factor_lcc_wang` checks the sequential form of the condition
+`_gr_mpoly_factor_irred_multivar` checks the sequential form of the condition
 (each monic $L_j(\alpha(Y))$ must keep a factor of positive degree after
 removing its common factors with the content and with $L_1(\alpha(Y)),
-\ldots, L_{j-1}(\alpha(Y))$) and computes the exponents with
-`n_poly_mod_remove`. The lifting itself starts from the factors at $Y = 0$,
+\ldots, L_{j-1}(\alpha(Y))$) and computes the exponents by repeated
+division. The lifting itself starts from the factors at $Y = 0$,
 which are the images of the bivariate factors at the point $(\alpha_1,
 \ldots, \alpha_n)$; since they come from a bivariate factorisation, they
 correspond to the factors of $A$ much more often than the factors of an
 arbitrary univariate image would. If the bivariate image is irreducible,
 so is $A$, because the substitution preserves the degree in $x_0$.
-`nmod_mpoly_factor_irred_smprime_wang` tries a few random curves through
+It tries a few random curves through
 each random point $\alpha$ (one at which the degrees are preserved and
 the univariate image is squarefree), raising the degree of the curves in
 $Y$ from 1 up to 9 as attempts fail, before giving up.
@@ -449,44 +449,37 @@ $Y$ from 1 up to 9 as attempts fail, before giving up.
 ## Choosing among the methods {#choice}
 
 For a factor with at least three variables after deflation,
-`nmod_mpoly_factor_algo` with all methods enabled first factors the
-leading coefficient in $x_0$ (needed by Wang's and Zippel's methods). It
-then computes the density $\ell / \binom{D + n}{n}$ of the factor ($\ell$
-terms, total degree $D$, $n$ variables) and tries in order:
-
-- density above 0.005: Wang over $\mathbb{F}_p$, Wang over
-  $\mathbb{F}_{p^k}$ (`medprime`), sparse lifting over $\mathbb{F}_p$, sparse
-  lifting `medprime`; otherwise the same with sparse lifting first;
-- density above 0.001: Wang `lgprime`, then sparse lifting `lgprime`;
-  otherwise the other order;
-- Zassenhaus's method over $\mathbb{F}_p$, `medprime` and `lgprime`, as a
-  last resort (and first if the leading coefficient cannot be factored).
-
-The first method that succeeds determines the factorisation. Over
-$\mathbb{F}_q$, `fq_nmod_mpoly_factor_algo` has the same structure with
-only the `smprime` and `lgprime` levels, the extensions being presented
-through the embeddings of `fq_nmod_mpoly.h` and the orbits taken under $c
-\mapsto c^q$. `fmpz_mod_mpoly_factor_algo` calls `nmod_mpoly_factor_algo`
-for a word-size modulus and uses only the `smprime` level otherwise.
+`_gr_mpoly_factor_irred_multivar` first factors the leading coefficient
+in $x_0$ (needed by Wang's and Zippel's methods). It then computes the
+density $\ell / \binom{D + n}{n}$ of the factor ($\ell$ terms, total
+degree $D$, $n$ variables) and tries Wang's method first if the density
+is above 0.005, sparse (Zippel) lifting first otherwise, then the other
+one; each over $\mathbb{F}_q$ and then over four extensions of increasing
+degree ([](#irreducible)), Zippel's method only with at least 7 elements
+and more than the sum of the degrees. The first method that succeeds
+determines the factorisation; if both fail, the factorisation is
+repeated over an extension field and the factors combined along the
+Frobenius orbits (`_gr_mpoly_factor_irred_generic`).
+`fmpz_mod_mpoly_factor` calls `nmod_mpoly_factor` for a word-size
+modulus, and `fq_zech_mpoly_factor` converts to `fq_nmod_mpoly`.
 
 ## Use in FLINT {#use}
 
 - Public functions: `nmod_mpoly_factor`, `nmod_mpoly_factor_squarefree`,
   `nmod_mpoly_factor_separable`, `nmod_mpoly_factor_algo` and its
-  variants; the same for `fq_nmod_mpoly`, `fmpz_mod_mpoly` and
-  `fq_zech_mpoly` (which converts to `fq_nmod_mpoly`).
+  variants (which all use the same algorithms); the same for
+  `fq_nmod_mpoly`, `fmpz_mod_mpoly` and `fq_zech_mpoly` (which converts to
+  `fq_nmod_mpoly`); `gr_mpoly_factor` over finite fields.
 - Separable decomposition: `_gr_mpoly_factor_separable` ([](#separable)),
   with the other reductions in `_gr_mpoly_factor_reduce`.
-- Bivariate: `n_bpoly_mod_factor_smprime` and `n_bpoly_mod_factor_lgprime`,
-  `n_fq_bpoly_factor_smprime` and `n_fq_bpoly_factor_lgprime`, with
-  Hensel lifting and linear-algebra recombination ([](#lem-cld)), using
+- Bivariate: `_gr_mpoly_factor_irred_bivar`, with Hensel lifting and
+  linear-algebra recombination ([](#lem-cld)), using
   `mpoly_bivar_cld_bounds`.
 - Quadratics: `nmod_mpoly_quadratic_root`, `fq_nmod_mpoly_quadratic_root`
   ([](#alg-quad2), [](#lem-trace)).
-- Leading coefficients: `nmod_mpoly_factor_lcc_wang` ([](#lcc)), used by
-  `nmod_mpoly_factor_irred_smprime_wang`.
-- Lifting: `nmod_mpoly_factor_irred_{sm,med,lg}prime_{zassenhaus,wang,zippel}`
-  and the `fq_nmod_mpoly` and `fq_zech_mpoly` analogues; Frobenius
-  recombination ([](#thm-frob)) in the `medprime` and `lgprime` versions.
+- Leading coefficients ([](#lcc)), lifting and the choice of methods:
+  `_gr_mpoly_factor_irred_multivar`; extensions and Frobenius
+  recombination ([](#thm-frob)): `_gr_mpoly_factor_irred_generic`,
+  `_gr_mpoly_ext_frobenius_combine`.
 
 ::: functions nmod_mpoly_factor nmod_mpoly_factor_squarefree nmod_mpoly_factor_separable fq_nmod_mpoly_factor fmpz_mod_mpoly_factor :::

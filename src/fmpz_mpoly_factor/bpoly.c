@@ -25,29 +25,6 @@ void fmpz_bpoly_clear(fmpz_bpoly_t A)
     }
 }
 
-void fmpz_bpoly_print_pretty(fmpz_bpoly_t A, const char * var0, const char * var1)
-{
-    slong i;
-    int first = 1;
-
-    for (i = A->length - 1; i >= 0; i--)
-    {
-        if (fmpz_poly_is_zero(A->coeffs + i))
-            continue;
-
-        if (!first)
-            flint_printf(" + ");
-        first = 0;
-
-        flint_printf("(");
-        fmpz_poly_print_pretty(A->coeffs + i, var1);
-        flint_printf(")*%s^%wd", var0, i);
-    }
-
-    if (first)
-        flint_printf("0");
-}
-
 void fmpz_bpoly_realloc(fmpz_bpoly_t A, slong len)
 {
     slong i;

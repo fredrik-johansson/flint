@@ -148,7 +148,7 @@ TEST_FUNCTION_START(nmod_mpoly_factor, state)
         nmod_mpoly_ctx_clear(ctx);
     }
 
-    /* issue 2611: crash in more: branch of n_bpoly_mod_factor_lgprime */
+    /* issue 2611: a crash in the large-prime bivariate factorization */
     {
         nmod_mpoly_ctx_t ctx;
         nmod_mpoly_t a;

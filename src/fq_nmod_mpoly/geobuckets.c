@@ -78,17 +78,6 @@ void fq_nmod_mpoly_geobucket_fit_length(fq_nmod_mpoly_geobucket_t B, slong len,
     B->length = j;
 }
 
-/* set bucket B to polynomial p */
-void fq_nmod_mpoly_geobucket_set(fq_nmod_mpoly_geobucket_t B, fq_nmod_mpoly_t p,
-                                                 const fq_nmod_mpoly_ctx_t ctx)
-{
-    slong i = clog4(p->length);
-    B->length = 0;
-    fq_nmod_mpoly_geobucket_fit_length(B, i + 1, ctx);
-    fq_nmod_mpoly_swap(B->polys + i, p, ctx);
-    B->length = i + 1;
-}
-
 /* internal function for fixing overflows */
 static void _fq_nmod_mpoly_geobucket_fix(fq_nmod_mpoly_geobucket_t B, slong i,
                                                  const fq_nmod_mpoly_ctx_t ctx)
@@ -127,18 +116,3 @@ void fq_nmod_mpoly_geobucket_add(fq_nmod_mpoly_geobucket_t B, fq_nmod_mpoly_t p,
     _fq_nmod_mpoly_geobucket_fix(B, i, ctx);
 }
 
-/* sub polynomial p to buckect B */
-void fq_nmod_mpoly_geobucket_sub(fq_nmod_mpoly_geobucket_t B, fq_nmod_mpoly_t p,
-                                                 const fq_nmod_mpoly_ctx_t ctx)
-{
-    slong i;
-
-    if (fq_nmod_mpoly_is_zero(p, ctx))
-        return;
-
-    i = clog4(p->length);
-    fq_nmod_mpoly_geobucket_fit_length(B, i + 1, ctx);
-    fq_nmod_mpoly_sub(B->temps + i, B->polys + i, p, ctx);
-    fq_nmod_mpoly_swap(B->polys + i, B->temps + i, ctx);
-    _fq_nmod_mpoly_geobucket_fix(B, i, ctx);
-}

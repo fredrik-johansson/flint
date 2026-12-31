@@ -970,8 +970,8 @@ void ring operations, which return no status, are or-ed into
 The factorization functions work over fields (`GR_UNABLE` otherwise).
 They write `A` as $c \prod_i f_i^{e_i}$ with $c$ the leading coefficient
 of `A` (zero and no factors when `A` is zero) and the $f_i$ monic in the
-ordering of the context. They follow the typed factorizations of Daniel
-Schultz in `nmod_mpoly_factor`: the content of `A` with respect to each
+ordering of the context. They follow the factorizations of Daniel
+Schultz, formerly the typed code of `nmod_mpoly_factor`: the content of `A` with respect to each
 variable splits it into factors primitive in every variable (the variables
 of the monomial content coming first); a separable factorization by Yun's
 algorithm in one variable after another (the one with the shortest
@@ -994,12 +994,11 @@ is `gr_mpoly_factor_generic`. `flags` is reserved and should be zero.
 The generic version uses the reductions with the core
 `_gr_mpoly_factor_irred_generic`, which handles finite fields: over other
 fields it returns `GR_UNABLE` when a factor in two or more variables is
-left. The typed factorizations of `nmod_mpoly`, `fmpz_mod_mpoly` and
-`fq_nmod_mpoly` use the reductions (see `_gr_mpoly_factor_reduce`) with
-the generic core in two variables; in three or more, `fq_nmod_mpoly_factor`
-uses it too (with its own algorithms if it gives up), the others their
-own algorithms, as do the variants restricted to one method
-(`nmod_mpoly_factor_wang` and so on).
+left. The factorizations of `nmod_mpoly`, `fmpz_mod_mpoly`,
+`fq_nmod_mpoly` and (through `fq_nmod_mpoly`) `fq_zech_mpoly`, with their
+variants once restricted to one method (`nmod_mpoly_factor_wang` and so
+on), are the reductions (see `_gr_mpoly_factor_reduce`) with this
+core.
 :::
 
 ::: function
@@ -1009,8 +1008,7 @@ int _gr_mpoly_factor_irred_bivar(gr_mpoly_vec_t Af, gr_mpoly_t A, gr_mpoly_ctx_t
 The irreducible factors of `A` in two variables (or, for
 `_gr_mpoly_factor_irred_generic`, two or more variables), as for a
 factorization core, over a finite field $F$. `_gr_mpoly_factor_irred_bivar` follows
-the bivariate factorization of Daniel Schultz in `nmod_mpoly_factor`
-(`n_bpoly_mod_factor_smprime`): $A$ is written in $F[y][x]$, $x$ being a
+the bivariate factorization of Daniel Schultz: $A$ is written in $F[y][x]$, $x$ being a
 variable in which some exponent is not a multiple of the characteristic;
 of the points $y = \alpha$ keeping the degree in $x$ and the
 squarefreeness, the first two are tried and the one giving fewer factors
@@ -1034,7 +1032,7 @@ int _gr_mpoly_factor_irred_multivar(gr_mpoly_vec_t Af, gr_mpoly_t A, gr_mpoly_ct
 
 The irreducible factors of `A` in three or more variables, as for a
 factorization core, over a finite field $F$, following the factorization
-of Daniel Schultz in `nmod_mpoly_factor`. In lexicographic order, with
+of Daniel Schultz. In lexicographic order, with
 the exponents of each variable divided by the largest power of the
 characteristic dividing them all and a variable $x_0$ of stride one
 first, $A$ is irreducible if it has degree one in some variable; if it
@@ -1054,7 +1052,7 @@ factors at the points $x_k = \beta_k^t$ ($t = 1, 2, \ldots$) of the
 variables already lifted beyond $x_1$, lifted in three variables densely
 (at points of $x_1$, then interpolated), give the coefficients of the
 monomials of the previous factors by transposed Vandermonde solves. As
-in `nmod_mpoly_factor`, dense polynomials (more than 0.005 of the
+in Schultz's code, dense polynomials (more than 0.005 of the
 monomials up to the total degree) try Wang's lifting first, the others
 Zippel's (which needs a field of at least 7 elements, larger than the
 sum of the degrees); each first over $F$, then over extensions

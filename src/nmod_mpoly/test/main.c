@@ -51,7 +51,6 @@
 #include "t-mul_dense.c"
 #include "t-mul_heap_threaded.c"
 #include "t-mul_johnson.c"
-#include "t-pow_rmul.c"
 #include "t-pow_ui.c"
 #include "t-push_term_ui_fmpz.c"
 #include "t-push_term_ui_ui.c"
@@ -113,7 +112,6 @@ test_struct tests[] =
     TEST_FUNCTION(nmod_mpoly_mul_dense),
     TEST_FUNCTION(nmod_mpoly_mul_heap_threaded),
     TEST_FUNCTION(nmod_mpoly_mul_johnson),
-    TEST_FUNCTION(nmod_mpoly_pow_rmul),
     TEST_FUNCTION(nmod_mpoly_pow_ui),
     TEST_FUNCTION(nmod_mpoly_push_term_ui_fmpz),
     TEST_FUNCTION(nmod_mpoly_push_term_ui_ui),

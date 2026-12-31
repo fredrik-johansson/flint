@@ -11,7 +11,7 @@
 */
 
 /*
-    Bivariate factorization over a finite field K, after
+    Bivariate factorization over a finite field K, after the former
     n_bpoly_mod_factor_smprime (Daniel Schultz): A in K[y][x], separable in
     x, is evaluated at y = alpha for a few alpha, the best univariate
     factorization is lifted to K[[y - alpha]][x] by a Hensel tree, the
@@ -2007,8 +2007,8 @@ _gr_mpoly_factor_irred_bivar(gr_mpoly_vec_t Af, gr_mpoly_t A, gr_mpoly_ctx_t ctx
 
 /*****************************************************************************
 
-    Three or more variables, after nmod_mpoly_factor_irred_smprime_wang
-    (Daniel Schultz): Wang's leading coefficient method with dense Hensel
+    Three or more variables, after the former
+    nmod_mpoly_factor_irred_smprime_wang (Daniel Schultz): Wang's leading coefficient method with dense Hensel
     lifting, over a field with enough random points. A is monic in
     lexicographic order, in the variables x0, ..., xn (n >= 2), separable
     in x0; its leading coefficient in x0 is lcA.
@@ -3185,8 +3185,8 @@ cleanup:
 
 /*
     The Taylor shift y -> y + beta of the polynomial in y whose coefficient
-    of y^c is the row c of M (as in n_bpoly_mod_taylor_shift_gen0: rows
-    scaled by beta^c, Pascal's additions, scaled back), with pw[c] = beta^c
+    of y^c is the row c of M (as in the former n_bpoly_mod_taylor_shift_gen0:
+    rows scaled by beta^c, Pascal's additions, scaled back), with pw[c] = beta^c
     and ipw[c] = beta^-c
 */
 static int
@@ -4826,7 +4826,7 @@ _gr_mpoly_factor_irred_multivar(gr_mpoly_vec_t Af, gr_mpoly_t A, gr_mpoly_ctx_t 
     if (status != GR_SUCCESS)
         goto cleanup;
 
-    /* as in nmod_mpoly_factor: Wang's dense lifting first for dense inputs
+    /* as in the former typed nmod_mpoly_factor: Wang's dense lifting first for dense inputs
        and Zippel's sparse lifting first for sparse ones, each over F and
        then over extensions GF(q^k) */
     {

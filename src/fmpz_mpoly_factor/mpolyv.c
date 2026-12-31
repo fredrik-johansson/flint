@@ -20,22 +20,6 @@ void fmpz_mpolyv_clear(fmpz_mpolyv_t A, const fmpz_mpoly_ctx_t ctx)
     flint_free(A->coeffs);
 }
 
-
-void fmpz_mpolyv_print_pretty(
-    const fmpz_mpolyv_t poly,
-    const char ** x,
-    const fmpz_mpoly_ctx_t ctx)
-{
-    slong i;
-    for (i = 0; i < poly->length; i++)
-    {
-        flint_printf("coeff[%wd]: ", i);
-        fmpz_mpoly_print_pretty(poly->coeffs + i, x, ctx);
-        flint_printf("\n");
-    }
-}
-
-
 void fmpz_mpolyv_fit_length(
     fmpz_mpolyv_t A,
     slong length,

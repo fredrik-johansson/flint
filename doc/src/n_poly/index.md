@@ -142,7 +142,6 @@ of bounded degree and their values at a fixed set of points; see
   stack of temporaries as an additional argument.
 - Unless stated otherwise, outputs may alias inputs.
 
-
 ## Memory management and basic operations {#basic}
 
 ::: function

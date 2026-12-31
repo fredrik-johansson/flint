@@ -56,6 +56,35 @@ static void n_fq_bpoly_divexact_poly_var1(
 }
 
 
+#if FLINT_WANT_ASSERT
+static void n_fq_bpoly_mul(n_bpoly_t A, const n_bpoly_t B, const n_bpoly_t C,
+                                                    const fq_nmod_ctx_t ctx)
+{
+    slong i, j;
+    n_poly_t t;
+
+    if (B->length < 1 || C->length < 1)
+    {
+        A->length = 0;
+        return;
+    }
+
+    n_poly_init(t);
+    n_bpoly_fit_length(A, B->length + C->length - 1);
+    for (i = 0; i < B->length + C->length - 1; i++)
+        n_poly_zero(A->coeffs + i);
+    for (i = 0; i < B->length; i++)
+        for (j = 0; j < C->length; j++)
+        {
+            n_fq_poly_mul(t, B->coeffs + i, C->coeffs + j, ctx);
+            n_fq_poly_add(A->coeffs + i + j, A->coeffs + i + j, t, ctx);
+        }
+    A->length = B->length + C->length - 1;
+    n_bpoly_normalise(A);
+    n_poly_clear(t);
+}
+#endif
+
 static void n_fq_bpoly_mul_last(n_bpoly_t A, const n_poly_t b, const fq_nmod_ctx_t ctx)
 {
     slong i;

@@ -266,7 +266,7 @@ intermediate products. `fmpz_mpoly_pow_ui` uses FPS for $k \ge 3$ (after
 checking that the output length $k(\ell_B - 1) + 1$ cannot overflow); the
 divisions by $(k\phi(\beta_0) - \phi(\mu)) b_0$ make it specific to
 characteristic zero. Over $\Z/n\Z$, `nmod_mpoly_pow_ui` multiplies
-repeatedly (`nmod_mpoly_pow_rmul`), and for prime $n = p$ uses $B^{p} =
+repeatedly (`gr_mpoly_pow_rmul`), and for prime $n = p$ uses $B^{p} =
 \sum b_i x^{p\beta_i}$ (the Frobenius map, since $b^p = b$ in
 $\F_p$) to handle the base-$p$ digits of $k$.
 

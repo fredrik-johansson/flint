@@ -740,9 +740,6 @@ int fmpz_mod_mpoly_quadratic_root(fmpz_mod_mpoly_t Q,
 void fmpz_mod_mpoly_term_content(fmpz_mod_mpoly_t M,
                      const fmpz_mod_mpoly_t A, const fmpz_mod_mpoly_ctx_t ctx);
 
-void fmpz_mod_mpoly_monic_part(fmpz_mod_mpoly_t res, 
-    const fmpz_mod_mpoly_t f, const fmpz_mod_mpoly_ctx_t ctx);
-
 int fmpz_mod_mpoly_content_vars(fmpz_mod_mpoly_t g,
                     const fmpz_mod_mpoly_t A, slong * vars, slong vars_length,
                                                const fmpz_mod_mpoly_ctx_t ctx);
@@ -929,29 +926,11 @@ void fmpz_mod_mpoly_geobucket_empty(fmpz_mod_mpoly_t p,
 void fmpz_mod_mpoly_geobucket_fit_length(fmpz_mod_mpoly_geobucket_t B,
                                       slong i, const fmpz_mod_mpoly_ctx_t ctx);
 
-void fmpz_mod_mpoly_geobucket_set(fmpz_mod_mpoly_geobucket_t B,
-                           fmpz_mod_mpoly_t p, const fmpz_mod_mpoly_ctx_t ctx);
-
 void fmpz_mod_mpoly_geobucket_add(fmpz_mod_mpoly_geobucket_t B,
                            fmpz_mod_mpoly_t p, const fmpz_mod_mpoly_ctx_t ctx);
 
-void fmpz_mod_mpoly_geobucket_sub(fmpz_mod_mpoly_geobucket_t B,
-                           fmpz_mod_mpoly_t p, const fmpz_mod_mpoly_ctx_t ctx);
-
-void fmpz_mod_mpolyl_lead_coeff(fmpz_mod_mpoly_t c,
-     const fmpz_mod_mpoly_t A, slong num_vars, const fmpz_mod_mpoly_ctx_t ctx);
-
 int fmpz_mod_mpolyl_content(fmpz_mod_mpoly_t g,
      const fmpz_mod_mpoly_t A, slong num_vars, const fmpz_mod_mpoly_ctx_t ctx);
-
-void _fmpz_mod_mpoly_to_fmpz_mod_poly_deflate(fmpz_mod_poly_t A,
-                const fmpz_mod_mpoly_t B, slong var, const ulong * Bshift,
-                        const ulong * Bstride, const fmpz_mod_mpoly_ctx_t ctx);
-
-void _fmpz_mod_mpoly_from_fmpz_mod_poly_inflate(fmpz_mod_mpoly_t A,
-                    flint_bitcnt_t Abits, const fmpz_mod_poly_t B, slong var,
-                    const ulong * Ashift, const ulong * Astride,
-                                               const fmpz_mod_mpoly_ctx_t ctx);
 
 void _fmpz_mod_mpoly_set_nmod_mpoly(fmpz_mod_mpoly_t A,
                         const fmpz_mod_mpoly_ctx_t ctx, const nmod_mpoly_t nA,

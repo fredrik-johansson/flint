@@ -9,11 +9,11 @@
     (at your option) any later version.  See <https://www.gnu.org/licenses/>.
 */
 
-#include "t-irred_smprime.c"
+#include "t-factor.c"
 
 test_struct tests[] =
 {
-    TEST_FUNCTION(fq_zech_mpoly_factor_irred_smprime)
+    TEST_FUNCTION(fq_zech_mpoly_factor)
 };
 
 TEST_MAIN(tests)

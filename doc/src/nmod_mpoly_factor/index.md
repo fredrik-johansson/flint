@@ -197,14 +197,13 @@ int nmod_mpoly_factor_wang(nmod_mpoly_factor_t f, const nmod_mpoly_t A, const nm
 int nmod_mpoly_factor_zippel(nmod_mpoly_factor_t f, const nmod_mpoly_t A, const nmod_mpoly_ctx_t ctx)
 int nmod_mpoly_factor_algo(nmod_mpoly_factor_t f, const nmod_mpoly_t A, const nmod_mpoly_ctx_t ctx, unsigned int algo)
 
-As `nmod_mpoly_factor`, but lifting the bivariate factorisation with only
-one method: Zassenhaus-style recombination after lifting a univariate
-factorisation, Wang's leading coefficient method with dense Hensel lifting,
-or sparse Hensel lifting. `nmod_mpoly_factor_algo` takes a bit mask
-`algo` of `MPOLY_FACTOR_USE_ZAS`, `MPOLY_FACTOR_USE_WANG`,
-`MPOLY_FACTOR_USE_ZIP` (or `MPOLY_FACTOR_USE_ALL`). Polynomials in one or
-two variables are always factored by the univariate and bivariate
-algorithms.
+The same as `nmod_mpoly_factor`, kept for compatibility. They used to
+restrict the method used to lift the bivariate factorisation (Zassenhaus
+recombination, Wang's leading coefficient method with dense Hensel
+lifting, sparse Hensel lifting, or the methods in the bit mask `algo` of
+`MPOLY_FACTOR_USE_ZAS`, `MPOLY_FACTOR_USE_WANG`, `MPOLY_FACTOR_USE_ZIP`
+and `MPOLY_FACTOR_USE_ALL`); the generic factorization chooses between
+Wang's method and sparse lifting itself, and `algo` is ignored.
 :::
 
 ## Internal functions {#internal}
@@ -248,7 +247,6 @@ void nmod_mpolyv_clear(nmod_mpolyv_t A, const nmod_mpoly_ctx_t ctx)
 void nmod_mpolyv_swap(nmod_mpolyv_t A, nmod_mpolyv_t B, const nmod_mpoly_ctx_t ctx)
 void nmod_mpolyv_fit_length(nmod_mpolyv_t A, slong length, const nmod_mpoly_ctx_t ctx)
 void nmod_mpolyv_set_coeff(nmod_mpolyv_t A, slong i, nmod_mpoly_t c, const nmod_mpoly_ctx_t ctx)
-void nmod_mpolyv_print_pretty(const nmod_mpolyv_t poly, const char ** x, const nmod_mpoly_ctx_t ctx)
 
 Memory management of vectors; `nmod_mpolyv_set_coeff` swaps `c` into
 position $i$, extending the vector with zeros.
@@ -275,7 +273,6 @@ exact division or multiplication of all of them by `c`.
 
 ::: function
 slong _n_poly_vec_max_degree(const n_poly_struct * A, slong Alen)
-void _n_poly_vec_mul_nmod_intertible(n_poly_struct * A, slong Alen, ulong c, nmod_t ctx)
 void _n_poly_vec_mod_mul_poly(n_poly_struct * A, slong Alen, const n_poly_t g, const nmod_t ctx)
 void _n_poly_vec_mod_divexact_poly(n_poly_struct * A, slong Alen, const n_poly_t g, nmod_t ctx)
 void _n_poly_vec_mod_content(n_poly_t g, const n_poly_struct * A, slong Alen, nmod_t ctx)
@@ -286,48 +283,7 @@ multiplication by an invertible scalar or by `g`, exact division by `g`,
 the monic GCD `g` of the entries, and division by it.
 :::
 
-::: function
-void nmod_mpolyu3_print_pretty(const nmod_mpolyu_t A, const char * var0, const char * var1, const char * var2, const char ** vars, const nmod_mpoly_ctx_t ctx)
-
-Check an `nmod_mpolyu_t`, and print one whose exponents pack three main
-variables with the names `var0`, `var1`, `var2`.
-:::
-
 ### Bivariate factorisation
-
-::: function
-int n_bpoly_mod_factor_smprime(n_poly_t c, n_tpoly_t F, n_bpoly_t B, int allow_shift, nmod_t ctx)
-
-Factors the bivariate polynomial `B` in $x$ (main variable) and $y$,
-which must be separable in $x$: sets `c` to its content with respect to
-$x$ and `F` to its irreducible factors. Evaluates $y = \alpha$ for
-$\alpha \in \mathbb{F}_p$ (only $\alpha = 0$ if `allow_shift` is zero),
-factors the univariate image, lifts the factors $y$-adically by Hensel
-lifting and recombines them with the linear algebra on logarithmic
-derivatives of Lecerf [@Lec2006]
-([](algorithms/multivariate/modp-factoring#bivariate)). Returns 0 if no suitable $\alpha$
-exists in $\mathbb{F}_p$. `B` is destroyed.
-:::
-
-::: function
-void n_bpoly_mod_factor_lgprime(n_poly_t c, n_tpoly_t F, n_bpoly_t B, nmod_t ctx)
-
-As `n_bpoly_mod_factor_smprime`, but reduces $y$ modulo irreducible
-polynomials $m(y)$ of increasing degree, factors the image over
-$\mathbb{F}_p[y]/(m) \cong \mathbb{F}_{p^d}$, lifts $m$-adically and
-recombines. Always succeeds.
-:::
-
-::: function
-int nmod_mat_is_reduced(const nmod_mat_t N)
-void nmod_mat_init_nullspace_tr(nmod_mat_t X, nmod_mat_t tmp)
-
-Helpers of the recombination: `nmod_mat_is_reduced` returns whether every
-column of `N` contains exactly one nonzero entry, equal to 1, so that the
-rows describe a partition of the local factors.
-`nmod_mat_init_nullspace_tr` initialises `X` to a matrix whose rows are a
-basis of the right nullspace of `tmp` (which is destroyed).
-:::
 
 ::: function
 int n_bpoly_mod_pfrac(slong r, n_bpoly_struct * C, slong * C_deg1_bound, n_bpoly_t A, n_bpoly_struct * B, nmod_t mod)
@@ -376,53 +332,6 @@ Given factors `f[0]`, ..., `f[r-1]` with $A = \prod_i f_i$ modulo $x_m -
 \alpha_{m-1}$ and degree bounds `degs`, lift them to a factorisation of
 `A` in the variables $x_0, \ldots, x_m$: by dense Hensel lifting, or by
 sparse interpolation of the lifted coefficients. Return 1 for success.
-:::
-
-::: function
-int nmod_mpoly_factor_lcc_wang(nmod_mpoly_struct * lc_divs, const nmod_mpoly_factor_t lcAfac, const n_poly_t Auc, const n_bpoly_struct * Auf, slong r, const n_poly_struct * alpha, const nmod_mpoly_ctx_t ctx)
-
-Wang's leading coefficient distribution [@Wan1978] along a curve: given
-the factorisation `lcAfac` of the leading coefficient of $A$, and the
-content `Auc` $\in \mathbb{F}_p[Y]$ and the `r` factors `Auf` of the
-bivariate image of $A$ under the substitution of the polynomials
-`alpha[i]` $\in \mathbb{F}_p[Y]$ for the variables other than the main
-one, sets `lc_divs` to the true leading coefficients of the factors (up
-to constants) ([](algorithms/multivariate/modp-factoring#lcc)). Returns 1
-for success and 0 if the curve is unlucky.
-:::
-
-::: function
-int nmod_mpoly_factor_irred_smprime_zassenhaus(nmod_mpolyv_t fac, const nmod_mpoly_t A, const nmod_mpoly_ctx_t ctx, flint_rand_t state)
-int nmod_mpoly_factor_irred_smprime_wang(nmod_mpolyv_t fac, const nmod_mpoly_t A, const nmod_mpoly_factor_t lcAfac, const nmod_mpoly_t lcA, const nmod_mpoly_ctx_t ctx, flint_rand_t state)
-int nmod_mpoly_factor_irred_smprime_zippel(nmod_mpolyv_t fac, const nmod_mpoly_t A, const nmod_mpoly_factor_t lcAfac, const nmod_mpoly_t lcA, const nmod_mpoly_ctx_t ctx, flint_rand_t state)
-int nmod_mpoly_factor_irred_medprime_zassenhaus(nmod_mpolyv_t fac, const nmod_mpoly_t A, const nmod_mpoly_ctx_t ctx, flint_rand_t state)
-int nmod_mpoly_factor_irred_medprime_wang(nmod_mpolyv_t Af, const nmod_mpoly_t A, const nmod_mpoly_factor_t lcAfac, const nmod_mpoly_t lcA, const nmod_mpoly_ctx_t ctx, flint_rand_t state)
-int nmod_mpoly_factor_irred_medprime_zippel(nmod_mpolyv_t Af, const nmod_mpoly_t A, const nmod_mpoly_factor_t lcAfac, const nmod_mpoly_t lcA, const nmod_mpoly_ctx_t ctx, flint_rand_t state)
-int nmod_mpoly_factor_irred_lgprime_zassenhaus(nmod_mpolyv_t fac, const nmod_mpoly_t A, const nmod_mpoly_ctx_t ctx, flint_rand_t state)
-int nmod_mpoly_factor_irred_lgprime_wang(nmod_mpolyv_t Af, const nmod_mpoly_t A, const nmod_mpoly_factor_t lcAfac, const nmod_mpoly_t lcA, const nmod_mpoly_ctx_t ctx, flint_rand_t state)
-int nmod_mpoly_factor_irred_lgprime_zippel(nmod_mpolyv_t Af, const nmod_mpoly_t A, const nmod_mpoly_factor_t lcAfac, const nmod_mpoly_t lcA, const nmod_mpoly_ctx_t ctx, flint_rand_t state)
-
-Set `fac` (or `Af`) to the irreducible factors of the monic squarefree
-`A` in lexicographic order with at least three variables, given for the
-Wang and Zippel methods the factorisation `lcAfac` of the leading
-coefficient `lcA` in variable 0. The `smprime` versions use evaluation
-points in $\mathbb{F}_p$; the `medprime` versions map `A` to
-$\mathbb{F}_{p^k}$ represented by `fq_zech` (with $p^k \le 10^6$), factor
-there and combine Frobenius-conjugate factors; the `lgprime` versions do
-the same with `fq_nmod` and no bound on $k$. Return 1 for success, 0 if
-they ran out of evaluation points or extension degrees, and $-1$ for a
-failure that other evaluation points would not fix (for example exponents
-that do not fit one word).
-:::
-
-::: function
-int _nmod_mpoly_evaluate_rest_n_poly(n_poly_struct * E, slong * starts, slong * ends, slong * stops, ulong * es, const ulong * Acoeffs, const ulong * Aexps, slong Alen, slong var, const n_poly_struct * alphas, const slong * offsets, const slong * shifts, slong N, ulong mask, slong nvars, nmod_t ctx)
-void _nmod_mpoly_eval_rest_to_n_bpoly(n_bpoly_t E, const nmod_mpoly_t A, const n_poly_struct * alphabetas, const nmod_mpoly_ctx_t ctx)
-void _nmod_mpoly_set_n_bpoly_var1_zero(nmod_mpoly_t A, flint_bitcnt_t Abits, const n_bpoly_t B, slong var, const nmod_mpoly_ctx_t ctx)
-
-Evaluate all variables after the first one or two at given points (or at
-given univariate polynomials), giving univariate or bivariate images; and
-set `A` from a bivariate polynomial in variable 0 and `var`.
 :::
 
 ### Sparse interpolation

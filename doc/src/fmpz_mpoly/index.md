@@ -1532,26 +1532,6 @@ outputs must not alias $A$ and have the packing width of $A$.
 :::
 
 ::: function
-void fmpz_mpoly_to_fmpz_poly(fmpz_poly_t poly1, slong * poly1_shift, const fmpz_mpoly_t poly2, slong var, const fmpz_mpoly_ctx_t ctx)
-void fmpz_mpoly_from_fmpz_poly(fmpz_mpoly_t poly1, const fmpz_poly_t poly2, slong shift2, slong var, const fmpz_mpoly_ctx_t ctx)
-
-Convert between a polynomial in the single variable `var` and a
-univariate polynomial with a shift: the first sets `poly1` and
-`*poly1_shift` so that `poly2` equals $\mathit{poly1}(x) x^{\mathit{shift}}$
-(it throws for multiprecision exponents), and the second sets `poly1` to
-$\mathit{poly2}(x_{\mathit{var}}) x_{\mathit{var}}^{\mathit{shift2}}$.
-:::
-
-::: function
-void _fmpz_mpoly_to_fmpz_poly_deflate(fmpz_poly_t A, const fmpz_mpoly_t B, slong var, const ulong * Bshift, const ulong * Bstride, const fmpz_mpoly_ctx_t ctx)
-void _fmpz_mpoly_from_fmpz_poly_inflate(fmpz_mpoly_t A, flint_bitcnt_t Abits, const fmpz_poly_t B, slong var, const ulong * Ashift, const ulong * Astride, const fmpz_mpoly_ctx_t ctx)
-
-Convert between a polynomial whose exponents are $\mathit{shift} + k \cdot
-\mathit{stride}$ in each variable, with only `var` varying, and a
-univariate polynomial in $k$. Used by the GCD code.
-:::
-
-::: function
 int fmpz_mpoly_repack_bits(fmpz_mpoly_t A, const fmpz_mpoly_t B, flint_bitcnt_t Abits, const fmpz_mpoly_ctx_t ctx)
 int fmpz_mpoly_repack_bits_inplace(fmpz_mpoly_t A, flint_bitcnt_t Abits, const fmpz_mpoly_ctx_t ctx)
 

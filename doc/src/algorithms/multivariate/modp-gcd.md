@@ -30,10 +30,12 @@ fields, in two ways:
   \mathbb{F}_{q^{\deg m}}$, and images are combined by the Chinese
   remainder theorem in $K[x_j]$.
 
-In the sources, versions over $K$ itself are named `smprime`, those over
-extensions represented with Zech logarithms `medprime`, and those over
-$K[x]/(m)$ with arbitrary $\deg m$ `lgprime` ("small", "medium" and
-"large primes", the irreducible polynomials playing the role of primes).
+In Schultz's notes and the former typed code, versions over $K$ itself
+are named `smprime`, those over extensions represented with Zech
+logarithms `medprime`, and those over $K[x]/(m)$ with arbitrary $\deg m$
+`lgprime` ("small", "medium" and "large primes", the irreducible
+polynomials playing the role of primes); the generic code uses the first
+two kinds.
 The approach of working modulo prime ideals of higher degree when the
 field is too small goes back to the analysis of the modular GCD algorithm
 over small fields by Kaltofen and Monagan [@KM1999]. The implementation
@@ -185,6 +187,9 @@ divisibility tests by a bound on the coefficients.
 
 ## Reduction modulo irreducible polynomials {#lgprime}
 
+The typed GCDs of FLINT used to work this way; the generic GCD that all
+finite-field types now use maps the coefficients into an extension
+instead ([](#extension)). The reduction remains a useful point of view.
 Instead of mapping all coefficients into an extension, Brown's and
 Zippel's algorithms can treat one variable $x = x_n$ specially. For an
 irreducible $m \in K[x]$ of degree $e$, the reduction
@@ -298,58 +303,20 @@ variables and a known leading coefficient, as in [@HuMon2016]) reduces
 the last variable modulo $m$ and evaluates the others at random points of
 $\mathbb{F}_m$.
 
-For `fq_nmod_mpoly` the base field is already an extension
-$\mathbb{F}_q = \mathbb{F}_p[\theta]/(f)$, and the reduction is modulo an
-irreducible $h \in \mathbb{F}_q[x]$ of degree $n$. FLINT presents
-$\mathbb{F}_q[x]/(h)$ as $\mathbb{F}_p[\varphi]/(g)$ with $\deg g = n
-\deg f$, and an embedding records the images of $\theta$ and $x$; since
-$f$ has $\deg f$ roots in the large field, there are $\deg f$ embeddings
-for each $g$, which are tried in turn before $n$ is increased
-(`bad_fq_nmod_mpoly_embed_chooser_init` and
-`bad_fq_nmod_mpoly_embed_chooser_next`).
-
 ## Choosing an algorithm {#choice}
 
-`nmod_mpoly_gcd` and `nmod_mpoly_gcd_cofactors` (and, for a word-size
-modulus, `fmpz_mod_mpoly_gcd` after converting to `nmod_mpoly`) proceed
-as follows; `fq_nmod_mpoly_gcd` is analogous.
-
-1. If an input is zero or a monomial, or if the inputs have the same
-   shape after removing the term contents (the cofactors may be
-   monomials), the GCD is found directly. Inputs whose exponents need more
-   than one word are repacked, after deflation if necessary.
-2. The exponents are deflated: the common powers of each variable are
-   removed and the exponents divided by the GCD of their differences
-   (`nmod_mpoly_deflation`). If the essential parts of $A$ and $B$ share
-   no variable, the GCD is a monomial; if they share exactly one variable
-   and depend on no other, the computation is univariate
-   (`nmod_poly_gcd`); if a variable appears in only one of them, the GCD is
-   the GCD of the other polynomial with the coefficients of that one with
-   respect to the variable.
-3. Degree bounds for the GCD are estimated by evaluating all variables but
-   one at random points, first over $\mathbb{F}_p$, then (if the bounds
-   are not reliable, or $p < 8 - m$ for $m$ variables) over
-   $\mathbb{F}_{p^k}$ with Zech logarithms, then over larger extensions.
-   If the bounds show that the GCD is 1, or that it equals $A$ or $B$ (a
-   divisibility test), the computation stops.
-4. With two variables, Brown's algorithm is tried first if the inputs are
-   dense (density above 0.05, or above 0.2 when the degree in the second
-   variable exceeds $p/2$), otherwise Hensel lifting first.
-5. With more variables: for dense inputs (density above 0.08) Hensel
-   lifting is tried first when some degree exceeds $p/2$, then Brown's
-   algorithm; then Hensel lifting if the density (relative to the total
-   degree) exceeds 0.05 (0.001 when a degree exceeds $p/2$); then the two
-   sparse interpolation algorithms, Zippel's first if the inputs are short
-   compared with the degree in the second main variable; finally Hensel
-   lifting and Brown's algorithm.
-
-A degree above $p/2$ in an evaluated variable means that $\mathbb{F}_p$
-does not have enough points for dense interpolation; Brown's algorithm
-would then work modulo irreducible polynomials, while Hensel lifting
-needs only one good evaluation point, possibly in an extension. Each
-algorithm returns failure rather than an incorrect result, and the next
-one is tried. The returned GCD is monic, and the cofactors are scaled
-accordingly.
+`nmod_mpoly_gcd` and the other finite-field GCDs are the generic GCD of
+`gr_mpoly`. After the reductions (zero and monomial inputs, inputs of the
+same shape, deflation, variables present in only one input, the
+univariate case) it computes degree bounds by evaluation, which may show
+at once that the GCD is 1 or one of the inputs, and chooses among Brown's
+algorithm (with sparse Zippel images), Zippel2, Hensel lifting and an
+extension of the field by the density of the inputs, their degrees
+compared with the number of points of the field, and the estimated cost
+of the dense recursion; the rules are in the documentation of
+`gr_mpoly_gcd_cofactors_generic`. Each algorithm returns failure rather
+than an incorrect result, and the next one is tried. The returned GCD is
+monic, and the cofactors are scaled accordingly.
 
 ## Use in FLINT {#use}
 

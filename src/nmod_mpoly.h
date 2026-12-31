@@ -524,8 +524,6 @@ int _nmod_mpoly_mul_array_threaded_pool_LEX(nmod_mpoly_t A, const nmod_mpoly_t B
 
 /* Powering ******************************************************************/
 
-void nmod_mpoly_pow_rmul(nmod_mpoly_t A, const nmod_mpoly_t B, ulong k, const nmod_mpoly_ctx_t ctx);
-
 int nmod_mpoly_pow_ui(nmod_mpoly_t A, const nmod_mpoly_t B, ulong k, const nmod_mpoly_ctx_t ctx);
 int nmod_mpoly_pow_fmpz(nmod_mpoly_t A, const nmod_mpoly_t B, const fmpz_t k, const nmod_mpoly_ctx_t ctx);
 
@@ -674,14 +672,6 @@ void nmod_mpolyl_lead_coeff(nmod_mpoly_t c, const nmod_mpoly_t A,
 
 int nmod_mpolyl_content(nmod_mpoly_t g, const nmod_mpoly_t A,
                                    slong num_vars, const nmod_mpoly_ctx_t ctx);
-
-void _nmod_mpoly_to_nmod_poly_deflate(nmod_poly_t A, const nmod_mpoly_t B,
-                        slong var, const ulong * Bshift, const ulong * Bstride,
-                                                   const nmod_mpoly_ctx_t ctx);
-
-void _nmod_mpoly_from_nmod_poly_inflate(nmod_mpoly_t A, flint_bitcnt_t Abits,
-                         const nmod_poly_t B, slong var, const ulong * Ashift,
-                            const ulong * Astride, const nmod_mpoly_ctx_t ctx);
 
 int nmod_mpoly_repack_bits(nmod_mpoly_t A, const nmod_mpoly_t B,
                              flint_bitcnt_t Abits, const nmod_mpoly_ctx_t ctx);
@@ -864,11 +854,6 @@ slong nmod_mpoly_append_array_sm3_DEGREVLEX(nmod_mpoly_t P, slong Plen, ulong * 
 void nmod_mpolyd_ctx_init(nmod_mpolyd_ctx_t dctx, slong nvars);
 void nmod_mpolyd_ctx_clear(nmod_mpolyd_ctx_t dctx);
 
-FLINT_FORCE_INLINE void nmod_mpolyd_swap(nmod_mpolyd_t poly1, nmod_mpolyd_t poly2)
-{
-   FLINT_SWAP(nmod_mpolyd_struct, *poly1, *poly2);
-}
-
 int nmod_mpolyd_set_degbounds_perm(nmod_mpolyd_t A, const nmod_mpolyd_ctx_t dctx, slong * bounds);
 
 void nmod_mpoly_convert_to_nmod_mpolyd_degbound(
@@ -885,20 +870,12 @@ void nmod_mpolyd_fit_length(nmod_mpolyd_t poly, slong len);
 
 void nmod_mpolyd_clear(nmod_mpolyd_t poly);
 
-void nmod_mpolyd_print(nmod_mpolyd_t poly);
-
 slong nmod_mpolyd_length(const nmod_mpolyd_t A);
 
 /* mpolyu ********************************************************************/
 
 void nmod_mpolyu_init(nmod_mpolyu_t A, flint_bitcnt_t bits, const nmod_mpoly_ctx_t FLINT_UNUSED(ctx));
 void nmod_mpolyu_clear(nmod_mpolyu_t A, const nmod_mpoly_ctx_t uctx);
-
-FLINT_FORCE_INLINE
-void nmod_mpolyu_swap(nmod_mpolyu_t A, nmod_mpolyu_t B, const nmod_mpoly_ctx_t FLINT_UNUSED(uctx))
-{
-   FLINT_SWAP(nmod_mpolyu_struct, *A, *B);
-}
 
 FLINT_FORCE_INLINE
 void nmod_mpolyu_zero(nmod_mpolyu_t A, const nmod_mpoly_ctx_t FLINT_UNUSED(uctx))
@@ -916,62 +893,13 @@ int nmod_mpolyu_gcdm_zippel(nmod_mpolyu_t G, nmod_mpolyu_t Abar,
                        nmod_mpolyu_t Bbar, nmod_mpolyu_t A, nmod_mpolyu_t B,
                                  nmod_mpoly_ctx_t ctx, flint_rand_t randstate);
 
-NMOD_MPOLY_INLINE ulong nmod_mpolyu_leadcoeff(
-                                   nmod_mpolyu_t A, const nmod_mpoly_ctx_t ctx)
-{
-    FLINT_ASSERT(A->length > 0);
-    return nmod_mpoly_leadcoeff(A->coeffs + 0, ctx);
-}
-
 /* mpolyn ********************************************************************/
 
-void nmod_mpolyn_print_pretty(const nmod_mpolyn_t A, const char ** x_in,
-                                                   const nmod_mpoly_ctx_t ctx);
-
-NMOD_MPOLY_INLINE ulong nmod_mpolyn_leadcoeff(nmod_mpolyn_t A,
-                                                    const nmod_mpoly_ctx_t FLINT_UNUSED(ctx))
-{
-    n_poly_struct * leadpoly;
-
-    FLINT_ASSERT(A->length > 0);
-    FLINT_ASSERT(n_poly_degree(A->coeffs + 0) >= 0);
-
-    leadpoly = A->coeffs + 0;
-    return leadpoly->coeffs[leadpoly->length - 1];
-}
-
-NMOD_MPOLY_INLINE n_poly_struct * nmod_mpolyn_leadcoeff_poly(
-                                   nmod_mpolyn_t A, const nmod_mpoly_ctx_t FLINT_UNUSED(ctx))
-{
-    FLINT_ASSERT(A->length > 0);
-    return A->coeffs + 0;
-}
-
 /* mpolyun *******************************************************************/
-
-FLINT_FORCE_INLINE
-void nmod_mpolyun_swap(nmod_mpolyun_t A, nmod_mpolyun_t B)
-{
-    FLINT_SWAP(nmod_mpolyun_struct, *A, *B);
-}
 
 #if FLINT_KNOW_STRONG_ORDER
 #define nmod_mpolyn_divides_threaded_pool nmod_mpolyn_divides_threaded_pool
 #endif
-
-NMOD_MPOLY_INLINE
-ulong nmod_mpolyun_leadcoeff(nmod_mpolyun_t A, const nmod_mpoly_ctx_t ctx)
-{
-    FLINT_ASSERT(A->length > 0);
-    return nmod_mpolyn_leadcoeff(A->coeffs + 0, ctx);
-}
-
-NMOD_MPOLY_INLINE n_poly_struct * nmod_mpolyun_leadcoeff_poly(
-                                  nmod_mpolyun_t A, const nmod_mpoly_ctx_t ctx)
-{
-    FLINT_ASSERT(A->length > 0);
-    return nmod_mpolyn_leadcoeff_poly(A->coeffs + 0, ctx);
-}
 
 /* GCD ***********************************************************************/
 

@@ -24,25 +24,6 @@ slong _n_poly_vec_max_degree(const n_poly_struct * A, slong Alen)
     return len - 1;
 }
 
-
-void _n_poly_vec_mul_nmod_intertible(
-    n_poly_struct * A,
-    slong Alen,
-    ulong c,
-    nmod_t ctx)
-{
-    slong i;
-
-    FLINT_ASSERT(n_gcd(c, ctx.n) == 1);
-
-    if (c == 1)
-        return;
-
-    for (i = 0; i < Alen; i++)
-        _n_poly_mod_scalar_mul_nmod_inplace(A + i, c, ctx);
-}
-
-
 void _n_poly_vec_mod_mul_poly(
     n_poly_struct * A,
     slong Alen,

@@ -343,30 +343,12 @@ arrays, and evaluation at a point.
 :::
 
 ::: function
-int _fq_zech_mpoly_get_nmod_mpoly(nmod_mpoly_t s, const nmod_mpoly_ctx_t sctx, const fq_zech_mpoly_t t, const fq_zech_mpoly_ctx_t tctx)
-void _fq_zech_mpoly_set_nmod_mpoly(fq_zech_mpoly_t A, const fq_zech_mpoly_ctx_t Actx, const nmod_mpoly_t B, const nmod_mpoly_ctx_t Bctx)
-
-`_fq_zech_mpoly_get_nmod_mpoly` sets `s` to `t` if all coefficients of
-`t` lie in the prime field $\mathbb{F}_p$ and returns 1, and returns 0
-otherwise. `_fq_zech_mpoly_set_nmod_mpoly` maps a polynomial over
-$\mathbb{F}_p$ into $\mathbb{F}_q$. The two contexts must have the same
-variables and ordering.
-:::
-
-::: function
 void _fq_zech_mpoly_get_fq_nmod_mpoly(fq_nmod_mpoly_t A, const fq_nmod_mpoly_ctx_t ctxA, const fq_zech_mpoly_t B, const fq_zech_mpoly_ctx_t ctxB)
 void _fq_zech_mpoly_set_fq_nmod_mpoly(fq_zech_mpoly_t A, const fq_zech_mpoly_ctx_t ctxA, const fq_nmod_mpoly_t B, const fq_nmod_mpoly_ctx_t ctxB)
 
 Convert between Zech logarithm and polynomial representation of the same
 field (the `fq_nmod_ctx` of the Zech context) with the same variables and
 ordering.
-:::
-
-::: function
-void fq_zech_mpolyl_lead_coeff(fq_zech_mpoly_t c, const fq_zech_mpoly_t A, slong num_vars, const fq_zech_mpoly_ctx_t ctx)
-
-Sets `c` to the leading coefficient of `A` viewed as a polynomial in its
-first `num_vars` variables.
 :::
 
 ::: type
@@ -381,12 +363,4 @@ fq_zech_mpoly_geobucket_t
 
 Recursive representations and geobuckets, as for `fq_nmod_mpoly`. Only
 `fq_zech_mpolyu_t` has functions.
-:::
-
-::: function
-void fq_zech_mpolyu_init(fq_zech_mpolyu_t A, flint_bitcnt_t bits, const fq_zech_mpoly_ctx_t ctx)
-void fq_zech_mpolyu_clear(fq_zech_mpolyu_t A, const fq_zech_mpoly_ctx_t uctx)
-void fq_zech_mpolyu_fit_length(fq_zech_mpolyu_t A, slong length, const fq_zech_mpoly_ctx_t uctx)
-
-Memory management and basic operations of `fq_zech_mpolyu_t`.
 :::

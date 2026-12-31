@@ -30,25 +30,6 @@ void nmod_mpoly_get_bpoly(n_bpoly_t A, const nmod_mpoly_t B,
 void nmod_mpoly_set_bpoly(nmod_mpoly_t A, flint_bitcnt_t Abits,
         const n_bpoly_t B, slong var0, slong var1, const nmod_mpoly_ctx_t ctx);
 
-int n_bpoly_mod_factor_smprime(
-    n_poly_t c,
-    n_tpoly_t F,
-    n_bpoly_t B,
-    int allow_shift,
-    nmod_t ctx);
-
-void n_bpoly_mod_factor_lgprime(
-    n_poly_t c,
-    n_tpoly_t F,
-    n_bpoly_t B,
-    nmod_t ctx);
-
-/*****************************************************************************/
-
-int nmod_mat_is_reduced(const nmod_mat_t N);
-
-void nmod_mat_init_nullspace_tr(nmod_mat_t X, nmod_mat_t tmp);
-
 /*****************************************************************************/
 
 NMOD_MPOLY_FACTOR_INLINE
@@ -183,9 +164,6 @@ void _nmod_mpoly_set_lead0(
 
 slong _n_poly_vec_max_degree(const n_poly_struct * A, slong Alen);
 
-void _n_poly_vec_mul_nmod_intertible(n_poly_struct * A,
-                                          slong Alen, ulong c, nmod_t ctx);
-
 void _n_poly_vec_mod_mul_poly(n_poly_struct * A, slong Alen,
                                            const n_poly_t g, const nmod_t ctx);
 
@@ -230,9 +208,6 @@ void nmod_mpolyv_swap(nmod_mpolyv_t A, nmod_mpolyv_t B,
 
 void nmod_mpolyv_clear(nmod_mpolyv_t A, const nmod_mpoly_ctx_t ctx);
 
-void nmod_mpolyv_print_pretty(const nmod_mpolyv_t poly,
-                                  const char ** x, const nmod_mpoly_ctx_t ctx);
-
 void nmod_mpolyv_fit_length(nmod_mpolyv_t A, slong length,
                                                    const nmod_mpoly_ctx_t ctx);
 
@@ -254,54 +229,6 @@ void _nmod_mpoly_vec_divexact_mpoly(nmod_mpoly_struct * A,
 
 void _nmod_mpoly_vec_mul_mpoly(nmod_mpoly_struct * A,
                  slong Alen, const nmod_mpoly_t c, const nmod_mpoly_ctx_t ctx);
-
-/*****************************************************************************/
-
-int nmod_mpoly_factor_lcc_wang(nmod_mpoly_struct * lc_divs,
-             const nmod_mpoly_factor_t lcAfac, const n_poly_t Auc,
-             const n_bpoly_struct * Auf, slong r, const n_poly_struct * alpha,
-                                                   const nmod_mpoly_ctx_t ctx);
-
-int nmod_mpoly_factor_irred_smprime_zassenhaus(nmod_mpolyv_t fac,
-         const nmod_mpoly_t A, const nmod_mpoly_ctx_t ctx, flint_rand_t state);
-
-int nmod_mpoly_factor_irred_medprime_zassenhaus(nmod_mpolyv_t fac,
-         const nmod_mpoly_t A, const nmod_mpoly_ctx_t ctx, flint_rand_t state);
-
-int nmod_mpoly_factor_irred_lgprime_zassenhaus(nmod_mpolyv_t fac,
-         const nmod_mpoly_t A, const nmod_mpoly_ctx_t ctx, flint_rand_t state);
-
-int nmod_mpoly_factor_irred_smprime_wang(nmod_mpolyv_t fac,
-       const nmod_mpoly_t A, const nmod_mpoly_factor_t lcAfac,
-       const nmod_mpoly_t lcA, const nmod_mpoly_ctx_t ctx, flint_rand_t state);
-
-int nmod_mpoly_factor_irred_medprime_wang(nmod_mpolyv_t Af,
-       const nmod_mpoly_t A, const nmod_mpoly_factor_t lcAfac,
-       const nmod_mpoly_t lcA, const nmod_mpoly_ctx_t ctx, flint_rand_t state);
-
-int nmod_mpoly_factor_irred_lgprime_wang(nmod_mpolyv_t Af,
-       const nmod_mpoly_t A, const nmod_mpoly_factor_t lcAfac,
-       const nmod_mpoly_t lcA, const nmod_mpoly_ctx_t ctx, flint_rand_t state);
-
-int nmod_mpoly_factor_irred_smprime_zippel(nmod_mpolyv_t fac,
-       const nmod_mpoly_t A, const nmod_mpoly_factor_t lcAfac,
-       const nmod_mpoly_t lcA, const nmod_mpoly_ctx_t ctx, flint_rand_t state);
-
-int nmod_mpoly_factor_irred_medprime_zippel(nmod_mpolyv_t Af,
-       const nmod_mpoly_t A, const nmod_mpoly_factor_t lcAfac,
-       const nmod_mpoly_t lcA, const nmod_mpoly_ctx_t ctx, flint_rand_t state);
-
-int nmod_mpoly_factor_irred_lgprime_zippel(nmod_mpolyv_t Af,
-       const nmod_mpoly_t A, const nmod_mpoly_factor_t lcAfac,
-       const nmod_mpoly_t lcA, const nmod_mpoly_ctx_t ctx, flint_rand_t state);
-
-/*****************************************************************************/
-
-/*****************************************************************************/
-
-void nmod_mpolyu3_print_pretty(const nmod_mpolyu_t A,
-                    const char * var0, const char * var1, const char * var2,
-                               const char ** vars, const nmod_mpoly_ctx_t ctx);
 
 /*****************************************************************************/
 
@@ -381,20 +308,6 @@ int nmod_mpoly_factor_wang(nmod_mpoly_factor_t f,
 
 int nmod_mpoly_factor_zippel(nmod_mpoly_factor_t f,
                              const nmod_mpoly_t A, const nmod_mpoly_ctx_t ctx);
-
-int _nmod_mpoly_evaluate_rest_n_poly(n_poly_struct * E,
-    slong * starts, slong * ends, slong * stops, ulong * es,
-    const ulong * Acoeffs, const ulong * Aexps, slong Alen, slong var,
-    const n_poly_struct * alphas, const slong * offsets, const slong * shifts,
-                                 slong N, ulong mask, slong nvars, nmod_t ctx);
-
-void _nmod_mpoly_eval_rest_to_n_bpoly(n_bpoly_t E,
-                      const nmod_mpoly_t A, const n_poly_struct * alphabetas,
-                                                   const nmod_mpoly_ctx_t ctx);
-
-void _nmod_mpoly_set_n_bpoly_var1_zero(nmod_mpoly_t A,
-                         flint_bitcnt_t Abits, const n_bpoly_t B, slong var,
-                                                   const nmod_mpoly_ctx_t ctx);
 
 /* gcd ***********************************************************************/
 

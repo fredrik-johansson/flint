@@ -764,13 +764,6 @@ Ensure room for `length` coefficients of `d` words and exponent vectors of
 :::
 
 ::: function
-ulong * _fq_nmod_mpoly_leadcoeff(const fq_nmod_mpoly_t A, const fq_nmod_mpoly_ctx_t ctx)
-
-Returns a pointer to the leading coefficient ($d$ words) of the nonzero
-`A`.
-:::
-
-::: function
 void _fq_nmod_mpoly_radix_sort1(fq_nmod_mpoly_t A, slong left, slong right, flint_bitcnt_t pos, ulong cmpmask, ulong totalmask, slong d)
 void _fq_nmod_mpoly_radix_sort(fq_nmod_mpoly_t A, slong left, slong right, flint_bitcnt_t pos, slong N, ulong * cmpmask, slong d)
 void _fq_nmod_mpoly_push_exp_ffmpz(fq_nmod_mpoly_t A, const fmpz * exp, const fq_nmod_mpoly_ctx_t ctx)
@@ -797,8 +790,6 @@ substitution of monomials by a matrix acting on exponent vectors.
 
 ::: function
 void _fq_nmod_mpoly_set_fq_nmod_poly(fq_nmod_mpoly_t A, flint_bitcnt_t Abits, const fq_nmod_struct * Bcoeffs, slong Blen, slong var, const fq_nmod_mpoly_ctx_t ctx)
-void _fq_nmod_mpoly_to_fq_nmod_poly_deflate(fq_nmod_poly_t A, const fq_nmod_mpoly_t B, slong var, const ulong * Bshift, const ulong * Bstride, const fq_nmod_mpoly_ctx_t ctx)
-void _fq_nmod_mpoly_from_fq_nmod_poly_inflate(fq_nmod_mpoly_t A, flint_bitcnt_t Abits, const fq_nmod_poly_t B, slong var, const ulong * Ashift, const ulong * Astride, const fq_nmod_mpoly_ctx_t ctx)
 void _fq_nmod_mpoly_from_univar(fq_nmod_mpoly_t A, flint_bitcnt_t Abits, const fq_nmod_mpoly_univar_t B, slong var, const fq_nmod_mpoly_ctx_t ctx)
 
 Conversions to and from univariate representations with given exponent
@@ -836,9 +827,7 @@ A geobucket [@Yan1998], as for `nmod_mpoly_geobucket_t`.
 void fq_nmod_mpoly_geobucket_init(fq_nmod_mpoly_geobucket_t B, const fq_nmod_mpoly_ctx_t ctx)
 void fq_nmod_mpoly_geobucket_clear(fq_nmod_mpoly_geobucket_t B, const fq_nmod_mpoly_ctx_t ctx)
 void fq_nmod_mpoly_geobucket_fit_length(fq_nmod_mpoly_geobucket_t B, slong i, const fq_nmod_mpoly_ctx_t ctx)
-void fq_nmod_mpoly_geobucket_set(fq_nmod_mpoly_geobucket_t B, fq_nmod_mpoly_t p, const fq_nmod_mpoly_ctx_t ctx)
 void fq_nmod_mpoly_geobucket_add(fq_nmod_mpoly_geobucket_t B, fq_nmod_mpoly_t p, const fq_nmod_mpoly_ctx_t ctx)
-void fq_nmod_mpoly_geobucket_sub(fq_nmod_mpoly_geobucket_t B, fq_nmod_mpoly_t p, const fq_nmod_mpoly_ctx_t ctx)
 void fq_nmod_mpoly_geobucket_empty(fq_nmod_mpoly_t p, fq_nmod_mpoly_geobucket_t B, const fq_nmod_mpoly_ctx_t ctx)
 
 As the `nmod_mpoly_geobucket` functions: `set` swaps `p` into the
@@ -861,57 +850,6 @@ modulo $h$ in one variable and work over $\mathbb{F}_{q^n}$. The names
 start with `bad_` because the construction is a simple, not particularly
 fast one (see `fq_nmod_embed` for the general machinery).
 
-::: type
-bad_fq_nmod_embed_struct
-bad_fq_nmod_embed_t
-bad_fq_nmod_mpoly_embed_chooser_struct
-bad_fq_nmod_mpoly_embed_chooser_t
-
-An embedding, and a chooser that iterates over the embeddings for
-extension degrees $n$ of increasing size.
-:::
-
-::: function
-void bad_fq_nmod_embed_array_init(bad_fq_nmod_embed_struct * emb, const fq_nmod_ctx_t bigctx, const fq_nmod_ctx_t smallctx)
-void bad_fq_nmod_embed_clear(bad_fq_nmod_embed_t emb)
-
-Initialise the $m$ embeddings of the field of `smallctx` into the field of
-`bigctx` (whose degree must be a multiple of $m$), and clear one.
-:::
-
-::: function
-void bad_fq_nmod_embed_sm_to_lg(fq_nmod_t out, const fq_nmod_poly_t in, const bad_fq_nmod_embed_t emb)
-void bad_fq_nmod_embed_lg_to_sm(fq_nmod_poly_t out, const fq_nmod_t in, const bad_fq_nmod_embed_t emb)
-void bad_n_fq_embed_sm_to_lg(ulong * out_, const n_poly_t in_, const bad_fq_nmod_embed_t emb)
-void bad_n_fq_embed_lg_to_sm(n_poly_t out_, const ulong * in_, const bad_fq_nmod_embed_t emb)
-void bad_fq_nmod_embed_n_fq_sm_to_fq_nmod_lg(fq_nmod_t out, const n_poly_t in_, const bad_fq_nmod_embed_t emb)
-void bad_fq_nmod_embed_fq_nmod_lg_to_n_fq_sm(n_poly_t out_, const fq_nmod_t in, const bad_fq_nmod_embed_t emb)
-
-Map a polynomial in $x$ over $\mathbb{F}_q$ to its residue in the large
-field (reduction modulo $h$), and an element of the large field to its
-representative of degree less than $n$ in $x$, for the `fq_nmod` and
-`n_fq` representations.
-:::
-
-::: function
-void bad_fq_nmod_embed_sm_elem_to_lg(fq_nmod_t out, const fq_nmod_t in, const bad_fq_nmod_embed_t emb)
-void bad_n_fq_embed_sm_elem_to_lg(ulong * out, const ulong * in, const bad_fq_nmod_embed_t emb)
-
-Map an element of $\mathbb{F}_q$ into the large field.
-:::
-
-::: function
-bad_fq_nmod_embed_struct * bad_fq_nmod_mpoly_embed_chooser_init(bad_fq_nmod_mpoly_embed_chooser_t embc, fq_nmod_mpoly_ctx_t ectx, const fq_nmod_mpoly_ctx_t ctx, flint_rand_t randstate)
-bad_fq_nmod_embed_struct * bad_fq_nmod_mpoly_embed_chooser_next(bad_fq_nmod_mpoly_embed_chooser_t embc, fq_nmod_mpoly_ctx_t ectx, const fq_nmod_mpoly_ctx_t ctx, flint_rand_t randstate)
-void bad_fq_nmod_mpoly_embed_chooser_clear(bad_fq_nmod_mpoly_embed_chooser_t embc, fq_nmod_mpoly_ctx_t ectx, const fq_nmod_mpoly_ctx_t ctx, flint_rand_t randstate)
-
-Start iterating over embeddings: `init` sets `ectx` to a context over an
-extension of degree $n \ge 2$ (with $n m \log_2 p$ about 20) and returns
-the first embedding; `next` returns the next one, moving to the next
-degree (and changing `ectx`) after all $m$ embeddings of a degree have
-been used; `clear` frees the chooser and `ectx`.
-:::
-
 ### Recursive representations
 
 ::: type
@@ -931,49 +869,11 @@ polynomials with `fq_nmod_mpolyn_t` coefficients, as the corresponding
 :::
 
 ::: function
-void fq_nmod_mpolyu_init(fq_nmod_mpolyu_t A, flint_bitcnt_t bits, const fq_nmod_mpoly_ctx_t ctx)
-void fq_nmod_mpolyu_clear(fq_nmod_mpolyu_t A, const fq_nmod_mpoly_ctx_t uctx)
-void fq_nmod_mpolyu_swap(fq_nmod_mpolyu_t A, fq_nmod_mpolyu_t B, const fq_nmod_mpoly_ctx_t uctx)
-void fq_nmod_mpolyu_zero(fq_nmod_mpolyu_t A, const fq_nmod_mpoly_ctx_t uctx)
-int fq_nmod_mpolyu_is_canonical(const fq_nmod_mpolyu_t poly, const fq_nmod_mpoly_ctx_t ctx)
-void fq_nmod_mpolyu_fit_length(fq_nmod_mpolyu_t A, slong length, const fq_nmod_mpoly_ctx_t uctx)
-fq_nmod_mpoly_struct * _fq_nmod_mpolyu_get_coeff(fq_nmod_mpolyu_t A, ulong pow, const fq_nmod_mpoly_ctx_t uctx)
-ulong * fq_nmod_mpolyu_leadcoeff(const fq_nmod_mpolyu_t A, const fq_nmod_mpoly_ctx_t ctx)
-
-Operations on `fq_nmod_mpolyu_t`, as the `nmod_mpolyu` functions:
-memory management, access to the coefficient of $x^{\mathit{pow}}$
-(inserted if absent), the leading coefficient of the leading coefficient,
-shifts of the main exponent, scaling, the GCD of the coefficients,
-multiplication and exact division by a polynomial in the other variables,
-exact division with `nmainvars` main variables, and copying the monomial
-structure.
-:::
-
-::: function
-void fq_nmod_mpolyl_lead_coeff(fq_nmod_mpoly_t c, const fq_nmod_mpoly_t A, slong num_vars, const fq_nmod_mpoly_ctx_t ctx)
 int fq_nmod_mpolyl_content(fq_nmod_mpoly_t g, const fq_nmod_mpoly_t A, slong num_vars, const fq_nmod_mpoly_ctx_t ctx)
 
 For `A` viewed as a polynomial in its first `num_vars` variables: the
 leading coefficient, and the GCD of the coefficients (returning 1 for
 success).
-:::
-
-::: function
-void fq_nmod_mpolyn_print_pretty(const fq_nmod_mpolyn_t A, const char ** x_in, const fq_nmod_mpoly_ctx_t ctx)
-ulong * fq_nmod_mpolyn_leadcoeff(fq_nmod_mpolyn_t A, const fq_nmod_mpoly_ctx_t ctx)
-n_poly_struct * fq_nmod_mpolyn_leadcoeff_poly(const fq_nmod_mpolyn_t A, const fq_nmod_mpoly_ctx_t ctx)
-
-Operations on `fq_nmod_mpolyn_t`: memory management, the leading
-coefficient (an element, or the univariate polynomial), the degree in the
-last variable, the test for a nonzero constant, scaling, multiplication
-and exact division by a univariate polynomial in the last variable, and
-the GCD `g` of the univariate coefficients.
-:::
-
-::: function
-n_poly_struct * fq_nmod_mpolyun_leadcoeff_poly(const fq_nmod_mpolyun_t A, const fq_nmod_mpoly_ctx_t ctx)
-
-The same operations for `fq_nmod_mpolyun_t`.
 :::
 
 ### GCD algorithms
@@ -989,5 +889,3 @@ through `_gr_mpoly_gcd_cofactors_algo`, with the outputs in the bits of
 the typed algorithms (`G` in the smaller bits of `A` and `B`, the
 cofactors in those of `A` and `B`). Returns 1 for success.
 :::
-
-### Interpolation

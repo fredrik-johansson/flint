@@ -1358,7 +1358,7 @@ _gr_mpoly_ext_frobenius_combine(gr_mpoly_vec_t Af, gr_mpoly_ctx_t ctx,
    EXT_FACTOR_PER_DEGREE times the product of the degree bounds */
 #define EXT_FACTOR_MIN 64
 #define EXT_FACTOR_PER_DEGREE 4
-#define EXT_FACTOR_TRIES 4
+#define EXT_FACTOR_TRIES 8
 
 /*
     Over a small finite field F = GF(q): the factors over an extension
@@ -1399,8 +1399,8 @@ _factor_core_extension(gr_mpoly_vec_t Af, gr_mpoly_t A, gr_mpoly_ctx_t ctx)
     }
     else
     {
-        /* Wang's random points: as in nmod_mpoly_factor_irred_medprime,
-           degree 1 + ceil(log_q(len + 1)) / 2, at least 2 */
+        /* Wang's random points: as in the former
+           nmod_mpoly_factor_irred_medprime, degree 1 + ceil(log_q(len + 1)) / 2, at least 2 */
         fmpz_t l;
         fmpz_init_set_ui(l, A->length + 1);
         k = 1 + fmpz_clog(l, q) / 2;

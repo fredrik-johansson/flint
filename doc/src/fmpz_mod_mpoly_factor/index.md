@@ -13,13 +13,13 @@ polynomials, with the same interface as `nmod_mpoly_factor` (see
 [](nmod_mpoly_factor)).
 
 If $p$ fits in a word, the factorisation functions convert to `nmod_mpoly`
-and use `nmod_mpoly_factor_algo`, which handles small fields through
-extension fields. Otherwise $p > 2^{\bits}$ and random evaluation points
-in $\mathbb{F}_p$ are good with overwhelming probability, so only the
-algorithms over $\mathbb{F}_p$ itself are implemented here: content
-removal, separable factorisation, bivariate factorisation by Hensel lifting
-and recombination, and lifting by Wang's method, sparse Hensel lifting or
-Zassenhaus recombination [@Wan1978] [@MonTun2020] [@Zas1969]. See
+and use `nmod_mpoly_factor`. Otherwise they use the generic factorization
+of `gr_mpoly` over $\mathbb{F}_p$ (see [](gr_mpoly#factorization)):
+content removal, separable factorisation, bivariate factorisation by
+Hensel lifting and recombination, and lifting by Wang's method or sparse
+Hensel lifting [@Wan1978] [@MonTun2020] [@Zas1969]; as
+$p > 2^{\bits}$, random evaluation points in $\mathbb{F}_p$ are good with
+overwhelming probability. See
 [](algorithms/multivariate/modp-factoring) for the methods and
 [](algorithms/multivariate/hensel-lifting) for the lifting steps.
 
@@ -145,9 +145,8 @@ int fmpz_mod_mpoly_factor_wang(fmpz_mod_mpoly_factor_t f, const fmpz_mod_mpoly_t
 int fmpz_mod_mpoly_factor_zippel(fmpz_mod_mpoly_factor_t f, const fmpz_mod_mpoly_t A, const fmpz_mod_mpoly_ctx_t ctx)
 int fmpz_mod_mpoly_factor_algo(fmpz_mod_mpoly_factor_t f, const fmpz_mod_mpoly_t A, const fmpz_mod_mpoly_ctx_t ctx, unsigned int algo)
 
-As `fmpz_mod_mpoly_factor` with only one lifting method, or the methods
-in the bit mask `algo` (`MPOLY_FACTOR_USE_ZAS`, `MPOLY_FACTOR_USE_WANG`,
-`MPOLY_FACTOR_USE_ZIP`, `MPOLY_FACTOR_USE_ALL`).
+The same as `fmpz_mod_mpoly_factor`, kept for compatibility (see
+`nmod_mpoly_factor_algo`); `algo` is ignored.
 :::
 
 ## Internal functions {#internal}
@@ -170,17 +169,6 @@ of $x^i$ as a polynomial in $y$; and an array of bivariate polynomials
 :::
 
 ::: type
-fmpz_mod_polyu_struct
-fmpz_mod_polyu_t
-fmpz_mod_polyun_struct
-fmpz_mod_polyun_t
-
-Sparse polynomials in up to three variables with packed exponents
-(`exps`) and `fmpz` coefficients (`polyu`), or with `fmpz_mod_poly`
-coefficients in one more variable (`polyun`).
-:::
-
-::: type
 fmpz_mod_mpolyu_struct
 fmpz_mod_mpolyu_t
 fmpz_mod_mpolyn_struct
@@ -194,71 +182,9 @@ variable, as the corresponding `nmod_mpoly` types.
 ::: type
 fmpz_mod_mpolyv_struct
 fmpz_mod_mpolyv_t
-fmpz_mod_mpoly_pfrac_struct
-fmpz_mod_mpoly_pfrac_t
 
 Vectors of polynomials (`coeffs`, `alloc`, `length`), and precomputed
 data for multivariate partial fractions.
-:::
-
-::: type
-fmpz_mod_poly_stack_struct
-fmpz_mod_poly_stack_t
-fmpz_mod_bpoly_stack_struct
-fmpz_mod_bpoly_stack_t
-fmpz_mod_poly_bpoly_stack_struct
-fmpz_mod_poly_bpoly_stack_t
-
-Stacks of preallocated temporaries, and bundles of such stacks.
-:::
-
-### Stacks
-
-::: function
-void fmpz_mod_poly_stack_init(fmpz_mod_poly_stack_t S)
-void fmpz_mod_poly_stack_clear(fmpz_mod_poly_stack_t S)
-fmpz_mod_poly_struct ** fmpz_mod_poly_stack_fit_request(fmpz_mod_poly_stack_t S, slong k)
-fmpz_mod_poly_struct ** fmpz_mod_poly_stack_request(fmpz_mod_poly_stack_t S, slong k)
-fmpz_mod_poly_struct * fmpz_mod_poly_stack_take_top(fmpz_mod_poly_stack_t S)
-void fmpz_mod_poly_stack_give_back(fmpz_mod_poly_stack_t S, slong k)
-slong fmpz_mod_poly_stack_size(const fmpz_mod_poly_stack_t S)
-void fmpz_mod_bpoly_stack_init(fmpz_mod_bpoly_stack_t S)
-void fmpz_mod_bpoly_stack_clear(fmpz_mod_bpoly_stack_t S)
-fmpz_mod_bpoly_struct ** fmpz_mod_bpoly_stack_fit_request(fmpz_mod_bpoly_stack_t S, slong k)
-fmpz_mod_bpoly_struct ** fmpz_mod_bpoly_stack_request(fmpz_mod_bpoly_stack_t S, slong k)
-fmpz_mod_bpoly_struct * fmpz_mod_bpoly_stack_take_top(fmpz_mod_bpoly_stack_t S)
-void fmpz_mod_bpoly_stack_give_back(fmpz_mod_bpoly_stack_t S, slong k)
-slong fmpz_mod_bpoly_stack_size(const fmpz_mod_bpoly_stack_t S)
-
-Initialise and clear a stack; `fit_request` ensures that `k` more objects
-are available and returns a pointer to them, `request` also reserves
-them, `take_top` reserves one fitted object, `give_back` releases the `k`
-most recently reserved objects, and `size` returns the number of reserved
-objects.
-:::
-
-### Univariate helpers
-
-::: function
-slong _fmpz_mod_poly_degree(const fmpz_mod_poly_t a)
-void fmpz_mod_poly_scalar_addmul_fmpz_mod(fmpz_mod_poly_t A, const fmpz_mod_poly_t B, const fmpz_mod_poly_t C, const fmpz_t d0, const fmpz_mod_ctx_t ctx)
-void fmpz_mod_poly_addmul_linear(fmpz_mod_poly_t A, const fmpz_mod_poly_t B, const fmpz_mod_poly_t C, const fmpz_t d1, const fmpz_t d0, const fmpz_mod_ctx_t ctx)
-void fmpz_mod_poly_shift_left_scalar_addmul_fmpz_mod(fmpz_mod_poly_t A, slong k, const fmpz_t c, const fmpz_mod_ctx_t ctx)
-void fmpz_mod_poly_eval_pow(fmpz_t eval, const fmpz_mod_poly_t P, fmpz_mod_poly_t alphapow, const fmpz_mod_ctx_t ctx)
-void fmpz_mod_poly_eval2_pow(fmpz_t evalp, fmpz_t evalm, const fmpz_mod_poly_t P, fmpz_mod_poly_t alphapow, const fmpz_mod_ctx_t ctx)
-
-The degree of `a`; $A = B + d_0 C$; $A = B + (d_1 x + d_0) C$; $A = x^k A
-+ c$; evaluation of `P` at $\alpha$, and at $\pm\alpha$ simultaneously,
-using the cached powers `alphapow` of $\alpha$.
-:::
-
-::: function
-int fmpz_mod_mat_is_reduced(const fmpz_mod_mat_t N, const fmpz_mod_ctx_t ctx)
-void fmpz_mod_mat_init_nullspace_tr(fmpz_mod_mat_t X, fmpz_mod_mat_t tmp, const fmpz_mod_ctx_t ctx)
-
-As `nmod_mat_is_reduced` and `nmod_mat_init_nullspace_tr`: test whether
-the rows of `N` describe a partition of the columns, and compute a basis
-of the right nullspace of `tmp` as the rows of `X`.
 :::
 
 ### Bivariate and sparse polynomials
@@ -272,16 +198,11 @@ void fmpz_mod_bpoly_normalise(fmpz_mod_bpoly_t A, const fmpz_mod_ctx_t ctx)
 int fmpz_mod_bpoly_is_canonical(const fmpz_mod_bpoly_t A, const fmpz_mod_ctx_t ctx)
 void fmpz_mod_bpoly_zero(fmpz_mod_bpoly_t A, const fmpz_mod_ctx_t ctx)
 void fmpz_mod_bpoly_one(fmpz_mod_bpoly_t A, const fmpz_mod_ctx_t ctx)
-int fmpz_mod_bpoly_is_one(const fmpz_mod_bpoly_t A, const fmpz_mod_ctx_t ctx)
 void fmpz_mod_bpoly_set(fmpz_mod_bpoly_t A, const fmpz_mod_bpoly_t B, const fmpz_mod_ctx_t ctx)
-int fmpz_mod_bpoly_equal(const fmpz_mod_bpoly_t A, const fmpz_mod_bpoly_t B, const fmpz_mod_ctx_t ctx)
 void fmpz_mod_bpoly_get_coeff(fmpz_t c, const fmpz_mod_bpoly_t A, slong e0, slong e1, const fmpz_mod_ctx_t ctx)
 void fmpz_mod_bpoly_set_coeff(fmpz_mod_bpoly_t A, slong xi, slong yi, const fmpz_t c, const fmpz_mod_ctx_t ctx)
-slong fmpz_mod_bpoly_degree0(const fmpz_mod_bpoly_t A, const fmpz_mod_ctx_t ctx)
-slong fmpz_mod_bpoly_degree1(const fmpz_mod_bpoly_t A, const fmpz_mod_ctx_t ctx)
 void fmpz_mod_bpoly_set_poly_gen0(fmpz_mod_bpoly_t A, const fmpz_mod_poly_t B, const fmpz_mod_ctx_t ctx)
 void fmpz_mod_bpoly_set_poly_gen1(fmpz_mod_bpoly_t A, const fmpz_mod_poly_t B, const fmpz_mod_ctx_t ctx)
-void fmpz_mod_bpoly_print_pretty(const fmpz_mod_bpoly_t A, const char * xvar, const char * yvar, const fmpz_mod_ctx_t ctx)
 
 Memory management, assignment, coefficient access, degrees in the main
 (`gen0`) and the inner (`gen1`) variable, conversion from univariate
@@ -299,7 +220,6 @@ int fmpz_mod_bpoly_divides(fmpz_mod_bpoly_t Q, const fmpz_mod_bpoly_t A, const f
 void fmpz_mod_bpoly_make_monic_series(fmpz_mod_bpoly_t A, const fmpz_mod_bpoly_t B, slong order, const fmpz_mod_ctx_t ctx)
 void fmpz_mod_bpoly_make_primitive(fmpz_mod_poly_t g, fmpz_mod_bpoly_t A, const fmpz_mod_ctx_t ctx)
 void fmpz_mod_bpoly_derivative_gen0(fmpz_mod_bpoly_t A, const fmpz_mod_bpoly_t B, const fmpz_mod_ctx_t ctx)
-void fmpz_mod_bpoly_taylor_shift_gen0(fmpz_mod_bpoly_t A, const fmpz_t alpha, const fmpz_mod_ctx_t ctx)
 void fmpz_mod_bpoly_taylor_shift_gen1(fmpz_mod_bpoly_t A, const fmpz_mod_bpoly_t B, const fmpz_t c, const fmpz_mod_ctx_t ctx)
 void fmpz_mod_bpoly_reverse_vars(fmpz_mod_bpoly_t A, const fmpz_mod_bpoly_t B, const fmpz_mod_ctx_t ctx)
 
@@ -313,62 +233,16 @@ the variables.
 :::
 
 ::: function
-void fmpz_mod_tpoly_init(fmpz_mod_tpoly_t A, const fmpz_mod_ctx_t ctx)
 void fmpz_mod_tpoly_clear(fmpz_mod_tpoly_t A, const fmpz_mod_ctx_t ctx)
-void fmpz_mod_tpoly_swap(fmpz_mod_tpoly_t A, fmpz_mod_tpoly_t B, const fmpz_mod_ctx_t ctx)
 void fmpz_mod_tpoly_fit_length(fmpz_mod_tpoly_t A, slong len, const fmpz_mod_ctx_t ctx)
 
 Memory management of arrays of bivariate polynomials.
-:::
-
-::: function
-void fmpz_mod_mpoly_get_fmpz_mod_bpoly(fmpz_mod_bpoly_t A, const fmpz_mod_mpoly_t B, slong var0, slong var1, const fmpz_mod_mpoly_ctx_t ctx)
-void fmpz_mod_mpoly_set_fmpz_mod_bpoly(fmpz_mod_mpoly_t A, flint_bitcnt_t Abits, const fmpz_mod_bpoly_t B, slong var0, slong var1, const fmpz_mod_mpoly_ctx_t ctx)
-void _fmpz_mod_mpoly_set_fmpz_mod_bpoly_var1_zero(fmpz_mod_mpoly_t A, flint_bitcnt_t Abits, const fmpz_mod_bpoly_t B, slong var, const fmpz_mod_mpoly_ctx_t ctx)
-
-Conversions between polynomials in two variables of the context and dense
-or sparse bivariate representations.
-:::
-
-::: function
-void fmpz_mod_polyu_init(fmpz_mod_polyu_t A)
-void fmpz_mod_polyu_clear(fmpz_mod_polyu_t A)
-void fmpz_mod_polyu_swap(fmpz_mod_polyu_t A, fmpz_mod_polyu_t B)
-void fmpz_mod_polyu_realloc(fmpz_mod_polyu_t A, slong len)
-void fmpz_mod_polyu_fit_length(fmpz_mod_polyu_t a, slong len, const fmpz_mod_ctx_t ctx)
-void fmpz_mod_polyu3_degrees(slong * deg0, slong * deg1, slong * deg2, const fmpz_mod_polyu_t A)
-void fmpz_mod_polyu3_print_pretty(const fmpz_mod_polyu_t A, const char * var0, const char * var1, const char * var2, const fmpz_mod_ctx_t ctx)
-void fmpz_mod_polyun_init(fmpz_mod_polyun_t A, const fmpz_mod_ctx_t ctx)
-void fmpz_mod_polyun_clear(fmpz_mod_polyun_t A, const fmpz_mod_ctx_t ctx)
-void fmpz_mod_polyun_swap(fmpz_mod_polyun_t A, fmpz_mod_polyun_t B)
-void fmpz_mod_polyun_realloc(fmpz_mod_polyun_t A, slong len, const fmpz_mod_ctx_t ctx)
-void fmpz_mod_polyun_fit_length(fmpz_mod_polyun_t A, slong len, const fmpz_mod_ctx_t ctx)
-int fmpz_mod_polyun_is_canonical(const fmpz_mod_polyun_t A, const fmpz_mod_ctx_t ctx)
-const fmpz * fmpz_mod_polyun_leadcoeff(const fmpz_mod_polyun_t A)
-ulong fmpz_mod_polyu1n_bidegree(const fmpz_mod_polyun_t A)
-void fmpz_mod_polyu1n_print_pretty(const fmpz_mod_polyun_t A, const char * var0, const char * varlast, const fmpz_mod_ctx_t ctx)
-void fmpz_mod_polyu2n_print_pretty(const fmpz_mod_polyun_t A, const char * var0, const char * var1, const char * varlast, const fmpz_mod_ctx_t ctx)
-void fmpz_mod_polyu3n_print_pretty(const fmpz_mod_polyun_t A, const char * var0, const char * var1, const char * var2, const char * varlast, const fmpz_mod_ctx_t ctx)
-
-Memory management, assignment, degrees and printing of the sparse types
-with one, two or three packed main variables.
-:::
-
-::: function
-void fmpz_mod_mpolyn_swap(fmpz_mod_mpolyn_t A, fmpz_mod_mpolyn_t B, const fmpz_mod_mpoly_ctx_t ctx)
-const fmpz * fmpz_mod_mpolyn_leadcoeff(const fmpz_mod_mpolyn_t A)
-void fmpz_mod_mpolyn_print_pretty(const fmpz_mod_mpolyn_t poly, const char ** x, const fmpz_mod_mpoly_ctx_t ctx)
-
-Operations on `fmpz_mod_mpolyn_t` and conversions from and to
-`fmpz_mod_mpoly_t` (with the variable `var` moved into the univariate
-coefficients, or with a permutation and deflation of the variables).
 :::
 
 ### Interpolation
 
 ::: function
 int _fmpz_mod_zip_vand_solve(fmpz * coeffs, const fmpz * monomials, slong mlength, const fmpz * evals, slong elength, const fmpz * master, fmpz * scratch, const fmpz_mod_ctx_t ctx)
-void _fmpz_mod_zip_eval_step(fmpz_t ev, fmpz * cur, const fmpz * inc, const fmpz * coeffs, slong length, const fmpz_mod_ctx_t ctx)
 
 Sparse interpolation of polynomials with known support: the monomial
 evaluations at powers of the evaluation points, the master polynomials
@@ -395,14 +269,6 @@ it calls `_nmod_mpoly_gcd_algo`. Returns 1 for success.
 ### Factoring algorithms
 
 ::: function
-void _fmpz_mod_mpoly_get_lead0(fmpz_mod_mpoly_t c, const fmpz_mod_mpoly_t A, const fmpz_mod_mpoly_ctx_t ctx)
-void _fmpz_mod_mpoly_set_lead0(fmpz_mod_mpoly_t A, const fmpz_mod_mpoly_t B, const fmpz_mod_mpoly_t c, const fmpz_mod_mpoly_ctx_t ctx)
-
-Get, or replace by `c`, the leading coefficient of a polynomial viewed as
-a polynomial in variable 0.
-:::
-
-::: function
 void _fmpz_mod_mpoly_factor_set_nmod_mpoly_factor(fmpz_mod_mpoly_factor_t f, const fmpz_mod_mpoly_ctx_t ctx, const nmod_mpoly_factor_t nf, const nmod_mpoly_ctx_t nctx)
 
 Sets `f` to the factorisation `nf` computed in the `nmod_mpoly` context
@@ -414,10 +280,6 @@ void fmpz_mod_mpolyv_init(fmpz_mod_mpolyv_t A, const fmpz_mod_mpoly_ctx_t ctx)
 void fmpz_mod_mpolyv_clear(fmpz_mod_mpolyv_t A, const fmpz_mod_mpoly_ctx_t ctx)
 void fmpz_mod_mpolyv_swap(fmpz_mod_mpolyv_t A, fmpz_mod_mpolyv_t B, const fmpz_mod_mpoly_ctx_t ctx)
 void fmpz_mod_mpolyv_fit_length(fmpz_mod_mpolyv_t A, slong length, const fmpz_mod_mpoly_ctx_t ctx)
-void fmpz_mod_mpolyv_set_coeff(fmpz_mod_mpolyv_t A, slong i, fmpz_mod_mpoly_t c, const fmpz_mod_mpoly_ctx_t ctx)
-void fmpz_mod_mpolyv_print_pretty(const fmpz_mod_mpolyv_t poly, const char ** x, const fmpz_mod_mpoly_ctx_t ctx)
-void fmpz_mod_mpoly_to_mpolyv(fmpz_mod_mpolyv_t A, const fmpz_mod_mpoly_t B, const fmpz_mod_mpoly_t xalpha, const fmpz_mod_mpoly_ctx_t ctx)
-void fmpz_mod_mpoly_from_mpolyv(fmpz_mod_mpoly_t A, flint_bitcnt_t Abits, const fmpz_mod_mpolyv_t B, const fmpz_mod_mpoly_t xalpha, const fmpz_mod_mpoly_ctx_t ctx)
 
 Vectors of polynomials, and conversion between `B` and the coefficients
 of its expansion in powers of `xalpha` $= x_j - \alpha$.
@@ -430,61 +292,4 @@ void _fmpz_mod_mpoly_vec_mul_mpoly(fmpz_mod_mpoly_struct * A, slong Alen, const 
 
 GCD of `Alen` polynomials (returning 1 for success), and exact division
 or multiplication of all of them by `c`.
-:::
-
-::: function
-int fmpz_mod_bpoly_factor_smprime(fmpz_mod_poly_t c, fmpz_mod_tpoly_t F, fmpz_mod_bpoly_t B, int allow_shift, const fmpz_mod_ctx_t ctx)
-
-Factors the bivariate `B`, separable in the main variable: sets `c` to its
-content and `F` to its irreducible factors, by evaluation of the inner
-variable at a point of $\mathbb{F}_p$ (only 0 unless `allow_shift`),
-Hensel lifting and recombination by linear algebra [@Lec2006]. Returns 0
-if no suitable point is found.
-:::
-
-::: function
-int fmpz_mod_bpoly_hlift2(fmpz_mod_bpoly_t A, fmpz_mod_bpoly_t B0, fmpz_mod_bpoly_t B1, const fmpz_t alpha, slong degree_inner, const fmpz_mod_ctx_t ctx, fmpz_mod_poly_bpoly_stack_t St)
-int fmpz_mod_bpoly_hlift(slong r, fmpz_mod_bpoly_t A, fmpz_mod_bpoly_struct * B, const fmpz_t alpha, slong degree_inner, const fmpz_mod_ctx_t ctx, fmpz_mod_poly_bpoly_stack_t St)
-int fmpz_mod_polyu3_hlift(slong r, fmpz_mod_polyun_struct * BB, fmpz_mod_polyu_t A, fmpz_mod_polyu_struct * B, const fmpz_t beta, slong degree_inner, const fmpz_mod_ctx_t ctx)
-
-Bivariate (and trivariate) Hensel lifting of two or
-`r` factors modulo powers of $y - \alpha$, as the `n_bpoly_mod` versions
-in `nmod_mpoly_factor`.
-:::
-
-::: function
-int fmpz_mod_mpoly_pfrac_init(fmpz_mod_mpoly_pfrac_t Iv, flint_bitcnt_t bits, slong l, slong r, const fmpz_mod_mpoly_struct * betas, const fmpz * alpha, const fmpz_mod_mpoly_ctx_t ctx)
-void fmpz_mod_mpoly_pfrac_clear(fmpz_mod_mpoly_pfrac_t Iv, const fmpz_mod_mpoly_ctx_t ctx)
-int fmpz_mod_mpoly_pfrac(slong r, fmpz_mod_mpoly_t t, const slong * deg, fmpz_mod_mpoly_pfrac_t Iv, const fmpz_mod_mpoly_ctx_t ctx)
-int fmpz_mod_mpoly_hlift(slong m, fmpz_mod_mpoly_struct * f, slong r, const fmpz * alpha, const fmpz_mod_mpoly_t A, const slong * degs, const fmpz_mod_mpoly_ctx_t ctx)
-int fmpz_mod_mpoly_hlift_zippel(slong m, fmpz_mod_mpoly_struct * B, slong r, const fmpz * alpha, const fmpz_mod_mpoly_t A, const slong * degs, const fmpz_mod_mpoly_ctx_t ctx, flint_rand_t state)
-
-Multivariate partial fractions and Hensel lifting, dense or by sparse
-interpolation, as the corresponding `nmod_mpoly` functions.
-:::
-
-::: function
-int fmpz_mod_mpoly_factor_lcc_wang(fmpz_mod_mpoly_struct * lc_divs, const fmpz_mod_mpoly_factor_t lcAfac, const fmpz_mod_poly_t Auc, const fmpz_mod_bpoly_struct * Auf, slong r, const fmpz_mod_poly_struct * alpha, const fmpz_mod_mpoly_ctx_t ctx)
-
-Wang's leading coefficient distribution [@Wan1978], as
-`nmod_mpoly_factor_lcc_wang`.
-:::
-
-::: function
-int fmpz_mod_mpoly_factor_irred_smprime_zassenhaus(fmpz_mod_mpolyv_t fac, const fmpz_mod_mpoly_t A, const fmpz_mod_mpoly_ctx_t ctx, flint_rand_t state)
-int fmpz_mod_mpoly_factor_irred_smprime_wang(fmpz_mod_mpolyv_t fac, const fmpz_mod_mpoly_t A, const fmpz_mod_mpoly_factor_t lcAfac, const fmpz_mod_mpoly_t lcA, const fmpz_mod_mpoly_ctx_t ctx, flint_rand_t state)
-int fmpz_mod_mpoly_factor_irred_smprime_zippel(fmpz_mod_mpolyv_t fac, const fmpz_mod_mpoly_t A, const fmpz_mod_mpoly_factor_t lcAfac, const fmpz_mod_mpoly_t lcA, const fmpz_mod_mpoly_ctx_t ctx, flint_rand_t state)
-
-Irreducible factorisation of a monic squarefree polynomial in at least
-three variables with evaluation points in $\mathbb{F}_p$. Return 1 for
-success, 0 if they ran out of evaluation points and $-1$ for a failure
-that other points would not fix.
-:::
-
-::: function
-int _fmpz_mod_mpoly_evaluate_rest_fmpz_mod_poly(fmpz_mod_poly_struct * E, slong * starts, slong * ends, slong * stops, ulong * es, const fmpz * Acoeffs, const ulong * Aexps, slong Alen, slong var, const fmpz_mod_poly_struct * alphas, const slong * offsets, const slong * shifts, slong N, ulong mask, slong nvars, const fmpz_mod_ctx_t ctx)
-void _fmpz_mod_mpoly_eval_rest_to_fmpz_mod_bpoly(fmpz_mod_bpoly_t E, const fmpz_mod_mpoly_t A, const fmpz_mod_poly_struct * alphabetas, const fmpz_mod_mpoly_ctx_t ctx)
-
-Evaluate all but the first one or two variables, giving univariate or
-bivariate images.
 :::

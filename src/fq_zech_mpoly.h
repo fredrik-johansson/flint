@@ -507,24 +507,6 @@ void fq_zech_mpoly_univar_swap_term_coeff(fq_zech_mpoly_t c,
 
 ******************************************************************************/
 
-int _fq_zech_mpoly_get_nmod_mpoly(
-    nmod_mpoly_t s,
-    const nmod_mpoly_ctx_t sctx,
-    const fq_zech_mpoly_t t,
-    const fq_zech_mpoly_ctx_t tctx);
-
-void _fq_zech_mpoly_set_nmod_mpoly(
-    fq_zech_mpoly_t A,
-    const fq_zech_mpoly_ctx_t Actx,
-    const nmod_mpoly_t B,
-    const nmod_mpoly_ctx_t Bctx);
-
-void fq_zech_mpolyl_lead_coeff(
-    fq_zech_mpoly_t c,
-    const fq_zech_mpoly_t A,
-    slong num_vars,
-    const fq_zech_mpoly_ctx_t ctx);
-
 void fq_zech_mpoly_pow_rmul(fq_zech_mpoly_t A, const fq_zech_mpoly_t B,
                                        ulong k, const fq_zech_mpoly_ctx_t ctx);
 
@@ -547,15 +529,6 @@ void _fq_zech_mpoly_set_fq_nmod_mpoly(
     const fq_nmod_mpoly_ctx_t ctxB);
 
 /* mpolyu ********************************************************************/
-
-void fq_zech_mpolyu_init(fq_zech_mpolyu_t A, flint_bitcnt_t bits,
-                                                const fq_zech_mpoly_ctx_t FLINT_UNUSED(ctx));
-
-void fq_zech_mpolyu_clear(fq_zech_mpolyu_t A,
-                                               const fq_zech_mpoly_ctx_t uctx);
-
-void fq_zech_mpolyu_fit_length(fq_zech_mpolyu_t A, slong length,
-                                               const fq_zech_mpoly_ctx_t uctx);
 
 #ifdef __cplusplus
 }

@@ -358,6 +358,7 @@ leading coefficients are imposed as in the GCD case.
   `nmod_berlekamp_massey_reduce` (with `nmod_poly_hgcd`),
   `fmpz_mod_berlekamp_massey_reduce`.
 - Sparse Hensel lifting: `nmod_mpoly_hlift_zippel`,
-  `fmpz_mpoly_factor_irred_zippel`, `nmod_mpoly_factor_irred_smprime_zippel`.
+  `fmpz_mpoly_factor_irred_zippel`, and the Zippel lifting of
+  `_gr_mpoly_factor_irred_multivar`.
 
 ::: functions _gr_mpoly_gcd_brown _gr_mpoly_gcd_multimod _gr_mpoly_gcd_bma nmod_mpoly_hlift_zippel _nmod_zip_vand_solve :::

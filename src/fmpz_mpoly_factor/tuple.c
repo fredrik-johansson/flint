@@ -12,16 +12,6 @@
 #include "fmpz.h"
 #include "fmpz_mpoly_factor.h"
 
-void tuple_print(fmpz * alpha, slong n)
-{
-    slong j;
-    for (j = 0; j < n; j++)
-    {
-        fmpz_print(alpha + j);
-        flint_printf(j + 1 < n ? ", " : "\n");
-    }
-}
-
 /* ensure that the first m values change upon the next call to tuple_next*/
 void tuple_saturate(fmpz * alpha, slong n, slong m)
 {

@@ -274,12 +274,6 @@ and ensure room for `length` entries.
 :::
 
 ::: function
-void fmpz_mpolyv_print_pretty(const fmpz_mpolyv_t poly, const char ** x, const fmpz_mpoly_ctx_t ctx)
-
-Prints the entries, one per line, as `coeff[i]: ...`.
-:::
-
-::: function
 void fmpz_mpolyv_set_coeff(fmpz_mpolyv_t A, slong i, fmpz_mpoly_t c, const fmpz_mpoly_ctx_t ctx)
 
 Sets entry $i$ to the nonzero polynomial $c$ by swapping (so $c$ is left
@@ -473,13 +467,6 @@ nonzero integer $c$.
 :::
 
 ::: function
-void fmpz_bpoly_print_pretty(fmpz_bpoly_t A, const char * var0, const char * var1)
-
-Prints $A$ as a sum of terms `(c(y))*x^i`, with the given names for $x$
-and $y$.
-:::
-
-::: function
 void fmpz_mpoly_get_bpoly(fmpz_bpoly_t A, const fmpz_mpoly_t B, slong var0, slong var1, const fmpz_mpoly_ctx_t ctx)
 void fmpz_mpoly_set_fmpz_bpoly(fmpz_mpoly_t A, flint_bitcnt_t Abits, const fmpz_bpoly_t B, slong var0, slong var1, const fmpz_mpoly_ctx_t ctx)
 
@@ -523,7 +510,6 @@ A growable vector of `fmpz_bpoly_struct` (fields `coeffs`, `alloc`,
 ::: function
 void fmpz_tpoly_init(fmpz_tpoly_t A)
 void fmpz_tpoly_clear(fmpz_tpoly_t A)
-void fmpz_tpoly_swap(fmpz_tpoly_t A, fmpz_tpoly_t B)
 void fmpz_tpoly_fit_length(fmpz_tpoly_t A, slong len)
 
 Initialise an empty vector, free it, swap in constant time, and ensure
@@ -660,7 +646,6 @@ positive.
 :::
 
 ::: function
-void tuple_print(fmpz * alpha, slong n)
 void tuple_next(fmpz * alpha, slong n)
 void tuple_saturate(fmpz * alpha, slong n, slong m)
 

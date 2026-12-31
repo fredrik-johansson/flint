@@ -51,7 +51,7 @@ internally and converted back.
 | | dense array accumulation | product dense in a box of moderate size | `fmpz_mpoly_mul_array` |
 | | Kronecker substitution | dense inputs | `fmpz_mpoly_mul_dense` |
 | powering | FPS recurrence | $\Z$, exponent $\ge 3$ | `fmpz_mpoly_pow_fps` |
-| | repeated multiplication | finite fields | `nmod_mpoly_pow_rmul` |
+| | repeated multiplication | finite fields | `gr_mpoly_pow_rmul` |
 
 `fmpz_mpoly_mul` and `nmod_mpoly_mul` choose automatically; the rules are
 described in [](fmpz_mpoly/mul).

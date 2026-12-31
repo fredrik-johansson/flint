@@ -44,21 +44,15 @@ decomposition so that each base $g$ satisfies, for each variable,
 $\partial g/\partial x_i = 0$ or $\gcd(g, \partial g/\partial x_i) = 1$.
 This is the input format of the irreducible factorisation.
 
-The variants `nmod_mpoly_factor_zassenhaus`, `nmod_mpoly_factor_wang`
-and `nmod_mpoly_factor_zippel` restrict the method used to lift
-factorisations of bivariate images to all variables (recombination of
-lifted factors, Wang's leading coefficient method with dense Hensel
-lifting, or sparse Hensel lifting); `nmod_mpoly_factor_algo` takes a bit
-mask of these methods. `nmod_mpoly_factor` uses all of them, choosing the
-order from the density of the polynomial; see
-[](algorithms/multivariate/modp-factoring#choice). The steps before the
-irreducible factorization (content, separable factorization, compression,
-one variable) are those of [`gr_mpoly_factor`](gr_mpoly#factorization),
-which `nmod_mpoly_factor_algo` calls with the typed irreducible
-factorization as its core for three or more variables and the generic
-one for two; `fmpz_mod_mpoly_factor` does the same, and
-`fq_nmod_mpoly_factor` uses the generic one in three or more variables
-too (except for the variants restricted to one method).
+`nmod_mpoly_factor`, `fmpz_mod_mpoly_factor` and `fq_nmod_mpoly_factor`
+are the factorization of [`gr_mpoly_factor`](gr_mpoly#factorization)
+over finite fields, which lifts factorisations of bivariate images to all
+variables by Wang's leading coefficient method with dense Hensel lifting
+or by sparse Hensel lifting, choosing the order from the density of the
+polynomial; see [](algorithms/multivariate/modp-factoring#choice). The
+variants `nmod_mpoly_factor_zassenhaus`, `nmod_mpoly_factor_wang`,
+`nmod_mpoly_factor_zippel` and `nmod_mpoly_factor_algo`, which used to
+restrict the method, are now the same as `nmod_mpoly_factor`.
 
 ## Example {#example}
 

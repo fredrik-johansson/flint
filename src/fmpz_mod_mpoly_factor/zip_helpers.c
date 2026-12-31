@@ -101,21 +101,3 @@ cleanup:
     return success;
 }
 
-
-
-void _fmpz_mod_zip_eval_step(
-    fmpz_t ev,
-    fmpz * cur,            /* in Fp */
-    const fmpz * inc,      /* in Fp */
-    const fmpz * coeffs,   /* in Fp */
-    slong length,
-    const fmpz_mod_ctx_t ctx)
-{
-    slong i;
-    fmpz_zero(ev);
-    for (i = 0; i < length; i++)
-    {
-        fmpz_mod_addmul(ev, ev, cur + i, coeffs + i, ctx);
-        fmpz_mod_mul(cur + i, cur + i, inc + i, ctx);
-    }
-}

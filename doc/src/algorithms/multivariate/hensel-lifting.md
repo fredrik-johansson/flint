@@ -324,8 +324,8 @@ leading coefficient information, is used.
 - Lifting: `fmpz_mpoly_hlift` ([](#alg-hlift)), dispatching to
   `_hlift_quartic2`, `_hlift_quartic` and `_hlift_quintic`;
   `_fmpz_mpoly_get_lead0` and `_fmpz_mpoly_set_lead0` to impose leading
-  coefficients; the analogues `nmod_mpoly_hlift` and
-  `fq_nmod_mpoly_hlift` over finite fields.
+  coefficients; the analogue `nmod_mpoly_hlift` over finite fields, and
+  the lifting of `_gr_mpoly_factor_irred_multivar`.
 - Bivariate lifting: `fmpz_bpoly_factor`, `fmpz_bpoly_factor_ordered`.
 - Sparse lifting: `nmod_mpoly_hlift_zippel`,
   `fmpz_mpoly_factor_irred_zippel`.
