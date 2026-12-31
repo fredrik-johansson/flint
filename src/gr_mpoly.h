@@ -624,6 +624,22 @@ gr_mpoly_gcd(gr_mpoly_t G, const gr_mpoly_t A, const gr_mpoly_t B, gr_mpoly_ctx_
     return GR_MPOLY_GCD_OP(GR_MPOLY_CCTX(ctx), MPOLY_GCD)(G, NULL, NULL, A, B, ctx);
 }
 
+/* Factorization over fields: A = c prod fac[i]^exp[i] with the factors
+   monic (canonical) and irreducible, or squarefree and pairwise prime. A
+   factorization core gets a monic, separable, primitive A in two or more
+   variables, all used, with exponents of at most one word (and may
+   clobber it), and sets Af to its irreducible factors. */
+typedef int (*gr_mpoly_factor_core_func)(gr_mpoly_vec_t Af, gr_mpoly_t A, gr_mpoly_ctx_t ctx, void * data);
+WARN_UNUSED_RESULT int _gr_mpoly_factor_reduce(gr_ptr c, gr_mpoly_vec_t fac, fmpz_vec_t exp, const gr_mpoly_t A, gr_mpoly_ctx_t ctx, gr_mpoly_factor_core_func core, void * data);
+WARN_UNUSED_RESULT int gr_mpoly_factor_generic(gr_ptr c, gr_mpoly_vec_t fac, fmpz_vec_t exp, const gr_mpoly_t A, int flags, gr_mpoly_ctx_t ctx);
+WARN_UNUSED_RESULT int gr_mpoly_factor_squarefree(gr_ptr c, gr_mpoly_vec_t fac, fmpz_vec_t exp, const gr_mpoly_t A, gr_mpoly_ctx_t ctx);
+
+GR_MPOLY_INLINE WARN_UNUSED_RESULT int
+gr_mpoly_factor(gr_ptr c, gr_mpoly_vec_t fac, fmpz_vec_t exp, const gr_mpoly_t A, int flags, gr_mpoly_ctx_t ctx)
+{
+    return GR_MPOLY_FACTOR_OP(GR_MPOLY_CCTX(ctx), MPOLY_FACTOR)(c, fac, exp, A, flags, ctx);
+}
+
 GR_MPOLY_INLINE WARN_UNUSED_RESULT int
 gr_mpoly_divides(gr_mpoly_t Q, const gr_mpoly_t A, const gr_mpoly_t B, gr_mpoly_ctx_t ctx)
 {

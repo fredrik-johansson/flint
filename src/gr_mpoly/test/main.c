@@ -12,6 +12,7 @@
 /* Include functions *********************************************************/
 
 #include "t-add_sub.c"
+#include "t-factor.c"
 #include "t-gcd.c"
 #include "t-gen.c"
 #include "t-get_set_coeff.c"
@@ -46,6 +47,7 @@
 test_struct tests[] =
 {
     TEST_FUNCTION(gr_mpoly_add_sub),
+    TEST_FUNCTION(gr_mpoly_factor),
     TEST_FUNCTION(gr_mpoly_gcd),
     TEST_FUNCTION(gr_mpoly_gen),
     TEST_FUNCTION(gr_mpoly_get_set_coeff),

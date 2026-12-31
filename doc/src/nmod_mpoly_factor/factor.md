@@ -51,7 +51,12 @@ lifted factors, Wang's leading coefficient method with dense Hensel
 lifting, or sparse Hensel lifting); `nmod_mpoly_factor_algo` takes a bit
 mask of these methods. `nmod_mpoly_factor` uses all of them, choosing the
 order from the density of the polynomial; see
-[](algorithms/multivariate/modp-factoring#choice).
+[](algorithms/multivariate/modp-factoring#choice). The steps before the
+irreducible factorization (content, separable factorization, compression,
+one variable) are those of [`gr_mpoly_factor`](gr_mpoly#factorization),
+which `nmod_mpoly_factor_algo` calls with the typed irreducible
+factorization as its core; `fmpz_mod_mpoly_factor` and
+`fq_nmod_mpoly_factor` do the same.
 
 ## Example {#example}
 

@@ -18,6 +18,8 @@
 #include "n_poly.h"
 #include "mpoly.h"
 #include "fq_nmod_mpoly_factor.h"
+#include "gr_mpoly.h"
+#include "fmpz_vec.h"
 
 static slong _deflate(
     fq_nmod_mpoly_t A,
@@ -561,447 +563,91 @@ cleanup:
 }
 
 
-/*
-    f is already squarefree
-    make the factors in f have the sep property
-*/
-static int _refine_sep(
-    fq_nmod_mpolyv_t f,
-    const fq_nmod_mpoly_ctx_t ctx,
-    fq_nmod_mpolyv_t g)    /* temp */
+typedef struct
 {
+    const fq_nmod_mpoly_ctx_struct * ctx;
+    unsigned int algo;
+}
+_gr_core_data_struct;
+
+/* the core of the generic reductions of gr_mpoly over the packed fq_nmod
+   ring: A in two or more variables, monic, separable, primitive, every
+   variable used; the typed context has the monomials of gctx */
+static int
+_gr_core(gr_mpoly_vec_t Af, gr_mpoly_t A, gr_mpoly_ctx_t gctx, void * data)
+{
+    const _gr_core_data_struct * D = data;
+    slong deg = fq_nmod_ctx_degree(D->ctx->fqctx);
+    fq_nmod_mpoly_ctx_struct lctx[1];
     int success;
-    slong v, i;
-    fq_nmod_mpoly_struct * t;
-    fq_nmod_mpoly_univar_t u;
 
-    fq_nmod_mpoly_univar_init(u, ctx);
+    *lctx->minfo = *GR_MPOLY_MCTX(gctx);
+    *lctx->fqctx = *D->ctx->fqctx;
 
-    /* first make primitive */
-    for (v = 0; v < ctx->minfo->nvars; v++)
-    {
-        g->length = 0;
-        for (i = 0; i < f->length; i++)
-        {
-            fq_nmod_mpoly_to_univar(u, f->coeffs + i, v, ctx);
-            FLINT_ASSERT(u->length > 0);
-            FLINT_ASSERT(fmpz_is_zero(u->exps + u->length - 1));
+    _gr_mpoly_to_fq_nmod_mpoly_inplace(A, 1, deg);
+    _gr_mpoly_to_fq_nmod_mpoly_inplace(Af->entries, Af->alloc, deg);
 
-            fq_nmod_mpolyv_fit_length(g, g->length + 2, ctx);
-            success = _fq_nmod_mpoly_vec_content_mpoly(g->coeffs + g->length,
-                                                    u->coeffs, u->length, ctx);
-            if (!success)
-                goto cleanup;
+    success = _factor_irred_compressed((fq_nmod_mpolyv_struct *) Af,
+                                (fq_nmod_mpoly_struct *) A, lctx, D->algo);
 
-            if (fq_nmod_mpoly_is_fq_nmod(g->coeffs + g->length, ctx))
-            {
-                fq_nmod_mpoly_swap(g->coeffs + g->length, f->coeffs + i, ctx);
-                g->length++;
-            }
-            else
-            {
-                success = fq_nmod_mpoly_divides(g->coeffs + g->length + 1,
-                                    f->coeffs + i, g->coeffs + g->length, ctx);
-                FLINT_ASSERT(success);
+    _gr_mpoly_from_fq_nmod_mpoly_inplace(Af->entries, Af->alloc, deg);
+    _gr_mpoly_from_fq_nmod_mpoly_inplace(A, 1, deg);
 
-                if (fq_nmod_mpoly_is_fq_nmod(g->coeffs + g->length + 1, ctx))
-                    g->length += 1;
-                else
-                    g->length += 2;
-            }
-        }
-
-        fq_nmod_mpolyv_swap(f, g, ctx);
-    }
-
-    /* now make separable/derivative zero wrt each variable */
-    fq_nmod_mpolyv_fit_length(g, 1, ctx);
-    t = g->coeffs + 0;
-    for (v = 0; v < ctx->minfo->nvars; v++)
-    {
-        i = 0;
-        while (i < f->length)
-        {
-            fq_nmod_mpoly_derivative(t, f->coeffs + i, v, ctx);
-            if (fq_nmod_mpoly_is_zero(t, ctx))
-            {
-                /* f[i] has zero derivative */
-                i++;
-                continue;
-            }
-
-            fq_nmod_mpolyv_fit_length(f, f->length + 1, ctx);
-
-            success = fq_nmod_mpoly_gcd_cofactors(f->coeffs + f->length,
-                                      f->coeffs + i, t, f->coeffs + i, t, ctx);
-            if (!success)
-                goto cleanup;
-
-            if (fq_nmod_mpoly_is_fq_nmod(f->coeffs + f->length, ctx))
-            {
-                /* f[i] is comprime with its derivative */
-                i++;
-            }
-            else
-            {
-                /* f[i] and f[end] at least got smaller */
-                f->length++;
-            }
-        }
-    }
-
-    success = 1;
-
-cleanup:
-
-    fq_nmod_mpoly_univar_clear(u, ctx);
-
-    return 1;
+    return success ? GR_SUCCESS : GR_UNABLE;
 }
 
-/*
-    A is sep.
-
-    return 1 for success, 0 for failure
-*/
-static int _factor_irred(
-    fq_nmod_mpolyv_t Af,
-    fq_nmod_mpoly_t A,
-    const fq_nmod_mpoly_ctx_t Actx,
-    unsigned int algo)
-{
-    int success;
-    slong i, j;
-    flint_bitcnt_t Abits;
-    mpoly_compression_t M;
-#if FLINT_WANT_ASSERT
-    fq_nmod_mpoly_t Aorg;
-
-    fq_nmod_mpoly_init(Aorg, Actx);
-    fq_nmod_mpoly_set(Aorg, A, Actx);
-#endif
-
-    FLINT_ASSERT(A->length > 0);
-    FLINT_ASSERT(A->coeffs[0] == 1);
-
-    if (A->length < 2)
-    {
-        FLINT_ASSERT(A->length == 1);
-        FLINT_ASSERT(!fq_nmod_mpoly_is_fq_nmod(A, Actx));
-        fq_nmod_mpolyv_fit_length(Af, 1, Actx);
-        Af->length = 1;
-        fq_nmod_mpoly_swap(Af->coeffs + 0, A, Actx);
-        success = 1;
-        goto cleanup_less;
-    }
-
-    if (A->bits > FLINT_BITS &&
-        !fq_nmod_mpoly_repack_bits_inplace(A, FLINT_BITS, Actx))
-    {
-        success = 0;
-        goto cleanup_less;
-    }
-
-    Abits = A->bits;
-
-    mpoly_compression_init(M);
-    mpoly_compression_set(M, A->exps, A->bits, A->length, Actx->minfo);
-
-    if (M->is_irred)
-    {
-        fq_nmod_mpolyv_fit_length(Af, 1, Actx);
-        Af->length = 1;
-        fq_nmod_mpoly_swap(Af->coeffs + 0, A, Actx);
-        success = 1;
-    }
-    else if (M->is_trivial)
-    {
-        success = _factor_irred_compressed(Af, A, Actx, algo);
-    }
-    else
-    {
-        fq_nmod_mpoly_ctx_t Lctx;
-        fq_nmod_mpolyv_t Lf, Lft, Lfs;
-
-        fq_nmod_mpoly_ctx_init(Lctx, M->mvars, ORD_LEX, Actx->fqctx);
-        fq_nmod_mpolyv_init(Lf, Lctx);
-        fq_nmod_mpolyv_init(Lft, Lctx);
-        fq_nmod_mpolyv_init(Lfs, Lctx);
-
-        fq_nmod_mpolyv_fit_length(Lft, 1, Lctx);
-        Lft->length = 1;
-        fq_nmod_mpoly_compression_do(Lft->coeffs + 0, Lctx, A->coeffs, A->length, M);
-
-        _refine_sep(Lft, Lctx, Lf);
-
-        if (Lft->length == 1)
-        {
-            success = _factor_irred_compressed(Lf, Lft->coeffs + 0, Lctx, algo);
-        }
-        else
-        {
-            success = 1;
-            Lf->length = 0;
-            for (i = 0; i < Lft->length; i++)
-            {
-                success = _factor_irred(Lfs, Lft->coeffs + i, Lctx, algo);
-                if (!success)
-                    break;
-
-                fq_nmod_mpolyv_fit_length(Lf, Lf->length + Lfs->length, Lctx);
-                for (j = 0; j < Lfs->length; j++)
-                {
-                    fq_nmod_mpoly_swap(Lf->coeffs + Lf->length, Lfs->coeffs + j, Lctx);
-                    Lf->length++;
-                }
-            }
-        }
-
-        if (success)
-        {
-            fq_nmod_mpolyv_fit_length(Af, Lf->length, Actx);
-            Af->length = Lf->length;
-            for (i = 0; i < Lf->length; i++)
-            {
-                fq_nmod_mpoly_compression_undo(Af->coeffs + i, Abits, Actx,
-                                                      Lf->coeffs + i, Lctx, M);
-            }
-        }
-
-        fq_nmod_mpolyv_clear(Lf, Lctx);
-        fq_nmod_mpolyv_clear(Lft, Lctx);
-        fq_nmod_mpolyv_clear(Lfs, Lctx);
-        fq_nmod_mpoly_ctx_clear(Lctx);
-    }
-
-    mpoly_compression_clear(M);
-
-cleanup_less:
-
-#if FLINT_WANT_ASSERT
-    if (success)
-    {
-        fq_nmod_mpoly_t prod;
-        fq_nmod_mpoly_init(prod, Actx);
-        fq_nmod_mpoly_one(prod, Actx);
-        for (i = 0; i < Af->length; i++)
-            fq_nmod_mpoly_mul(prod, prod, Af->coeffs + i, Actx);
-        FLINT_ASSERT(fq_nmod_mpoly_equal(prod, Aorg, Actx));
-        fq_nmod_mpoly_clear(prod, Actx);
-        fq_nmod_mpoly_clear(Aorg, Actx);
-    }
-#endif
-
-    FLINT_ASSERT(success == 0 || success == 1);
-    return success;
-}
-
-
-/*
-    Assume each factor in f is sep.
-    Replace f by an irreducible factorization.
-*/
-static int fq_nmod_mpoly_factor_irred(
-    fq_nmod_mpoly_factor_t f,
-    const fq_nmod_mpoly_ctx_t ctx,
-    unsigned int algo)
-{
-    int success;
-    slong i, j;
-    fq_nmod_mpolyv_t t;
-    fq_nmod_mpoly_factor_t g;
-
-    fq_nmod_mpolyv_init(t, ctx);
-    fq_nmod_mpoly_factor_init(g, ctx);
-
-    fq_nmod_set(g->constant, f->constant, ctx->fqctx);
-    g->num = 0;
-    for (j = 0; j < f->num; j++)
-    {
-        success = _factor_irred(t, f->poly + j, ctx, algo);
-        if (!success)
-            goto cleanup;
-
-        fq_nmod_mpoly_factor_fit_length(g, g->num + t->length, ctx);
-        for (i = 0; i < t->length; i++)
-        {
-            fmpz_set(g->exp + g->num, f->exp + j);
-            fq_nmod_mpoly_swap(g->poly + g->num, t->coeffs + i, ctx);
-            g->num++;
-        }
-    }
-    fq_nmod_mpoly_factor_swap(f, g, ctx);
-
-    success = 1;
-
-cleanup:
-
-    fq_nmod_mpolyv_clear(t, ctx);
-    fq_nmod_mpoly_factor_clear(g, ctx);
-
-    return success;
-}
-
-
-/*
-    append factor(f)^e to g
-    assuming f is compressed and content free
-*/
-static int _compressed_content_to_irred(
-    fq_nmod_mpoly_factor_t g,
-    fq_nmod_mpoly_t f,
-    const fmpz_t e,
-    const fq_nmod_mpoly_ctx_t ctx,
-    unsigned int algo)
-{
-    int success;
-    slong j, k;
-    fq_nmod_mpoly_factor_t h;
-    fq_nmod_mpolyv_t v;
-
-    fq_nmod_mpoly_factor_init(h, ctx);
-    fq_nmod_mpolyv_init(v, ctx);
-
-    success = _fq_nmod_mpoly_factor_separable(h, f, ctx, 1);
-    if (!success)
-        goto cleanup;
-
-    for (j = 0; j < h->num; j++)
-    {
-        success = h->num > 1 ? _factor_irred(v, h->poly + j, ctx, algo) :
-                           _factor_irred_compressed(v, h->poly + j, ctx, algo);
-        if (!success)
-            goto cleanup;
-
-        fq_nmod_mpoly_factor_fit_length(g, g->num + v->length, ctx);
-        for (k = 0; k < v->length; k++)
-        {
-            fmpz_mul(g->exp + g->num, h->exp + j, e);
-            fq_nmod_mpoly_swap(g->poly + g->num, v->coeffs + k, ctx);
-            g->num++;
-        }
-    }
-
-cleanup:
-
-    fq_nmod_mpoly_factor_clear(h, ctx);
-    fq_nmod_mpolyv_clear(v, ctx);
-
-    return success;
-}
-
+/* The reductions (content, separable factorization, compression, one
+   variable) are those of the generic gr_mpoly factorization over the
+   packed fq_nmod ring, with the core above. */
 int fq_nmod_mpoly_factor_algo(
     fq_nmod_mpoly_factor_t f,
     const fq_nmod_mpoly_t A,
     const fq_nmod_mpoly_ctx_t ctx,
     unsigned int algo)
 {
-    int success;
-    slong i, j;
-    flint_bitcnt_t bits;
-    fq_nmod_mpoly_factor_t g;
-    mpoly_compression_t M;
+    gr_ctx_t cctx;
+    gr_mpoly_ctx_t gctx;
+    gr_mpoly_vec_t fac;
+    fmpz_vec_t exp;
+    _gr_core_data_struct D;
+    slong i, deg = fq_nmod_ctx_degree(ctx->fqctx);
+    ulong * c;
+    int status;
 
-    if (!fq_nmod_mpoly_factor_content(f, A, ctx))
-        return 0;
+    _gr_mpoly_ctx_view_fq_nmod_mpoly(gctx, cctx, ctx);
 
-    fq_nmod_mpoly_factor_init(g, ctx);
-    mpoly_compression_init(M);
+    gr_mpoly_vec_init(fac, 0, gctx);
+    fmpz_vec_init(exp, 0);
+    c = flint_malloc(deg * sizeof(ulong));
 
-    /* write into g */
-    fq_nmod_set(g->constant, f->constant, ctx->fqctx);
-    g->num = 0;
-    for (i = 0; i < f->num; i++)
+    D.ctx = ctx;
+    D.algo = algo;
+
+    _gr_mpoly_from_fq_nmod_mpoly_inplace((void *) A, 1, deg);
+    status = _gr_mpoly_factor_reduce(c, fac, exp, (const gr_mpoly_struct *) A,
+                                                        gctx, _gr_core, &D);
+    _gr_mpoly_to_fq_nmod_mpoly_inplace((void *) A, 1, deg);
+
+    if (status == GR_SUCCESS)
     {
-        if (f->poly[i].length < 2)
+        fq_nmod_mpoly_factor_fit_length(f, fac->length, ctx);
+        n_fq_get_fq_nmod(f->constant, c, ctx->fqctx);
+        f->num = fac->length;
+        _gr_mpoly_to_fq_nmod_mpoly_inplace(fac->entries, fac->length, deg);
+        for (i = 0; i < fac->length; i++)
         {
-            fq_nmod_mpoly_factor_fit_length(g, g->num + 1, ctx);
-            fq_nmod_mpoly_swap(g->poly + g->num, f->poly + i, ctx);
-            fmpz_swap(g->exp + g->num, f->exp + i);
-            g->num++;
-            continue;
+            fq_nmod_mpoly_swap(f->poly + i, (fq_nmod_mpoly_struct *) (fac->entries + i), ctx);
+            fmpz_swap(f->exp + i, exp->entries + i);
         }
-
-        if (f->poly[i].bits > FLINT_BITS &&
-            !fq_nmod_mpoly_repack_bits_inplace(f->poly + i, FLINT_BITS, ctx))
-        {
-            success = 0;
-            goto cleanup;
-        }
-
-        bits = f->poly[i].bits;
-
-        mpoly_compression_set(M, f->poly[i].exps, bits, f->poly[i].length, ctx->minfo);
-        if (M->is_irred)
-        {
-            fq_nmod_mpoly_factor_fit_length(g, g->num + 1, ctx);
-            fq_nmod_mpoly_swap(g->poly + g->num, f->poly + i, ctx);
-            fmpz_swap(g->exp + g->num, f->exp + i);
-            g->num++;
-        }
-        else if (M->is_trivial)
-        {
-            success = _compressed_content_to_irred(g, f->poly + i, f->exp + i, ctx, algo);
-            if (!success)
-                goto cleanup;
-        }
-        else
-        {
-            fq_nmod_mpoly_ctx_t Lctx;
-            fq_nmod_mpoly_t L;
-            fq_nmod_mpoly_factor_t h;
-
-            /* compression may have messed up the content factorization */
-            fq_nmod_mpoly_ctx_init(Lctx, M->mvars, ORD_LEX, ctx->fqctx);
-            fq_nmod_mpoly_init(L, Lctx);
-            fq_nmod_mpoly_factor_init(h, Lctx);
-
-            fq_nmod_mpoly_compression_do(L, Lctx, f->poly[i].coeffs,
-                                                  f->poly[i].length, M);
-            if (M->is_perm)
-            {
-                success = _compressed_content_to_irred(h, L, f->exp + i, Lctx, algo);
-                fmpz_one(f->exp + i);
-            }
-            else
-            {
-                success = fq_nmod_mpoly_factor_separable(h, L, Lctx, 1) &&
-                          fq_nmod_mpoly_factor_irred(h, Lctx, algo);
-            }
-
-            if (success)
-            {
-                FLINT_ASSERT(fq_nmod_is_one(h->constant, ctx->fqctx));
-                fq_nmod_mpoly_factor_fit_length(g, g->num + h->num, ctx);
-                for (j = 0; j < h->num; j++)
-                {
-                    fmpz_mul(g->exp + g->num, f->exp + i, h->exp + j);
-                    fq_nmod_mpoly_compression_undo(g->poly + g->num, bits, ctx,
-                                                         h->poly + j, Lctx, M);
-                    g->num++;
-                }
-            }
-
-            fq_nmod_mpoly_factor_clear(h, Lctx);
-            fq_nmod_mpoly_clear(L, Lctx);
-            fq_nmod_mpoly_ctx_clear(Lctx);
-
-            if (!success)
-                goto cleanup;
-        }
+        _gr_mpoly_from_fq_nmod_mpoly_inplace(fac->entries, fac->length, deg);
     }
 
-    fq_nmod_mpoly_factor_swap(f, g, ctx);
+    flint_free(c);
+    gr_mpoly_vec_clear(fac, gctx);
+    fmpz_vec_clear(exp);
 
-    success = 1;
-
-cleanup:
-
-    fq_nmod_mpoly_factor_clear(g, ctx);
-    mpoly_compression_clear(M);
-
-    FLINT_ASSERT(!success || fq_nmod_mpoly_factor_matches(A, f, ctx));
-    return success;
+    FLINT_ASSERT(status != GR_SUCCESS || fq_nmod_mpoly_factor_matches(A, f, ctx));
+    return status == GR_SUCCESS;
 }
 
 

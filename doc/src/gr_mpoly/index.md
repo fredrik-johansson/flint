@@ -936,6 +936,60 @@ void ring operations, which return no status, are or-ed into
 `vctx->status`.
 :::
 
+## Factorization {#factorization}
+
+The factorization functions work over fields (`GR_UNABLE` otherwise).
+They write `A` as $c \prod_i f_i^{e_i}$ with $c$ the leading coefficient
+of `A` (zero and no factors when `A` is zero) and the $f_i$ monic in the
+ordering of the context. They follow the typed factorizations of Daniel
+Schultz in `nmod_mpoly_factor`: the content of `A` with respect to each
+variable splits it into factors primitive in every variable (the variables
+of the monomial content coming first); a separable factorization by Yun's
+algorithm in one variable after another (the one with the shortest
+derivative first) gives the multiplicities below the characteristic $p$,
+and the factors left with zero derivative in every variable are
+$p^k$-th powers, whose $p^k$-th roots (of the exponents and, by the
+Frobenius map, of the coefficients) are factored recursively; finally,
+compression (see `mpoly_compression_set`) maps each factor to a ring in
+fewer variables where possible, and a factor in one variable is factored
+by the univariate factorization of the coefficient ring
+(`GR_METHOD_POLY_FACTOR`).
+
+::: function
+int gr_mpoly_factor(gr_ptr c, gr_mpoly_vec_t fac, fmpz_vec_t exp, const gr_mpoly_t A, int flags, gr_mpoly_ctx_t ctx)
+int gr_mpoly_factor_generic(gr_ptr c, gr_mpoly_vec_t fac, fmpz_vec_t exp, const gr_mpoly_t A, int flags, gr_mpoly_ctx_t ctx)
+
+Sets `c`, `fac` and `exp` to the factorization of `A` into irreducible
+factors, calling the kernel method `GR_METHOD_MPOLY_FACTOR`, whose default
+is `gr_mpoly_factor_generic`. `flags` is reserved and should be zero.
+The generic version has no core yet: it returns `GR_UNABLE` when a factor
+in two or more variables is left after the reductions. The typed
+factorizations of `nmod_mpoly`, `fmpz_mod_mpoly` and
+`fq_nmod_mpoly` use its reductions with their own cores (see
+`_gr_mpoly_factor_reduce`).
+:::
+
+::: function
+int gr_mpoly_factor_squarefree(gr_ptr c, gr_mpoly_vec_t fac, fmpz_vec_t exp, const gr_mpoly_t A, gr_mpoly_ctx_t ctx)
+
+Sets `c`, `fac` and `exp` to a squarefree factorization of `A`: the
+factors are squarefree and pairwise prime, though two of them may have
+the same exponent.
+:::
+
+::: function
+int _gr_mpoly_factor_reduce(gr_ptr c, gr_mpoly_vec_t fac, fmpz_vec_t exp, const gr_mpoly_t A, gr_mpoly_ctx_t ctx, gr_mpoly_factor_core_func core, void * data)
+
+The factorization of `A` by the reductions above, with `core(Af, B, ctx,
+data)` setting `Af` to the irreducible factors of each `B` left in two or
+more variables, all of them used, which is monic, separable (in each
+variable its derivative is zero or prime to it, and nonzero in some
+variable), primitive in each variable, with exponents of at most one word;
+`ctx` may be a context made by the reductions (in lexicographic order,
+over the same coefficient ring), and the core may clobber `B`. The core
+returns `GR_SUCCESS`, or `GR_UNABLE` to make the factorization fail.
+:::
+
 ## Division {#division}
 
 ::: function
@@ -1208,14 +1262,15 @@ whose array is freed by `_gr_mpoly_univar_shallow_clear`.
 A coefficient ring can supply its own multivariate arithmetic through
 the method table entries `GR_METHOD_MPOLY_ADD`, `GR_METHOD_MPOLY_SUB`,
 `GR_METHOD_MPOLY_MUL`, `GR_METHOD_MPOLY_SQR`, `GR_METHOD_MPOLY_DIVIDES`,
-`GR_METHOD_MPOLY_DIVREM`, `GR_METHOD_MPOLY_POW_UI` and `GR_METHOD_MPOLY_GCD`. They are looked up
+`GR_METHOD_MPOLY_DIVREM`, `GR_METHOD_MPOLY_POW_UI`, `GR_METHOD_MPOLY_GCD` and
+`GR_METHOD_MPOLY_FACTOR`. They are looked up
 in the coefficient ring (`GR_MPOLY_BINARY_OP(cctx, MPOLY_MUL)` and so on)
 but take `gr_mpoly` arguments and the `gr_mpoly` context, with the
 signatures of `gr_mpoly_mul`, `gr_mpoly_sqr`, `gr_mpoly_divrem`,
-`gr_mpoly_pow_ui` and `gr_mpoly_gcd_cofactors`. They do no size checks. `gr_mpoly_add`,
+`gr_mpoly_pow_ui`, `gr_mpoly_gcd_cofactors` and `gr_mpoly_factor`. They do no size checks. `gr_mpoly_add`,
 `gr_mpoly_sub`, `gr_mpoly_mul`, `gr_mpoly_sqr`, `gr_mpoly_divides`,
-`gr_mpoly_divrem`, `gr_mpoly_pow_ui` and `gr_mpoly_gcd_cofactors` call
-them; the defaults are
+`gr_mpoly_divrem`, `gr_mpoly_pow_ui`, `gr_mpoly_gcd_cofactors` and
+`gr_mpoly_factor` call them; the defaults are
 `gr_mpoly_add_generic` and so on, and `gr_mpoly_sqr_generic` calls the
 multiplication method with a repeated operand. A kernel calls the generic
 function, never the dispatching one, where it does not apply.
