@@ -224,15 +224,15 @@ _acb_hypgeom_bessel_bb_transition(int kind, const acb_t nu, const acb_t z, slong
    cost more than the attempt which would come next) */
 #define TRY_INTEGRATION_IF(next_cost) \
     do { \
-        if (int_ok && !int_tried && !inexact && c_int <= (next_cost)) \
+        if (S->int_ok && !S->int_tried && !S->inexact && S->c_int <= (next_cost)) \
         { \
-            int_tried = 1; \
-            if (_acb_hypgeom_bessel_note('i', prec) && _acb_hypgeom_bessel_integration_flags(t, NULL, kind, nu, z, scaled, prec, flags)) \
+            S->int_tried = 1; \
+            if (_acb_hypgeom_bessel_note('i', S->prec) && _acb_hypgeom_bessel_integration_flags(S->t, NULL, S->kind, S->nu, S->z, S->scaled, S->prec, S->flags)) \
             { \
-                int_done = 1; \
-                _acb_hypgeom_bessel_keep_best(best, &best_acc, t); \
-                if (best_acc >= accept) \
-                    goto done; \
+                S->int_done = 1; \
+                _acb_hypgeom_bessel_keep_best(S->best, &S->best_acc, S->t); \
+                if (S->best_acc >= S->accept) \
+                    return BESSEL_DONE; \
             } \
         } \
     } while (0)
@@ -246,31 +246,31 @@ _acb_hypgeom_bessel_bb_transition(int kind, const acb_t nu, const acb_t z, slong
    midpoint with the derivative of the scaled function does not) */
 #define AFTER_INTEGRATION_INEXACT() \
     do { \
-        if (best_acc < accept - 8 && _acb_hypgeom_bessel_inexact_monotone_applicable(kind, scaled, nu, z)) \
+        if (S->best_acc < S->accept - 8 && _acb_hypgeom_bessel_inexact_monotone_applicable(S->kind, S->scaled, S->nu, S->z)) \
         { \
-            if (_acb_hypgeom_bessel_inexact_monotone_route(t, kind, scaled, nu, z, mprec, prec)) \
-                _acb_hypgeom_bessel_keep_best(best, &best_acc, t); \
+            if (_acb_hypgeom_bessel_inexact_monotone_route(S->t, S->kind, S->scaled, S->nu, S->z, S->mprec, S->prec)) \
+                _acb_hypgeom_bessel_keep_best(S->best, &S->best_acc, S->t); \
         } \
-        if (best_acc < accept - 8 && !mid_tried) \
+        if (S->best_acc < S->accept - 8 && !S->mid_tried) \
         { \
-            mid_tried = 1; \
-            if (_acb_hypgeom_bessel_inexact_midpoint_route_ode(t, &mid_failed, kind, scaled, nu, z, zn, mprec)) \
-                _acb_hypgeom_bessel_keep_best(best, &best_acc, t); \
-            if (best_acc < accept - 8 && !acb_is_exact(nu)) \
+            S->mid_tried = 1; \
+            if (_acb_hypgeom_bessel_inexact_midpoint_route_ode(S->t, &S->mid_failed, S->kind, S->scaled, S->nu, S->z, S->zn, S->mprec)) \
+                _acb_hypgeom_bessel_keep_best(S->best, &S->best_acc, S->t); \
+            if (S->best_acc < S->accept - 8 && !acb_is_exact(S->nu)) \
             { \
-                _acb_hypgeom_bessel_inexact_midpoint_route(t, &mid_failed, kind, scaled, nu, z, mprec); \
-                _acb_hypgeom_bessel_keep_best(best, &best_acc, t); \
+                _acb_hypgeom_bessel_inexact_midpoint_route(S->t, &S->mid_failed, S->kind, S->scaled, S->nu, S->z, S->mprec); \
+                _acb_hypgeom_bessel_keep_best(S->best, &S->best_acc, S->t); \
             } \
         } \
     } while (0)
 
 #define NOTE_ATTEMPT() \
     do { \
-        if (!inexact && acb_is_finite(t)) \
+        if (!S->inexact && acb_is_finite(S->t)) \
         { \
-            slong a__ = acb_rel_accuracy_bits(t); \
-            if (a__ > 0 && a__ < accept) \
-                need_wp = FLINT_MIN(need_wp, wp + (accept - a__) + 20); \
+            slong a__ = acb_rel_accuracy_bits(S->t); \
+            if (a__ > 0 && a__ < S->accept) \
+                S->need_wp = FLINT_MIN(S->need_wp, S->wp + (S->accept - a__) + 20); \
         } \
     } while (0)
 static void
@@ -500,46 +500,49 @@ bessel_bounds_enclosure(acb_t res, int kind, const acb_t nu, const acb_t z, slon
     acb_clear(m); acb_clear(nm); acb_clear(zm);
 }
 
-/* (slack: a result which has this many bits less than what is aimed at
-   is accepted, if it has one bit at least; for callers which need an
-   absolute accuracy) */
-static void
-bessel_main(acb_t res, int kind, int scaled, const acb_t nu, const acb_t z, slong prec, slong slack, int flags)
+/* The state of the dispatch (bessel_main), shared by its stages */
+typedef struct
 {
+    acb_ptr res;
+    int kind, scaled, flags;
+    acb_srcptr nu, z;
+    slong prec, slack;
     double zn, num, nser, nlim, cancel, c_int, c_first;
     bessel_model B;
     int asymp_first;
     slong wp_next, need_wp;
-    slong wp, acc_in, goal, target, accept, best_acc = -WORD_MAX;
+    slong wp, acc_in, goal, target, accept, best_acc;
     acb_t best, t;
     int inexact, real_case, round, series_plausible, intorder;
-    int mid_tried = 0, mid_failed = 0, int_ok, int_tried = 0, int_done = 0, int_first, lazy;
-    int easy = 0, turn_probe = 0;
+    int mid_tried, mid_failed, int_ok, int_tried, int_done, int_first, lazy;
+    int easy, turn_probe;
     slong mprec;
+}
+bessel_state;
 
-    if (res == nu || res == z)
-    {
-        acb_init(t);
-        bessel_main(t, kind, scaled, nu, z, prec, slack, flags);
-        acb_swap(res, t);
-        acb_clear(t);
-        return;
-    }
+#define BESSEL_CONTINUE 0
+#define BESSEL_DONE 1      /* the result is in best */
+#define BESSEL_FINISH 2    /* the result is in res */
+#define BESSEL_RETURN 3    /* the result is in res, final */
 
+/* the reflection formulas and the other reductions to simpler arguments (BESSEL_RETURN: res is set) */
+static int
+bessel_stage_reduce(bessel_state * S)
+{
     /* reflection formulas: K_{-nu} = K_nu, and for integer n,
        J_{-n} = (-1)^n J_n, Y_{-n} = (-1)^n Y_n, I_{-n} = I_n; the
        methods below work better with Re(nu) >= 0 */
-    if (acb_is_finite(nu) && arf_sgn(arb_midref(acb_realref(nu))) < 0
-        && (kind == KIND_K || (acb_is_int(nu) && acb_is_exact(nu))))
+    if (acb_is_finite(S->nu) && arf_sgn(arb_midref(acb_realref(S->nu))) < 0
+        && (S->kind == KIND_K || (acb_is_int(S->nu) && acb_is_exact(S->nu))))
     {
-        acb_init(t);
-        acb_neg(t, nu);
-        bessel_main(res, kind, scaled, t, z, prec, slack, flags);
-        if ((kind == KIND_J || kind == KIND_Y)
-            && !arf_is_int_2exp_si(arb_midref(acb_realref(nu)), 1))
-            acb_neg(res, res);
-        acb_clear(t);
-        return;
+        acb_init(S->t);
+        acb_neg(S->t, S->nu);
+        bessel_main(S->res, S->kind, S->scaled, S->t, S->z, S->prec, S->slack, S->flags);
+        if ((S->kind == KIND_J || S->kind == KIND_Y)
+            && !arf_is_int_2exp_si(arb_midref(acb_realref(S->nu)), 1))
+            acb_neg(S->res, S->res);
+        acb_clear(S->t);
+        return BESSEL_RETURN;
     }
 
     /* For a large negative real order -mu which is not an integer
@@ -553,77 +556,84 @@ bessel_main(acb_t res, int kind, int scaled, const acb_t nu, const acb_t z, slon
        Re w = +/- log |nu|.  The terms do not cancel except near zeros of
        the function; the precision is raised by the bits lost, for exact
        input. */
-    if (acb_is_finite(nu) && acb_is_finite(z) && arb_is_zero(acb_imagref(nu))
-        && arf_sgn(arb_midref(acb_realref(nu))) < 0
-        && arf_cmpabs_2exp_si(arb_midref(acb_realref(nu)), 40) >= 0
-        && kind != KIND_K && !acb_contains_zero(z))
+    if (acb_is_finite(S->nu) && acb_is_finite(S->z) && arb_is_zero(acb_imagref(S->nu))
+        && arf_sgn(arb_midref(acb_realref(S->nu))) < 0
+        && arf_cmpabs_2exp_si(arb_midref(acb_realref(S->nu)), 40) >= 0
+        && S->kind != KIND_K && !acb_contains_zero(S->z))
     {
         acb_t mnu, A, Bv, sn, cs;
-        slong wq = prec + 10, acc, iter;
+        slong wq = S->prec + 10, acc, iter;
 
         acb_init(mnu); acb_init(A); acb_init(Bv); acb_init(sn); acb_init(cs);
-        acb_init(t);
-        acb_neg(mnu, nu);
+        acb_init(S->t);
+        acb_neg(mnu, S->nu);
         /* sin and cos of pi mu with mu = -nu > 0 (the formulas above are
            for the order -mu) */
-        acb_sin_cos_pi(sn, cs, mnu, prec + 20);
+        acb_sin_cos_pi(sn, cs, mnu, S->prec + 20);
 
         for (iter = 0; iter < 3; iter++)
         {
-            if (kind == KIND_I)
+            if (S->kind == KIND_I)
             {
-                bessel_main(A, KIND_I, scaled, mnu, z, wq, slack, flags);
-                bessel_main(Bv, KIND_K, scaled, mnu, z, wq, slack, flags);
-                if (scaled)
+                bessel_main(A, KIND_I, S->scaled, mnu, S->z, wq, S->slack, S->flags);
+                bessel_main(Bv, KIND_K, S->scaled, mnu, S->z, wq, S->slack, S->flags);
+                if (S->scaled)
                 {
-                    acb_mul_2exp_si(t, z, 1);
-                    acb_neg(t, t);
-                    acb_exp(t, t, wq);
-                    acb_mul(Bv, Bv, t, wq);
+                    acb_mul_2exp_si(S->t, S->z, 1);
+                    acb_neg(S->t, S->t);
+                    acb_exp(S->t, S->t, wq);
+                    acb_mul(Bv, Bv, S->t, wq);
                 }
                 acb_mul(Bv, Bv, sn, wq);
-                arb_const_pi(acb_realref(t), wq);
-                arb_zero(acb_imagref(t));
-                acb_div(Bv, Bv, t, wq);
+                arb_const_pi(acb_realref(S->t), wq);
+                arb_zero(acb_imagref(S->t));
+                acb_div(Bv, Bv, S->t, wq);
                 acb_mul_2exp_si(Bv, Bv, 1);
-                acb_add(res, A, Bv, prec);
+                acb_add(S->res, A, Bv, S->prec);
             }
             else
             {
-                bessel_main(A, KIND_J, 0, mnu, z, wq, slack, flags);
-                bessel_main(Bv, KIND_Y, 0, mnu, z, wq, slack, flags);
-                if (kind == KIND_J)
+                bessel_main(A, KIND_J, 0, mnu, S->z, wq, S->slack, S->flags);
+                bessel_main(Bv, KIND_Y, 0, mnu, S->z, wq, S->slack, S->flags);
+                if (S->kind == KIND_J)
                 {
                     acb_mul(A, A, cs, wq);
                     acb_mul(Bv, Bv, sn, wq);
-                    acb_sub(res, A, Bv, prec);
+                    acb_sub(S->res, A, Bv, S->prec);
                 }
                 else
                 {
                     acb_mul(A, A, sn, wq);
                     acb_mul(Bv, Bv, cs, wq);
-                    acb_add(res, A, Bv, prec);
+                    acb_add(S->res, A, Bv, S->prec);
                 }
             }
 
-            acc = acb_rel_accuracy_bits(res);
-            if (acc >= prec - 5 - slack || !acb_is_exact(nu) || !acb_is_exact(z)
-                || !acb_is_finite(res) || acc < -prec)
+            acc = acb_rel_accuracy_bits(S->res);
+            if (acc >= S->prec - 5 - S->slack || !acb_is_exact(S->nu) || !acb_is_exact(S->z)
+                || !acb_is_finite(S->res) || acc < -S->prec)
                 break;
-            wq += FLINT_MIN(prec - acc, 2 * prec) + 10;
+            wq += FLINT_MIN(S->prec - acc, 2 * S->prec) + 10;
         }
 
         acb_clear(mnu); acb_clear(A); acb_clear(Bv); acb_clear(sn); acb_clear(cs);
-        acb_clear(t);
-        return;
+        acb_clear(S->t);
+        return BESSEL_RETURN;
     }
 
-    real_case = _acb_hypgeom_bessel_model_real_case(kind, nu, z);
+    S->real_case = _acb_hypgeom_bessel_model_real_case(S->kind, S->nu, S->z);
 
-    if (!acb_is_finite(nu) || !acb_is_finite(z) || acb_contains_zero(z))
+    return BESSEL_CONTINUE;
+}
+
+/* checks of the input; the goal, the target and the accepted accuracy */
+static int
+bessel_stage_setup(bessel_state * S)
+{
+    if (!acb_is_finite(S->nu) || !acb_is_finite(S->z) || acb_contains_zero(S->z))
     {
-        _acb_hypgeom_bessel_method_nointegration(res, kind, scaled, nu, z, prec);
-        goto finish;
+        _acb_hypgeom_bessel_method_nointegration(S->res, S->kind, S->scaled, S->nu, S->z, S->prec);
+        return BESSEL_FINISH;
     }
 
     /* A ball z which meets the cut (-inf, 0] from both sides (Y and K,
@@ -633,59 +643,59 @@ bessel_main(acb_t res, int kind, int scaled, const acb_t nu, const acb_t z, slon
        time of the integrals on the two sides (J_{1/3} on
        -5 + (+/- 10^-10) (1 + i): 6 microseconds instead of 0.7 ms at
        64 bits). */
-    if (arb_contains_zero(acb_imagref(z)) && !arb_is_exact(acb_imagref(z))
-        && !arb_is_positive(acb_realref(z))
-        && !((kind == KIND_J || kind == KIND_I) && acb_is_int(nu) && acb_is_exact(nu)))
+    if (arb_contains_zero(acb_imagref(S->z)) && !arb_is_exact(acb_imagref(S->z))
+        && !arb_is_positive(acb_realref(S->z))
+        && !((S->kind == KIND_J || S->kind == KIND_I) && acb_is_int(S->nu) && acb_is_exact(S->nu)))
     {
-        _acb_hypgeom_bessel_method_nointegration(res, kind, scaled, nu, z, prec);
-        goto finish;
+        _acb_hypgeom_bessel_method_nointegration(S->res, S->kind, S->scaled, S->nu, S->z, S->prec);
+        return BESSEL_FINISH;
     }
 
-    zn = hypot(arf_get_d(arb_midref(acb_realref(z)), ARF_RND_NEAR),
-               arf_get_d(arb_midref(acb_imagref(z)), ARF_RND_NEAR));
-    num = hypot(arf_get_d(arb_midref(acb_realref(nu)), ARF_RND_NEAR),
-                arf_get_d(arb_midref(acb_imagref(nu)), ARF_RND_NEAR));
+    S->zn = hypot(arf_get_d(arb_midref(acb_realref(S->z)), ARF_RND_NEAR),
+               arf_get_d(arb_midref(acb_imagref(S->z)), ARF_RND_NEAR));
+    S->num = hypot(arf_get_d(arb_midref(acb_realref(S->nu)), ARF_RND_NEAR),
+                arf_get_d(arb_midref(acb_imagref(S->nu)), ARF_RND_NEAR));
 
     /* inputs not faithfully representable as doubles: the cost
        estimate below is meaningless there, and the series and
        asymptotic expansions handle all such inputs quickly */
-    if (!isfinite(zn) || !isfinite(num)
-        || zn > 1e300 || num > 1e300 || zn < 1e-300)
+    if (!isfinite(S->zn) || !isfinite(S->num)
+        || S->zn > 1e300 || S->num > 1e300 || S->zn < 1e-300)
     {
-        method_extreme(res, kind, scaled, nu, z, prec);
-        goto finish;
+        method_extreme(S->res, S->kind, S->scaled, S->nu, S->z, S->prec);
+        return BESSEL_FINISH;
     }
 
-    inexact = !acb_is_exact(nu) || !acb_is_exact(z);
+    S->inexact = !acb_is_exact(S->nu) || !acb_is_exact(S->z);
 
     /* the goal is capped by the relative accuracy of the inputs (that
        of nu relative to max(1, |nu|)):
        nothing more is attainable, and hopeless input balls then
        terminate after the first cheap attempt; the target also
        accounts (heuristically) for the conditioning */
-    if (inexact)
+    if (S->inexact)
     {
-        acc_in = acb_rel_one_accuracy_bits(nu);
-        target = acb_rel_accuracy_bits(z);
-        acc_in = FLINT_MIN(acc_in, target);
-        acc_in = FLINT_MAX(acc_in, 0);
-        goal = FLINT_MIN(prec, acc_in);
-        target = _acb_hypgeom_bessel_attainable_accuracy(kind, scaled, nu, z, num, zn, prec);
-        target = FLINT_MIN(goal, target);
+        S->acc_in = acb_rel_one_accuracy_bits(S->nu);
+        S->target = acb_rel_accuracy_bits(S->z);
+        S->acc_in = FLINT_MIN(S->acc_in, S->target);
+        S->acc_in = FLINT_MAX(S->acc_in, 0);
+        S->goal = FLINT_MIN(S->prec, S->acc_in);
+        S->target = _acb_hypgeom_bessel_attainable_accuracy(S->kind, S->scaled, S->nu, S->z, S->num, S->zn, S->prec);
+        S->target = FLINT_MIN(S->goal, S->target);
     }
     else
     {
-        acc_in = WORD_MAX;
-        goal = target = prec;
+        S->acc_in = WORD_MAX;
+        S->goal = S->target = S->prec;
     }
 
     /* Accept results this close to the target.  For inexact input the
        target is only a heuristic estimate of what is attainable; a
        result short of it is compared with the integration on the
        input balls. */
-    accept = target - (inexact ? 4 : 5);
-    if (slack > 0)
-        accept = FLINT_MAX(accept - slack, 1);
+    S->accept = S->target - (S->inexact ? 4 : 5);
+    if (S->slack > 0)
+        S->accept = FLINT_MAX(S->accept - S->slack, 1);
 
     /* Input which is as accurate as the precision (the result of
        rounding at this precision, as a rule): up to 1000 bits, a first
@@ -693,19 +703,26 @@ bessel_main(acb_t res, int kind, int scaled, const acb_t nu, const acb_t z, slon
        accepted, since the function at the midpoints with a bound for
        the variation costs several times as much there, and the caller
        has more bits for less by raising the precision. */
-    lazy = inexact && prec <= 1000 && acc_in >= prec - 16;
+    S->lazy = S->inexact && S->prec <= 1000 && S->acc_in >= S->prec - 16;
 
     /* nothing is attainable: direct interval propagation is as good as
        anything, quickly */
-    if (goal <= 0 || target < 4)
+    if (S->goal <= 0 || S->target < 4)
     {
         /* (unless the function is monotone: the corners of the box) */
-        if (!(inexact && _acb_hypgeom_bessel_inexact_monotone_applicable(kind, scaled, nu, z)
-                && _acb_hypgeom_bessel_inexact_monotone_route(res, kind, scaled, nu, z, FLINT_MIN(prec, 64), FLINT_MIN(prec, 64))))
-            _acb_hypgeom_bessel_method_nointegration(res, kind, scaled, nu, z, prec);
-        goto finish;
+        if (!(S->inexact && _acb_hypgeom_bessel_inexact_monotone_applicable(S->kind, S->scaled, S->nu, S->z)
+                && _acb_hypgeom_bessel_inexact_monotone_route(S->res, S->kind, S->scaled, S->nu, S->z, FLINT_MIN(S->prec, 64), FLINT_MIN(S->prec, 64))))
+            _acb_hypgeom_bessel_method_nointegration(S->res, S->kind, S->scaled, S->nu, S->z, S->prec);
+        return BESSEL_FINISH;
     }
 
+    return BESSEL_CONTINUE;
+}
+
+/* the easiest cases, before any estimates */
+static int
+bessel_stage_easy(bessel_state * S)
+{
     /* The easiest cases, before any estimates (which cost a
        microsecond, as much as these functions at low precision): the
        first attempt as it would be made below.  If the result is not
@@ -719,43 +736,43 @@ bessel_main(acb_t res, int kind, int scaled, const acb_t nu, const acb_t z, slon
        K with |z| far beyond |nu|^2 and beyond the precision: its
        expansion, whose terms decrease from the first one to less than
        the precision. */
-    if (slack == 0 && !(!inexact && prec >= BESSEL_BB_PREC && acb_bits(nu) <= prec / 256
-                && acb_bits(z) >= 256))
+    if (S->slack == 0 && !(!S->inexact && S->prec >= BESSEL_BB_PREC && acb_bits(S->nu) <= S->prec / 256
+                && acb_bits(S->z) >= 256))
     {
         /* (not for the candidates of the bit-burst algorithm, which at
            high precision costs less unless very close to 0 or infinity
            in the scaled variables, see below: at 10^6 bits, K_10.25(z ~
            10^6) 24 s by the expansion against 3.8 s, at 10^7 bits
            J_10.25(z ~ 1) 322 s by the series against 181 s) */
-        slong p = prec + 10 + FLINT_MIN(prec / 40, 15);
+        slong p = S->prec + 10 + FLINT_MIN(S->prec / 40, 15);
 
-        if ((kind == KIND_J || kind == KIND_I)
-            && arf_sgn(arb_midref(acb_realref(nu))) >= 0
-            && zn * zn < 4.0 * (num + 2.0))
+        if ((S->kind == KIND_J || S->kind == KIND_I)
+            && arf_sgn(arb_midref(acb_realref(S->nu))) >= 0
+            && S->zn * S->zn < 4.0 * (S->num + 2.0))
         {
-            if (inexact)
-                _acb_hypgeom_bessel_method_nointegration(res, kind, scaled, nu, z,
-                    FLINT_MIN(prec, goal + (slong) FLINT_MIN((double) goal, 1.45 * zn)) + 30);
-            else if (kind == KIND_I)
-                method_series(res, kind, scaled, nu, z, p);
+            if (S->inexact)
+                _acb_hypgeom_bessel_method_nointegration(S->res, S->kind, S->scaled, S->nu, S->z,
+                    FLINT_MIN(S->prec, S->goal + (slong) FLINT_MIN((double) S->goal, 1.45 * S->zn)) + 30);
+            else if (S->kind == KIND_I)
+                method_series(S->res, S->kind, S->scaled, S->nu, S->z, p);
             else
-                _acb_hypgeom_bessel_method_nointegration(res, kind, scaled, nu, z, p);
-            easy = 1;
+                _acb_hypgeom_bessel_method_nointegration(S->res, S->kind, S->scaled, S->nu, S->z, p);
+            S->easy = 1;
         }
-        else if (kind == KIND_K && !inexact && zn >= 64.0 * (num * num + 1.0)
-            && 2.885 * zn >= (double) prec + 40.0)
+        else if (S->kind == KIND_K && !S->inexact && S->zn >= 64.0 * (S->num * S->num + 1.0)
+            && 2.885 * S->zn >= (double) S->prec + 40.0)
         {
-            method_asymp(res, kind, scaled, nu, z, p);
-            easy = 2;
+            method_asymp(S->res, S->kind, S->scaled, S->nu, S->z, p);
+            S->easy = 2;
         }
         /* Y and K of a large integer order with |z|^2 << |nu|: the
            truncated finite sum of the limit formula (whose full sum and
            the series in the order have |nu| terms) */
-        else if ((kind == KIND_Y || kind == KIND_K) && !inexact && num >= 64.0
-            && zn * zn <= 0.5 * num && acb_is_int(nu)
-            && _acb_hypgeom_bessel_note('o', p) && _acb_hypgeom_bessel_yk_int_order(res, kind, scaled, nu, z, p))
+        else if ((S->kind == KIND_Y || S->kind == KIND_K) && !S->inexact && S->num >= 64.0
+            && S->zn * S->zn <= 0.5 * S->num && acb_is_int(S->nu)
+            && _acb_hypgeom_bessel_note('o', p) && _acb_hypgeom_bessel_yk_int_order(S->res, S->kind, S->scaled, S->nu, S->z, p))
         {
-            easy = 3;
+            S->easy = 3;
         }
         /* Y and K of a large integer order n from about the turning point
            down, at short z > 0: the recurrence forward from the orders 0
@@ -773,59 +790,66 @@ bessel_main(acb_t res, int kind, int scaled, const acb_t nu, const acb_t z, slon
            with the Hankel function in its stable direction for Y:
            Y_n(z), n = 10000, z = 8000 - 1846i at 8192 bits 0.83 against
            0.03 s, K 1.2 against 0.02 s */
-        else if ((kind == KIND_Y || kind == KIND_K) && !inexact && !scaled
-            && prec >= 256 && acb_is_int(nu) && acb_is_real(nu)
-            && arb_is_positive(acb_realref(z)) && acb_bits(z) <= 256
-            && num >= FLINT_MIN(0.5 * prec, (kind == KIND_Y) ? 4000.0 : 2000.0)
-            && num <= ((kind == KIND_Y) ? 8.0 : 3.0) * prec
-            && zn <= ((kind == KIND_Y) ? 2.0 : 1.6) * num
-            && zn >= ((kind == KIND_Y) ? 0.25 : 0.0) * num
-            && _acb_hypgeom_bessel_note('r', prec) && _acb_hypgeom_bessel_yk_int_rec(res, kind, nu, z, prec))
+        else if ((S->kind == KIND_Y || S->kind == KIND_K) && !S->inexact && !S->scaled
+            && S->prec >= 256 && acb_is_int(S->nu) && acb_is_real(S->nu)
+            && arb_is_positive(acb_realref(S->z)) && acb_bits(S->z) <= 256
+            && S->num >= FLINT_MIN(0.5 * S->prec, (S->kind == KIND_Y) ? 4000.0 : 2000.0)
+            && S->num <= ((S->kind == KIND_Y) ? 8.0 : 3.0) * S->prec
+            && S->zn <= ((S->kind == KIND_Y) ? 2.0 : 1.6) * S->num
+            && S->zn >= ((S->kind == KIND_Y) ? 0.25 : 0.0) * S->num
+            && _acb_hypgeom_bessel_note('r', S->prec) && _acb_hypgeom_bessel_yk_int_rec(S->res, S->kind, S->nu, S->z, S->prec))
         {
-            easy = 4;
+            S->easy = 4;
         }
 
-        if (easy && acb_is_finite(res)
-            && acb_rel_accuracy_bits(res) >= ((inexact && acb_is_exact(nu)) ? target - 2 : accept - (lazy ? LAZY_SLACK : 0)))
+        if (S->easy && acb_is_finite(S->res)
+            && acb_rel_accuracy_bits(S->res) >= ((S->inexact && acb_is_exact(S->nu)) ? S->target - 2 : S->accept - (S->lazy ? LAZY_SLACK : 0)))
         {
-            acb_set_round(res, res, prec);
-            goto finish;
+            acb_set_round(S->res, S->res, S->prec);
+            return BESSEL_FINISH;
         }
     }
 
+    return BESSEL_CONTINUE;
+}
+
+/* the estimates of the methods (the cost model) and the routes they choose ahead of the main loop */
+static int
+bessel_stage_plan(bessel_state * S)
+{
     /* number of terms of the 0F1 series (the connection formulas for Y
        and K cost a small multiple); at integer order, Y and K are
        computed from a limit formula which also includes a finite sum of
        |nu| terms (this is feasible for moderately large |nu|) */
-    intorder = (kind == KIND_Y || kind == KIND_K) && acb_contains_int(nu);
-    nlim = intorder ? num : 0.0;
-    _acb_hypgeom_bessel_model_init(&B, kind, nu, z, real_case, intorder, goal);
-    nser = B.nser;
+    S->intorder = (S->kind == KIND_Y || S->kind == KIND_K) && acb_contains_int(S->nu);
+    S->nlim = S->intorder ? S->num : 0.0;
+    _acb_hypgeom_bessel_model_init(&S->B, S->kind, S->nu, S->z, S->real_case, S->intorder, S->goal);
+    S->nser = S->B.nser;
 
-    series_plausible = (nser <= 10.0 * (16.0 * (double) goal + 480.0))
-                        && (nlim <= 20.0 * (double) goal + 20000.0);
+    S->series_plausible = (S->nser <= 10.0 * (16.0 * (double) S->goal + 480.0))
+                        && (S->nlim <= 20.0 * (double) S->goal + 20000.0);
 
     /* precision for the midpoint evaluation */
-    mprec = (acc_in < prec - 30) ? acc_in + 30 : prec;
+    S->mprec = (S->acc_in < S->prec - 30) ? S->acc_in + 30 : S->prec;
 
     /* the integration goes first when it is expected to be cheaper
        than the series (at the precision raised by the cancellation it
        must absorb) or the asymptotic expansion, where that converges */
-    int_ok = _acb_hypgeom_bessel_model_integration_applicable(nu, z);
-    cancel = fmin(B.cancel, 1e9);
-    c_first = _acb_hypgeom_bessel_model_first_cost(&asymp_first, kind, &B, series_plausible, goal);
-    c_int = _acb_hypgeom_bessel_model_integration_cost(kind, &B, _acb_hypgeom_bessel_model_saddle_curvature(kind, nu, z), FLINT_MIN(prec, mprec), c_first,
-        acb_is_real(z) && arb_is_positive(acb_realref(z)), inexact);
+    S->int_ok = _acb_hypgeom_bessel_model_integration_applicable(S->nu, S->z);
+    S->cancel = fmin(S->B.cancel, 1e9);
+    S->c_first = _acb_hypgeom_bessel_model_first_cost(&S->asymp_first, S->kind, &S->B, S->series_plausible, S->goal);
+    S->c_int = _acb_hypgeom_bessel_model_integration_cost(S->kind, &S->B, _acb_hypgeom_bessel_model_saddle_curvature(S->kind, S->nu, S->z), FLINT_MIN(S->prec, S->mprec), S->c_first,
+        acb_is_real(S->z) && arb_is_positive(acb_realref(S->z)), S->inexact);
 
     /* (with an inexact nu, no direct attempt with the expansion where
        its terms grow far beyond the sum, see below: it then takes the
        evaluations of the midpoint route; Y_{10^4 + 1/3}(10^5) at 3333
        bits, 45 ms that way and 9 ms by the integration) */
-    if (asymp_first && inexact && !acb_is_exact(nu) && B.hp
-        && B.asumloss >= 16.0 + 0.1 * (double) goal)
-        c_first *= (acb_is_exact(z) ? 2.0 : 4.0) * (real_case ? 1.0 : 3.0);
+    if (S->asymp_first && S->inexact && !acb_is_exact(S->nu) && S->B.hp
+        && S->B.asumloss >= 16.0 + 0.1 * (double) S->goal)
+        S->c_first *= (acb_is_exact(S->z) ? 2.0 : 4.0) * (S->real_case ? 1.0 : 3.0);
 
-    int_first = int_ok && (c_int < c_first);
+    S->int_first = S->int_ok && (S->c_int < S->c_first);
 
     /* (at high precision with exact input, by the measured costs against
        the estimates, as in bessel_bb_better: the series about 2 to 3.5
@@ -839,12 +863,12 @@ bessel_main(acb_t res, int kind, int scaled, const acb_t nu, const acb_t z, slon
        J, Y, I, K at nu = 10.25, 2^a 11/8 + 1/4 and complex nu, z from
        nu / 5 to 16 nu), and I_nu(16 nu), nu = 180224.25, at 65536 bits
        took 0.45 s by the integration against 0.12 s by the expansion) */
-    if (int_ok && !inexact && prec >= BESSEL_BB_PREC && acb_bits(z) >= 256)
+    if (S->int_ok && !S->inexact && S->prec >= BESSEL_BB_PREC && acb_bits(S->z) >= 256)
     {
-        double pp = (double) prec / 332193.0;
-        double f = asymp_first ? ((kind == KIND_K) ? 14.7 : 12.4) * pow(pp, 0.8)
+        double pp = (double) S->prec / 332193.0;
+        double f = S->asymp_first ? ((S->kind == KIND_K) ? 14.7 : 12.4) * pow(pp, 0.8)
                                : 3.5 * pow(pp, 0.45) * pow(fmax(pp, 1.0), 0.25);
-        int_first = (0.6 * c_int < f * c_first);
+        S->int_first = (0.6 * S->c_int < f * S->c_first);
     }
 
     /* (J, Y close to the turning point, for exact data of few bits from
@@ -879,19 +903,19 @@ bessel_main(acb_t res, int kind, int scaled, const acb_t nu, const acb_t z, slon
        0.70; at 8192 bits Y 0.23-0.47 times where it applies, J at nu =
        24 prec 0.56-0.66 times, but J at 12 and 16 prec 1.3-6.7 times;
        at 2048 bits no gain) */
-    turn_probe = 0;
-    if (int_ok && !int_first && !inexact && (kind == KIND_J || kind == KIND_Y)
-        && prec >= SD_TURN_PREC && acb_bits(nu) <= prec / 64 && acb_bits(z) <= prec / 64)
+    S->turn_probe = 0;
+    if (S->int_ok && !S->int_first && !S->inexact && (S->kind == KIND_J || S->kind == KIND_Y)
+        && S->prec >= SD_TURN_PREC && acb_bits(S->nu) <= S->prec / 64 && acb_bits(S->z) <= S->prec / 64)
     {
-        double absA = _acb_hypgeom_bessel_model_saddle_curvature(kind, nu, z), p23 = pow((double) prec, 2.0 / 3.0);
-        if (num >= 12.0 * (double) prec && absA >= 11.0 * p23)
+        double absA = _acb_hypgeom_bessel_model_saddle_curvature(S->kind, S->nu, S->z), p23 = pow((double) S->prec, 2.0 / 3.0);
+        if (S->num >= 12.0 * (double) S->prec && absA >= 11.0 * p23)
         {
-            if (absA * absA < 0.05 * num * (double) prec
-                && absA >= ((kind == KIND_J && acb_is_real(nu) && acb_is_real(z)) ? 13.0 : 11.0) * p23)
-                int_first = 1;
-            else if (absA * absA < num * (double) prec && prec >= 4096
-                && (kind == KIND_Y || !(acb_is_real(nu) && acb_is_real(z)) || num >= 24.0 * (double) prec))
-                turn_probe = 1;
+            if (absA * absA < 0.05 * S->num * (double) S->prec
+                && absA >= ((S->kind == KIND_J && acb_is_real(S->nu) && acb_is_real(S->z)) ? 13.0 : 11.0) * p23)
+                S->int_first = 1;
+            else if (absA * absA < S->num * (double) S->prec && S->prec >= 4096
+                && (S->kind == KIND_Y || !(acb_is_real(S->nu) && acb_is_real(S->z)) || S->num >= 24.0 * (double) S->prec))
+                S->turn_probe = 1;
         }
     }
 
@@ -913,11 +937,11 @@ bessel_main(acb_t res, int kind, int scaled, const acb_t nu, const acb_t z, slon
        419680, z ~ 0.26 nu and 1.035 nu at 10^5 bits: 1.2 and 14 s by
        the series (20600 bits) and the expansion, 323 and 136 s that
        way) */
-    if (!inexact && !scaled && (kind == KIND_J || kind == KIND_Y) && prec >= 20000
-        && (acb_bits(z) < 256 || (acb_bits(nu) > prec / 256 && !asymp_first
-            && _acb_hypgeom_bessel_model_j_cancellation(kind, &B, nu, z, real_case, goal) >= (double) prec))
-        && _acb_hypgeom_bessel_note('d', prec) && _acb_hypgeom_bessel_jy_band(res, kind, nu, z, prec))
-        goto finish;
+    if (!S->inexact && !S->scaled && (S->kind == KIND_J || S->kind == KIND_Y) && S->prec >= 20000
+        && (acb_bits(S->z) < 256 || (acb_bits(S->nu) > S->prec / 256 && !S->asymp_first
+            && _acb_hypgeom_bessel_model_j_cancellation(S->kind, &S->B, S->nu, S->z, S->real_case, S->goal) >= (double) S->prec))
+        && _acb_hypgeom_bessel_note('d', S->prec) && _acb_hypgeom_bessel_jy_band(S->res, S->kind, S->nu, S->z, S->prec))
+        return BESSEL_FINISH;
 
     /* High precision, exact z of many bits, nu of few bits: the
        bit-burst algorithm (bessel_bb.c) from a point of few bits close
@@ -926,33 +950,35 @@ bessel_main(acb_t res, int kind, int scaled, const acb_t nu, const acb_t z, slon
     /* (not at small half-integer orders, where the terminating
        expansions below are exact and short: K_(1/2)(z) at 2 10^5 bits
        took 0.49 s that way against 3.6 ms at 10^5 bits) */
-    if (!inexact && acb_bits(nu) <= prec / 256 && acb_bits(z) >= 256
-        && !(_acb_hypgeom_bessel_model_half_order(nu) && num < 1000.0 && _acb_hypgeom_bessel_model_half_order_loss(&B, kind) <= (double) goal)
-        && ((prec >= BESSEL_BB_PREC
-                && _acb_hypgeom_bessel_bb_better_est(prec, c_first, asymp_first, int_ok ? c_int : INFINITY,
-                    kind, _acb_hypgeom_bessel_bb_rfac(kind, nu, z), 1.0))
-            || _acb_hypgeom_bessel_bb_transition(kind, nu, z, prec))
-        && _acb_hypgeom_bessel_note('b', prec) && _acb_hypgeom_bessel_bb(res, kind, scaled, nu, z, prec))
-        goto finish;
+    if (!S->inexact && acb_bits(S->nu) <= S->prec / 256 && acb_bits(S->z) >= 256
+        && !(_acb_hypgeom_bessel_model_half_order(S->nu) && S->num < 1000.0 && _acb_hypgeom_bessel_model_half_order_loss(&S->B, S->kind) <= (double) S->goal)
+        && ((S->prec >= BESSEL_BB_PREC
+                && _acb_hypgeom_bessel_bb_better_est(S->prec, S->c_first, S->asymp_first, S->int_ok ? S->c_int : INFINITY,
+                    S->kind, _acb_hypgeom_bessel_bb_rfac(S->kind, S->nu, S->z), 1.0))
+            || _acb_hypgeom_bessel_bb_transition(S->kind, S->nu, S->z, S->prec))
+        && _acb_hypgeom_bessel_note('b', S->prec) && _acb_hypgeom_bessel_bb(S->res, S->kind, S->scaled, S->nu, S->z, S->prec))
+        return BESSEL_FINISH;
 
-    acb_init(best);
-    acb_init(t);
-    /* (no candidate yet; before the probe, whose result is kept as a
-       candidate if it falls short: best_acc refers to it) */
-    acb_indeterminate(best);
+    return BESSEL_CONTINUE;
+}
+
+/* the routes tried before the main loop, which keep their result as a candidate */
+static int
+bessel_stage_prelude(bessel_state * S)
+{
 
     /* (the integration near a turning point without the quadrature, see
        above) */
-    if (turn_probe)
+    if (S->turn_probe)
     {
-        if (_acb_hypgeom_bessel_note('q', prec) && _acb_hypgeom_bessel_integration_flags(t, NULL, kind, nu, z, scaled, prec,
-                flags | ACB_HYPGEOM_BESSEL_NOQUAD))
+        if (_acb_hypgeom_bessel_note('q', S->prec) && _acb_hypgeom_bessel_integration_flags(S->t, NULL, S->kind, S->nu, S->z, S->scaled, S->prec,
+                S->flags | ACB_HYPGEOM_BESSEL_NOQUAD))
         {
-            int_tried = int_done = 1;
-            _acb_hypgeom_bessel_keep_best(best, &best_acc, t);
+            S->int_tried = S->int_done = 1;
+            _acb_hypgeom_bessel_keep_best(S->best, &S->best_acc, S->t);
         }
-        if (best_acc >= accept)
-            goto done;
+        if (S->best_acc >= S->accept)
+            return BESSEL_DONE;
     }
 
     /* (inexact input where the saddle-point series applies: the
@@ -964,18 +990,18 @@ bessel_main(acb_t res, int kind, int scaled, const acb_t nu, const acb_t z, slon
        quadrature.  The evaluation at the midpoint with the propagated
        error (the derivatives bounded along the contour) goes first if
        its estimated cost is well below that of the quadrature. */
-    if (inexact && int_ok && mprec >= 400)
+    if (S->inexact && S->int_ok && S->mprec >= 400)
     {
-        double c_mid = _acb_hypgeom_bessel_model_integration_cost(kind, &B, _acb_hypgeom_bessel_model_saddle_curvature(kind, nu, z), mprec, c_first,
-            acb_is_real(z) && arb_is_positive(acb_realref(z)), 0);
+        double c_mid = _acb_hypgeom_bessel_model_integration_cost(S->kind, &S->B, _acb_hypgeom_bessel_model_saddle_curvature(S->kind, S->nu, S->z), S->mprec, S->c_first,
+            acb_is_real(S->z) && arb_is_positive(acb_realref(S->z)), 0);
 
-        if (2.0 * c_mid + 200.0 < c_int)
+        if (2.0 * c_mid + 200.0 < S->c_int)
         {
-            mid_tried = 1;
-            _acb_hypgeom_bessel_inexact_midpoint_route(t, &mid_failed, kind, scaled, nu, z, mprec);
-            _acb_hypgeom_bessel_keep_best(best, &best_acc, t);
-            if (best_acc >= accept)
-                goto done;
+            S->mid_tried = 1;
+            _acb_hypgeom_bessel_inexact_midpoint_route(S->t, &S->mid_failed, S->kind, S->scaled, S->nu, S->z, S->mprec);
+            _acb_hypgeom_bessel_keep_best(S->best, &S->best_acc, S->t);
+            if (S->best_acc >= S->accept)
+                return BESSEL_DONE;
         }
     }
 
@@ -984,30 +1010,30 @@ bessel_main(acb_t res, int kind, int scaled, const acb_t nu, const acb_t z, slon
        (once more with the missing bits if the estimate was short); also
        for a ball z, through which the elementary functions propagate
        the error as they should. */
-    if (_acb_hypgeom_bessel_model_half_order(nu) && num < 1e7
-        && !(kind == KIND_Y && !arb_is_positive(acb_realref(z))))
+    if (_acb_hypgeom_bessel_model_half_order(S->nu) && S->num < 1e7
+        && !(S->kind == KIND_Y && !arb_is_positive(acb_realref(S->z))))
     {
-        double loss = _acb_hypgeom_bessel_model_half_order_loss(&B, kind), ch;
+        double loss = _acb_hypgeom_bessel_model_half_order_loss(&S->B, S->kind), ch;
         int i;
 
-        for (i = 0; i < 2 && loss <= 3.0 * (double) goal + 100.0; i++)
+        for (i = 0; i < 2 && loss <= 3.0 * (double) S->goal + 100.0; i++)
         {
-            ch = 5.0 + (num + 20.5) * _acb_hypgeom_bessel_model_asymp_term_cost((double) goal + 30.0 + loss)
-                    * ((kind == KIND_K) ? 0.45 : 1.0);
+            ch = 5.0 + (S->num + 20.5) * _acb_hypgeom_bessel_model_asymp_term_cost((double) S->goal + 30.0 + loss)
+                    * ((S->kind == KIND_K) ? 0.45 : 1.0);
 
-            if (!(ch < fmin(c_first, int_ok ? c_int : INFINITY)))
+            if (!(ch < fmin(S->c_first, S->int_ok ? S->c_int : INFINITY)))
                 break;
 
-            method_asymp(t, kind, scaled, nu, z, prec + 12 + (slong) loss);
-            _acb_hypgeom_bessel_keep_best(best, &best_acc, t);
+            method_asymp(S->t, S->kind, S->scaled, S->nu, S->z, S->prec + 12 + (slong) loss);
+            _acb_hypgeom_bessel_keep_best(S->best, &S->best_acc, S->t);
 
-            if (best_acc >= accept)
-                goto done;
+            if (S->best_acc >= S->accept)
+                return BESSEL_DONE;
 
-            if (!acb_is_finite(t))
+            if (!acb_is_finite(S->t))
                 break;
 
-            loss += (double) accept - fmax((double) acb_rel_accuracy_bits(t), 0.0) + 10.0;
+            loss += (double) S->accept - fmax((double) acb_rel_accuracy_bits(S->t), 0.0) + 10.0;
         }
     }
 
@@ -1019,63 +1045,70 @@ bessel_main(acb_t res, int kind, int scaled, const acb_t nu, const acb_t z, slon
        three quarters of the integration.  For J_nu(nu) at
        nu = 10^5 and 3333 bits the series loses 78000 bits and takes 65
        milliseconds, the integration 300 with the nodes at hand. */
-    if (!inexact && B.shortin && B.hp && series_plausible && kind != KIND_Y && !asymp_first && !int_first
-        && (nser > 4.0 * (double) prec + 1000.0 || cancel > 4.0 * (double) goal)
-        && cancel < 1e6 && goal >= prec)
+    if (!S->inexact && S->B.shortin && S->B.hp && S->series_plausible && S->kind != KIND_Y && !S->asymp_first && !S->int_first
+        && (S->nser > 4.0 * (double) S->prec + 1000.0 || S->cancel > 4.0 * (double) S->goal)
+        && S->cancel < 1e6 && S->goal >= S->prec)
     {
-        slong swp = goal + 30 + (slong) cancel;
+        slong swp = S->goal + 30 + (slong) S->cancel;
 
-        if (1.2 * _acb_hypgeom_bessel_model_series_cost(kind, &B, swp) < 0.75 * (int_ok ? c_int : INFINITY))
+        if (1.2 * _acb_hypgeom_bessel_model_series_cost(S->kind, &S->B, swp) < 0.75 * (S->int_ok ? S->c_int : INFINITY))
         {
-            method_series(t, kind, scaled, nu, z, swp);
-            _acb_hypgeom_bessel_keep_best(best, &best_acc, t);
+            method_series(S->t, S->kind, S->scaled, S->nu, S->z, swp);
+            _acb_hypgeom_bessel_keep_best(S->best, &S->best_acc, S->t);
 
-            if (best_acc >= accept)
-                goto done;
+            if (S->best_acc >= S->accept)
+                return BESSEL_DONE;
         }
     }
 
+    return BESSEL_CONTINUE;
+}
+
+/* the main loop: the cheapest method first, the others as the precision rises */
+static int
+bessel_stage_ladder(bessel_state * S)
+{
     /* The initial working precision: with the cancellation of the
        series, when that is the method to be used.  With inexact input,
        the goal may be below prec; the series can still lose up to
        ~1.45 |z| bits to cancellation (which is only recovered by
        increasing the working precision for exact input). */
-    wp = goal;
-    if (goal < prec)
-        wp = FLINT_MIN(prec, goal + (slong) FLINT_MIN((double) goal, 1.45 * zn));
-    else if (series_plausible && !asymp_first)
+    S->wp = S->goal;
+    if (S->goal < S->prec)
+        S->wp = FLINT_MIN(S->prec, S->goal + (slong) FLINT_MIN((double) S->goal, 1.45 * S->zn));
+    else if (S->series_plausible && !S->asymp_first)
         /* (at most four times the goal, but up to 1024 bits in any case:
            J_1000.25(900) at 128 bits loses 598 bits, which the estimate
            gives within 10, and the cap at 4 goal took a second sum) */
-        wp = goal + (slong) FLINT_MIN(cancel, fmax(4.0 * (double) goal, 1024.0));
+        S->wp = S->goal + (slong) FLINT_MIN(S->cancel, fmax(4.0 * (double) S->goal, 1024.0));
 
-    for (wp = wp + 30, round = 0; wp <= 16 * goal + 480;
-            wp = wp_next, round++)
+    for (S->wp = S->wp + 30, S->round = 0; S->wp <= 16 * S->goal + 480;
+            S->wp = S->wp_next, S->round++)
     {
         int m, series_first, series_done = 0, asymp_done = 0, asymp_bad = 0;
-        slong iter_start_acc = best_acc, swp;
+        slong iter_start_acc = S->best_acc, swp;
 
-        need_wp = WORD_MAX;
+        S->need_wp = WORD_MAX;
 
         /* the cheaper of the series and the expansion comes first */
-        series_first = !asymp_first;
+        series_first = !S->asymp_first;
 
         /* the series with guard bits for its cancellation (which the
            working precision includes if the series is the first choice) */
-        swp = wp;
-        if (!inexact && asymp_first && goal >= prec)
-            swp += (slong) FLINT_MIN(cancel, 4.0 * (double) goal);
+        swp = S->wp;
+        if (!S->inexact && S->asymp_first && S->goal >= S->prec)
+            swp += (slong) FLINT_MIN(S->cancel, 4.0 * (double) S->goal);
 
         /* First, unless the integration is expected to be cheaper, the
            series-and-asymptotics implementation, which is tuned for
            the easy cases, or the asymptotic expansion.  Only the
            implementation of J raises the precision by the cancellation
            of the series. */
-        if (round == 0 && (!int_first || easy))
+        if (S->round == 0 && (!S->int_first || S->easy))
         {
             /* (guard bits for the rounding errors: a few more at high
                precision, where the sums are longer) */
-            slong p0 = prec + 10 + FLINT_MIN(prec / 40, 15);
+            slong p0 = S->prec + 10 + FLINT_MIN(S->prec / 40, 15);
             int conv, direct, series0;
 
             /* The expansion directly: for K as soon as it converges
@@ -1094,12 +1127,12 @@ bessel_main(acb_t res, int kind, int scaled, const acb_t nu, const acb_t z, slon
                for which the implementations have no guard bits (J_nu(z), nu ~ (-0.53 + 1.4 i) 10^6, |z| ~ 5.6 10^9,
                a peak of 287 bits, at 128 bits: the expansion at 141 and
                then at 717 bits, 2.2 ms). */
-            conv = _acb_hypgeom_bessel_model_asymp_converges(&B, goal);
-            direct = conv && (kind == KIND_K
-                    || ((B.hp || (!inexact && B.aloss > 16.0))
-                        && asymp_first && !(inexact && B.asumloss >= 16.0 + 0.1 * (double) goal))
-                    || (inexact && zn > 1.9 * num + 2.0 && B.asumloss < 16.0 + 0.1 * (double) goal))
-                && !(kind == KIND_Y && !arb_is_positive(acb_realref(z)));
+            conv = _acb_hypgeom_bessel_model_asymp_converges(&S->B, S->goal);
+            direct = conv && (S->kind == KIND_K
+                    || ((S->B.hp || (!S->inexact && S->B.aloss > 16.0))
+                        && S->asymp_first && !(S->inexact && S->B.asumloss >= 16.0 + 0.1 * (double) S->goal))
+                    || (S->inexact && S->zn > 1.9 * S->num + 2.0 && S->B.asumloss < 16.0 + 0.1 * (double) S->goal))
+                && !(S->kind == KIND_Y && !arb_is_positive(acb_realref(S->z)));
 
             /* With exact input, when the series is the choice: the
                series itself for I and K (whose implementations only
@@ -1108,14 +1141,14 @@ bessel_main(acb_t res, int kind, int scaled, const acb_t nu, const acb_t z, slon
                also for J where its implementation would choose the
                expansion.  Otherwise the implementation of J raises the
                precision of the series by its cancellation. */
-            series0 = !inexact && !direct && !asymp_first
-                && (kind == KIND_I || kind == KIND_K
-                    || (kind == KIND_J && zn >= 8.0 && 2.0 * zn >= (double) p0
-                        && _acb_hypgeom_bessel_asymp_converges(nu, z, p0)));
+            series0 = !S->inexact && !direct && !S->asymp_first
+                && (S->kind == KIND_I || S->kind == KIND_K
+                    || (S->kind == KIND_J && S->zn >= 8.0 && 2.0 * S->zn >= (double) p0
+                        && _acb_hypgeom_bessel_asymp_converges(S->nu, S->z, p0)));
 
-            if ((kind != KIND_J || series0) && !direct
-                && (series0 || !(conv && 2.0 * zn >= (double) p0)))
-                p0 += (slong) FLINT_MIN(cancel, 4.0 * (double) goal);
+            if ((S->kind != KIND_J || series0) && !direct
+                && (series0 || !(conv && 2.0 * S->zn >= (double) p0)))
+                p0 += (slong) FLINT_MIN(S->cancel, 4.0 * (double) S->goal);
 
             /* (with an inexact z, the cancellation of the series
                inflates the radius regardless of the precision (for Y
@@ -1126,87 +1159,87 @@ bessel_main(acb_t res, int kind, int scaled, const acb_t nu, const acb_t z, slon
                implementation of J does that by itself at integer
                orders, with a bound for the derivative which is of the
                right size where the function oscillates) */
-            if (easy || !(inexact && ((kind == KIND_Y && !B.intorder)
-                        ? fmax(cancel, B.cancel_neg) : cancel)
-                        >= (acb_is_exact(nu) ? 4.0 : 16.0)
-                    && !(_acb_hypgeom_bessel_model_asymp_converges(&B, goal) && zn > 1.9 * num + 2.0 && B.asumloss < 16.0 + 0.1 * (double) goal)
-                    && !(kind == KIND_J && zn >= 8.0 && zn > num && acb_is_int(nu))))
+            if (S->easy || !(S->inexact && ((S->kind == KIND_Y && !S->B.intorder)
+                        ? fmax(S->cancel, S->B.cancel_neg) : S->cancel)
+                        >= (acb_is_exact(S->nu) ? 4.0 : 16.0)
+                    && !(_acb_hypgeom_bessel_model_asymp_converges(&S->B, S->goal) && S->zn > 1.9 * S->num + 2.0 && S->B.asumloss < 16.0 + 0.1 * (double) S->goal)
+                    && !(S->kind == KIND_J && S->zn >= 8.0 && S->zn > S->num && acb_is_int(S->nu))))
             {
-                if (easy)
+                if (S->easy)
                 {
                     /* (the attempt before the estimates) */
-                    acb_set(t, res);
-                    asymp_done = (easy == 2);
-                    series_done = (easy == 1) && !inexact;
+                    acb_set(S->t, S->res);
+                    asymp_done = (S->easy == 2);
+                    series_done = (S->easy == 1) && !S->inexact;
                 }
                 else if (direct)
                 {
                     /* (for inexact input, no more bits than the input
                        is good for: the expansion would be summed to
                        its smallest term) */
-                    method_asymp(t, kind, scaled, nu, z,
-                        inexact ? FLINT_MIN(wp, goal + 20) + (slong) FLINT_MIN(B.aloss, (double) goal + 100.0)
-                                : _acb_hypgeom_bessel_model_asymp_prec(&B, p0));
+                    method_asymp(S->t, S->kind, S->scaled, S->nu, S->z,
+                        S->inexact ? FLINT_MIN(S->wp, S->goal + 20) + (slong) FLINT_MIN(S->B.aloss, (double) S->goal + 100.0)
+                                : _acb_hypgeom_bessel_model_asymp_prec(&S->B, p0));
                     asymp_done = 1;
-                    asymp_bad = _acb_hypgeom_bessel_model_asymp_truncated(t, &B, inexact, accept, _acb_hypgeom_bessel_model_asymp_prec(&B, p0));
+                    asymp_bad = _acb_hypgeom_bessel_model_asymp_truncated(S->t, &S->B, S->inexact, S->accept, _acb_hypgeom_bessel_model_asymp_prec(&S->B, p0));
                 }
                 else if (series0)
                 {
-                    method_series(t, kind, scaled, nu, z, p0);
+                    method_series(S->t, S->kind, S->scaled, S->nu, S->z, p0);
                     series_done = 1;
                 }
                 else
                 {
-                    _acb_hypgeom_bessel_method_nointegration(t, kind, scaled, nu, z, inexact ? wp : p0);
+                    _acb_hypgeom_bessel_method_nointegration(S->t, S->kind, S->scaled, S->nu, S->z, S->inexact ? S->wp : p0);
                     /* (this is the series, for exact input) */
-                    series_done = !inexact;
+                    series_done = !S->inexact;
                 }
-                _acb_hypgeom_bessel_keep_best(best, &best_acc, t);
+                _acb_hypgeom_bessel_keep_best(S->best, &S->best_acc, S->t);
                 /* (if only z is inexact, the evaluation at the midpoint
                    is cheap and nearly optimal: less slack) */
-                if (best_acc >= ((inexact && acb_is_exact(nu)) ? target - 2 : accept - (lazy ? LAZY_SLACK : 0)))
-                    goto done;
+                if (S->best_acc >= ((S->inexact && acb_is_exact(S->nu)) ? S->target - 2 : S->accept - (S->lazy ? LAZY_SLACK : 0)))
+                    return BESSEL_DONE;
 
                 /* (an inexact z only, close to a zero of the function,
                    say: the result is final if its radius is within
                    three bits of that of the image of the ball; within
                    four close to a zero of J or Y, where that takes no
                    function value) */
-                if (inexact && acb_is_exact(nu)
-                    && (_acb_hypgeom_bessel_inexact_oscillatory_enclosure_is_tight(best, kind, B.nr, B.zr, z, real_case, 5)
-                        || _acb_hypgeom_bessel_inexact_ode_enclosure_is_tight(best, kind, scaled, nu, z, zn, real_case, 3, !direct)))
-                    goto done;
+                if (S->inexact && acb_is_exact(S->nu)
+                    && (_acb_hypgeom_bessel_inexact_oscillatory_enclosure_is_tight(S->best, S->kind, S->B.nr, S->B.zr, S->z, S->real_case, 5)
+                        || _acb_hypgeom_bessel_inexact_ode_enclosure_is_tight(S->best, S->kind, S->scaled, S->nu, S->z, S->zn, S->real_case, 3, !direct)))
+                    return BESSEL_DONE;
 
                 /* (likewise for an inexact nu: the radius of the image
                    of its ball) */
-                if (inexact && !acb_is_exact(nu) && best_acc > 0
-                    && _acb_hypgeom_bessel_inexact_nu_enclosure_is_tight(best, kind, scaled, nu, z, num, zn, real_case, 3, !direct))
-                    goto done;
+                if (S->inexact && !acb_is_exact(S->nu) && S->best_acc > 0
+                    && _acb_hypgeom_bessel_inexact_nu_enclosure_is_tight(S->best, S->kind, S->scaled, S->nu, S->z, S->num, S->zn, S->real_case, 3, !direct))
+                    return BESSEL_DONE;
 
                 /* a near miss with exact input is a matter of guard
                    bits: the accuracy is recovered bit for bit */
-                if (!inexact && best_acc > 0)
+                if (!S->inexact && S->best_acc > 0)
                 {
-                    wp += (accept - best_acc) + 20;
+                    S->wp += (S->accept - S->best_acc) + 20;
                     asymp_done = asymp_bad;
                     series_done = 0;
-                    swp = wp;
-                    if (asymp_first && goal >= prec)
-                        swp += (slong) FLINT_MIN(cancel, 4.0 * (double) goal);
+                    swp = S->wp;
+                    if (S->asymp_first && S->goal >= S->prec)
+                        swp += (slong) FLINT_MIN(S->cancel, 4.0 * (double) S->goal);
                 }
             }
 
             /* inexact z only: the evaluation at the midpoint with the
                derivative bounded through the differential equation */
-            if (inexact)
+            if (S->inexact)
             {
-                int ode = _acb_hypgeom_bessel_inexact_midpoint_route_ode(t, &mid_failed, kind, scaled, nu, z, zn, mprec);
+                int ode = _acb_hypgeom_bessel_inexact_midpoint_route_ode(S->t, &S->mid_failed, S->kind, S->scaled, S->nu, S->z, S->zn, S->mprec);
 
                 if (ode)
                 {
-                    _acb_hypgeom_bessel_keep_best(best, &best_acc, t);
-                    if (best_acc >= accept || ode == 2)
-                        goto done;
+                    _acb_hypgeom_bessel_keep_best(S->best, &S->best_acc, S->t);
+                    if (S->best_acc >= S->accept || ode == 2)
+                        return BESSEL_DONE;
                 }
             }
         }
@@ -1216,58 +1249,58 @@ bessel_main(acb_t res, int kind, int scaled, const acb_t nu, const acb_t z, slon
            optimal enclosure), and otherwise, for an inexact nu, the
            midpoint of nu with a cheap bound for the derivative; both
            at the cost of evaluations with exact nu */
-        if (round == 0 && inexact && !int_first)
+        if (S->round == 0 && S->inexact && !S->int_first)
         {
             /* (the corners for wide boxes, where two evaluations at the
                accuracy of the input are cheap and the bounds of the
                first order are not sharp; for narrow balls at a high
                precision, one evaluation and a cheap radius are better) */
-            if (acc_in <= MONOTONE_MAX_ACC && _acb_hypgeom_bessel_inexact_monotone_applicable(kind, scaled, nu, z))
+            if (S->acc_in <= MONOTONE_MAX_ACC && _acb_hypgeom_bessel_inexact_monotone_applicable(S->kind, S->scaled, S->nu, S->z))
             {
-                if (_acb_hypgeom_bessel_inexact_monotone_route(t, kind, scaled, nu, z, mprec, prec))
+                if (_acb_hypgeom_bessel_inexact_monotone_route(S->t, S->kind, S->scaled, S->nu, S->z, S->mprec, S->prec))
                 {
-                    _acb_hypgeom_bessel_keep_best(best, &best_acc, t);
-                    goto done;
+                    _acb_hypgeom_bessel_keep_best(S->best, &S->best_acc, S->t);
+                    return BESSEL_DONE;
                 }
             }
-            else if (!acb_is_exact(nu)
-                && (acb_is_exact(z) ? 2.0 : 4.0) * (real_case ? 1.0 : 3.0)
-                    * ((kind == KIND_Y && !acb_is_exact(z)) ? 2.5 : 1.0) * c_first < c_int)
+            else if (!acb_is_exact(S->nu)
+                && (acb_is_exact(S->z) ? 2.0 : 4.0) * (S->real_case ? 1.0 : 3.0)
+                    * ((S->kind == KIND_Y && !acb_is_exact(S->z)) ? 2.5 : 1.0) * S->c_first < S->c_int)
             {
                 /* (two evaluations, each of them two for an inexact z,
                    which cost more than estimated for complex
                    arguments, and for Y on a ball: unless the
                    integration on the input balls costs less) */
-                int status = _acb_hypgeom_bessel_inexact_midpoint_route_cauchy(t, kind, scaled, nu, z, num, zn, mprec);
+                int status = _acb_hypgeom_bessel_inexact_midpoint_route_cauchy(S->t, S->kind, S->scaled, S->nu, S->z, S->num, S->zn, S->mprec);
 
                 /* (final if the bound is about as good as possible:
                    close to a zero of the function, say, the accuracy
                    which is aimed at cannot be had) */
-                _acb_hypgeom_bessel_keep_best(best, &best_acc, t);
-                if (best_acc >= accept || status == 2)
-                    goto done;
+                _acb_hypgeom_bessel_keep_best(S->best, &S->best_acc, S->t);
+                if (S->best_acc >= S->accept || status == 2)
+                    return BESSEL_DONE;
             }
         }
 
         /* the integration, first when expected to be cheapest overall,
            or once it is cheaper than the next round of the series and
            expansions */
-        if (int_ok && !int_tried
-            && (int_first || c_int <= (series_first ? _acb_hypgeom_bessel_model_series_cost(kind, &B, wp) : _acb_hypgeom_bessel_model_asymp_cost(kind, &B, wp))))
+        if (S->int_ok && !S->int_tried
+            && (S->int_first || S->c_int <= (series_first ? _acb_hypgeom_bessel_model_series_cost(S->kind, &S->B, S->wp) : _acb_hypgeom_bessel_model_asymp_cost(S->kind, &S->B, S->wp))))
         {
-            int_tried = 1;
-            if (_acb_hypgeom_bessel_note('i', inexact ? mprec : prec) && _acb_hypgeom_bessel_integration_flags(t, NULL, kind, nu, z, scaled, inexact ? mprec : prec, flags))
+            S->int_tried = 1;
+            if (_acb_hypgeom_bessel_note('i', S->inexact ? S->mprec : S->prec) && _acb_hypgeom_bessel_integration_flags(S->t, NULL, S->kind, S->nu, S->z, S->scaled, S->inexact ? S->mprec : S->prec, S->flags))
             {
-                int_done = 1;
+                S->int_done = 1;
                 /* (this is as good as it gets for inexact input, as a
                    rule: see AFTER_INTEGRATION_INEXACT) */
-                _acb_hypgeom_bessel_keep_best(best, &best_acc, t);
-                if (best_acc >= accept)
-                    goto done;
-                if (inexact && acb_rel_accuracy_bits(t) > 0)
+                _acb_hypgeom_bessel_keep_best(S->best, &S->best_acc, S->t);
+                if (S->best_acc >= S->accept)
+                    return BESSEL_DONE;
+                if (S->inexact && acb_rel_accuracy_bits(S->t) > 0)
                 {
                     AFTER_INTEGRATION_INEXACT();
-                    goto done;
+                    return BESSEL_DONE;
                 }
             }
         }
@@ -1276,41 +1309,41 @@ bessel_main(acb_t res, int kind, int scaled, const acb_t nu, const acb_t z, slon
            input accuracy, direct interval propagation cannot gain
            more; evaluate at the midpoint with certified derivative
            bounds for the input radii instead */
-        if (inexact && !mid_tried && acc_in <= wp - 30)
+        if (S->inexact && !S->mid_tried && S->acc_in <= S->wp - 30)
         {
-            mid_tried = 1;
+            S->mid_tried = 1;
 
             /* the integration evaluates on the input balls directly,
                and is preferred unless much more expensive */
-            if (int_ok && !int_tried && c_int <= 1.5 * (c_first + 150.0))
+            if (S->int_ok && !S->int_tried && S->c_int <= 1.5 * (S->c_first + 150.0))
             {
-                int_tried = 1;
-                if (_acb_hypgeom_bessel_note('i', inexact ? mprec : prec) && _acb_hypgeom_bessel_integration_flags(t, NULL, kind, nu, z, scaled, inexact ? mprec : prec, flags))
+                S->int_tried = 1;
+                if (_acb_hypgeom_bessel_note('i', S->inexact ? S->mprec : S->prec) && _acb_hypgeom_bessel_integration_flags(S->t, NULL, S->kind, S->nu, S->z, S->scaled, S->inexact ? S->mprec : S->prec, S->flags))
                 {
-                    int_done = 1;
+                    S->int_done = 1;
                     /* (this is as good as it gets for inexact input, as
                        a rule: see AFTER_INTEGRATION_INEXACT) */
-                    _acb_hypgeom_bessel_keep_best(best, &best_acc, t);
-                    if (best_acc >= accept)
-                        goto done;
-                    if (acb_rel_accuracy_bits(t) > 0)
+                    _acb_hypgeom_bessel_keep_best(S->best, &S->best_acc, S->t);
+                    if (S->best_acc >= S->accept)
+                        return BESSEL_DONE;
+                    if (acb_rel_accuracy_bits(S->t) > 0)
                     {
                         AFTER_INTEGRATION_INEXACT();
-                        goto done;
+                        return BESSEL_DONE;
                     }
                 }
             }
 
-            _acb_hypgeom_bessel_inexact_midpoint_route(t, &mid_failed, kind, scaled, nu, z, mprec);
-            _acb_hypgeom_bessel_keep_best(best, &best_acc, t);
+            _acb_hypgeom_bessel_inexact_midpoint_route(S->t, &S->mid_failed, S->kind, S->scaled, S->nu, S->z, S->mprec);
+            _acb_hypgeom_bessel_keep_best(S->best, &S->best_acc, S->t);
 
             /* the midpoint result is as good as this route gets; if it
                falls far short (the derivative bounds can be pessimistic
                for wide balls), integration with the input balls may do
                better, at a relatively high cost */
-            if (best_acc >= FLINT_MIN(accept, target / 2))
-                goto done;
-            if (best_acc >= 2)
+            if (S->best_acc >= FLINT_MIN(S->accept, S->target / 2))
+                return BESSEL_DONE;
+            if (S->best_acc >= 2)
                 break;
         }
 
@@ -1318,46 +1351,46 @@ bessel_main(acb_t res, int kind, int scaled, const acb_t nu, const acb_t z, slon
         {
             if ((m == 0) == series_first)
             {
-                if (nser <= 4.0 * (double) prec + 1000.0 && series_plausible
-                    && !(inexact && round == 0 && kind == KIND_Y)
+                if (S->nser <= 4.0 * (double) S->prec + 1000.0 && S->series_plausible
+                    && !(S->inexact && S->round == 0 && S->kind == KIND_Y)
                     && !series_done)
                 {
                     /* (the integration first if the series has become
                        the more expensive of the two) */
-                    TRY_INTEGRATION_IF(_acb_hypgeom_bessel_model_series_cost(kind, &B, swp));
-                    method_series(t, kind, scaled, nu, z, swp);
-                    _acb_hypgeom_bessel_keep_best(best, &best_acc, t);
+                    TRY_INTEGRATION_IF(_acb_hypgeom_bessel_model_series_cost(S->kind, &S->B, swp));
+                    method_series(S->t, S->kind, S->scaled, S->nu, S->z, swp);
+                    _acb_hypgeom_bessel_keep_best(S->best, &S->best_acc, S->t);
                     series_done = 1;
                     NOTE_ATTEMPT();
                 }
             }
-            else if (kind == KIND_Y && !arb_is_positive(acb_realref(z)))
+            else if (S->kind == KIND_Y && !arb_is_positive(acb_realref(S->z)))
             {
                 /* the Hankel expansions need Re(z) > 0; the series
                    method for Y also uses the asymptotic expansion of J
                    where appropriate */
                 if (!series_done)
                 {
-                    acb_hypgeom_bessel_y_nointegration(t, nu, z, wp);
-                    _acb_hypgeom_bessel_keep_best(best, &best_acc, t);
+                    acb_hypgeom_bessel_y_nointegration(S->t, S->nu, S->z, S->wp);
+                    _acb_hypgeom_bessel_keep_best(S->best, &S->best_acc, S->t);
                     NOTE_ATTEMPT();
                 }
             }
-            else if (!asymp_done && !asymp_bad && (inexact || round >= 2 || _acb_hypgeom_bessel_model_asymp_converges(&B, accept)))
+            else if (!asymp_done && !asymp_bad && (S->inexact || S->round >= 2 || _acb_hypgeom_bessel_model_asymp_converges(&S->B, S->accept)))
             {
                 /* (with exact input, not where the expansion is not
                    expected to get there, unless nothing else has) */
-                TRY_INTEGRATION_IF(_acb_hypgeom_bessel_model_asymp_cost(kind, &B, wp));
+                TRY_INTEGRATION_IF(_acb_hypgeom_bessel_model_asymp_cost(S->kind, &S->B, S->wp));
                 /* (with guard bits for its own cancellation) */
-                method_asymp(t, kind, scaled, nu, z,
-                    inexact ? wp + (slong) FLINT_MIN(B.aloss, (double) wp + 100.0) : _acb_hypgeom_bessel_model_asymp_prec(&B, wp));
-                _acb_hypgeom_bessel_keep_best(best, &best_acc, t);
-                asymp_bad = asymp_bad || _acb_hypgeom_bessel_model_asymp_truncated(t, &B, inexact, accept, _acb_hypgeom_bessel_model_asymp_prec(&B, wp));
+                method_asymp(S->t, S->kind, S->scaled, S->nu, S->z,
+                    S->inexact ? S->wp + (slong) FLINT_MIN(S->B.aloss, (double) S->wp + 100.0) : _acb_hypgeom_bessel_model_asymp_prec(&S->B, S->wp));
+                _acb_hypgeom_bessel_keep_best(S->best, &S->best_acc, S->t);
+                asymp_bad = asymp_bad || _acb_hypgeom_bessel_model_asymp_truncated(S->t, &S->B, S->inexact, S->accept, _acb_hypgeom_bessel_model_asymp_prec(&S->B, S->wp));
                 asymp_done = asymp_bad;
                 NOTE_ATTEMPT();
             }
-            if (best_acc >= accept)
-                goto done;
+            if (S->best_acc >= S->accept)
+                return BESSEL_DONE;
         }
 
         /* diminishing returns: cancellation is recovered at about one
@@ -1367,73 +1400,128 @@ bessel_main(acb_t res, int kind, int scaled, const acb_t nu, const acb_t z, slon
            code can change at a higher precision, and the series may
            need more terms than a lower precision allows), unless the
            series is hopelessly long. */
-        if (round >= 1 && best_acc < iter_start_acc + wp / 8
-            && (best_acc > 0 || !series_plausible)
-            && need_wp == WORD_MAX)
+        if (S->round >= 1 && S->best_acc < iter_start_acc + S->wp / 8
+            && (S->best_acc > 0 || !S->series_plausible)
+            && S->need_wp == WORD_MAX)
             break;
 
         /* the next working precision: where an attempt of this round
            has fallen short by a known number of bits (with exact
            input), that many more; otherwise doubled */
-        wp_next = 2 * wp + 30;
-        if (need_wp < wp_next)
-            wp_next = FLINT_MAX(need_wp, wp + 30);
+        S->wp_next = 2 * S->wp + 30;
+        if (S->need_wp < S->wp_next)
+            S->wp_next = FLINT_MAX(S->need_wp, S->wp + 30);
     }
 
+    return BESSEL_CONTINUE;
+}
+
+/* where the main loop falls short: the other routes, then the methods without the integration */
+static int
+bessel_stage_fallback(bessel_state * S)
+{
     /* inexact inputs which are more accurate than the precision can
        still spoil the series (near a singularity in nu of the formulas
        used); the midpoint evaluation is cheap */
-    if (best_acc < accept && inexact && !mid_tried)
+    if (S->best_acc < S->accept && S->inexact && !S->mid_tried)
     {
-        _acb_hypgeom_bessel_inexact_midpoint_route(t, &mid_failed, kind, scaled, nu, z, mprec);
-        _acb_hypgeom_bessel_keep_best(best, &best_acc, t);
+        _acb_hypgeom_bessel_inexact_midpoint_route(S->t, &S->mid_failed, S->kind, S->scaled, S->nu, S->z, S->mprec);
+        _acb_hypgeom_bessel_keep_best(S->best, &S->best_acc, S->t);
     }
 
-    if (best_acc < accept && int_ok && !int_tried && !mid_failed
-        && _acb_hypgeom_bessel_note('i', inexact ? mprec : prec)
-        && _acb_hypgeom_bessel_integration_flags(t, NULL, kind, nu, z, scaled, inexact ? mprec : prec, flags))
+    if (S->best_acc < S->accept && S->int_ok && !S->int_tried && !S->mid_failed
+        && _acb_hypgeom_bessel_note('i', S->inexact ? S->mprec : S->prec)
+        && _acb_hypgeom_bessel_integration_flags(S->t, NULL, S->kind, S->nu, S->z, S->scaled, S->inexact ? S->mprec : S->prec, S->flags))
     {
-        int_done = 1;
-        _acb_hypgeom_bessel_keep_best(best, &best_acc, t);
+        S->int_done = 1;
+        _acb_hypgeom_bessel_keep_best(S->best, &S->best_acc, S->t);
     }
 
     /* the real-variable integral representations for I and K (for
        parameters too large for the contours to be planned) */
-    if (best_acc < accept && !int_done
-        && (kind == KIND_I || kind == KIND_K)
-        && acb_is_real(nu) && acb_is_real(z)
-        && arf_cmp_d(arb_midref(acb_realref(nu)), 0.51) > 0
-        && arf_cmpabs_2exp_si(arb_midref(acb_realref(nu)), 60) < 0
-        && arf_cmp_2exp_si(arb_midref(acb_realref(z)), -16) > 0
-        && arf_cmpabs_2exp_si(arb_midref(acb_realref(z)), 60) < 0)
+    if (S->best_acc < S->accept && !S->int_done
+        && (S->kind == KIND_I || S->kind == KIND_K)
+        && acb_is_real(S->nu) && acb_is_real(S->z)
+        && arf_cmp_d(arb_midref(acb_realref(S->nu)), 0.51) > 0
+        && arf_cmpabs_2exp_si(arb_midref(acb_realref(S->nu)), 60) < 0
+        && arf_cmp_2exp_si(arb_midref(acb_realref(S->z)), -16) > 0
+        && arf_cmpabs_2exp_si(arb_midref(acb_realref(S->z)), 60) < 0)
     {
-        acb_zero(t);
-        if (kind == KIND_I)
-            arb_hypgeom_bessel_i_integration(acb_realref(t), acb_realref(nu),
-                acb_realref(z), scaled, prec + 30);
+        acb_zero(S->t);
+        if (S->kind == KIND_I)
+            arb_hypgeom_bessel_i_integration(acb_realref(S->t), acb_realref(S->nu),
+                acb_realref(S->z), S->scaled, S->prec + 30);
         else
-            arb_hypgeom_bessel_k_integration(acb_realref(t), acb_realref(nu),
-                acb_realref(z), scaled, prec + 30);
-        _acb_hypgeom_bessel_keep_best(best, &best_acc, t);
+            arb_hypgeom_bessel_k_integration(acb_realref(S->t), acb_realref(S->nu),
+                acb_realref(S->z), S->scaled, S->prec + 30);
+        _acb_hypgeom_bessel_keep_best(S->best, &S->best_acc, S->t);
     }
 
-    if (best_acc < accept)
+    if (S->best_acc < S->accept)
     {
-        _acb_hypgeom_bessel_method_nointegration(t, kind, scaled, nu, z, prec);
-        _acb_hypgeom_bessel_keep_best(best, &best_acc, t);
+        _acb_hypgeom_bessel_method_nointegration(S->t, S->kind, S->scaled, S->nu, S->z, S->prec);
+        _acb_hypgeom_bessel_keep_best(S->best, &S->best_acc, S->t);
     }
 
-done:
-    acb_set_round(res, best, prec);
-    acb_clear(best);
-    acb_clear(t);
+    return BESSEL_CONTINUE;
+}
+
+/* (slack: a result which has this many bits less than what is aimed at
+   is accepted, if it has one bit at least; for callers which need an
+   absolute accuracy) */
+static void
+bessel_main(acb_t res, int kind, int scaled, const acb_t nu, const acb_t z, slong prec, slong slack, int flags)
+{
+    bessel_state S0, * S = &S0;
+    acb_t t;
+    int st;
+
+    if (res == nu || res == z)
+    {
+        acb_init(t);
+        bessel_main(t, kind, scaled, nu, z, prec, slack, flags);
+        acb_swap(res, t);
+        acb_clear(t);
+        return;
+    }
+
+    S->res = res; S->kind = kind; S->scaled = scaled; S->flags = flags;
+    S->nu = nu; S->z = z; S->prec = prec; S->slack = slack;
+    S->best_acc = -WORD_MAX;
+    S->mid_tried = 0; S->mid_failed = 0; S->int_tried = 0; S->int_done = 0;
+    S->easy = 0; S->turn_probe = 0;
+
+    if (bessel_stage_reduce(S) == BESSEL_RETURN)
+        return;
+    if (bessel_stage_setup(S) == BESSEL_FINISH
+        || bessel_stage_easy(S) == BESSEL_FINISH
+        || bessel_stage_plan(S) == BESSEL_FINISH)
+        goto finish;
+
+    acb_init(S->best);
+    acb_init(S->t);
+    /* (no candidate yet; before the probe, whose result is kept as a
+       candidate if it falls short: best_acc refers to it) */
+    acb_indeterminate(S->best);
+
+    st = bessel_stage_prelude(S);
+    if (st == BESSEL_CONTINUE)
+        st = bessel_stage_ladder(S);
+    if (st == BESSEL_CONTINUE)
+        st = bessel_stage_fallback(S);
+    if (st == BESSEL_FINISH)
+        goto finish;
+
+    acb_set_round(S->res, S->best, S->prec);
+    acb_clear(S->best);
+    acb_clear(S->t);
 
 finish:
-    if (!scaled && slack == 0 && (!acb_is_exact(nu) || !acb_is_exact(z))
-        && acb_rel_accuracy_bits(res) < 4)
-        bessel_bounds_enclosure(res, kind, nu, z, prec);
-    if (real_case && acb_is_finite(res))
-        arb_zero(acb_imagref(res));
+    if (!S->scaled && S->slack == 0 && (!acb_is_exact(S->nu) || !acb_is_exact(S->z))
+        && acb_rel_accuracy_bits(S->res) < 4)
+        bessel_bounds_enclosure(S->res, S->kind, S->nu, S->z, S->prec);
+    if (S->real_case && acb_is_finite(S->res))
+        arb_zero(acb_imagref(S->res));
 }
 
 void
