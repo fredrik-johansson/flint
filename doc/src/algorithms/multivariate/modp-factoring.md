@@ -81,7 +81,9 @@ $p$, $H^p = \sum_e (c_e^{1/p})^p x^{e} = F$. In $\mathbb{F}_q$,
 $c^{p^d} = c$, so $c^{1/p} = c^{p^{d-1}}$.
 :::
 
-`_nmod_mpoly_factor_separable` works as follows on a monic primitive $A$.
+The separable factorization of `gr_mpoly` (`_gr_mpoly_factor_separable`,
+behind `nmod_mpoly_factor_separable` and its counterparts) works as
+follows on a monic primitive $A$.
 For each variable in turn (choosing first the variable whose derivative
 has the fewest terms), it runs Yun's algorithm with respect to that
 variable on the current cofactor $C$: with $G = \partial C/\partial x$,
@@ -473,8 +475,8 @@ for a word-size modulus and uses only the `smprime` level otherwise.
   `nmod_mpoly_factor_separable`, `nmod_mpoly_factor_algo` and its
   variants; the same for `fq_nmod_mpoly`, `fmpz_mod_mpoly` and
   `fq_zech_mpoly` (which converts to `fq_nmod_mpoly`).
-- Separable decomposition: `_nmod_mpoly_factor_separable`,
-  `_fq_nmod_mpoly_factor_separable` ([](#separable)).
+- Separable decomposition: `_gr_mpoly_factor_separable` ([](#separable)),
+  with the other reductions in `_gr_mpoly_factor_reduce`.
 - Bivariate: `n_bpoly_mod_factor_smprime` and `n_bpoly_mod_factor_lgprime`,
   `n_fq_bpoly_factor_smprime` and `n_fq_bpoly_factor_lgprime`, with
   Hensel lifting and linear-algebra recombination ([](#lem-cld)), using

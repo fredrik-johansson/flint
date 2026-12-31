@@ -1291,9 +1291,6 @@ int nmod_mpolyu_content_mpoly(nmod_mpoly_t g, const nmod_mpolyu_t A, const nmod_
 void nmod_mpolyu_divexact_mpoly_inplace(nmod_mpolyu_t A, nmod_mpoly_t c, const nmod_mpoly_ctx_t ctx)
 void nmod_mpolyu_mul_mpoly(nmod_mpolyu_t A, nmod_mpolyu_t B, nmod_mpoly_t c, const nmod_mpoly_ctx_t ctx)
 void nmod_mpolyu_mul_mpoly_inplace(nmod_mpolyu_t A, nmod_mpoly_t c, const nmod_mpoly_ctx_t ctx)
-int nmod_mpolyuu_divides(nmod_mpolyu_t Q, const nmod_mpolyu_t A, const nmod_mpolyu_t B, slong nmainvars, const nmod_mpoly_ctx_t ctx)
-void nmod_mpolyu_setform(nmod_mpolyu_t A, nmod_mpolyu_t B, const nmod_mpoly_ctx_t ctx)
-void nmod_mpolyu_setform_mpolyun(nmod_mpolyu_t A, nmod_mpolyun_t B, const nmod_mpoly_ctx_t ctx)
 
 Arithmetic on `nmod_mpolyu_t`: shifting the main exponents by $s$,
 scaling, the GCD of the coefficients (returning 1 for success), exact
@@ -1357,8 +1354,6 @@ void nmod_mpolyn_mul_poly(nmod_mpolyn_t A, const nmod_mpolyn_t B, const n_poly_t
 void nmod_mpolyn_mul_last(nmod_mpolyn_t A, n_poly_t b, const nmod_mpoly_ctx_t ctx)
 void nmod_mpolyn_content_last(n_poly_t a, nmod_mpolyn_t B, const nmod_mpoly_ctx_t ctx)
 void nmod_mpolyn_divexact_last(nmod_mpolyn_t A, n_poly_t b, const nmod_mpoly_ctx_t ctx)
-int nmod_mpolyn_divides(nmod_mpolyn_t Q, const nmod_mpolyn_t A, const nmod_mpolyn_t B, const nmod_mpoly_ctx_t ctx)
-int nmod_mpolyn_divides_threaded_pool(nmod_mpolyn_t Q, const nmod_mpolyn_t A, const nmod_mpolyn_t B, const nmod_mpoly_ctx_t ctx, const thread_pool_handle * handles, slong num_handles)
 
 Arithmetic on `nmod_mpolyn_t`: scaling, multiplication and exact division
 by univariate polynomials in the last variable, the GCD of the `n_poly_t`
@@ -1388,7 +1383,6 @@ void nmod_mpolyun_mul_poly(nmod_mpolyun_t A, const nmod_mpolyun_t B, const n_pol
 void nmod_mpolyun_mul_last(nmod_mpolyun_t A, n_poly_t b, const nmod_mpoly_ctx_t ctx)
 void nmod_mpolyun_content_last(n_poly_t a, nmod_mpolyun_t B, const nmod_mpoly_ctx_t ctx)
 void nmod_mpolyun_divexact_last(nmod_mpolyun_t A, n_poly_t b, const nmod_mpoly_ctx_t ctx)
-int nmod_mpolyun_divides(nmod_mpolyun_t Q, const nmod_mpolyun_t A, const nmod_mpolyun_t B, const nmod_mpoly_ctx_t ctx)
 
 The same operations for `nmod_mpolyun_t`.
 :::
@@ -1404,43 +1398,6 @@ GCD of its coefficients (returning 1 for success).
 
 ### Stacks of temporaries
 
-::: type
-nmod_poly_stack_struct
-nmod_poly_stack_t
-
-A stack of preallocated `n_poly_t`, `nmod_mpolyn_t` and `nmod_mpolyun_t`
-objects for a fixed context and exponent bits, used to avoid repeated
-allocation in the recursive GCD algorithms.
-:::
-
-::: function
-void nmod_poly_stack_init(nmod_poly_stack_t S, flint_bitcnt_t bits, const nmod_mpoly_ctx_t ctx)
-void nmod_poly_stack_clear(nmod_poly_stack_t S)
-void nmod_poly_stack_set_ctx(nmod_poly_stack_t S, const nmod_mpoly_ctx_t ctx)
-n_poly_struct ** nmod_poly_stack_fit_request_poly(nmod_poly_stack_t S, slong k)
-nmod_mpolyn_struct ** nmod_poly_stack_fit_request_mpolyn(nmod_poly_stack_t S, slong k)
-nmod_mpolyun_struct ** nmod_poly_stack_fit_request_mpolyun(nmod_poly_stack_t S, slong k)
-n_poly_struct ** nmod_poly_stack_request_poly(nmod_poly_stack_t S, slong k)
-nmod_mpolyn_struct ** nmod_poly_stack_request_mpolyn(nmod_poly_stack_t S, slong k)
-nmod_mpolyun_struct ** nmod_poly_stack_request_mpolyun(nmod_poly_stack_t S, slong k)
-n_poly_struct * nmod_poly_stack_take_top_poly(nmod_poly_stack_t S)
-nmod_mpolyn_struct * nmod_poly_stack_take_top_mpolyn(nmod_poly_stack_t S)
-nmod_mpolyun_struct * nmod_poly_stack_take_top_mpolyun(nmod_poly_stack_t S)
-void nmod_poly_stack_give_back_poly(nmod_poly_stack_t S, slong k)
-void nmod_poly_stack_give_back_mpolyn(nmod_poly_stack_t S, slong k)
-void nmod_poly_stack_give_back_mpolyun(nmod_poly_stack_t S, slong k)
-slong nmod_poly_stack_size_poly(const nmod_poly_stack_t S)
-slong nmod_poly_stack_size_mpolyn(const nmod_poly_stack_t S)
-slong nmod_poly_stack_size_mpolyun(const nmod_poly_stack_t S)
-
-Initialise and clear a stack, and change its context. The `fit_request`
-functions ensure that `k` more objects of a kind are available and return
-a pointer to them, the `request` functions also reserve them,
-`take_top` reserves one previously fitted object, `give_back` releases the
-`k` most recent objects, and `size` returns the number of reserved
-objects.
-:::
-
 ::: function
 n_poly_struct * evil_cast_nmod_poly_to_n_poly(nmod_poly_struct * a)
 const n_poly_struct * evil_const_cast_nmod_poly_to_n_poly(const nmod_poly_struct * a)
@@ -1451,114 +1408,18 @@ three fields have the same layout.
 
 ### GCD algorithms
 
-These implement the single-algorithm functions above (and were the
-methods of `nmod_mpoly_gcd` before it became the generic GCD); see
-[](algorithms/multivariate/modp-gcd). The suffix `smprime` marks versions
-working over $\mathbb{F}_p$ itself, `medprime` versions that work over an
-extension $\mathbb{F}_{p^k}$ represented with Zech logarithms, and
-`lgprime` versions that reduce modulo irreducible polynomials in one
-variable, that is, work over $\mathbb{F}_p[x]/(f)$, and combine the
-images by Chinese remaindering in $\mathbb{F}_p[x]$.
+The GCD is that of `gr_mpoly`; see [](algorithms/multivariate/modp-gcd).
 
 ::: function
 int _nmod_mpoly_gcd_algo(nmod_mpoly_t G, nmod_mpoly_t Abar, nmod_mpoly_t Bbar, const nmod_mpoly_t A, const nmod_mpoly_t B, const nmod_mpoly_ctx_t ctx, unsigned int algo)
-int _nmod_mpoly_gcd_algo_small(nmod_mpoly_t G, nmod_mpoly_t Abar, nmod_mpoly_t Bbar, const nmod_mpoly_t A, const nmod_mpoly_t B, const nmod_mpoly_ctx_t ctx, unsigned int algo)
 
 Compute the GCD `G` and, when `Abar` and `Bbar` are not `NULL`, the
-cofactors of the nonzero `A` and `B`, using the algorithms in the bit mask
-`algo` (`MPOLY_GCD_USE_BROWN`, `MPOLY_GCD_USE_HENSEL`,
-`MPOLY_GCD_USE_ZIPPEL`, `MPOLY_GCD_USE_ZIPPEL2`, or `MPOLY_GCD_USE_ALL`).
-The `_small` version requires exponents of at most `FLINT_BITS` bits.
-Return 1 for success.
-:::
-
-::: function
-int nmod_mpolyn_gcd_brown_smprime(nmod_mpolyn_t G, nmod_mpolyn_t Abar, nmod_mpolyn_t Bbar, nmod_mpolyn_t A, nmod_mpolyn_t B, slong var, const nmod_mpoly_ctx_t ctx, const mpoly_gcd_info_t Iv, nmod_poly_stack_t Sp)
-int nmod_mpolyn_gcd_brown_smprime_threaded_pool(nmod_mpolyn_t G, nmod_mpolyn_t Abar, nmod_mpolyn_t Bbar, nmod_mpolyn_t A, nmod_mpolyn_t B, slong var, const nmod_mpoly_ctx_t ctx, const mpoly_gcd_info_t Iv, const thread_pool_handle * handles, slong num_workers)
-int nmod_mpolyn_gcd_brown_smprime_bivar(nmod_mpolyn_t G, nmod_mpolyn_t Abar, nmod_mpolyn_t Bbar, nmod_mpolyn_t A, nmod_mpolyn_t B, const nmod_mpoly_ctx_t ctx, nmod_poly_stack_t Sp)
-int nmod_mpolyn_gcd_brown_lgprime(nmod_mpolyn_t G, nmod_mpolyn_t Abar, nmod_mpolyn_t Bbar, nmod_mpolyn_t A, nmod_mpolyn_t B, slong var, const nmod_mpoly_ctx_t ctx)
-
-Brown's dense algorithm on `nmod_mpolyn_t` inputs: evaluation of the
-variable of index `var` at points of $\mathbb{F}_p$ (`smprime`), or
-reduction modulo irreducible polynomials of increasing degree in it
-(`lgprime`), recursion, and interpolation with a degree-based termination
-test. Return 1 for success, also setting the cofactors.
-:::
-
-::: function
-int nmod_mpolyu_gcdm_zippel(nmod_mpolyu_t G, nmod_mpolyu_t Abar, nmod_mpolyu_t Bbar, nmod_mpolyu_t A, nmod_mpolyu_t B, nmod_mpoly_ctx_t ctx, flint_rand_t randstate)
-int nmod_mpolyu_gcdp_zippel(nmod_mpolyu_t G, nmod_mpolyu_t Abar, nmod_mpolyu_t Bbar, nmod_mpolyu_t A, nmod_mpolyu_t B, slong var, const nmod_mpoly_ctx_t ctx, flint_rand_t randstate)
-nmod_gcds_ret_t nmod_mpolyu_gcds_zippel(nmod_mpolyu_t G, nmod_mpolyu_t A, nmod_mpolyu_t B, nmod_mpolyu_t f, slong var, const nmod_mpoly_ctx_t ctx, flint_rand_t randstate, slong * degbound)
-
-Zippel's sparse interpolation on `nmod_mpolyu_t` inputs. `gcdp` works
-with evaluation points in $\mathbb{F}_p$, `gcds` solves for the
-coefficients of an assumed monomial structure `f` by evaluating
-`var` variables and returns a status code (`nmod_gcds_ret_t`) that
-distinguishes success from bad evaluation points and a wrong form, and
-`gcdm` first tries `gcdp` and then falls back to images over
-$\mathbb{F}_p[x_{m-1}]/(f)$ for irreducible $f$ of increasing degree.
-:::
-
-::: function
-int nmod_mpolyl_gcd_zippel_smprime(nmod_mpoly_t rG, const slong * rGdegs, nmod_mpoly_t rAbar, nmod_mpoly_t rBbar, const nmod_mpoly_t A, const slong * Adegs, const nmod_mpoly_t B, const slong * Bdegs, const nmod_mpoly_t gamma, const slong * gammadegs, const nmod_mpoly_ctx_t ctx)
-int nmod_mpolyl_gcd_zippel_lgprime(nmod_mpoly_t rG, const slong * rGdegs, nmod_mpoly_t rAbar, nmod_mpoly_t rBbar, const nmod_mpoly_t A, const slong * Adegs, const nmod_mpoly_t B, const slong * Bdegs, const nmod_mpoly_t gamma, const slong * gammadegs, const nmod_mpoly_ctx_t ctx)
-
-Sparse interpolation with two main variables (the algorithm of
-`nmod_mpoly_gcd_zippel2`), given degree bounds and the leading coefficient
-`gamma` of the GCD, over $\mathbb{F}_p$ or over extension fields.
-:::
-
-::: function
-int nmod_mpolyl_gcd_hensel_smprime(nmod_mpoly_t G, slong Gdeg, nmod_mpoly_t Abar, nmod_mpoly_t Bbar, const nmod_mpoly_t A, const nmod_mpoly_t B, const nmod_mpoly_ctx_t ctx)
-int nmod_mpolyl_gcd_hensel_medprime(nmod_mpoly_t G, slong Gdeg, nmod_mpoly_t Abar, nmod_mpoly_t Bbar, const nmod_mpoly_t smA, const nmod_mpoly_t smB, const nmod_mpoly_ctx_t smctx)
-
-GCD by Hensel lifting of a bivariate image factorisation $A = G \bar{A}$,
-$B = G \bar{B}$ (with $G$ of degree `Gdeg` in the main variable), with
-evaluation points in $\mathbb{F}_p$ or in an extension $\mathbb{F}_{p^k}$
-with $p^k < 10^6$.
-:::
-
-::: function
-int mpoly_gcd_get_use_first(slong rGdeg, slong Adeg, slong Bdeg, slong gammadeg)
-int nmod_mpoly_gcd_get_use_new(slong rGdeg, slong Adeg, slong Bdeg, slong gammadeg, slong degxAB, slong degyAB, slong numABgamma, const n_polyun_t G, const n_polyun_t Abar, const n_polyun_t Bbar)
-
-Heuristics of the two-variable sparse interpolation: decide which of the
-GCD and the cofactors to interpolate, from their estimated degrees and
-sizes.
-:::
-
-::: function
-void _nmod_mpoly_monomial_evals_cache(n_poly_t E, const ulong * Aexps, flint_bitcnt_t Abits, slong Alen, const ulong * betas, slong start, slong stop, const mpoly_ctx_t mctx, nmod_t mod)
-void _nmod_mpoly_monomial_evals2_cache(n_polyun_t E, const ulong * Aexps, flint_bitcnt_t Abits, slong Alen, const ulong * betas, slong m, const mpoly_ctx_t ctx, nmod_t mod)
-void _nmod_poly_eval2_pow(ulong * vp, ulong * vm, n_poly_t P, n_poly_t alphapow, nmod_t fctx)
-
-Evaluate all monomials of a polynomial at given values of some variables,
-caching the powers; and evaluate a univariate polynomial at $\alpha$ and
-$-\alpha$ simultaneously, given the powers of $\alpha$.
-:::
-
-::: function
-void nmod_mpolyn_interp_reduce_2sm_poly(n_poly_t E, n_poly_t F, const nmod_mpolyn_t A, n_poly_t alphapow, const nmod_mpoly_ctx_t ctx)
-void nmod_mpolyn_interp_lift_2sm_poly(slong * lastdeg_, nmod_mpolyn_t F, const n_poly_t A, const n_poly_t B, ulong alpha, const nmod_mpoly_ctx_t ctx)
-int nmod_mpolyn_interp_crt_2sm_poly(slong * lastdeg_, nmod_mpolyn_t F, nmod_mpolyn_t T, const n_poly_t A, const n_poly_t B, const n_poly_t modulus, n_poly_t alphapow, const nmod_mpoly_ctx_t ctx)
-void nmod_mpolyn_interp_lift_sm_bpoly(nmod_mpolyn_t F, n_bpoly_t A, const nmod_mpoly_ctx_t ctx)
-int nmod_mpolyn_interp_crt_sm_bpoly(slong * lastdeg, nmod_mpolyn_t F, nmod_mpolyn_t T, n_bpoly_t A, n_poly_t modulus, n_poly_t alphapow, const nmod_mpoly_ctx_t ctx)
-void nmod_mpolyn_interp_reduce_2sm_mpolyn(nmod_mpolyn_t E, nmod_mpolyn_t F, nmod_mpolyn_t A, slong var, n_poly_t alphapow, const nmod_mpoly_ctx_t ctx)
-void nmod_mpolyn_interp_lift_2sm_mpolyn(slong * lastdeg, nmod_mpolyn_t T, nmod_mpolyn_t A, nmod_mpolyn_t B, slong var, ulong alpha, const nmod_mpoly_ctx_t ctx)
-int nmod_mpolyn_interp_crt_2sm_mpolyn(slong * lastdeg, nmod_mpolyn_t F, nmod_mpolyn_t T, nmod_mpolyn_t A, nmod_mpolyn_t B, slong var, n_poly_t modulus, n_poly_t alphapow, const nmod_mpoly_ctx_t ctx)
-void nmod_mpolyun_interp_reduce_sm_mpolyu(nmod_mpolyu_t B, nmod_mpolyun_t A, ulong alpha, const nmod_mpoly_ctx_t ctx)
-void nmod_mpolyn_interp_lift_sm_mpoly(nmod_mpolyn_t A, const nmod_mpoly_t B, const nmod_mpoly_ctx_t ctx)
-void nmod_mpolyun_interp_lift_sm_mpolyu(nmod_mpolyun_t A, const nmod_mpolyu_t B, const nmod_mpoly_ctx_t ctx)
-int nmod_mpolyn_interp_crt_sm_mpoly(slong * lastdeg, nmod_mpolyn_t F, nmod_mpolyn_t T, nmod_mpoly_t A, n_poly_t modulus, ulong alpha, const nmod_mpoly_ctx_t ctx)
-int nmod_mpolyun_interp_crt_sm_mpolyu(slong * lastdeg, nmod_mpolyun_t F, nmod_mpolyun_t T, nmod_mpolyu_t A, n_poly_t modulus, ulong alpha, const nmod_mpoly_ctx_t ctx)
-int nmod_mpolyn_interp_mcrt_sm_mpoly(slong * lastdeg_, nmod_mpolyn_t F, const nmod_mpoly_t A, const n_poly_t modulus, n_poly_t alphapow, const nmod_mpoly_ctx_t ctx)
-
-Interpolation steps of Brown's algorithm: `reduce` evaluates the last
-variable at a point $\alpha$ (the `2sm` versions at $\pm\alpha$ at once),
-`lift` turns a first image into a polynomial in the last variable, and
-`crt` combines the current interpolant `F` (modulo `modulus`) with a new
-image by the Chinese remainder theorem, returning whether `F` changed and
-updating `lastdeg`, the degree in the last variable.
+cofactors of the nonzero `A` and `B`: the generic GCD of `gr_mpoly` with
+`MPOLY_GCD_USE_ALL`, otherwise the single algorithm `algo`
+(`MPOLY_GCD_USE_BROWN`, `MPOLY_GCD_USE_HENSEL`, `MPOLY_GCD_USE_ZIPPEL`,
+`MPOLY_GCD_USE_ZIPPEL2` or `MPOLY_GCD_USE_PRS`) through
+`_gr_mpoly_gcd_cofactors_algo`. `G` has the smaller bits of `A` and `B`,
+and the cofactors those of `A` and `B`. Return 1 for success.
 :::
 
 ### Resultants

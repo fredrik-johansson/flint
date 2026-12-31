@@ -968,16 +968,6 @@ int fmpz_mod_mpoly_repack_bits(fmpz_mod_mpoly_t A,
 int fmpz_mod_mpoly_repack_bits_inplace(fmpz_mod_mpoly_t A,
                          flint_bitcnt_t Abits, const fmpz_mod_mpoly_ctx_t ctx);
 
-void fmpz_mod_mpoly_to_mpolyl_perm_deflate(fmpz_mod_mpoly_t A,
-                    const fmpz_mod_mpoly_ctx_t lctx, const fmpz_mod_mpoly_t B,
-                    const fmpz_mod_mpoly_ctx_t ctx,
-                const slong * perm, const ulong * shift, const ulong * stride);
-
-void fmpz_mod_mpoly_from_mpolyl_perm_inflate(fmpz_mod_mpoly_t A,
-                flint_bitcnt_t Abits, const fmpz_mod_mpoly_ctx_t ctx,
-                const fmpz_mod_mpoly_t B, const fmpz_mod_mpoly_ctx_t lctx,
-                const slong * perm, const ulong * shift, const ulong * stride);
-
 /* Vectors of multivariate polynomials */
 
 typedef struct

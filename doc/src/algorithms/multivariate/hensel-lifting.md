@@ -332,7 +332,7 @@ leading coefficient information, is used.
 - Leading coefficients: `fmpz_mpoly_factor_lcc_wang` ([](#lem-wang)),
   `fmpz_mpoly_factor_lcc_kaltofen`.
 - Users: `fmpz_mpoly_factor_irred_wang`, `fmpz_mpoly_factor_irred_zippel`,
-  `fmpz_mpoly_factor_irred_zassenhaus`, `fmpz_mpolyl_gcd_hensel`, and the
+  `fmpz_mpoly_factor_irred_zassenhaus`, and the
   finite field factoring and GCD code
   ([](algorithms/multivariate/modp-factoring),
   [](algorithms/multivariate/modp-gcd)).

@@ -12,6 +12,7 @@
 #include "mpoly.h"
 #include "fq_nmod_mpoly.h"
 
+/* kept for compatibility: the generic gcd with this algorithm */
 int fq_nmod_mpoly_gcd_brown(
     fq_nmod_mpoly_t G,
     const fq_nmod_mpoly_t A,

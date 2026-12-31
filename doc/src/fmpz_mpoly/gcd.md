@@ -74,10 +74,13 @@ primes still needed).
 
 ## The algorithms {#algorithms}
 
-The single-algorithm functions use these typed implementations, which
-`fmpz_mpoly_gcd` chose among before it became the generic GCD:
+The single-algorithm functions `fmpz_mpoly_gcd_brown`,
+`fmpz_mpoly_gcd_zippel`, `fmpz_mpoly_gcd_zippel2` and
+`fmpz_mpoly_gcd_hensel` are kept for compatibility and compute the
+generic GCD, which uses the first four of these algorithms;
+`fmpz_mpoly_gcd_subresultant` uses the subresultants. The algorithms are:
 
-- **Brown** [@Bro1971] (`fmpz_mpolyl_gcd_brown`): the GCD and both
+- **Brown** [@Bro1971] (`_gr_mpoly_gcd_multimod`): the GCD and both
   cofactors are computed modulo word-size primes by dense evaluation and
   interpolation, variable by variable, and combined by the Chinese
   remainder theorem. The leading coefficient is fixed to the GCD $\gamma$
@@ -87,14 +90,13 @@ The single-algorithm functions use these typed implementations, which
   A$ and $\gamma B$ given by the products of the norms of $G$ and the
   cofactors, the reconstructed products agree with $\gamma A$ and $\gamma
   B$ exactly.
-- **Zippel** [@Zip1979] (`fmpz_mpolyl_gcd_zippel`): after removing the
-  content with respect to the main variable, the GCD modulo one prime is
-  computed by recursive sparse interpolation; its support is then assumed
-  for the other primes, whose images are found by solving small linear
-  systems. The images are combined until they stabilise, and the result is
-  verified by division. The leading coefficient problem is handled as in
-  [@dKMW2005].
-- **Berlekamp–Massey** [@HuMon2016] (`fmpz_mpolyl_gcd_zippel2`): with two
+- **Zippel** [@Zip1979] (the sparse images of `_gr_mpoly_gcd_multimod`):
+  when the image GCD modulo the first prime is sparse, its support is
+  assumed for the other primes, whose images are found by solving small
+  linear systems, with the cofactors by exact division modulo the prime
+  (which also checks the image); where this fails, the full image GCD is
+  computed.
+- **Berlekamp–Massey** [@HuMon2016] (`_gr_mpoly_gcd_bma`): with two
   main variables, the remaining variables are evaluated at successive
   powers of random values, bivariate GCDs are computed modulo a prime, and
   each coefficient of the GCD, a sparse polynomial in the remaining
@@ -102,8 +104,9 @@ The single-algorithm functions use these typed implementations, which
   algorithm and discrete logarithms [@BenOrTiw1988]. The leading
   coefficient of the GCD in the main variables is imposed from the GCD of
   those of $A$ and $B$.
-- **Hensel lifting** [@MosYun1973; @Wan1980] (`fmpz_mpolyl_gcd_hensel`):
-  all variables but one are evaluated at small integers, the univariate
+- **Hensel lifting** [@MosYun1973; @Wan1980] (for sparse images modulo
+  primes, `_gr_mpoly_gcd_hensel`): all variables but one are evaluated
+  (at zero first, which keeps sparse inputs sparse), the univariate
   GCD is computed, and the factorisation $A = G \bar A$ (or of a linear
   combination of $A$ and $B$ coprime to the cofactor) is lifted back to
   all variables.

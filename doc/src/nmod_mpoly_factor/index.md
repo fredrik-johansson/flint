@@ -225,15 +225,6 @@ the main (outer) variable; `nmod_mpoly_set_bpoly` produces exponents of
 :::
 
 ::: function
-void nmod_mpoly_get_polyu1n(n_polyun_t A, const nmod_mpoly_t B, slong varx, slong vary, const nmod_mpoly_ctx_t ctx)
-void nmod_mpoly_set_polyu1n(nmod_mpoly_t B, const n_polyun_t A, slong varx, slong vary, const nmod_mpoly_ctx_t ctx)
-
-Convert between a polynomial in the variables `varx` and `vary` and an
-`n_polyun_t` with exponents in `varx` and `n_poly_t` coefficients in
-`vary`.
-:::
-
-::: function
 void _nmod_mpoly_get_lead0(nmod_mpoly_t c, const nmod_mpoly_t A, const nmod_mpoly_ctx_t ctx)
 void _nmod_mpoly_set_lead0(nmod_mpoly_t A, const nmod_mpoly_t B, const nmod_mpoly_t c, const nmod_mpoly_ctx_t ctx)
 
@@ -296,18 +287,6 @@ the monic GCD `g` of the entries, and division by it.
 :::
 
 ::: function
-void nmod_mpoly_compression_do(nmod_mpoly_t L, const nmod_mpoly_ctx_t Lctx, ulong * Acoeffs, slong Alen, mpoly_compression_t M)
-void nmod_mpoly_compression_undo(nmod_mpoly_t A, flint_bitcnt_t Abits, const nmod_mpoly_ctx_t Actx, nmod_mpoly_t L, const nmod_mpoly_ctx_t Lctx, mpoly_compression_t M)
-
-Apply the compression `M` (computed by `mpoly_compression_set`, see
-[](mpoly)) to the terms `Acoeffs` of length `Alen`, giving `L` in the
-context `Lctx` with fewer variables, and undo it, giving `A` with `Abits`
-exponent bits. A compression is an invertible monomial change of variables
-that removes unused variables and redundancy in the exponents.
-:::
-
-::: function
-int nmod_mpolyu_is_canonical(const nmod_mpolyu_t A, const nmod_mpoly_ctx_t ctx)
 void nmod_mpolyu3_print_pretty(const nmod_mpolyu_t A, const char * var0, const char * var1, const char * var2, const char ** vars, const nmod_mpoly_ctx_t ctx)
 
 Check an `nmod_mpolyu_t`, and print one whose exponents pack three main
@@ -437,13 +416,6 @@ that do not fit one word).
 :::
 
 ::: function
-int _nmod_mpoly_factor_separable(nmod_mpoly_factor_t f, const nmod_mpoly_t A, const nmod_mpoly_ctx_t ctx, int sep)
-
-As `nmod_mpoly_factor_separable` for a monic `A` whose content has been
-removed.
-:::
-
-::: function
 int _nmod_mpoly_evaluate_rest_n_poly(n_poly_struct * E, slong * starts, slong * ends, slong * stops, ulong * es, const ulong * Acoeffs, const ulong * Aexps, slong Alen, slong var, const n_poly_struct * alphas, const slong * offsets, const slong * shifts, slong N, ulong mask, slong nvars, nmod_t ctx)
 void _nmod_mpoly_eval_rest_to_n_bpoly(n_bpoly_t E, const nmod_mpoly_t A, const n_poly_struct * alphabetas, const nmod_mpoly_ctx_t ctx)
 void _nmod_mpoly_set_n_bpoly_var1_zero(nmod_mpoly_t A, flint_bitcnt_t Abits, const n_bpoly_t B, slong var, const nmod_mpoly_ctx_t ctx)
@@ -454,16 +426,6 @@ set `A` from a bivariate polynomial in variable 0 and `var`.
 :::
 
 ### Sparse interpolation
-
-::: function
-int nmod_mpolyl_gcdp_zippel_smprime(nmod_mpoly_t G, nmod_mpoly_t Abar, nmod_mpoly_t Bbar, nmod_mpoly_t A, nmod_mpoly_t B, slong var, const nmod_mpoly_ctx_t ctx, flint_rand_t state)
-int nmod_mpolyl_gcds_zippel(nmod_mpoly_t G, const ulong * Gmarks, slong Gmarkslen, nmod_mpoly_t A, nmod_mpoly_t B, slong *perm, slong l, slong var, const nmod_mpoly_ctx_t ctx, flint_rand_t state, slong * Gdegbound, n_poly_t Amarks, n_poly_t Bmarks)
-
-Zippel's GCD algorithm in a lexicographic context, as used by the
-factoring code: `gcdp` interpolates the variables up to `var` with points
-in $\mathbb{F}_p$, `gcds` solves for the coefficients of the assumed
-monomial structure `G` (marked by `Gmarks`).
-:::
 
 ::: function
 void mpoly_monomial_evals_nmod(n_poly_t EH, const ulong * Aexps, slong Alen, flint_bitcnt_t Abits, n_poly_struct * alpha_caches, slong start, slong stop, const mpoly_ctx_t mctx, const nmod_t fpctx)

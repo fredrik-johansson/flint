@@ -24,7 +24,6 @@
  extern "C" {
 #endif
 
-
 void nmod_mpoly_get_bpoly(n_bpoly_t A, const nmod_mpoly_t B,
                            slong var0, slong var1, const nmod_mpoly_ctx_t ctx);
 
@@ -201,12 +200,6 @@ void _n_poly_vec_mod_remove_content(n_poly_t g, n_poly_struct * A,
 
 /* polyun ********************************************************************/
 
-void nmod_mpoly_get_polyu1n(n_polyun_t A, const nmod_mpoly_t B,
-                          slong varx, slong vary, const nmod_mpoly_ctx_t ctx);
-
-void nmod_mpoly_set_polyu1n(nmod_mpoly_t B, const n_polyun_t A,
-                          slong varx, slong vary, const nmod_mpoly_ctx_t ctx);
-
 /*****************************************************************************/
 
 typedef struct
@@ -304,18 +297,7 @@ int nmod_mpoly_factor_irred_lgprime_zippel(nmod_mpolyv_t Af,
 
 /*****************************************************************************/
 
-void nmod_mpoly_compression_do(nmod_mpoly_t L,
-                 const nmod_mpoly_ctx_t Lctx, ulong * Acoeffs, slong Alen,
-                                                        mpoly_compression_t M);
-
-void nmod_mpoly_compression_undo(nmod_mpoly_t A,
-             flint_bitcnt_t Abits, const nmod_mpoly_ctx_t Actx, nmod_mpoly_t L,
-                           const nmod_mpoly_ctx_t Lctx, mpoly_compression_t M);
-
 /*****************************************************************************/
-
-int nmod_mpolyu_is_canonical(const nmod_mpolyu_t A,
-                                                   const nmod_mpoly_ctx_t ctx);
 
 void nmod_mpolyu3_print_pretty(const nmod_mpolyu_t A,
                     const char * var0, const char * var1, const char * var2,
@@ -347,7 +329,6 @@ typedef struct {
 } nmod_mpoly_pfrac_struct;
 
 typedef nmod_mpoly_pfrac_struct nmod_mpoly_pfrac_t[1];
-
 
 int nmod_mpoly_pfrac_init(nmod_mpoly_pfrac_t Iv, flint_bitcnt_t bits,
                          slong l, slong r, const nmod_mpoly_struct * betas,
@@ -416,15 +397,6 @@ void _nmod_mpoly_set_n_bpoly_var1_zero(nmod_mpoly_t A,
                                                    const nmod_mpoly_ctx_t ctx);
 
 /* gcd ***********************************************************************/
-
-int nmod_mpolyl_gcdp_zippel_smprime(nmod_mpoly_t G, nmod_mpoly_t Abar,
-                nmod_mpoly_t Bbar, nmod_mpoly_t A, nmod_mpoly_t B, slong var,
-                               const nmod_mpoly_ctx_t ctx, flint_rand_t state);
-
-int nmod_mpolyl_gcds_zippel(nmod_mpoly_t G, const ulong * Gmarks,
-        slong Gmarkslen, nmod_mpoly_t A, nmod_mpoly_t B, slong *perm,
-        slong l, slong var, const nmod_mpoly_ctx_t ctx,  flint_rand_t state,
-                          slong * Gdegbound, n_poly_t Amarks, n_poly_t Bmarks);
 
 /* zip helpers ***************************************************************/
 

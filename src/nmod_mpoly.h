@@ -99,135 +99,6 @@ typedef struct
 
 typedef nmod_mpolyd_struct nmod_mpolyd_t[1];
 
-/* stack type used in gcd which are generally useful as well *****************/
-
-typedef struct
-{
-    n_poly_struct ** poly_array;
-    slong poly_alloc;
-    slong poly_top;
-    nmod_mpolyun_struct ** mpolyun_array;
-    slong mpolyun_alloc;
-    slong mpolyun_top;
-    nmod_mpolyn_struct ** mpolyn_array;
-    slong mpolyn_alloc;
-    slong mpolyn_top;
-    const nmod_mpoly_ctx_struct * ctx;
-    flint_bitcnt_t bits;
-} nmod_poly_stack_struct;
-
-typedef nmod_poly_stack_struct nmod_poly_stack_t[1];
-
-void nmod_poly_stack_init(nmod_poly_stack_t S, flint_bitcnt_t bits, const nmod_mpoly_ctx_t ctx);
-void nmod_poly_stack_clear(nmod_poly_stack_t S);
-
-void nmod_poly_stack_set_ctx(nmod_poly_stack_t S, const nmod_mpoly_ctx_t ctx);
-
-n_poly_struct ** nmod_poly_stack_fit_request_poly(nmod_poly_stack_t S, slong k);
-
-nmod_mpolyun_struct ** nmod_poly_stack_fit_request_mpolyun(nmod_poly_stack_t S, slong k);
-
-nmod_mpolyn_struct ** nmod_poly_stack_fit_request_mpolyn(nmod_poly_stack_t S, slong k);
-
-FLINT_FORCE_INLINE
-n_poly_struct ** nmod_poly_stack_request_poly(nmod_poly_stack_t S, slong k)
-{
-    n_poly_struct ** poly_top;
-    poly_top = nmod_poly_stack_fit_request_poly(S, k);
-    S->poly_top += k;
-    return poly_top;
-}
-
-FLINT_FORCE_INLINE
-n_poly_struct * nmod_poly_stack_take_top_poly(nmod_poly_stack_t S)
-{
-    /* assume the request for 1 has already been fitted */
-    n_poly_struct ** poly_top;
-    FLINT_ASSERT(S->poly_top + 1 <= S->poly_alloc);
-    poly_top = S->poly_array + S->poly_top;
-    S->poly_top += 1;
-    return poly_top[0];
-}
-
-FLINT_FORCE_INLINE
-void nmod_poly_stack_give_back_poly(nmod_poly_stack_t S, slong k)
-{
-    FLINT_ASSERT(S->poly_top >= k);
-    S->poly_top -= k;
-}
-
-FLINT_FORCE_INLINE
-slong nmod_poly_stack_size_poly(const nmod_poly_stack_t S)
-{
-    return S->poly_top;
-}
-
-FLINT_FORCE_INLINE
-nmod_mpolyun_struct ** nmod_poly_stack_request_mpolyun(nmod_poly_stack_t S, slong k)
-{
-    nmod_mpolyun_struct ** mpolyun_top;
-    mpolyun_top = nmod_poly_stack_fit_request_mpolyun(S, k);
-    S->mpolyun_top += k;
-    return mpolyun_top;
-}
-
-FLINT_FORCE_INLINE
-nmod_mpolyun_struct * nmod_poly_stack_take_top_mpolyun(nmod_poly_stack_t S)
-{
-    /* assume the request for 1 has already been fitted */
-    nmod_mpolyun_struct ** mpolyun_top;
-    FLINT_ASSERT(S->mpolyun_top + 1 <= S->mpolyun_alloc);
-    mpolyun_top = S->mpolyun_array + S->mpolyun_top;
-    S->mpolyun_top += 1;
-    return mpolyun_top[0];
-}
-
-FLINT_FORCE_INLINE
-void nmod_poly_stack_give_back_mpolyun(nmod_poly_stack_t S, slong k)
-{
-    FLINT_ASSERT(S->mpolyun_top >= k);
-    S->mpolyun_top -= k;
-}
-
-FLINT_FORCE_INLINE
-slong nmod_poly_stack_size_mpolyun(const nmod_poly_stack_t S)
-{
-    return S->mpolyun_top;
-}
-
-FLINT_FORCE_INLINE
-nmod_mpolyn_struct ** nmod_poly_stack_request_mpolyn(nmod_poly_stack_t S, slong k)
-{
-    nmod_mpolyn_struct ** mpolyn_top;
-    mpolyn_top = nmod_poly_stack_fit_request_mpolyn(S, k);
-    S->mpolyn_top += k;
-    return mpolyn_top;
-}
-
-FLINT_FORCE_INLINE
-nmod_mpolyn_struct * nmod_poly_stack_take_top_mpolyn(nmod_poly_stack_t S)
-{
-    /* assume the request for 1 has already been fitted */
-    nmod_mpolyn_struct ** mpolyn_top;
-    FLINT_ASSERT(S->mpolyn_top + 1 <= S->mpolyn_alloc);
-    mpolyn_top = S->mpolyn_array + S->mpolyn_top;
-    S->mpolyn_top += 1;
-    return mpolyn_top[0];
-}
-
-FLINT_FORCE_INLINE
-void nmod_poly_stack_give_back_mpolyn(nmod_poly_stack_t S, slong k)
-{
-    FLINT_ASSERT(S->mpolyn_top >= k);
-    S->mpolyn_top -= k;
-}
-
-FLINT_FORCE_INLINE
-slong nmod_poly_stack_size_mpolyn(const nmod_poly_stack_t S)
-{
-    return S->mpolyn_top;
-}
-
 /* Context object ************************************************************/
 
 void nmod_mpoly_ctx_init(nmod_mpoly_ctx_t ctx, slong nvars, const ordering_t ord, ulong modulus);
@@ -760,15 +631,6 @@ int nmod_mpoly_content_vars(nmod_mpoly_t g, const nmod_mpoly_t A,
 int nmod_mpoly_gcd(nmod_mpoly_t G, const nmod_mpoly_t A,
                              const nmod_mpoly_t B, const nmod_mpoly_ctx_t ctx);
 
-int _nmod_mpoly_gcd_algo_small(
-    nmod_mpoly_t G,
-    nmod_mpoly_t Abar, /* could be NULL */
-    nmod_mpoly_t Bbar, /* could be NULL */
-    const nmod_mpoly_t A,
-    const nmod_mpoly_t B,
-    const nmod_mpoly_ctx_t ctx,
-    unsigned int algo);
-
 int _nmod_mpoly_gcd_algo(nmod_mpoly_t G, nmod_mpoly_t Abar,
                 nmod_mpoly_t Bbar, const nmod_mpoly_t A, const nmod_mpoly_t B,
                                 const nmod_mpoly_ctx_t ctx, unsigned int algo);
@@ -1109,9 +971,6 @@ void nmod_mpoly_from_mpolyu_perm_inflate(
                         const nmod_mpolyu_t B, const nmod_mpoly_ctx_t uctx,
                 const slong * perm, const ulong * shift, const ulong * stride);
 
-int nmod_mpolyuu_divides(nmod_mpolyu_t Q, const nmod_mpolyu_t A,
-           const nmod_mpolyu_t B, slong nmainvars, const nmod_mpoly_ctx_t ctx);
-
 void nmod_mpolyu_divexact_mpoly_inplace(nmod_mpolyu_t A,
                                    nmod_mpoly_t c, const nmod_mpoly_ctx_t ctx);
 
@@ -1119,9 +978,6 @@ void nmod_mpolyu_mul_mpoly(nmod_mpolyu_t A, nmod_mpolyu_t B,
                                    nmod_mpoly_t c, const nmod_mpoly_ctx_t ctx);
 
 void nmod_mpolyu_mul_mpoly_inplace(nmod_mpolyu_t A, nmod_mpoly_t c,
-                                                   const nmod_mpoly_ctx_t ctx);
-
-void nmod_mpolyu_setform(nmod_mpolyu_t A, nmod_mpolyu_t B,
                                                    const nmod_mpoly_ctx_t ctx);
 
 int nmod_mpolyu_gcdm_zippel(nmod_mpolyu_t G, nmod_mpolyu_t Abar,
@@ -1280,18 +1136,9 @@ void nmod_mpolyn_divexact_last(nmod_mpolyn_t A, n_poly_t b,
 void nmod_mpolyun_divexact_last(nmod_mpolyun_t A, n_poly_t b,
                                                    const nmod_mpoly_ctx_t ctx);
 
-int nmod_mpolyn_divides(nmod_mpolyn_t Q, const nmod_mpolyn_t A,
-                            const nmod_mpolyn_t B, const nmod_mpoly_ctx_t ctx);
-
 #if FLINT_KNOW_STRONG_ORDER
 #define nmod_mpolyn_divides_threaded_pool nmod_mpolyn_divides_threaded_pool
-int nmod_mpolyn_divides_threaded_pool(nmod_mpolyn_t Q,
-    const nmod_mpolyn_t A, const nmod_mpolyn_t B, const nmod_mpoly_ctx_t ctx,
-                        const thread_pool_handle * handles, slong num_handles);
 #endif
-
-int nmod_mpolyun_divides(nmod_mpolyun_t Q, const nmod_mpolyun_t A,
-        const nmod_mpolyun_t B, const nmod_mpoly_ctx_t ctx);
 
 void nmod_mpoly_to_mpolyn_perm_deflate_threaded_pool(nmod_mpolyn_t A,
         const nmod_mpoly_ctx_t nctx, const nmod_mpoly_t B, const nmod_mpoly_ctx_t ctx,
@@ -1331,39 +1178,11 @@ int nmod_mpoly_gcd_get_use_new(slong rGdeg, slong Adeg, slong Bdeg,
         slong gammadeg, slong degxAB, slong degyAB, slong numABgamma,
         const n_polyun_t G, const n_polyun_t Abar, const n_polyun_t Bbar);
 
-void nmod_mpolyu_setform_mpolyun(nmod_mpolyu_t A, nmod_mpolyun_t B,
-        const nmod_mpoly_ctx_t ctx);
-
-int nmod_mpolyn_gcd_brown_smprime_bivar(
-        nmod_mpolyn_t G, nmod_mpolyn_t Abar, nmod_mpolyn_t Bbar,
-        nmod_mpolyn_t A, nmod_mpolyn_t B, const nmod_mpoly_ctx_t ctx,
-        nmod_poly_stack_t Sp);
-
-int nmod_mpolyn_gcd_brown_smprime(nmod_mpolyn_t G,
-        nmod_mpolyn_t Abar, nmod_mpolyn_t Bbar,
-        nmod_mpolyn_t A, nmod_mpolyn_t B, slong var,
-        const nmod_mpoly_ctx_t ctx, const mpoly_gcd_info_t Iv,
-        nmod_poly_stack_t Sp);
-
 int nmod_mpolyn_gcd_brown_smprime_threaded_pool(nmod_mpolyn_t G,
         nmod_mpolyn_t Abar, nmod_mpolyn_t Bbar,
         nmod_mpolyn_t A, nmod_mpolyn_t B, slong var,
         const nmod_mpoly_ctx_t ctx, const mpoly_gcd_info_t Iv,
         const thread_pool_handle * handles, slong num_workers);
-
-int nmod_mpolyn_gcd_brown_lgprime(nmod_mpolyn_t G,
-        nmod_mpolyn_t Abar, nmod_mpolyn_t Bbar,
-        nmod_mpolyn_t A, nmod_mpolyn_t B, slong var,
-        const nmod_mpoly_ctx_t ctx);
-
-nmod_gcds_ret_t nmod_mpolyu_gcds_zippel(nmod_mpolyu_t G,
-        nmod_mpolyu_t A, nmod_mpolyu_t B, nmod_mpolyu_t f,
-        slong var, const nmod_mpoly_ctx_t ctx,
-        flint_rand_t randstate, slong * degbound);
-
-int nmod_mpolyu_gcdp_zippel(nmod_mpolyu_t G, nmod_mpolyu_t Abar,
-        nmod_mpolyu_t Bbar, nmod_mpolyu_t A, nmod_mpolyu_t B, slong var,
-        const nmod_mpoly_ctx_t ctx, flint_rand_t randstate);
 
 void nmod_mpoly_to_mpolyl_perm_deflate(
     nmod_mpoly_t A,
@@ -1428,63 +1247,6 @@ void _nmod_mpoly_monomial_evals2_cache(n_polyun_t E,
         const ulong * betas, slong m, const mpoly_ctx_t ctx, nmod_t mod);
 
 /* interp ********************************************************************/
-
-void _nmod_poly_eval2_pow(ulong * vp, ulong * vm,
-                                   n_poly_t P, n_poly_t alphapow, nmod_t fctx);
-
-void nmod_mpolyn_interp_reduce_2sm_poly(n_poly_t E,
-                         n_poly_t F, const nmod_mpolyn_t A, n_poly_t alphapow,
-                                                   const nmod_mpoly_ctx_t ctx);
-
-void nmod_mpolyn_interp_lift_2sm_poly(slong * lastdeg_,
-                       nmod_mpolyn_t F, const n_poly_t A, const n_poly_t B,
-                                  ulong alpha, const nmod_mpoly_ctx_t ctx);
-
-int nmod_mpolyn_interp_crt_2sm_poly(slong * lastdeg_,
-                     nmod_mpolyn_t F, nmod_mpolyn_t T, const n_poly_t A,
-                             const n_poly_t B, const n_poly_t modulus,
-                               n_poly_t alphapow,  const nmod_mpoly_ctx_t ctx);
-
-void nmod_mpolyn_interp_lift_sm_bpoly(nmod_mpolyn_t F,
-                                      n_bpoly_t A, const nmod_mpoly_ctx_t ctx);
-
-int nmod_mpolyn_interp_crt_sm_bpoly(slong * lastdeg,
-            nmod_mpolyn_t F, nmod_mpolyn_t T, n_bpoly_t A, n_poly_t modulus,
-                                n_poly_t alphapow, const nmod_mpoly_ctx_t ctx);
-
-void nmod_mpolyn_interp_reduce_2sm_mpolyn(nmod_mpolyn_t E,
-                            nmod_mpolyn_t F, nmod_mpolyn_t A, slong var,
-                                n_poly_t alphapow, const nmod_mpoly_ctx_t ctx);
-
-void nmod_mpolyn_interp_lift_2sm_mpolyn(slong * lastdeg,
-                      nmod_mpolyn_t T, nmod_mpolyn_t A, nmod_mpolyn_t B,
-                       slong var, ulong alpha, const nmod_mpoly_ctx_t ctx);
-
-int nmod_mpolyn_interp_crt_2sm_mpolyn(slong * lastdeg,
-                        nmod_mpolyn_t F, nmod_mpolyn_t T, nmod_mpolyn_t A,
-                        nmod_mpolyn_t B, slong var, n_poly_t modulus,
-                               n_poly_t alphapow, const nmod_mpoly_ctx_t ctx);
-
-void nmod_mpolyun_interp_reduce_sm_mpolyu(nmod_mpolyu_t B,
-               nmod_mpolyun_t A, ulong alpha, const nmod_mpoly_ctx_t ctx);
-
-void nmod_mpolyn_interp_lift_sm_mpoly(nmod_mpolyn_t A,
-                            const nmod_mpoly_t B, const nmod_mpoly_ctx_t ctx);
-
-void nmod_mpolyun_interp_lift_sm_mpolyu(nmod_mpolyun_t A,
-                           const nmod_mpolyu_t B, const nmod_mpoly_ctx_t ctx);
-
-int nmod_mpolyn_interp_crt_sm_mpoly(slong * lastdeg, nmod_mpolyn_t F,
-                            nmod_mpolyn_t T, nmod_mpoly_t A, n_poly_t modulus,
-                                  ulong alpha, const nmod_mpoly_ctx_t ctx);
-
-int nmod_mpolyun_interp_crt_sm_mpolyu(slong * lastdeg,
-             nmod_mpolyun_t F, nmod_mpolyun_t T, nmod_mpolyu_t A,
-                n_poly_t modulus, ulong alpha, const nmod_mpoly_ctx_t ctx);
-
-int nmod_mpolyn_interp_mcrt_sm_mpoly(slong * lastdeg_,
-                nmod_mpolyn_t F, const nmod_mpoly_t A, const n_poly_t modulus,
-                                n_poly_t alphapow, const nmod_mpoly_ctx_t ctx);
 
 /* geobuckets ****************************************************************/
 

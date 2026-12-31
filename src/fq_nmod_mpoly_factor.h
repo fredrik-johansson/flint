@@ -119,7 +119,6 @@ void fq_nmod_mpoly_factor_one(fq_nmod_mpoly_factor_t a, const fq_nmod_mpoly_ctx_
 int fq_nmod_mpoly_factor_expand(fq_nmod_mpoly_t A,
                 const fq_nmod_mpoly_factor_t f, const fq_nmod_mpoly_ctx_t ctx);
 
-
 FQ_NMOD_MPOLY_FACTOR_INLINE
 int fq_nmod_mpoly_factor_matches(const fq_nmod_mpoly_t a,
                  const fq_nmod_mpoly_factor_t f, const fq_nmod_mpoly_ctx_t ctx)
@@ -204,7 +203,6 @@ void fq_nmod_mpoly_set_n_fq_bpoly(
     slong varx,
     slong vary,
     const fq_nmod_mpoly_ctx_t ctx);
-
 
 int n_fq_bpoly_factor_smprime(
     n_poly_t c,
@@ -369,14 +367,6 @@ int fq_nmod_mpoly_factor_irred_lgprime_zippel(
 
 /*****************************************************************************/
 
-void fq_nmod_mpoly_compression_do(fq_nmod_mpoly_t L,
-               const fq_nmod_mpoly_ctx_t Lctx, ulong * Acoeffs, slong Alen,
-                                                        mpoly_compression_t M);
-
-void fq_nmod_mpoly_compression_undo(fq_nmod_mpoly_t A,
-       flint_bitcnt_t Abits, const fq_nmod_mpoly_ctx_t Actx, fq_nmod_mpoly_t L,
-                        const fq_nmod_mpoly_ctx_t Lctx, mpoly_compression_t M);
-
 /*****************************************************************************/
 
 typedef struct {
@@ -403,7 +393,6 @@ typedef struct {
 } fq_nmod_mpoly_pfrac_struct;
 
 typedef fq_nmod_mpoly_pfrac_struct fq_nmod_mpoly_pfrac_t[1];
-
 
 int fq_nmod_mpoly_pfrac_init(
     fq_nmod_mpoly_pfrac_t Iv,

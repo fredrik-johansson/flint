@@ -121,8 +121,9 @@ a linear system in the $c_{\ell i}$ and the $s_k$, homogeneous, and
 normalised by fixing one coefficient. De Kleine, Monagan and Wittkopf
 [@dKMW2005] solve it by eliminating the $c_{\ell i}$ with the structure of
 [](#lem-vand) for each $\ell$, which leaves a small system for the
-scalars. `nmod_mpolyl_gcds_zippel` does this (with a shortcut when the
-leading coefficient is a monomial, which makes the images monic).
+scalars. The sparse images of `_gr_mpoly_gcd_brown` do this (with a
+shortcut when the leading coefficient is a monomial, which makes the
+images monic).
 
 ## Unknown support: Ben-Or–Tiwari {#bma}
 
@@ -174,7 +175,7 @@ Zippel's method this needs about $2t$ values in total instead of $O(t)$
 per variable, but the prime must be larger than $D$, which grows with the
 degrees and the number of variables.
 
-`fmpz_mpolyl_gcd_zippel2` uses this for the coefficients of a GCD with
+`_gr_mpoly_gcd_bma` uses this for the coefficients of a GCD with
 respect to its two main variables ([](algorithms/multivariate/gcd#zippel2)):
 `fmpz_next_smooth_prime` chooses the prime, `nmod_berlekamp_massey_t`
 (or `fmpz_mod_berlekamp_massey_t` for primes beyond a word) runs the
@@ -320,7 +321,7 @@ polynomials of degree $n$.
 Euclidean steps when $l - k < 10$ and `nmod_poly_hgcd` otherwise; it
 returns whether $V_1$ changed. `fmpz_mod_berlekamp_massey_reduce` has the
 same structure but always uses Euclidean steps. In
-`fmpz_mpolyl_gcd_zippel2` each coefficient of the bivariate GCD has its
+`_gr_mpoly_gcd_bma` each coefficient of the bivariate GCD has its
 own instance; the values $a_i$ are the images at the successive powers
 $\omega^{s}, \omega^{s+1}, \ldots$ of the evaluation point, the reduction
 is run after every eighth value, and a reduction that leaves a set of
@@ -348,10 +349,9 @@ leading coefficients are imposed as in the GCD case.
   `_n_fq_zip_vand_solve`, `_n_fqp_zip_vand_solve`, with the evaluation
   helpers `_nmod_zip_eval_step` and `n_polyun_zip_start`,
   `n_polyun_zip_solve`.
-- Zippel's GCD with scaled images ([](#scaling)): `nmod_mpolyl_gcds_zippel`,
-  `nmod_mpolyl_gcdp_zippel_smprime`, used by `fmpz_mpolyl_gcd_zippel` and
-  `nmod_mpoly_gcd_zippel`.
-- Ben-Or–Tiwari ([](#thm-bot)): `fmpz_mpolyl_gcd_zippel2`, with
+- Zippel's GCD with scaled images ([](#scaling)): the sparse images of
+  `_gr_mpoly_gcd_brown` and `_gr_mpoly_gcd_multimod`.
+- Ben-Or–Tiwari ([](#thm-bot)): `_gr_mpoly_gcd_bma`, with
   `nmod_berlekamp_massey_t`, `fmpz_mod_berlekamp_massey_t`,
   `nmod_discrete_log_pohlig_hellman_t` and
   `fmpz_mod_discrete_log_pohlig_hellman_t`.
@@ -361,4 +361,4 @@ leading coefficients are imposed as in the GCD case.
 - Sparse Hensel lifting: `nmod_mpoly_hlift_zippel`,
   `fmpz_mpoly_factor_irred_zippel`, `nmod_mpoly_factor_irred_smprime_zippel`.
 
-::: functions fmpz_mpolyl_gcd_zippel fmpz_mpolyl_gcd_zippel2 nmod_mpolyl_gcds_zippel nmod_mpoly_hlift_zippel _nmod_zip_vand_solve :::
+::: functions _gr_mpoly_gcd_brown _gr_mpoly_gcd_multimod _gr_mpoly_gcd_bma nmod_mpoly_hlift_zippel _nmod_zip_vand_solve :::

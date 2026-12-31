@@ -145,29 +145,6 @@ void fmpz_mpoly_factor_append_ui(fmpz_mpoly_factor_t f, const fmpz_mpoly_t A, ul
 
 /*****************************************************************************/
 
-void fmpz_mpoly_interp_lift_p(fmpz_mpoly_t A,
-     const fmpz_mpoly_ctx_t ctx, nmod_mpoly_t Ap, const nmod_mpoly_ctx_t ctxp);
-
-void fmpz_mpoly_interp_reduce_p(nmod_mpoly_t Ap,
-                         const nmod_mpoly_ctx_t ctxp, const fmpz_mpoly_t A,
-                                                   const fmpz_mpoly_ctx_t ctx);
-
-int fmpz_mpoly_interp_mcrt_p(flint_bitcnt_t * coeffbits,
-                fmpz_mpoly_t H, const fmpz_mpoly_ctx_t FLINT_UNUSED(ctx), const fmpz_t m,
-                            const nmod_mpoly_t A, const nmod_mpoly_ctx_t ctxp);
-
-void fmpz_mpoly_interp_reduce_p_mpolyn(nmod_mpolyn_t E,
-                        const nmod_mpoly_ctx_t pctx, const fmpz_mpoly_t A,
-                                                   const fmpz_mpoly_ctx_t ctx);
-
-void fmpz_mpoly_interp_lift_p_mpolyn(fmpz_mpoly_t A,
-                        const fmpz_mpoly_ctx_t ctx, const nmod_mpolyn_t B,
-                                                  const nmod_mpoly_ctx_t pctx);
-
-int fmpz_mpoly_interp_crt_p_mpolyn(fmpz_mpoly_t F, fmpz_mpoly_t T,
-    const fmpz_mpoly_ctx_t ctx, fmpz_t modulus, const nmod_mpolyn_t A,
-                                                  const nmod_mpoly_ctx_t pctx);
-
 /*****************************************************************************/
 
 typedef struct
@@ -210,7 +187,6 @@ void fmpz_mpolyv_set_coeff(fmpz_mpolyv_t A, slong i,
 void fmpz_mpoly_to_mpolyv(fmpz_mpolyv_t A, const fmpz_mpoly_t B,
                         const fmpz_mpoly_t xalpha, const fmpz_mpoly_ctx_t ctx);
 
-
 void fmpz_mpoly_from_mpolyv(fmpz_mpoly_t A, flint_bitcnt_t Abits,
                             const fmpz_mpolyv_t B, const fmpz_mpoly_t xalpha,
                                                    const fmpz_mpoly_ctx_t ctx);
@@ -229,37 +205,6 @@ void _fmpz_mpoly_vec_mul_mpoly(fmpz_mpoly_struct * A,
 int _fmpz_mpoly_gcd_algo(fmpz_mpoly_t G, fmpz_mpoly_t Abar,
                  fmpz_mpoly_t Bbar, const fmpz_mpoly_t A, const fmpz_mpoly_t B,
                                 const fmpz_mpoly_ctx_t ctx, unsigned int algo);
-
-void fmpz_mpoly_to_mpolyl_perm_deflate(
-                fmpz_mpoly_t A, const fmpz_mpoly_ctx_t lctx,
-                const fmpz_mpoly_t B, const fmpz_mpoly_ctx_t ctx,
-                const slong * perm, const ulong * shift, const ulong * stride);
-
-void fmpz_mpoly_from_mpolyl_perm_inflate(fmpz_mpoly_t A,
-                flint_bitcnt_t Abits, const fmpz_mpoly_ctx_t ctx,
-                const fmpz_mpoly_t B, const fmpz_mpoly_ctx_t lctx,
-                const slong * perm, const ulong * shift, const ulong * stride);
-
-int fmpz_mpolyl_gcd_brown(fmpz_mpoly_t G,
-        fmpz_mpoly_t Abar, fmpz_mpoly_t Bbar, fmpz_mpoly_t A, fmpz_mpoly_t B,
-                         const fmpz_mpoly_ctx_t ctx, const mpoly_gcd_info_t Iv);
-
-int fmpz_mpolyl_gcd_brown_threaded_pool(fmpz_mpoly_t G,
-        fmpz_mpoly_t Abar, fmpz_mpoly_t Bbar, fmpz_mpoly_t A, fmpz_mpoly_t B,
-                         const fmpz_mpoly_ctx_t ctx, const mpoly_gcd_info_t Iv,
-                        const thread_pool_handle * handles, slong num_handles);
-
-int fmpz_mpolyl_gcd_zippel(fmpz_mpoly_t G, fmpz_mpoly_t Abar,
-               fmpz_mpoly_t Bbar, const fmpz_mpoly_t A, const fmpz_mpoly_t B,
-                           const fmpz_mpoly_ctx_t ctx, flint_rand_t randstate);
-
-int fmpz_mpolyl_gcd_zippel2(fmpz_mpoly_t G, fmpz_mpoly_t Abar,
-                fmpz_mpoly_t Bbar, const fmpz_mpoly_t A, const fmpz_mpoly_t B,
-                         const fmpz_mpoly_t Gamma, const fmpz_mpoly_ctx_t ctx);
-
-int fmpz_mpolyl_gcd_hensel(fmpz_mpoly_t G, slong Gdeg,
-                fmpz_mpoly_t Abar, fmpz_mpoly_t Bbar, const fmpz_mpoly_t A,
-                             const fmpz_mpoly_t B, const fmpz_mpoly_ctx_t ctx);
 
 /*****************************************************************************/
 

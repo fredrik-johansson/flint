@@ -26,7 +26,7 @@ notes [@Sch-mpoly] contain further details.
 1. *Content* (`fmpz_mpoly_factor_content`): the signed integer content
    and the largest monomial dividing $A$ are removed, and the rest is
    split by contents with respect to single variables (below).
-2. *Squarefree decomposition* (`_fmpz_mpoly_factor_squarefree`) of each
+2. *Squarefree decomposition* (`_gr_mpoly_factor_separable`) of each
    piece.
 3. *Compression* (`mpoly_compression_set`): a unimodular change of the
    exponents reduces the number of variables and the degrees, and the
@@ -87,7 +87,7 @@ decomposition, since the integer content has been removed and the pieces
 from the content stage are primitive with respect to every variable they
 involve, which is the hypothesis of the lemma for any such variable. FLINT
 uses the first variable
-with nonzero derivative (`_fmpz_mpoly_factor_squarefree`). In
+with nonzero derivative (`_gr_mpoly_factor_separable`). In
 characteristic $p$ the derivative can vanish identically and $p$-th roots
 are needed ([](algorithms/multivariate/modp-factoring#separable)).
 
@@ -321,12 +321,13 @@ condition on the evaluation point.
 
 - Driver: `fmpz_mpoly_factor`, `fmpz_mpoly_factor_wang`,
   `fmpz_mpoly_factor_zippel`, `fmpz_mpoly_factor_zassenhaus`,
-  `fmpz_mpoly_factor_irred`, and the static functions `_factor`,
-  `_factor_irred`, `_factor_irred_compressed` in
+  `fmpz_mpoly_factor_irred`; the reductions of the pipeline are those of
+  `gr_mpoly` (`_gr_mpoly_factor_reduce`), with the irreducible core, the
+  static function `_factor_irred_compressed` in
   `src/fmpz_mpoly_factor/factor.c`.
 - Contents and squarefree parts: `fmpz_mpoly_factor_content`,
-  `fmpz_mpoly_factor_squarefree`, `_fmpz_mpoly_factor_squarefree`
-  ([](#lem-yun)).
+  `fmpz_mpoly_factor_squarefree`, through `_gr_mpoly_factor_content` and
+  `_gr_mpoly_factor_separable` ([](#lem-yun)).
 - Compression and polytopes: `mpoly_compression_set`,
   `fmpz_mpoly_compression_do`, `fmpz_mpoly_compression_undo`
   ([](#lem-compress)), `mpoly_test_irreducible`.

@@ -236,132 +236,21 @@ and whose degrees in its $n$ = `nvars` variables are $d_0, \ldots,
 d_{n-1}$ (`degs`): $B = |A| \cdot (\lfloor \sqrt{\lceil \prod_i
 (d_i + 1) / 2^{n} \rceil} \rfloor + 1) \cdot 2^{\sum_i d_i}$,
 and $B = 0$ if some $d_i < 0$. Returns 0 if the degree sum overflows and
-1 otherwise. `fmpz_mpolyl_gcd_zippel` uses this bound to decide when to
-give up on a modular reconstruction and start over.
+1 otherwise.
 :::
 
-## GCD algorithms on lex contexts {#gcd}
+## GCD {#gcd}
 
-The GCD driver works in a lex context in the variables that occur in the
-inputs, in an order chosen for the algorithm, with exponents shifted by
-the minimal exponents and divided by common strides. The functions named
-`fmpz_mpolyl_*` require such a lex context and single-word exponents, with
-all inputs and outputs packed with the same number of bits. See
-[](fmpz_mpoly/gcd) and [](algorithms/multivariate/gcd).
+See [](fmpz_mpoly/gcd) and [](algorithms/multivariate/gcd).
 
 ::: function
 int _fmpz_mpoly_gcd_algo(fmpz_mpoly_t G, fmpz_mpoly_t Abar, fmpz_mpoly_t Bbar, const fmpz_mpoly_t A, const fmpz_mpoly_t B, const fmpz_mpoly_ctx_t ctx, unsigned int algo)
 
-The GCD driver behind `fmpz_mpoly_gcd` and its variants, for nonzero $A$
-and $B$: handles the easy cases, estimates degrees and term counts of the
-GCD, and dispatches to the algorithms allowed by the bit set `algo` of
-`MPOLY_GCD_USE_*` flags. `Abar` and `Bbar` may be `NULL` if the cofactors
-are not wanted. Returns 1 for success.
-:::
-
-::: function
-void fmpz_mpoly_to_mpolyl_perm_deflate(fmpz_mpoly_t A, const fmpz_mpoly_ctx_t lctx, const fmpz_mpoly_t B, const fmpz_mpoly_ctx_t ctx, const slong * perm, const ulong * shift, const ulong * stride)
-void fmpz_mpoly_from_mpolyl_perm_inflate(fmpz_mpoly_t A, flint_bitcnt_t Abits, const fmpz_mpoly_ctx_t ctx, const fmpz_mpoly_t B, const fmpz_mpoly_ctx_t lctx, const slong * perm, const ulong * shift, const ulong * stride)
-
-Convert from `ctx` to the context `lctx`, whose variable $k$ is variable
-`perm[k]` of `ctx` with exponents mapped by $e \mapsto (e - s)/t$ for the
-`shift` $s$ and `stride` $t$ of that variable, and back, packing the
-result into `Abits` bits. The results are sorted. See
-`mpoly_to_mpolyl_perm_deflate`.
-:::
-
-::: function
-int fmpz_mpolyl_gcd_brown(fmpz_mpoly_t G, fmpz_mpoly_t Abar, fmpz_mpoly_t Bbar, fmpz_mpoly_t A, fmpz_mpoly_t B, const fmpz_mpoly_ctx_t ctx, const mpoly_gcd_info_t Iv)
-int fmpz_mpolyl_gcd_brown_threaded_pool(fmpz_mpoly_t G, fmpz_mpoly_t Abar, fmpz_mpoly_t Bbar, fmpz_mpoly_t A, fmpz_mpoly_t B, const fmpz_mpoly_ctx_t ctx, const mpoly_gcd_info_t Iv, const thread_pool_handle * handles, slong num_handles)
-
-Brown's dense multimodular algorithm [@Bro1971] for the GCD and cofactors
-of nonzero $A$ and $B$. The integer contents are removed from $A$ and $B$,
-which are modified. Images are computed with
-`nmod_mpolyn_gcd_brown_smprime` modulo primes $p > 2^{\mathrm{FLINT\_BITS}-1}$
-not dividing the GCD $\gamma$ of the leading coefficients, scaled to have
-leading coefficient $\gamma \bmod p$ and combined by Chinese remaindering,
-discarding images of too large degree. The loop stops when the product $m$
-of the primes exceeds twice $\gamma$ times the larger height of $A$ and
-$B$ and the reconstructed $H$, $\bar A_H$, $\bar B_H$ satisfy
-$2 \min(\|H\|_\infty \|\bar A_H\|_1, \|H\|_1 \|\bar A_H\|_\infty) < m$ and
-likewise for $B$; this proves $H \bar A_H = \gamma A$ and $H \bar B_H =
-\gamma B$ without a division. `Iv` (possibly `NULL`) supplies degree
-bounds for the images. The threaded version computes images for
-different primes in parallel using the given thread pool handles; it is
-not used by `fmpz_mpoly_gcd`. Return 0 if the primes run out.
-:::
-
-::: function
-int fmpz_mpolyl_gcd_zippel(fmpz_mpoly_t G, fmpz_mpoly_t Abar, fmpz_mpoly_t Bbar, const fmpz_mpoly_t A, const fmpz_mpoly_t B, const fmpz_mpoly_ctx_t ctx, flint_rand_t randstate)
-
-Zippel's sparse modular GCD [@Zip1979] for $A$ and $B$ in at least two
-variables that are primitive as polynomials in $x_0$ over $\Z[x_1, \ldots,
-x_{n-1}]$: the GCD modulo one prime fixes the monomials (the shape), and the
-images modulo further primes are computed by solving for the coefficients
-of that shape. The coefficients are reconstructed by Chinese remaindering,
-and the result is verified by division. The bound of
-`fmpz_mpoly_factor_bound_si` on the inputs decides when a reconstruction is
-abandoned.
-:::
-
-::: function
-int fmpz_mpolyl_gcd_zippel2(fmpz_mpoly_t G, fmpz_mpoly_t Abar, fmpz_mpoly_t Bbar, const fmpz_mpoly_t A, const fmpz_mpoly_t B, const fmpz_mpoly_t Gamma, const fmpz_mpoly_ctx_t ctx)
-
-The sparse GCD of Hu and Monagan [@HuMon2016] for $A$ and $B$ in at least
-three variables that are primitive as polynomials in $x_0, x_1$ over
-$\Z[x_2, \ldots, x_{n-1}]$: bivariate GCDs in $x_0, x_1$ modulo primes, with
-the remaining variables evaluated at powers of random points, are
-interpolated with the Berlekamp–Massey algorithm, and the result is verified
-by division. `Gamma`, a polynomial in $x_2, \ldots$ that is a multiple of
-the leading coefficient of the GCD in $x_0, x_1$ (in practice the GCD of
-the leading coefficients of $A$ and $B$), is imposed on the images.
-:::
-
-::: function
-int fmpz_mpolyl_gcd_hensel(fmpz_mpoly_t G, slong Gdeg, fmpz_mpoly_t Abar, fmpz_mpoly_t Bbar, const fmpz_mpoly_t A, const fmpz_mpoly_t B, const fmpz_mpoly_ctx_t ctx)
-
-The EEZ-GCD algorithm [@Wan1980] for $A$ and $B$ in at least two variables
-that are primitive as polynomials in $x_0$, given an upper bound `Gdeg` on
-the degree in $x_0$ of the GCD: the variables $x_1, \ldots$ are evaluated
-at small integers, the univariate GCD is computed, and the factorisation
-$G \cdot \bar A$ of $A$, of $B$, or of a combination $\mu_1 A + \mu_2 B$ in
-which the two factors are coprime, is lifted with
-`fmpz_mpoly_hlift`.
-:::
-
-## Modular reduction and reconstruction {#interp}
-
-::: function
-void fmpz_mpoly_interp_reduce_p(nmod_mpoly_t Ap, const nmod_mpoly_ctx_t ctxp, const fmpz_mpoly_t A, const fmpz_mpoly_ctx_t ctx)
-void fmpz_mpoly_interp_lift_p(fmpz_mpoly_t A, const fmpz_mpoly_ctx_t ctx, nmod_mpoly_t Ap, const nmod_mpoly_ctx_t ctxp)
-
-Set $A_p = A \bmod p$, and $A$ to the lift of $A_p$ with coefficients in
-the symmetric range $(-p/2, p/2]$. Both contexts have the same variables
-and the polynomials are packed with the same number of bits.
-:::
-
-::: function
-int fmpz_mpoly_interp_mcrt_p(flint_bitcnt_t * coeffbits, fmpz_mpoly_t H, const fmpz_mpoly_ctx_t ctx, const fmpz_t m, const nmod_mpoly_t A, const nmod_mpoly_ctx_t ctxp)
-
-Replaces $H$, known modulo $m$, by the polynomial with coefficients in
-the symmetric range modulo $mp$ that is congruent to $H$ modulo $m$ and to
-$A$ modulo $p$. $H$ and $A$ must have the same monomials. Returns whether
-$H$ changed, and sets `*coeffbits` to the largest bit length of its new
-coefficients.
-:::
-
-::: function
-void fmpz_mpoly_interp_reduce_p_mpolyn(nmod_mpolyn_t E, const nmod_mpoly_ctx_t pctx, const fmpz_mpoly_t A, const fmpz_mpoly_ctx_t ctx)
-void fmpz_mpoly_interp_lift_p_mpolyn(fmpz_mpoly_t A, const fmpz_mpoly_ctx_t ctx, const nmod_mpolyn_t B, const nmod_mpoly_ctx_t pctx)
-int fmpz_mpoly_interp_crt_p_mpolyn(fmpz_mpoly_t F, fmpz_mpoly_t T, const fmpz_mpoly_ctx_t ctx, fmpz_t modulus, const nmod_mpolyn_t A, const nmod_mpoly_ctx_t pctx)
-
-The same operations with the image in recursive form
-$\F_p[x_0, \ldots, x_{n-2}][x_{n-1}]$ (an `nmod_mpolyn_t`, whose
-coefficients are univariate in the last variable), as used by Brown's
-algorithm. The CRT version updates $F$ so that it is unchanged modulo
-`modulus` and congruent to $A$ modulo $p$, without assuming that the
-monomials match; it uses $T$ as scratch space, returns whether $F$
-changed, and does not update `modulus`.
+The GCD behind `fmpz_mpoly_gcd` and its variants, for nonzero $A$ and
+$B$: the generic GCD of `gr_mpoly` with `MPOLY_GCD_USE_ALL`, or with the
+single algorithm `algo` (one of the `MPOLY_GCD_USE_*` flags) through
+`_gr_mpoly_gcd_cofactors_algo`. `Abar` and `Bbar` may be `NULL` if the
+cofactors are not wanted. Returns 1 for success.
 :::
 
 ## Vectors of polynomials {#mpolyv}
@@ -668,16 +557,6 @@ leading coefficient method.
 :::
 
 ## Irreducible factorisation internals {#internal}
-
-::: function
-int _fmpz_mpoly_factor_squarefree(fmpz_mpoly_factor_t f, fmpz_mpoly_t A, const fmpz_t e, const fmpz_mpoly_ctx_t ctx)
-
-Appends a squarefree factorisation of $A^e$ to `f`, where $A$
-is primitive with respect to each variable. Constant and monomial $A$ are
-handled directly; otherwise Yun's algorithm [@Yun1976] is run with respect
-to the first variable in which $A$ has a nonzero derivative. $A$ is
-destroyed. Returns 0 if a GCD failed for every variable.
-:::
 
 ::: function
 int fmpz_mpoly_factor_irred_zassenhaus(fmpz_mpolyv_t fac, const fmpz_mpoly_t A, const fmpz_mpoly_ctx_t ctx, zassenhaus_prune_t Z)

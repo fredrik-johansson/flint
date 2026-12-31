@@ -772,7 +772,7 @@ coefficient of the inputs and the norms of the interpolated GCD $H$ and
 cofactors $\bar A$, $\bar B$ show that $H \bar A = \gamma A$ and
 $H \bar B = \gamma B$ hold over $\mathbb{Z}$ (twice the smaller of
 $|H|_1 |\bar A|_\infty$ and $|H|_\infty |\bar A|_1$ below the product,
-as in the typed `fmpz_mpolyl_gcd_brown`), the primitive part of $H$ is
+as in the former typed Brown algorithm over $\mathbb{Z}$), the primitive part of $H$ is
 the GCD, with no division. After the first image, a GCD $1$ or one input
 dividing the other is found at once, and when the image is sparse (and
 the skeleton is cheap, as in `_gr_mpoly_gcd_brown`) the later ones come
@@ -789,7 +789,7 @@ coefficient), or returns `GR_UNABLE`.
 int _gr_mpoly_gcd_bma(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar, const gr_mpoly_t A, const gr_mpoly_t B, gr_mpoly_ctx_t ctx)
 
 The sparse GCD over $\mathbb{Z}$ with Berlekamp–Massey of Hu and Monagan,
-as the typed `fmpz_mpolyl_gcd_zippel2` (the generic core over $\mathbb{Z}$ uses
+as the former typed Zippel2 over $\mathbb{Z}$ (the generic core over $\mathbb{Z}$ uses
 it for inputs in at least five variables filling less than $1/n$ of their
 degree boxes in $n$ variables),
 for nonzero `A` and `B` in at least three variables with exponents of at
@@ -919,6 +919,22 @@ the requested cofactors, or `GR_UNABLE`.
 :::
 
 ::: function
+int _gr_mpoly_gcd_cofactors_algo(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar, const gr_mpoly_t A, const gr_mpoly_t B, unsigned int algo, gr_mpoly_ctx_t ctx)
+
+As `gr_mpoly_gcd_cofactors_generic` with `algo` = `MPOLY_GCD_USE_ALL`;
+otherwise the reductions of `_gr_mpoly_gcd_cofactors_reduce` with a core
+of the single algorithm `algo`, for the algorithm-specific functions of the
+typed modules (kept for compatibility): `MPOLY_GCD_USE_BROWN` or
+`MPOLY_GCD_USE_ZIPPEL` (`_gr_mpoly_gcd_brown`, which takes Zippel's sparse
+images by itself), `MPOLY_GCD_USE_HENSEL` (`_gr_mpoly_gcd_hensel` at zero,
+then at random points), `MPOLY_GCD_USE_ZIPPEL2` (Zippel's algorithm with
+two main variables) or `MPOLY_GCD_USE_PRS` (the subresultants), over small
+finite fields in an extension. Over $\mathbb{Z}$ and $\mathbb{Q}$ (but for
+the subresultants), and where the algorithm cannot be used, the generic
+core does the work.
+:::
+
+::: function
 int gr_mpoly_univar_pseudo_gcd(gr_mpoly_univar_t G, const gr_mpoly_univar_t A, const gr_mpoly_univar_t B, gr_mpoly_ctx_t ctx)
 
 Sets `G` to a nonzero multiple of the GCD of the nonzero univariate
@@ -1036,6 +1052,22 @@ int gr_mpoly_factor_squarefree(gr_ptr c, gr_mpoly_vec_t fac, fmpz_vec_t exp, con
 Sets `c`, `fac` and `exp` to a squarefree factorization of `A`: the
 factors are squarefree and pairwise prime, though two of them may have
 the same exponent.
+:::
+
+::: function
+int _gr_mpoly_factor_content(gr_ptr c, gr_mpoly_vec_t fac, fmpz_vec_t exp, const gr_mpoly_t A, gr_mpoly_ctx_t ctx)
+int _gr_mpoly_factor_separable(gr_ptr c, gr_mpoly_vec_t fac, fmpz_vec_t exp, const gr_mpoly_t A, int sep, gr_mpoly_ctx_t ctx)
+
+The first reductions of the factorization, over a field or over
+$\mathbb{Z}$: `_gr_mpoly_factor_content` splits off the variables (with
+their powers, first) and the contents with respect to each variable, so
+that the factors are primitive in each variable; `_gr_mpoly_factor_separable`
+also splits them into squarefree factors (`gr_mpoly_factor_squarefree` is
+the case `sep` = 0), with `sep` nonzero further into factors whose
+derivative in each variable is zero or prime to them, and nonzero in some
+variable. The factors are monic, over $\mathbb{Z}$ primitive with positive
+leading coefficients, and `c` is the leading coefficient of `A`, over
+$\mathbb{Z}$ its content with the sign of the leading coefficient.
 :::
 
 ::: function

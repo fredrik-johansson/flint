@@ -94,9 +94,8 @@ monic GCD over $L$.
 
 So a GCD computed over $\mathbb{F}_{q^k}$ with any algorithm, once made
 monic, is the GCD over $\mathbb{F}_q$; the cofactors $A/G$ and $B/G$ also
-have coefficients in $\mathbb{F}_q$. This justifies the `medprime`
-Hensel-lifting GCD (`nmod_mpolyl_gcd_hensel_medprime`), which maps the
-inputs to $\mathbb{F}_{p^k}$ represented by `fq_zech` and lifts there.
+have coefficients in $\mathbb{F}_q$. This justifies computing
+the GCD over small fields in an extension, as the generic GCD does.
 
 ## Brown's algorithm over $\mathbb{F}_p$ {#brown-smprime}
 
@@ -104,10 +103,10 @@ Over a field with enough points, Brown's algorithm evaluates the last
 variable $x = x_n$ at points $\alpha \in \mathbb{F}_p$, computes the GCDs
 of the images in $\mathbb{F}_p[x_1, \ldots, x_{n-1}]$ recursively, and
 interpolates the GCD $G$ and the cofactors $\bar A$, $\bar B$ together
-[@Bro1971]. The version in FLINT, `nmod_mpolyn_gcd_brown_smprime`
-(inputs in the `nmod_mpolyn_t` representation, with coefficients dense
-in $x$), follows the notes [@Sch-mpoly] and adds two things to the
-textbook algorithm:
+[@Bro1971]. The typed version that FLINT used before the generic
+`_gr_mpoly_gcd_brown` (with coefficients dense in $x$) followed the notes
+[@Sch-mpoly] and added two things to the textbook algorithm; the generic
+version keeps the pairs of points:
 
 - *pairs of points*: for odd $p$ the points are taken in pairs $\pm\alpha$,
   for $\alpha = (p-1)/2 - 1, (p-1)/2 - 2, \ldots, 2$. Writing a coefficient
@@ -179,10 +178,7 @@ $G'$, a divisor of the primitive $A$, is primitive.
 The early tests cost a division each and are only made while $\deg M <
 \lambda$; `mpoly_gcd_info_get_brown_upper_limit` sets $\lambda$ to at
 most half of $\beta$, smaller for dense inputs, and to 0 (no early
-termination) when no reliable degree bounds are known. In the bivariate
-case, `nmod_mpolyn_gcd_brown_smprime_bivar` does the same with univariate
-images, and `nmod_mpolyn_gcd_brown_smprime_threaded_pool` distributes the
-points over threads. The version over $\Z$,
+termination) when no reliable degree bounds are known. The version over $\Z$,
 [](algorithms/multivariate/gcd#alg-brown), combines images modulo
 word-size primes computed by this algorithm and replaces the
 divisibility tests by a bound on the coefficients.
@@ -291,15 +287,13 @@ Termination follows from [](#lem-unlucky): only finitely many moduli
 are bad or unlucky, and after them every image has the correct leading
 monomial, so $G$ converges.
 
-Zippel's algorithm is adapted in the same way. `nmod_mpolyu_gcdm_zippel`
-first tries the algorithm over $\mathbb{F}_p$ (`nmod_mpolyu_gcdp_zippel`),
-and if that fails, reduces the last variable modulo irreducible
+Zippel's algorithm is adapted in the same way. It first tries the
+algorithm over $\mathbb{F}_p$, and if that fails, reduces the last variable modulo irreducible
 polynomials of increasing degree, computes each image over
 $\mathbb{F}_{p^e}$ with Zippel's algorithm (the first image fixes the
 monomial structure, the later ones are found by solving for the
 coefficients), and combines the images by Chinese remaindering in
-$\mathbb{F}_p[x]$. The two-main-variable variant
-`nmod_mpolyl_gcd_zippel_lgprime` (sparse interpolation with two main
+$\mathbb{F}_p[x]$. A two-main-variable variant (sparse interpolation with two main
 variables and a known leading coefficient, as in [@HuMon2016]) reduces
 the last variable modulo $m$ and evaluates the others at random points of
 $\mathbb{F}_m$.
@@ -359,31 +353,21 @@ accordingly.
 
 ## Use in FLINT {#use}
 
-- `nmod_mpoly_gcd`, `nmod_mpoly_gcd_cofactors`: the selection of
-  [](#choice), through `_nmod_mpoly_gcd_algo`.
-- `nmod_mpoly_gcd_brown`, `nmod_mpoly_gcd_zippel`,
-  `nmod_mpoly_gcd_zippel2`, `nmod_mpoly_gcd_hensel`: one algorithm each,
-  falling back to extensions over small fields.
-- Brown modulo irreducible polynomials: `nmod_mpolyn_gcd_brown_lgprime`
-  ([](#alg-brown-lg)), with the interpolation helpers
-  `nmod_mpolyn_interp_reduce_lg_mpolyn`, `nmod_mpolyn_interp_lift_lg_mpolyn`
-  and `nmod_mpolyn_interp_crt_lg_mpolyn`; over $\mathbb{F}_p$ itself
-  `nmod_mpolyn_gcd_brown_smprime` ([](#alg-brown-sm)), with the
-  interpolation helpers `nmod_mpolyn_interp_reduce_2sm_mpolyn` and
-  `nmod_mpolyn_interp_crt_2sm_mpolyn`.
-- Zippel: `nmod_mpolyu_gcdm_zippel` (with fallback),
-  `nmod_mpolyu_gcdp_zippel` (over $\mathbb{F}_p$),
-  `nmod_mpolyl_gcd_zippel_smprime` and `nmod_mpolyl_gcd_zippel_lgprime`
-  (two main variables).
-- Hensel lifting: `nmod_mpolyl_gcd_hensel_smprime`, and
-  `nmod_mpolyl_gcd_hensel_medprime` over $\mathbb{F}_{p^k}$ with $p^k \le
-  10^6$ in `fq_zech` representation ([](#lem-ext)).
-- Over $\mathbb{F}_q$: `fq_nmod_mpoly_gcd` with
-  `fq_nmod_mpolyn_gcd_brown_lgprime`, `fq_nmod_mpolyu_gcdm_zippel` and
-  `fq_nmod_mpolyl_gcd_zippel_lgprime` using the embeddings of
-  `fq_nmod_mpoly.h`; `fq_zech_mpoly_gcd` converts to `fq_nmod_mpoly`.
-- `fmpz_mod_mpoly_gcd` converts to `nmod_mpoly` when the modulus fits a
-  word; otherwise $p > 2^{\bits}$ and only the algorithms over
-  $\mathbb{F}_p$ are needed.
+- `nmod_mpoly_gcd`, `nmod_mpoly_gcd_cofactors`, and the same functions of
+  `fmpz_mod_mpoly` and `fq_nmod_mpoly`, are the generic GCD of `gr_mpoly`
+  (`gr_mpoly_gcd_cofactors_generic`) through `_nmod_mpoly_gcd_algo` and its
+  counterparts; `fmpz_mod_mpoly_gcd` converts to `nmod_mpoly` when the
+  modulus fits a word, and `fq_zech_mpoly_gcd` converts to `fq_nmod_mpoly`.
+- Brown's algorithm, with Zippel's sparse images where an image is sparse:
+  `_gr_mpoly_gcd_brown`; over fields with too few points, the same in an
+  extension ([](#lem-ext)).
+- Zippel's algorithm with bivariate images and Berlekamp–Massey (Zippel2)
+  and Hensel lifting (`_gr_mpoly_gcd_hensel`) are cores of the generic GCD
+  too, chosen as described in the documentation of `gr_mpoly`.
+- `nmod_mpoly_gcd_brown`, `nmod_mpoly_gcd_zippel`, `nmod_mpoly_gcd_zippel2`
+  and `nmod_mpoly_gcd_hensel` (and the same for the other types) are kept
+  for compatibility: each uses the generic reductions with one of these
+  cores (`_gr_mpoly_gcd_cofactors_algo`), or the generic core where that one
+  cannot be used.
 
 ::: functions nmod_mpoly_gcd nmod_mpoly_gcd_cofactors nmod_mpoly_gcd_brown nmod_mpoly_gcd_zippel nmod_mpoly_gcd_zippel2 nmod_mpoly_gcd_hensel fq_nmod_mpoly_gcd fmpz_mod_mpoly_gcd :::

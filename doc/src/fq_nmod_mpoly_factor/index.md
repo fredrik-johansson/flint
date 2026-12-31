@@ -265,14 +265,6 @@ a polynomial in variable 0.
 :::
 
 ::: function
-void fq_nmod_mpoly_compression_do(fq_nmod_mpoly_t L, const fq_nmod_mpoly_ctx_t Lctx, ulong * Acoeffs, slong Alen, mpoly_compression_t M)
-void fq_nmod_mpoly_compression_undo(fq_nmod_mpoly_t A, flint_bitcnt_t Abits, const fq_nmod_mpoly_ctx_t Actx, fq_nmod_mpoly_t L, const fq_nmod_mpoly_ctx_t Lctx, mpoly_compression_t M)
-
-Apply and undo a monomial compression computed by
-`mpoly_compression_set`.
-:::
-
-::: function
 int fq_nmod_mpoly_pfrac_init(fq_nmod_mpoly_pfrac_t Iv, flint_bitcnt_t bits, slong l, slong r, const fq_nmod_mpoly_struct * betas, const fq_nmod_struct * alpha, const fq_nmod_mpoly_ctx_t ctx)
 void fq_nmod_mpoly_pfrac_clear(fq_nmod_mpoly_pfrac_t Iv, const fq_nmod_mpoly_ctx_t ctx)
 int fq_nmod_mpoly_pfrac(slong r, fq_nmod_mpoly_t t, const slong * deg, fq_nmod_mpoly_pfrac_t Iv, const fq_nmod_mpoly_ctx_t ctx)
@@ -287,12 +279,6 @@ int fq_nmod_mpoly_factor_lcc_wang(fq_nmod_mpoly_struct * lc_divs, const fq_nmod_
 
 Wang's leading coefficient distribution [@Wan1978], as
 `nmod_mpoly_factor_lcc_wang`.
-:::
-
-::: function
-int _fq_nmod_mpoly_factor_separable(fq_nmod_mpoly_factor_t f, const fq_nmod_mpoly_t A, const fq_nmod_mpoly_ctx_t ctx, int sep)
-
-As `fq_nmod_mpoly_factor_separable` for a monic primitive `A`.
 :::
 
 ::: function

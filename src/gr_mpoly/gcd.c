@@ -8392,6 +8392,41 @@ _gr_mpoly_gcd_cofactors_reduce(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
     return status;
 }
 
+/* The subresultant core, for the subresultant functions of the typed
+   modules */
+static int
+_gcd_core_prs(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
+            const gr_mpoly_t A, const gr_mpoly_t B,
+            const gr_mpoly_gcd_limits_struct * L, gr_mpoly_ctx_t ctx, void * data)
+{
+    int status;
+
+    (void) data;
+
+    status = _gcd_core_gcd(G, A, B, L->Alead, L->Blead, ctx);
+    if (status == GR_SUCCESS)
+        status = _cofactors_by_division(Abar, Bbar, A, B, G, ctx);
+    if (status == GR_SUCCESS)
+        status = _canonicalise(G, Abar, Bbar, ctx);
+    return status;
+}
+
+/* For the algorithm-specific functions of the typed modules, kept for
+   compatibility: the subresultants for MPOLY_GCD_USE_PRS, otherwise the
+   generic gcd (whose choice of algorithm was faster than the typed
+   single-algorithm functions) */
+int
+_gr_mpoly_gcd_cofactors_algo(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
+        const gr_mpoly_t A, const gr_mpoly_t B, unsigned int algo,
+        gr_mpoly_ctx_t ctx)
+{
+    if (algo != MPOLY_GCD_USE_PRS)
+        return gr_mpoly_gcd_cofactors_generic(G, Abar, Bbar, A, B, ctx);
+
+    return _gr_mpoly_gcd_cofactors_reduce(G, Abar, Bbar, A, B, ctx,
+                                                    _gcd_core_prs, NULL);
+}
+
 static int
 _gr_mpoly_gcd_rec(gr_mpoly_t G, const gr_mpoly_t A, const gr_mpoly_t B, gr_mpoly_ctx_t ctx)
 {

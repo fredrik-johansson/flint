@@ -1281,14 +1281,6 @@ int fq_nmod_mpolyu_gcdp_zippel(fq_nmod_mpolyu_t G,
                   fq_nmod_mpolyu_t B, slong var, const fq_nmod_mpoly_ctx_t ctx,
                                                        flint_rand_t randstate);
 
-int fq_nmod_mpolyn_gcd_brown_smprime(fq_nmod_mpolyn_t G,
-         fq_nmod_mpolyn_t Abar, fq_nmod_mpolyn_t Bbar, fq_nmod_mpolyn_t A,
-                 fq_nmod_mpolyn_t B, slong var, const fq_nmod_mpoly_ctx_t ctx);
-
-int fq_nmod_mpolyn_gcd_brown_lgprime(fq_nmod_mpolyn_t G,
-         fq_nmod_mpolyn_t Abar, fq_nmod_mpolyn_t Bbar, fq_nmod_mpolyn_t A,
-                 fq_nmod_mpolyn_t B, slong var, const fq_nmod_mpoly_ctx_t ctx);
-
 void _fq_nmod_mpoly_monomial_evals2_cache(n_fq_polyun_t E,
         const ulong * Aexps, flint_bitcnt_t Abits, slong Alen,
         const fq_nmod_struct * betas, slong m, const fq_nmod_mpoly_ctx_t ctx);

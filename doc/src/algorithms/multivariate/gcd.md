@@ -145,8 +145,7 @@ $\bar B$ modulo primes $p$ and reconstructs them by the Chinese remainder
 theorem. Modulo $p$ it recurses on the variables: the last variable is
 evaluated at points of $\F_p$, the GCDs of the images in one variable
 fewer are computed recursively, normalised to the image of the leading
-coefficient $\gamma$, and interpolated
-(`nmod_mpolyn_gcd_brown_smprime`, described in
+coefficient $\gamma$, and interpolated (as described in
 [](algorithms/multivariate/modp-gcd)). Over $\Z$:
 
 ::: algorithm Brown's algorithm over the integers {#alg-brown}
@@ -224,13 +223,12 @@ Output: $G$, $\bar A$, $\bar B$, or failure.
 
 1. Choose a prime $p$ with $\gamma \not\equiv 0$ and $A, B \not\equiv 0$.
    Compute $g_p = \gcd(A \bmod p, B \bmod p)$ by recursive sparse
-   interpolation over $\F_p$ (`nmod_mpolyl_gcdp_zippel_smprime`); if $1$,
+   interpolation over $\F_p$; if $1$,
    return $G = 1$; if its degree in $x_0$ exceeds the current bound, try
    another prime; normalise to $\operatorname{lc}(g_p) = \gamma$ and lift
    it to $H$ with symmetric coefficients.
 2. For further primes $p'$: compute the image $g_{p'}$ with the monomials
-   of $H$ by solving for its coefficients
-   (`nmod_mpolyl_gcds_zippel`); on inconsistency go back to 1 with a new
+   of $H$ by solving for its coefficients; on inconsistency go back to 1 with a new
    first prime. Normalise and combine with $H$ by the Chinese remainder
    theorem.
 3. When $H$ no longer changes, divide $H$ by its content and test whether
@@ -385,24 +383,20 @@ returning a wrong result, and the next one is used.
 
 ## Use in FLINT {#use}
 
-- Driver: `fmpz_mpoly_gcd`, `fmpz_mpoly_gcd_cofactors` and the forced
-  variants through `_fmpz_mpoly_gcd_algo`, with the bookkeeping of
-  `mpoly_gcd_info_t` (`mpoly_gcd_info_limits`, `mpoly_gcd_info_stride`,
-  `mpoly_gcd_info_set_perm`, `mpoly_gcd_info_measure_brown`,
-  `mpoly_gcd_info_measure_bma`, `mpoly_gcd_info_measure_zippel`,
-  `mpoly_gcd_info_measure_hensel`).
-- Brown: `fmpz_mpolyl_gcd_brown` ([](#alg-brown), [](#thm-brown)), with
-  `nmod_mpolyn_gcd_brown_smprime` for the images and the interpolation
-  helpers `fmpz_mpoly_interp_reduce_p_mpolyn`,
-  `fmpz_mpoly_interp_crt_p_mpolyn`; a threaded version over several primes
-  is `fmpz_mpolyl_gcd_brown_threaded_pool`.
-- Zippel: `fmpz_mpolyl_gcd_zippel` ([](#alg-zippel)), with
-  `nmod_mpolyl_gcdp_zippel_smprime` and `nmod_mpolyl_gcds_zippel`.
-- Berlekamp–Massey: `fmpz_mpolyl_gcd_zippel2` ([](#alg-zippel2)).
-- Hensel: `fmpz_mpolyl_gcd_hensel` ([](#alg-eez)), with
-  `fmpz_mpoly_hlift`.
+- Driver: `fmpz_mpoly_gcd` and `fmpz_mpoly_gcd_cofactors` are the generic
+  GCD of `gr_mpoly` (`gr_mpoly_gcd_cofactors_generic`, through
+  `_fmpz_mpoly_gcd_algo`), whose reductions are in
+  `_gr_mpoly_gcd_cofactors_reduce`.
+- Brown: `_gr_mpoly_gcd_multimod` ([](#alg-brown), [](#thm-brown)), with
+  images modulo word-size primes from the generic GCD over
+  $\mathbb{Z}/p\mathbb{Z}$, and Zippel's sparse images
+  ([](#alg-zippel)) after the first one when that image is sparse.
+- Berlekamp–Massey: `_gr_mpoly_gcd_bma` ([](#alg-zippel2)).
 - Subresultants: `fmpz_mpoly_gcd_subresultant`.
+- `fmpz_mpoly_gcd_brown`, `fmpz_mpoly_gcd_zippel`, `fmpz_mpoly_gcd_zippel2`
+  and `fmpz_mpoly_gcd_hensel` are kept for compatibility and compute the
+  generic GCD.
 - `fmpq_mpoly_gcd` and friends apply these to the integer parts; the
   finite field versions are described in [](algorithms/multivariate/modp-gcd).
 
-::: functions fmpz_mpoly_gcd fmpz_mpoly_gcd_cofactors fmpz_mpoly_gcd_brown fmpz_mpoly_gcd_zippel fmpz_mpoly_gcd_zippel2 fmpz_mpoly_gcd_hensel fmpz_mpoly_gcd_subresultant fmpz_mpolyl_gcd_brown fmpz_mpolyl_gcd_zippel fmpz_mpolyl_gcd_zippel2 fmpz_mpolyl_gcd_hensel :::
+::: functions fmpz_mpoly_gcd fmpz_mpoly_gcd_cofactors fmpz_mpoly_gcd_brown fmpz_mpoly_gcd_zippel fmpz_mpoly_gcd_zippel2 fmpz_mpoly_gcd_hensel fmpz_mpoly_gcd_subresultant :::
