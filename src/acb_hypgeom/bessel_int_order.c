@@ -38,6 +38,10 @@
 #include "acb.h"
 #include "acb_poly.h"
 #include "acb_hypgeom.h"
+
+/* the forward recurrence for P (yk_int_P_forward) up to this working
+   precision, the series in e by rectangular splitting beyond */
+#define YK_INT_FORWARD_PREC 4096
 #include "acb_hypgeom/impl.h"
 
 /* Y or K (scaled: times e^z) */
@@ -290,6 +294,100 @@ _acb_hypgeom_bessel_yk_int_order(acb_t res, int kind, int scaled,
     arithmetic and the cancellation of 1/sin(pi (n + e)): Y_1000(1) at
     33220 bits took 60 ms by it (Y_1000.25(1): 2.7 ms).
 */
+/* P0 = sum_(k<N) T_k and P1 = sum_(k<N) T'_k with T_k = x^k / (k! (n+k)! / n!)
+   and T'_k = -h_k T_k, h_k = H_k + H_(n+k) - H_n (the coefficients of
+   P(e) above), by the forward recurrence with D = (k+1)(n+k+1),
+   c = n+2k+2:
+
+     T_(k+1) = x T_k / D,    T'_(k+1) = (x T'_k - c T_(k+1)) / D,
+
+   six scalar operations per term with small integers.  If D_N >= 2 |x|,
+   the later ratios |x| / D_k are at most 1/2, and since h_k <= h_N + (k-N)
+   d_N with d_k = 1/(k+1) + 1/(n+k+1) <= 2 and h_N <= 2 H_N <= 2N, the
+   rest is at most 2 |T_N| and (4N + 4) |T_N|.  Returns 0 if that
+   condition fails or D does not fit in a word.  (At low precision this
+   takes the place of the generic series in e: Y_10(13.75) at 53 bits
+   took 44 us by it, against 8 us for Y_10.25) */
+static int
+yk_int_P_forward(acb_t P0, acb_t P1, const acb_t x, ulong n, slong N, slong wp)
+{
+    acb_t T, Td, U, V;
+    mag_t xm, tm;
+    slong k;
+    int real, ok = 1;
+
+    if (N < 1 || (ulong) N >= (UWORD(1) << (FLINT_BITS / 2 - 2))
+        || n >= (UWORD(1) << (FLINT_BITS / 2 - 2)))
+        return 0;
+
+    mag_init(xm);
+    mag_init(tm);
+    acb_get_mag(xm, x);
+    /* D_N = (N+1)(n+N+1) >= 2 |x| */
+    mag_mul_2exp_si(tm, xm, 1);
+    if (mag_cmp_2exp_si(tm, FLINT_BITS - 2) >= 0
+        || mag_get_d(tm) > (double) (N + 1) * (double) (n + N + 1))
+    {
+        mag_clear(xm);
+        mag_clear(tm);
+        return 0;
+    }
+
+    real = acb_is_real(x);
+    acb_init(T); acb_init(Td); acb_init(U); acb_init(V);
+    acb_one(T);
+    acb_zero(Td);
+    acb_zero(P0);
+    acb_zero(P1);
+
+    for (k = 0; k < N; k++)
+    {
+        ulong D = (ulong) (k + 1) * (n + k + 1);
+        ulong c = n + 2 * k + 2;
+
+        if (real)
+        {
+            arb_add(acb_realref(P0), acb_realref(P0), acb_realref(T), wp);
+            arb_add(acb_realref(P1), acb_realref(P1), acb_realref(Td), wp);
+            arb_mul(acb_realref(U), acb_realref(T), acb_realref(x), wp);
+            arb_div_ui(acb_realref(T), acb_realref(U), D, wp);
+            arb_mul(acb_realref(V), acb_realref(Td), acb_realref(x), wp);
+            arb_submul_ui(acb_realref(V), acb_realref(T), c, wp);
+            arb_div_ui(acb_realref(Td), acb_realref(V), D, wp);
+        }
+        else
+        {
+            acb_add(P0, P0, T, wp);
+            acb_add(P1, P1, Td, wp);
+            acb_mul(U, T, x, wp);
+            acb_div_ui(T, U, D, wp);
+            acb_mul(V, Td, x, wp);
+            acb_submul_ui(V, T, c, wp);
+            acb_div_ui(Td, V, D, wp);
+        }
+    }
+
+    /* the rest */
+    acb_get_mag(tm, T);
+    mag_mul_2exp_si(xm, tm, 1);
+    mag_mul_ui(tm, tm, 4 * (ulong) N + 4);
+    if (real)
+    {
+        arb_add_error_mag(acb_realref(P0), xm);
+        arb_add_error_mag(acb_realref(P1), tm);
+    }
+    else
+    {
+        acb_add_error_mag(P0, xm);
+        acb_add_error_mag(P1, tm);
+    }
+
+    acb_clear(T); acb_clear(Td); acb_clear(U); acb_clear(V);
+    mag_clear(xm);
+    mag_clear(tm);
+    return ok;
+}
+
 int
 _acb_hypgeom_bessel_yk_int_limit(acb_t res, int kind, int scaled,
     const acb_t nu, const acb_t z, slong prec)
@@ -419,8 +517,36 @@ _acb_hypgeom_bessel_yk_int_limit(acb_t res, int kind, int scaled,
         acb_set_ui(pb + 1, n + 1);
         acb_one(pb + 2);
         acb_one(pb + 3);
-        have = _acb_hypgeom_pfq_jet_rs(PP, NULL, NULL, 0, pb, pb + 2, 2, x, 2, wp);
+        have = 0;
+        if (wp <= YK_INT_FORWARD_PREC)
+        {
+            /* (the number of terms from the ratios in doubles: until a
+               term is 2^(-wp-10) of the largest and the ratio below 1/2) */
+            double ax = 0.0, lx, lt = 0.0, lmax = 0.0;
+            slong N;
+            mag_t xm;
+            mag_init(xm);
+            acb_get_mag(xm, x);
+            if (mag_cmp_2exp_si(xm, 60) < 0)
+            {
+                ax = mag_get_d(xm);
+                lx = log2(ax);
+                for (N = 0; N < 100000; N++)
+                {
+                    double D = (double) (N + 1) * ((double) n + N + 1);
+                    if (lt < lmax - (double) wp - 10.0 && D >= 2.0 * ax + 1.0)
+                        break;
+                    lt += lx - log2(D);
+                    lmax = FLINT_MAX(lmax, lt);
+                }
+                if (N < 100000)
+                    have = yk_int_P_forward(P0, P1, x, n, N, wp);
+            }
+            mag_clear(xm);
+        }
         if (have)
+            ;
+        else if ((have = _acb_hypgeom_pfq_jet_rs(PP, NULL, NULL, 0, pb, pb + 2, 2, x, 2, wp)))
         {
             acb_swap(P0, PP);
             acb_swap(P1, PP + 1);

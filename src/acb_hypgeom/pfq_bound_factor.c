@@ -764,6 +764,54 @@ _bound_factor_range_product(mag_t E, acb_srcptr a, slong p, acb_srcptr b, slong 
         mag_zero(E);
         goto cleanup;
     }
+    /* A short range by the product of its factors at low precision
+       (each a few multiplications of one limb, against some 2 us for one
+       of the 2 (p + q) logarithms of the gamma function: the bounds for
+       the series of J_(-1000.25)(500) at 128 bits took 46 ranges of 13 to
+       60 terms, 92 calls, 180 of the 290 us of Y_1000.25(500)) */
+    if (k1 - k0 <= 256)
+    {
+        acb_t num, den;
+        slong lp = MAG_BITS + 8;
+        ulong k;
+
+        acb_init(num);
+        acb_init(den);
+        acb_one(num);
+        acb_one(den);
+
+        for (i = 0; i < p + q; i++)
+        {
+            const acb_struct * c = (i < p) ? a + i : b + (i - p);
+            acb_ptr r = (i < p) ? num : den;
+
+            for (k = k0; k < k1; k++)
+            {
+                acb_add_ui(w, c, k, lp);
+                acb_mul(r, r, w, lp);
+            }
+        }
+
+        acb_get_mag(E, z);
+        mag_pow_ui(E, E, k1 - k0);
+        {
+            mag_t t;
+            mag_init(t);
+            acb_get_mag(t, num);
+            mag_mul(E, E, t);
+            acb_get_mag_lower(t, den);
+            if (mag_is_zero(t))
+                mag_inf(E);
+            else
+                mag_div(E, E, t);
+            mag_clear(t);
+        }
+
+        acb_clear(num);
+        acb_clear(den);
+        goto cleanup;
+    }
+
     acb_abs(x, z, prec);
     arb_log(L, x, prec);
     arb_mul_ui(L, L, k1 - k0, prec);

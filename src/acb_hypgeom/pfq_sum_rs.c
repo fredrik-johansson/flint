@@ -10,8 +10,140 @@
 */
 
 #include "ulong_extras.h"
+#include "fmpq.h"
+#include "fmpq_vec.h"
 #include "acb.h"
 #include "acb_hypgeom.h"
+#include "arb_hypgeom.h"
+
+/* the parameter as a rational number if it is exact, real and short,
+   and not a pole of the terms (a nonpositive integer > -n among the b) */
+static int
+_pfq_param_fmpq(fmpq_t r, const acb_t c, int lower, slong n)
+{
+    const arf_struct * m = arb_midref(acb_realref(c));
+
+    if (!acb_is_exact(c) || !arb_is_zero(acb_imagref(c)))
+        return 0;
+
+    if (arf_is_zero(m))
+    {
+        if (lower)
+            return 0;
+        fmpq_zero(r);
+        return 1;
+    }
+
+    if (!arf_is_finite(m) || arf_bits(m) > 128
+        || arf_cmpabs_2exp_si(m, 128) >= 0 || !arf_is_int_2exp_si(m, -128))
+        return 0;
+
+    arf_get_fmpq(r, m);
+
+    if (lower && fmpz_is_one(fmpq_denref(r)) && fmpz_sgn(fmpq_numref(r)) < 0
+        && fmpz_cmp_si(fmpq_numref(r), -n) > 0)
+        return 0;
+
+    return 1;
+}
+
+/* With real parameters that are short rational numbers and a real z,
+   the sum by arb_hypgeom_sum_fmpq_arb_rs, which forms exact integer block
+   numerators and divides once per block: about a third of the time
+   below (0F1 with 60 to 2000 terms at 128 to 8000 bits, as accurate;
+   real data had been summed in complex arithmetic with a division per
+   term: J_1000.25(900) at 128 bits spends its time there, two sums of
+   650 and 680 terms at 670 and 750 bits), and the bound for the next
+   term from the rising factorials at low precision.  Returns 0 if it
+   does not apply. */
+static int
+_acb_hypgeom_pfq_sum_rs_fmpq(acb_t res, acb_t term, acb_srcptr a, slong p,
+    acb_srcptr b, slong q, const acb_t z, slong n, slong prec)
+{
+    fmpq * c;
+    slong i;
+    int ok = 1;
+    arb_t u;
+    mag_t B, C;
+
+    if (n < 2 || p + q > 8 || !arb_is_zero(acb_imagref(z)))
+        return 0;
+
+    c = _fmpq_vec_init(p + q);
+
+    for (i = 0; i < p + q && ok; i++)
+        ok = _pfq_param_fmpq(c + i, (i < p) ? a + i : b + (i - p), i >= p, n);
+
+    if (ok)
+    {
+        arb_init(u);
+        mag_init(B);
+        mag_init(C);
+
+        /* |z|^n prod |(a_i)_n| / prod |(b_i)_n| */
+        arb_get_mag(B, acb_realref(z));
+        mag_pow_ui(B, B, n);
+        for (i = 0; i < p + q; i++)
+        {
+            /* (the rising factorial of a positive parameter at low
+               precision; factor by factor otherwise, where the product
+               passes near zero or is zero) */
+            if (fmpz_sgn(fmpq_numref(c + i)) > 0)
+            {
+                arb_set_fmpq(u, c + i, MAG_BITS + 8);
+                arb_hypgeom_rising_ui(u, u, n, MAG_BITS + 8);
+                if (i < p)
+                    arb_get_mag(C, u);
+                else
+                    arb_get_mag_lower(C, u);
+            }
+            else
+            {
+                arb_t v;
+                mag_t D;
+                slong k;
+                arb_init(v);
+                mag_init(D);
+                arb_set_fmpq(u, c + i, MAG_BITS + 8);
+                mag_one(C);
+                for (k = 0; k < n; k++)
+                {
+                    arb_add_ui(v, u, k, MAG_BITS + 8);
+                    if (i < p)
+                        arb_get_mag(D, v);
+                    else
+                        arb_get_mag_lower(D, v);
+                    mag_mul(C, C, D);
+                    if (mag_is_zero(C))
+                        break;
+                }
+                arb_clear(v);
+                mag_clear(D);
+            }
+
+            if (i < p)
+                mag_mul(B, B, C);
+            else if (mag_is_zero(C))
+                mag_inf(B);
+            else
+                mag_div(B, B, C);
+        }
+
+        arb_hypgeom_sum_fmpq_arb_rs(acb_realref(res), c, p, c + p, q,
+            acb_realref(z), 0, n, prec);
+        arb_zero(acb_imagref(res));
+
+        acb_zero(term);
+        arb_add_error_mag(acb_realref(term), B);
+
+        arb_clear(u);
+        mag_clear(B);
+        mag_clear(C);
+    }
+
+    _fmpq_vec_clear(c, p + q);
+    return ok;
+}
 
 void
 acb_hypgeom_pfq_sum_rs(acb_t res, acb_t term, acb_srcptr a, slong p,
@@ -31,6 +163,9 @@ acb_hypgeom_pfq_sum_rs(acb_t res, acb_t term, acb_srcptr a, slong p,
 
     if (n < 0)
         flint_throw(FLINT_ERROR, "(%s)\n", __func__);
+
+    if (_acb_hypgeom_pfq_sum_rs_fmpq(res, term, a, p, b, q, z, n, prec))
+        return;
 
     m = n_sqrt(n);
     m = FLINT_MIN(m, 150);
