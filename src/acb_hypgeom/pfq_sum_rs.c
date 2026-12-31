@@ -50,7 +50,13 @@ _pfq_param_fmpq(fmpq_t r, const acb_t c, int lower, slong n)
 /* a bound for |(c)_n|, an upper one or a lower one, from rising
    factorials of positive numbers at low precision: for c < 0 with m =
    ceil(-c) negative factors, |(c)_m| = (-c-m+1)_m and (c)_n = (c)_m (c+m)_(n-m)
-   (zero for a nonpositive integer c > -n) */
+   (zero for a nonpositive integer c > -n).  By the product
+   (arb_hypgeom_rising_ui_rec): arb_hypgeom_rising_ui takes the ratio of
+   gamma functions from 100 factors, which at low precision loses all
+   bits for a large argument (c ~ 2.5 10^19, n = 115 at 38 bits:
+   10^2604390646 for 10^2231; the term bound of the asymptotic series of
+   Gamma(s, z), s ~ 2^64, z ~ 2^500 at 50000 bits, was then useless and
+   the function took the quadrature, minutes against 15 ms) */
 static void
 _pfq_rising_abs_mag(mag_t res, const fmpq_t c, slong n, int lower)
 {
@@ -67,7 +73,7 @@ _pfq_rising_abs_mag(mag_t res, const fmpq_t c, slong n, int lower)
     if (fmpz_sgn(fmpq_numref(c)) > 0)
     {
         arb_set_fmpq(u, c, MAG_BITS + 8);
-        arb_hypgeom_rising_ui(u, u, n, MAG_BITS + 8);
+        arb_hypgeom_rising_ui_rec(u, u, n, MAG_BITS + 8);
     }
     else
     {
@@ -87,13 +93,13 @@ _pfq_rising_abs_mag(mag_t res, const fmpq_t c, slong n, int lower)
             fmpq_neg(e, c);
             fmpq_sub_si(e, e, mm - 1);
             arb_set_fmpq(u, e, MAG_BITS + 8);
-            arb_hypgeom_rising_ui(u, u, mm, MAG_BITS + 8);
+            arb_hypgeom_rising_ui_rec(u, u, mm, MAG_BITS + 8);
 
             if (mm < n)
             {
                 fmpq_add_si(e, c, mm);
                 arb_set_fmpq(v, e, MAG_BITS + 8);
-                arb_hypgeom_rising_ui(v, v, n - mm, MAG_BITS + 8);
+                arb_hypgeom_rising_ui_rec(v, v, n - mm, MAG_BITS + 8);
                 arb_mul(u, u, v, MAG_BITS + 8);
             }
         }
