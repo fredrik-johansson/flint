@@ -1424,8 +1424,13 @@ midpoint_route_ode(acb_t res, int * mid_failed, int kind, int scaled,
        relative accuracy which is needed. */
     for (pass = 0; pass < 2; pass++)
     {
+        /* (with an inexact nu, the value at the midpoint of z is the
+           enclosure for the ball nu, which must be about as good as
+           possible itself: no slack; e^z K_24.98(19.2) with both radii
+           ~2^-28 at 64 bits came out with a relative radius of 2^-5
+           from the first attempt, the attainable being 2^-28) */
         if (pass == 0)
-            bessel_slack(res, kind, scaled, nu, zm, mprec, mprec);
+            bessel_slack(res, kind, scaled, nu, zm, mprec, acb_is_exact(nu) ? mprec : 0);
 
         *mid_failed = !acb_is_finite(res) || acb_rel_accuracy_bits(res) <= 0;
         ok = 0;
@@ -1523,7 +1528,8 @@ midpoint_route_ode(acb_t res, int * mid_failed, int kind, int scaled,
             need = arf_abs_bound_lt_2exp_si(x) + 4;
             arf_clear(x);
 
-            bessel_slack(res, kind, scaled, nu, zm, mprec, FLINT_MAX(mprec - 8 - need, 0));
+            bessel_slack(res, kind, scaled, nu, zm, mprec,
+                acb_is_exact(nu) ? FLINT_MAX(mprec - 8 - need, 0) : 0);
             continue;
         }
 
