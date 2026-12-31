@@ -57,58 +57,12 @@ void nmod_mpolyd_fit_length(nmod_mpolyd_t poly, slong len) {
     }
 }
 
-void nmod_mpolyd_set_nvars(nmod_mpolyd_t poly, slong nvars) {
-
-    poly->nvars = nvars;
-    if (poly->degb_alloc < nvars) {
-        poly->deg_bounds = (slong *) flint_realloc(poly->deg_bounds, nvars*sizeof(slong));
-        poly->degb_alloc = nvars;
-    }
-}
-
-void nmod_mpolyd_zero(nmod_mpolyd_t poly)
-{
-    slong i;
-
-    for (i = 0; i < poly->nvars; i++)
-    {
-        poly->deg_bounds[i] = WORD(1);
-    }
-    poly->coeffs[0] = UWORD(0);
-}
-
 void nmod_mpolyd_clear(nmod_mpolyd_t poly)
 {
     flint_free(poly->deg_bounds);
     flint_free(poly->coeffs);
     poly->deg_bounds = NULL;
     poly->coeffs = NULL;
-}
-
-
-int nmod_mpolyd_set_degbounds(nmod_mpolyd_t A, slong * bounds)
-{
-    slong i;
-    int success = 0;
-    slong degb_prod;
-
-    degb_prod = 1;
-    for (i = 0; i < A->nvars; i++)
-    {
-        ulong hi;
-        A->deg_bounds[i] = bounds[i];
-        umul_ppmm(hi, degb_prod, degb_prod, A->deg_bounds[i]);
-        if (hi != WORD(0) || degb_prod < 0)
-        {
-            goto done;
-        }
-    }
-
-    success = 1;
-    nmod_mpolyd_fit_length(A, degb_prod);
-
-done:
-    return success;
 }
 
 int nmod_mpolyd_set_degbounds_perm(nmod_mpolyd_t A, const nmod_mpolyd_ctx_t dctx, slong * bounds)
@@ -136,7 +90,6 @@ int nmod_mpolyd_set_degbounds_perm(nmod_mpolyd_t A, const nmod_mpolyd_ctx_t dctx
 done:
     return success;
 }
-
 
 /*
     convert B to A assuming degree bounds have been set in A
@@ -181,64 +134,6 @@ void nmod_mpoly_convert_to_nmod_mpolyd_degbound(nmod_mpolyd_t A,
             off = exps[perm[j]] + A->deg_bounds[j]*off;
         }
         A->coeffs[off] =  B->coeffs[i];
-    }
-
-    TMP_END;
-}
-
-/*
-    convert B to A - sets degree bounds in A
-*/
-void nmod_mpoly_convert_to_nmod_mpolyd(
-                            nmod_mpolyd_t A, const nmod_mpolyd_ctx_t dctx,
-                          const nmod_mpoly_t B, const nmod_mpoly_ctx_t ctx)
-{
-    slong degb_prod;
-    slong i, j, N;
-    slong * exps;
-    const slong * perm = dctx->perm;
-    slong nvars = ctx->minfo->nvars;
-    TMP_INIT;
-
-    nmod_mpolyd_set_nvars(A, ctx->minfo->nvars);
-
-    FLINT_ASSERT(B->bits <= FLINT_BITS);
-
-    if (B->length == 0)
-    {
-        nmod_mpolyd_zero(A);
-        return;
-    }
-
-    TMP_START;
-    exps = (slong *) TMP_ALLOC(ctx->minfo->nvars*sizeof(slong));
-
-    nmod_mpoly_degrees_si(exps, B, ctx);
-    degb_prod = WORD(1);
-    for (i = 0; i < nvars; i++)
-    {
-        A->deg_bounds[i] = exps[perm[i]] + 1;
-        degb_prod *= A->deg_bounds[i];
-    }
-
-    nmod_mpolyd_fit_length(A, degb_prod);
-    for (i = 0; i < degb_prod; i++)
-    {
-        A->coeffs[i] = UWORD(0);
-    }
-
-    N = mpoly_words_per_exp(B->bits, ctx->minfo);
-    for (i = 0; i < B->length; i++)
-    {
-        slong off = 0;
-
-        mpoly_get_monomial_ui((ulong *)exps, B->exps + N*i, B->bits, ctx->minfo);
-        for (j = 0; j < nvars; j++)
-        {
-            off = exps[perm[j]] + A->deg_bounds[j]*off;
-        }
-
-        A->coeffs[off] = B->coeffs[i];
     }
 
     TMP_END;

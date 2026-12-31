@@ -548,30 +548,13 @@ void _fq_zech_mpoly_set_fq_nmod_mpoly(
 
 /* mpolyu ********************************************************************/
 
-int fq_zech_mpolyu_is_canonical(const fq_zech_mpolyu_t poly,
-                                                const fq_zech_mpoly_ctx_t ctx);
-
 void fq_zech_mpolyu_init(fq_zech_mpolyu_t A, flint_bitcnt_t bits,
                                                 const fq_zech_mpoly_ctx_t FLINT_UNUSED(ctx));
 
 void fq_zech_mpolyu_clear(fq_zech_mpolyu_t A,
                                                const fq_zech_mpoly_ctx_t uctx);
 
-void fq_zech_mpolyu_swap(fq_zech_mpolyu_t A, fq_zech_mpolyu_t B);
-
-void fq_zech_mpolyu_zero(fq_zech_mpolyu_t A,
-                                               const fq_zech_mpoly_ctx_t uctx);
-
-int fq_zech_mpolyu_is_one(fq_zech_mpolyu_t A,
-                                               const fq_zech_mpoly_ctx_t uctx);
-
-void fq_zech_mpolyu_print_pretty(const fq_zech_mpolyu_t poly,
-                               const char ** x, const fq_zech_mpoly_ctx_t ctx);
-
 void fq_zech_mpolyu_fit_length(fq_zech_mpolyu_t A, slong length,
-                                               const fq_zech_mpoly_ctx_t uctx);
-
-void fq_zech_mpolyu_one(fq_zech_mpolyu_t A,
                                                const fq_zech_mpoly_ctx_t uctx);
 
 #ifdef __cplusplus

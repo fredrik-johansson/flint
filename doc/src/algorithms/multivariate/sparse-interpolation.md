@@ -347,8 +347,7 @@ leading coefficients are imposed as in the GCD case.
 
 - Transposed Vandermonde systems ([](#lem-vand)): `_nmod_zip_vand_solve`,
   `_n_fq_zip_vand_solve`, `_n_fqp_zip_vand_solve`, with the evaluation
-  helpers `_nmod_zip_eval_step` and `n_polyun_zip_start`,
-  `n_polyun_zip_solve`.
+  helper `_nmod_zip_eval_step`; generically `_gr_mpoly_zip_tvand_solve`.
 - Zippel's GCD with scaled images ([](#scaling)): the sparse images of
   `_gr_mpoly_gcd_brown` and `_gr_mpoly_gcd_multimod`.
 - Ben-Or–Tiwari ([](#thm-bot)): `_gr_mpoly_gcd_bma`, with

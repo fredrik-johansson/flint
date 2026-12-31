@@ -400,27 +400,8 @@ void _nmod_mpoly_set_n_bpoly_var1_zero(nmod_mpoly_t A,
 
 /* zip helpers ***************************************************************/
 
-void mpoly_monomial_evals_nmod(n_poly_t EH, const ulong * Aexps,
-         slong Alen, flint_bitcnt_t Abits, n_poly_struct * alpha_caches,
-         slong start, slong stop, const mpoly_ctx_t mctx, const nmod_t fpctx);
-
-void mpoly1_monomial_evals_nmod(n_polyun_t EH, const ulong * Aexps,
-                flint_bitcnt_t Abits, const ulong * Amarks, slong Amarkslen,
-                n_poly_struct * alpha_caches, slong m,  const mpoly_ctx_t mctx,
-                                                           const nmod_t fpctx);
-
-void mpoly2_monomial_evals_nmod(n_polyun_t EH, const ulong * Aexps,
-                flint_bitcnt_t Abits, ulong * Amarks, slong Amarkslen,
-                n_poly_struct * alpha_caches, slong m, const mpoly_ctx_t mctx,
-                                                           const nmod_t fpctx);
-
-void n_polyun_zip_start(n_polyun_t Z, n_polyun_t H, slong req_images);
-
 int n_polyu2n_add_zip_must_match(n_polyun_t Z, const n_bpoly_t A,
                                                              slong cur_length);
-
-int n_polyun_zip_solve(nmod_mpoly_t A, n_polyun_t Z, n_polyun_t H,
-                                     n_polyun_t M, const nmod_mpoly_ctx_t ctx);
 
 #ifdef __cplusplus
 }

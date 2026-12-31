@@ -40,7 +40,6 @@
 #include "t-get_set_term_exp_ui.c"
 #include "t-get_term.c"
 #include "t-get_term_monomial.c"
-#include "t-mpolyuu_divides.c"
 #include "t-mul_johnson.c"
 #include "t-push_term_fq_nmod_fmpz.c"
 #include "t-push_term_fq_nmod_ui.c"
@@ -92,7 +91,6 @@ test_struct tests[] =
     TEST_FUNCTION(fq_nmod_mpoly_get_set_term_exp_ui),
     TEST_FUNCTION(fq_nmod_mpoly_get_term),
     TEST_FUNCTION(fq_nmod_mpoly_get_term_monomial),
-    TEST_FUNCTION(fq_nmod_mpoly_mpolyuu_divides),
     TEST_FUNCTION(fq_nmod_mpoly_mul_johnson),
     TEST_FUNCTION(fq_nmod_mpoly_push_term_fq_nmod_fmpz),
     TEST_FUNCTION(fq_nmod_mpoly_push_term_fq_nmod_ui),

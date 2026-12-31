@@ -299,47 +299,12 @@ typedef struct
 
 typedef fmpz_mod_bpoly_stack_struct fmpz_mod_bpoly_stack_t[1];
 
-typedef struct
-{
-    fmpz_mod_polyun_struct ** array;
-    slong alloc;
-    slong top;
-} fmpz_mod_polyun_stack_struct;
-
-typedef fmpz_mod_polyun_stack_struct fmpz_mod_polyun_stack_t[1];
-
-typedef struct
-{
-    fmpz_mod_mpolyn_struct ** array;
-    slong alloc;
-    slong top;
-    flint_bitcnt_t bits;
-} fmpz_mod_mpolyn_stack_struct;
-
-typedef fmpz_mod_mpolyn_stack_struct fmpz_mod_mpolyn_stack_t[1];
-
 typedef struct {
     fmpz_mod_poly_stack_t poly_stack;
     fmpz_mod_bpoly_stack_t bpoly_stack;
 } fmpz_mod_poly_bpoly_stack_struct;
 
 typedef fmpz_mod_poly_bpoly_stack_struct fmpz_mod_poly_bpoly_stack_t[1];
-
-typedef struct {
-    fmpz_mod_poly_stack_t poly_stack;
-    fmpz_mod_polyun_stack_t polyun_stack;
-} fmpz_mod_poly_polyun_stack_struct;
-
-typedef fmpz_mod_poly_polyun_stack_struct fmpz_mod_poly_polyun_stack_t[1];
-
-typedef struct {
-    fmpz_mod_poly_stack_t poly_stack;
-    fmpz_mod_polyun_stack_t polyun_stack;
-    fmpz_mod_mpolyn_stack_t mpolyn_stack;
-} fmpz_mod_poly_polyun_mpolyn_stack_struct;
-
-typedef fmpz_mod_poly_polyun_mpolyn_stack_struct
-                                       fmpz_mod_poly_polyun_mpolyn_stack_t[1];
 
 void fmpz_mod_poly_stack_init(fmpz_mod_poly_stack_t S);
 
@@ -423,90 +388,6 @@ slong fmpz_mod_bpoly_stack_size(const fmpz_mod_bpoly_stack_t S)
     return S->top;
 }
 
-void fmpz_mod_polyun_stack_init(fmpz_mod_polyun_stack_t S);
-
-void fmpz_mod_polyun_stack_clear(fmpz_mod_polyun_stack_t S);
-
-fmpz_mod_polyun_struct ** fmpz_mod_polyun_stack_fit_request(
-                                           fmpz_mod_polyun_stack_t S, slong k);
-
-FMPZ_MOD_MPOLY_INLINE
-fmpz_mod_polyun_struct ** fmpz_mod_polyun_stack_request(
-                                            fmpz_mod_polyun_stack_t S, slong k)
-{
-    fmpz_mod_polyun_struct ** polyun_top;
-    polyun_top = fmpz_mod_polyun_stack_fit_request(S, k);
-    S->top += k;
-    return polyun_top;
-}
-
-FMPZ_MOD_MPOLY_INLINE
-fmpz_mod_polyun_struct * fmpz_mod_polyun_stack_take_top(fmpz_mod_polyun_stack_t S)
-{
-    /* assume the request for 1 has already been fitted */
-    fmpz_mod_polyun_struct ** polyun_top;
-    FLINT_ASSERT(S->top + 1 <= S->alloc);
-    polyun_top = S->array + S->top;
-    S->top += 1;
-    return polyun_top[0];
-}
-
-FMPZ_MOD_MPOLY_INLINE
-void fmpz_mod_polyun_stack_give_back(fmpz_mod_polyun_stack_t S, slong k)
-{
-    FLINT_ASSERT(S->top >= k);
-    S->top -= k;
-}
-
-FMPZ_MOD_MPOLY_INLINE
-slong fmpz_mod_polyun_stack_size(const fmpz_mod_polyun_stack_t S)
-{
-    return S->top;
-}
-
-void fmpz_mod_mpolyn_stack_init(fmpz_mod_mpolyn_stack_t S,
-                          flint_bitcnt_t bits, const fmpz_mod_mpoly_ctx_t FLINT_UNUSED(ctx));
-
-void fmpz_mod_mpolyn_stack_clear(fmpz_mod_mpolyn_stack_t S,
-                                               const fmpz_mod_mpoly_ctx_t ctx);
-
-fmpz_mod_mpolyn_struct ** fmpz_mod_mpolyn_stack_fit_request(
-           fmpz_mod_mpolyn_stack_t S, slong k, const fmpz_mod_mpoly_ctx_t ctx);
-
-FMPZ_MOD_MPOLY_INLINE
-fmpz_mod_mpolyn_struct ** fmpz_mod_mpolyn_stack_request(
-            fmpz_mod_mpolyn_stack_t S, slong k, const fmpz_mod_mpoly_ctx_t ctx)
-{
-    fmpz_mod_mpolyn_struct ** mpolyn_top;
-    mpolyn_top = fmpz_mod_mpolyn_stack_fit_request(S, k, ctx);
-    S->top += k;
-    return mpolyn_top;
-}
-
-FMPZ_MOD_MPOLY_INLINE
-fmpz_mod_mpolyn_struct * fmpz_mod_mpolyn_stack_take_top(fmpz_mod_mpolyn_stack_t S)
-{
-    /* assume the request for 1 has already been fitted */
-    fmpz_mod_mpolyn_struct ** mpolyn_top;
-    FLINT_ASSERT(S->top + 1 <= S->alloc);
-    mpolyn_top = S->array + S->top;
-    S->top += 1;
-    return mpolyn_top[0];
-}
-
-FMPZ_MOD_MPOLY_INLINE
-void fmpz_mod_mpolyn_stack_give_back(fmpz_mod_mpolyn_stack_t S, slong k)
-{
-    FLINT_ASSERT(S->top >= k);
-    S->top -= k;
-}
-
-FMPZ_MOD_MPOLY_INLINE
-slong fmpz_mod_mpolyn_stack_size(const fmpz_mod_mpolyn_stack_t S)
-{
-    return S->top;
-}
-
 /* poly_vec ******************************************************************/
 
 /* polyun ********************************************************************/
@@ -558,12 +439,6 @@ void fmpz_mod_polyu2n_print_pretty(const fmpz_mod_polyun_t A,
                 const char * var0, const char * var1, const char * varlast,
                                                      const fmpz_mod_ctx_t ctx);
 
-int fmpz_mod_polyun_equal(fmpz_mod_polyun_t A,
-                          const fmpz_mod_polyun_t B, const fmpz_mod_ctx_t ctx);
-
-void fmpz_mod_polyun_set(fmpz_mod_polyun_t A,
-                          const fmpz_mod_polyun_t B, const fmpz_mod_ctx_t ctx);
-
 void fmpz_mod_polyu3n_print_pretty( const fmpz_mod_polyun_t A,
                     const char * var0, const char * var1, const char * var2,
                                const char * varlast, const fmpz_mod_ctx_t ctx);
@@ -579,20 +454,7 @@ void fmpz_mod_polyun_fit_length(fmpz_mod_polyun_t A, slong len,
         fmpz_mod_polyun_realloc(A, len, ctx);
 }
 
-void fmpz_mod_polyun_one(fmpz_mod_polyun_t A, const fmpz_mod_ctx_t ctx);
-
-void fmpz_mod_mpoly_get_polyu1n(fmpz_mod_polyun_t A,
-                            const fmpz_mod_mpoly_t B, slong varx, slong vary,
-                                               const fmpz_mod_mpoly_ctx_t ctx);
-
-void fmpz_mod_mpoly_set_polyu1n(fmpz_mod_mpoly_t B,
-                            const fmpz_mod_polyun_t A, slong varx, slong vary,
-                                               const fmpz_mod_mpoly_ctx_t ctx);
-
 /* mpolyn ********************************************************************/
-
-void fmpz_mod_mpolyn_init(fmpz_mod_mpolyn_t A, flint_bitcnt_t bits,
-                                               const fmpz_mod_mpoly_ctx_t FLINT_UNUSED(ctx));
 
 FMPZ_MOD_MPOLY_INLINE void fmpz_mod_mpolyn_swap(fmpz_mod_mpolyn_t A,
                            fmpz_mod_mpolyn_t B, const fmpz_mod_mpoly_ctx_t FLINT_UNUSED(ctx))
@@ -602,9 +464,6 @@ FMPZ_MOD_MPOLY_INLINE void fmpz_mod_mpolyn_swap(fmpz_mod_mpolyn_t A,
    *B = t;
 }
 
-void fmpz_mod_mpolyn_fit_length(fmpz_mod_mpolyn_t A,
-                                 slong length, const fmpz_mod_mpoly_ctx_t ctx);
-
 FMPZ_MOD_MPOLY_FACTOR_INLINE
 const fmpz * fmpz_mod_mpolyn_leadcoeff(const fmpz_mod_mpolyn_t A)
 {
@@ -613,66 +472,8 @@ const fmpz * fmpz_mod_mpolyn_leadcoeff(const fmpz_mod_mpolyn_t A)
     return A->coeffs[0].coeffs + A->coeffs[0].length - 1;
 }
 
-int fmpz_mod_mpolyn_is_canonical(const fmpz_mod_mpolyn_t A,
-                                               const fmpz_mod_mpoly_ctx_t ctx);
-
-slong fmpz_mod_mpolyn_lastdeg(const fmpz_mod_mpolyn_t A,
-                                               const fmpz_mod_mpoly_ctx_t ctx);
-
-void fmpz_mod_mpolyn_clear(fmpz_mod_mpolyn_t A,
-                                               const fmpz_mod_mpoly_ctx_t ctx);
-
-void fmpz_mod_mpolyn_one(fmpz_mod_mpolyn_t A,
-                                               const fmpz_mod_mpoly_ctx_t ctx);
-
-void fmpz_mod_mpolyn_scalar_mul_fmpz_mod(fmpz_mod_mpolyn_t A,
-                               const fmpz_t c, const fmpz_mod_mpoly_ctx_t ctx);
-
-int fmpz_mod_mpolyn_equal(const fmpz_mod_mpolyn_t A,
-                   const fmpz_mod_mpolyn_t B, const fmpz_mod_mpoly_ctx_t ctx);
-
 void fmpz_mod_mpolyn_print_pretty(const fmpz_mod_mpolyn_t poly,
                               const char ** x, const fmpz_mod_mpoly_ctx_t ctx);
-
-void fmpz_mod_mpoly_cvtfrom_mpolyn(
-    fmpz_mod_mpoly_t A,
-    const fmpz_mod_mpolyn_t B,
-    slong var,
-    const fmpz_mod_mpoly_ctx_t ctx);
-
-void fmpz_mod_mpoly_cvtto_mpolyn(
-    fmpz_mod_mpolyn_t A,
-    const fmpz_mod_mpoly_t B,
-    slong var,
-    const fmpz_mod_mpoly_ctx_t ctx);
-
-void fmpz_mod_mpoly_to_mpolyn_perm_deflate(
-    fmpz_mod_mpolyn_t A,
-    const fmpz_mod_mpoly_ctx_t nctx,
-    const fmpz_mod_mpoly_t B,
-    const fmpz_mod_mpoly_ctx_t ctx,
-    const slong * perm,
-    const ulong * shift,
-    const ulong * stride);
-
-void fmpz_mod_mpoly_from_mpolyn_perm_inflate(
-    fmpz_mod_mpoly_t A,
-    flint_bitcnt_t Abits,
-    const fmpz_mod_mpoly_ctx_t ctx,
-    const fmpz_mod_mpolyn_t B,
-    const fmpz_mod_mpoly_ctx_t nctx,
-    const slong * perm,
-    const ulong * shift,
-    const ulong * stride);
-
-void fmpz_mod_mpolyn_set(
-    fmpz_mod_mpolyn_t A,
-    const fmpz_mod_mpolyn_t B,
-    const fmpz_mod_mpoly_ctx_t ctx);
-
-int fmpz_mod_mpolyn_is_nonzero_fmpz(
-    const fmpz_mod_mpolyn_t A,
-    const fmpz_mod_mpoly_ctx_t ctx);
 
 /* interp ********************************************************************/
 
@@ -1104,51 +905,7 @@ int _fmpz_mod_mpoly_gcd_algo(fmpz_mod_mpoly_t G,
 
 /* pow_cache */
 
-void fmpz_mod_pow_cache_start(const fmpz_t b,
-                                  fmpz_mod_poly_t c, const fmpz_mod_ctx_t ctx);
-
-void fmpz_mod_pow_cache_mulpow_ui(fmpz_t a, const fmpz_t b,
-                         ulong e, fmpz_mod_poly_t c, const fmpz_mod_ctx_t ctx);
-
 /* zip helpers */
-
-void mpoly_monomial_evals_fmpz_mod(
-    fmpz_mod_poly_t EH,
-    const ulong * Aexps, slong Alen, flint_bitcnt_t Abits,
-    fmpz_mod_poly_struct * alpha_caches,
-    slong start,
-    slong stop,
-    const mpoly_ctx_t mctx,
-    const fmpz_mod_ctx_t fpctx);
-
-void mpoly1_monomial_evals_fmpz_mod(
-    fmpz_mod_polyun_t EH,
-    const ulong * Aexps, flint_bitcnt_t Abits,
-    const ulong * Amarks, slong Amarkslen,
-    fmpz_mod_poly_struct * alpha_caches,
-    slong m,
-    const mpoly_ctx_t mctx,
-    const fmpz_mod_ctx_t fpctx);
-
-void mpoly2_monomial_evals_fmpz_mod(
-    fmpz_mod_polyun_t EH,
-    const ulong * Aexps, flint_bitcnt_t Abits,
-    ulong * Amarks, slong Amarkslen,
-    fmpz_mod_poly_struct * alpha_caches,
-    slong m,
-    const mpoly_ctx_t mctx,
-    const fmpz_mod_ctx_t fpctx);
-
-slong fmpz_mod_polyun_product_roots(
-    fmpz_mod_polyun_t M,
-    const fmpz_mod_polyun_t H,
-    const fmpz_mod_ctx_t ctx);
-
-void fmpz_mod_polyun_zip_start(
-    fmpz_mod_polyun_t Z,
-    fmpz_mod_polyun_t H,
-    slong req_images,
-    const fmpz_mod_ctx_t fctx);
 
 #ifdef __cplusplus
 }
