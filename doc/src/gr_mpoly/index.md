@@ -631,6 +631,17 @@ result would have more terms than the size limit of the context (or than
 $10^{18}$).
 :::
 
+::: function
+int gr_mpoly_sqrt(gr_mpoly_t Q, const gr_mpoly_t A, gr_mpoly_ctx_t ctx)
+
+Sets `Q` to a square root of `A` over a field in which 2 is invertible,
+computed term by term in the monomial order (the leading term from the
+square root of the leading coefficient, each later one from the leading
+term of the remainder). Returns `GR_DOMAIN` if `A` is not a square and
+`GR_UNABLE` if 2 is not invertible or a square root of a coefficient
+cannot be decided.
+:::
+
 ## GCD {#gcd}
 
 ::: function
@@ -1026,7 +1037,11 @@ factorization core, over a finite field $F$, following the factorization
 of Daniel Schultz in `nmod_mpoly_factor`. In lexicographic order, with
 the exponents of each variable divided by the largest power of the
 characteristic dividing them all and a variable $x_0$ of stride one
-first, the leading coefficient of $A$ in $x_0$ is factored, and Wang's
+first, $A$ is irreducible if it has degree one in some variable; if it
+has degree two in some variable $x$, $A = a x^2 + b x + c$ factors (in odd
+characteristic) if and only if $b^2 - 4 a c$ is a square $s^2$
+(`gr_mpoly_sqrt`), as the primitive part of $2 a x + b + s$ and the
+quotient. Otherwise the leading coefficient of $A$ in $x_0$ is factored, and Wang's
 algorithm finds the factors: points $\alpha_i$ for $x_1, \ldots, x_n$
 that keep the degrees and a squarefree image in $x_0$; the bivariate
 image along a curve $x_i = \alpha_i + \beta_i y + \ldots$, factored by

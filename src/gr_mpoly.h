@@ -585,6 +585,7 @@ gr_mpoly_pow_ui(gr_mpoly_t A, const gr_mpoly_t B, ulong k, gr_mpoly_ctx_t ctx)
     return GR_MPOLY_POW_UI_OP(GR_MPOLY_CCTX(ctx), MPOLY_POW_UI)(A, B, k, ctx);
 }
 
+WARN_UNUSED_RESULT int gr_mpoly_sqrt(gr_mpoly_t Q, const gr_mpoly_t A, gr_mpoly_ctx_t ctx);
 WARN_UNUSED_RESULT int gr_mpoly_pow_fmpz(gr_mpoly_t A, const gr_mpoly_t B, const fmpz_t k, gr_mpoly_ctx_t ctx);
 WARN_UNUSED_RESULT int gr_mpoly_pow_rmul(gr_mpoly_t A, const gr_mpoly_t B, ulong k, gr_mpoly_ctx_t ctx);
 

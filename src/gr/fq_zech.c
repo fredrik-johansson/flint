@@ -981,13 +981,40 @@ _gr_fq_zech_vec_zero(fq_zech_struct * res, slong len, gr_ctx_t ctx)
     return GR_SUCCESS;
 }
 
+/* sums of logarithms a, b (qm1 for zero) */
+FLINT_FORCE_INLINE ulong
+_zech_log_add(ulong a, ulong b, const ulong * zt, ulong qm1)
+{
+    ulong c;
+
+    if (a == qm1)
+        return b;
+    if (b == qm1)
+        return a;
+
+    c = zt[n_submod(a, b, qm1)];
+    return (c == qm1) ? c : n_addmod(c, b, qm1);
+}
+
+FLINT_FORCE_INLINE ulong
+_zech_log_neg(ulong a, ulong qm1, ulong qm1o2)
+{
+    if (a == qm1)
+        return a;
+    a += qm1o2;
+    return (a >= qm1) ? a - qm1 : a;
+}
+
 static int
 _gr_fq_zech_vec_add(fq_zech_struct * res, const fq_zech_struct * vec1, const fq_zech_struct * vec2, slong len, gr_ctx_t ctx)
 {
+    const fq_zech_ctx_struct * fctx = FQ_CTX(ctx);
+    const ulong * zt = fctx->zech_log_table;
+    ulong qm1 = fctx->qm1;
     slong i;
 
     for (i = 0; i < len; i++)
-        fq_zech_add(res + i, vec1 + i, vec2 + i, FQ_CTX(ctx));
+        res[i].value = _zech_log_add(vec1[i].value, vec2[i].value, zt, qm1);
 
     return GR_SUCCESS;
 }
@@ -995,10 +1022,14 @@ _gr_fq_zech_vec_add(fq_zech_struct * res, const fq_zech_struct * vec1, const fq_
 static int
 _gr_fq_zech_vec_sub(fq_zech_struct * res, const fq_zech_struct * vec1, const fq_zech_struct * vec2, slong len, gr_ctx_t ctx)
 {
+    const fq_zech_ctx_struct * fctx = FQ_CTX(ctx);
+    const ulong * zt = fctx->zech_log_table;
+    ulong qm1 = fctx->qm1, qm1o2 = fctx->qm1o2;
     slong i;
 
     for (i = 0; i < len; i++)
-        fq_zech_sub(res + i, vec1 + i, vec2 + i, FQ_CTX(ctx));
+        res[i].value = _zech_log_add(vec1[i].value,
+                            _zech_log_neg(vec2[i].value, qm1, qm1o2), zt, qm1);
 
     return GR_SUCCESS;
 }
@@ -1006,10 +1037,29 @@ _gr_fq_zech_vec_sub(fq_zech_struct * res, const fq_zech_struct * vec1, const fq_
 static int
 _gr_fq_zech_vec_add_scalar(fq_zech_struct * res, const fq_zech_struct * vec, slong len, const fq_zech_struct * c, gr_ctx_t ctx)
 {
+    const fq_zech_ctx_struct * fctx = FQ_CTX(ctx);
+    const ulong * zt = fctx->zech_log_table;
+    ulong qm1 = fctx->qm1, cl = c->value;
     slong i;
 
     for (i = 0; i < len; i++)
-        fq_zech_add(res + i, vec + i, c, FQ_CTX(ctx));
+        res[i].value = _zech_log_add(vec[i].value, cl, zt, qm1);
+
+    return GR_SUCCESS;
+}
+
+static int
+_gr_fq_zech_vec_mul(fq_zech_struct * res, const fq_zech_struct * vec1, const fq_zech_struct * vec2, slong len, gr_ctx_t ctx)
+{
+    ulong qm1 = FQ_CTX(ctx)->qm1, a, b;
+    slong i;
+
+    for (i = 0; i < len; i++)
+    {
+        a = vec1[i].value;
+        b = vec2[i].value;
+        res[i].value = (a == qm1 || b == qm1) ? qm1 : n_addmod(a, b, qm1);
+    }
 
     return GR_SUCCESS;
 }
@@ -1124,6 +1174,7 @@ gr_method_tab_input _fq_zech_methods_input[] =
     {GR_METHOD_VEC_ADD,             (gr_funcptr) _gr_fq_zech_vec_add},
     {GR_METHOD_VEC_SUB,             (gr_funcptr) _gr_fq_zech_vec_sub},
     {GR_METHOD_VEC_ADD_SCALAR,      (gr_funcptr) _gr_fq_zech_vec_add_scalar},
+    {GR_METHOD_VEC_MUL,             (gr_funcptr) _gr_fq_zech_vec_mul},
     {GR_METHOD_VEC_IS_ZERO,         (gr_funcptr) _gr_fq_zech_vec_is_zero},
     {GR_METHOD_VEC_EQUAL,           (gr_funcptr) _gr_fq_zech_vec_equal},
     {GR_METHOD_VEC_SWAP,            (gr_funcptr) _gr_fq_zech_vec_swap},

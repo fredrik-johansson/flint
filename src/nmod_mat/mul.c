@@ -19,6 +19,7 @@
 #include "longlong.h"
 #include "flint-mparam.h"
 #include "nmod_mat/impl.h"
+#include "nmod_vec/impl_simd.h"
 
 #if FLINT_BITS == 64
 
@@ -521,6 +522,38 @@ nmod_mat_mul(nmod_mat_t C, const nmod_mat_t A, const nmod_mat_t B)
         TMP_END;
         return;
     }
+
+#if NMOD_VEC_SIMD_ZMM
+    /*
+        AVX-512, 53 to 62 bits, where the dot products need three words:
+        rows of C as sums of rows of B times entries of A, by the vector
+        Shoup multiplication (shoup64lazy of _nmod_vec_scalar_addmul_nmod),
+        for a small inner dimension k (at most 10 below 60 bits, at most
+        max(m, n) from 60 bits on) and m n >= 256. On Rocket Lake 1.2 to 5
+        times faster than the kernels at 53 to 62 bits for k <= 10 (e.g.
+        100 x 3 x 100 at 62 bits 4.6x, 40 x 10 x 40 1.5-3x), and at 62 bits
+        1.5-1.8x for 30 to 200 cubes; slower for k > max(m, n) and, below
+        60 bits, for k >= 12 (Dec 2026).
+    */
+    if (flint_num_threads == 1 && m >= 2 && n >= 2 && m * n >= 256
+            && NMOD_BITS(C->mod) >= 53 && NMOD_BITS(C->mod) <= 62
+            && FLINT_MAX(FLINT_MAX(m, n), k) <= 400
+            && (k <= 10 || (NMOD_BITS(C->mod) >= 60 && k <= FLINT_MAX(m, n)))
+            && C != A && C != B)
+    {
+        slong i, l;
+        for (i = 0; i < m; i++)
+        {
+            nn_ptr c = nmod_mat_entry_ptr(C, i, 0);
+            _nmod_vec_scalar_mul_nmod(c, nmod_mat_entry_ptr(B, 0, 0), n,
+                                      nmod_mat_entry(A, i, 0), C->mod);
+            for (l = 1; l < k; l++)
+                _nmod_vec_scalar_addmul_nmod(c, nmod_mat_entry_ptr(B, l, 0), n,
+                                      nmod_mat_entry(A, i, l), C->mod);
+        }
+        return;
+    }
+#endif
 
 #if NMOD_MAT_MUL_NEON_SECTION
     /*

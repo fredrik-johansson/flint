@@ -1304,6 +1304,30 @@ _gr_nmod_poly_gcd(nn_ptr G, slong * lenG, nn_srcptr A, slong lenA, nn_srcptr B, 
 }
 
 static int
+_gr_nmod_poly_xgcd(slong * lenG, nn_ptr G, nn_ptr S, nn_ptr T, nn_srcptr A, slong lenA, nn_srcptr B, slong lenB, gr_ctx_t ctx)
+{
+    if (gr_ctx_is_field(ctx) != T_TRUE)
+        return _gr_poly_xgcd_generic(lenG, G, S, T, A, lenA, B, lenB, ctx);
+
+    /* _nmod_poly_xgcd wants room for at least 2 coefficients in S and T */
+    if (lenB >= 3)
+    {
+        *lenG = _nmod_poly_xgcd(G, S, T, A, lenA, B, lenB, NMOD_CTX(ctx));
+    }
+    else
+    {
+        ulong s2[2];
+        nn_ptr t2 = flint_malloc(FLINT_MAX(lenA - 1, 2) * sizeof(ulong));
+        *lenG = _nmod_poly_xgcd(G, s2, t2, A, lenA, B, lenB, NMOD_CTX(ctx));
+        _nmod_vec_set(S, s2, lenB - 1);
+        _nmod_vec_set(T, t2, lenA - 1);
+        flint_free(t2);
+    }
+
+    return GR_SUCCESS;
+}
+
+static int
 _gr_nmod_poly_evaluate(nn_ptr res, nn_srcptr poly, slong len, nn_srcptr x, gr_ctx_t ctx)
 {
     res[0] = _nmod_poly_evaluate_nmod(poly, len, x[0], NMOD_CTX(ctx));
@@ -2002,6 +2026,7 @@ gr_method_tab_input __gr_nmod_methods_input[] =
     {GR_METHOD_POLY_MULMID,     (gr_funcptr) _gr_nmod_poly_mulmid},
     {GR_METHOD_POLY_DIVREM,     (gr_funcptr) _gr_nmod_poly_divrem},
     {GR_METHOD_POLY_GCD,        (gr_funcptr) _gr_nmod_poly_gcd},
+    {GR_METHOD_POLY_XGCD,       (gr_funcptr) _gr_nmod_poly_xgcd},
     {GR_METHOD_POLY_EVALUATE,   (gr_funcptr) _gr_nmod_poly_evaluate},
     {GR_METHOD_POLY_DIVREM_PREINV, (gr_funcptr) _gr_nmod_poly_divrem_preinv},
     {GR_METHOD_POLY_PREINV_SET, (gr_funcptr) _gr_nmod_poly_preinv_set},
