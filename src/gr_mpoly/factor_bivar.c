@@ -20,7 +20,9 @@
     true factors are recovered by Zassenhaus recombination of these.
 */
 
+#include <stdlib.h>
 #include "longlong.h"
+#include "ulong_extras.h"
 #include "fmpz.h"
 #include "fmpz_vec.h"
 #include "fmpz_poly_factor.h"
@@ -232,6 +234,38 @@ _bp_mul_series(_bp_t C, const _bp_t A, const _bp_t B, slong order, gr_ctx_t K)
 
     D = ya + yb - 1;
     ylen = (order >= 0) ? FLINT_MIN(D, order) : D;
+
+    /* without fast multiplication (Zech logarithms), the padding of the
+       substitution costs more than the products of the coefficients */
+    if (K->which_ring == GR_CTX_FQ_ZECH)
+    {
+        slong j;
+        gr_poly_t t;
+
+        gr_poly_init(t, K);
+        _bp_init(T);
+        _bp_fit_length(T, A->length + B->length - 1, K);
+        for (i = 0; i < A->length + B->length - 1; i++)
+            status |= gr_poly_zero(T->coeffs + i, K);
+        for (i = 0; i < A->length; i++)
+        {
+            if (A->coeffs[i].length == 0)
+                continue;
+            for (j = 0; j < B->length; j++)
+            {
+                if (B->coeffs[j].length == 0)
+                    continue;
+                status |= gr_poly_mullow(t, A->coeffs + i, B->coeffs + j, ylen, K);
+                status |= gr_poly_add(T->coeffs + i + j, T->coeffs + i + j, t, K);
+            }
+        }
+        T->length = A->length + B->length - 1;
+        _bp_normalise(T);
+        _bp_swap(C, T);
+        _bp_clear(T, K);
+        gr_poly_clear(t, K);
+        return status;
+    }
 
     lenA = (A->length - 1) * D + ya;
     lenB = (B->length - 1) * D + yb;
@@ -1968,5 +2002,2566 @@ _gr_mpoly_factor_irred_bivar(gr_mpoly_vec_t Af, gr_mpoly_t A, gr_mpoly_ctx_t ctx
     _bp_clear(B, K);
     gr_poly_clear(c, K);
 
+    return status;
+}
+
+/*****************************************************************************
+
+    Three or more variables, after nmod_mpoly_factor_irred_smprime_wang
+    (Daniel Schultz): Wang's leading coefficient method with dense Hensel
+    lifting, over a field with enough random points. A is monic in
+    lexicographic order, in the variables x0, ..., xn (n >= 2), separable
+    in x0; its leading coefficient in x0 is lcA.
+
+*****************************************************************************/
+
+static int
+_mpoly_is_scalar(const gr_mpoly_t A, gr_mpoly_ctx_t ctx)
+{
+    slong N = mpoly_words_per_exp(A->bits, GR_MPOLY_MCTX(ctx));
+    return A->length == 0 ||
+           (A->length == 1 && mpoly_monomial_is_zero(A->exps, N));
+}
+
+/* X = x_v - alpha */
+static int
+_mpoly_xalpha(gr_mpoly_t X, slong v, gr_srcptr alpha, gr_mpoly_ctx_t ctx)
+{
+    gr_mpoly_t c;
+    int status;
+
+    gr_mpoly_init(c, ctx);
+    status = gr_mpoly_gen(X, v, ctx);
+    status |= gr_mpoly_set_scalar(c, alpha, ctx);
+    status |= gr_mpoly_sub(X, X, c, ctx);
+    gr_mpoly_clear(c, ctx);
+    return status;
+}
+
+/* E = the sum of the terms [start, end) of A (unpacked exponents e, nvars
+   per term, equal in the variables before v) with x_u, u >= v, replaced by
+   the polynomial alphas[u - 1] in y (Horner's rule in each variable) */
+static int
+_eval_rest_rec(gr_poly_t E, const gr_mpoly_t A, const ulong * e, slong start,
+        slong end, slong v, slong nvars, const gr_poly_struct * alphas,
+        gr_poly_struct * tmp, gr_ctx_t K)
+{
+    slong i, stop, sz = K->sizeof_elem;
+    ulong cur;
+    gr_poly_struct * F = tmp + 2 * v, * t = tmp + 2 * v + 1;
+    const gr_poly_struct * a = alphas + v - 1;
+    int status = GR_SUCCESS;
+
+    if (v >= nvars)
+    {
+        gr_poly_fit_length(E, 1, K);
+        status |= gr_set(E->coeffs, GR_ENTRY(A->coeffs, start, sz), K);
+        for (i = start + 1; i < end; i++)
+            status |= gr_add(E->coeffs, E->coeffs, GR_ENTRY(A->coeffs, i, sz), K);
+        _gr_poly_set_length(E, 1, K);
+        _gr_poly_normalise(E, K);
+        return status;
+    }
+
+    status |= gr_poly_zero(E, K);
+
+    /* Horner's rule in x_v */
+    cur = e[nvars * start + v];
+    for (i = start; i < end && status == GR_SUCCESS; i = stop)
+    {
+        ulong ei = e[nvars * i + v];
+
+        for (stop = i + 1; stop < end && e[nvars * stop + v] == ei; stop++)
+            ;
+
+        if (ei != cur)
+        {
+            if (E->length > 0)
+            {
+                if (cur - ei == 1)
+                {
+                    status |= gr_poly_mul(F, E, a, K);
+                }
+                else
+                {
+                    status |= gr_poly_pow_ui(t, a, cur - ei, K);
+                    status |= gr_poly_mul(F, E, t, K);
+                }
+                gr_poly_swap(E, F, K);
+            }
+            cur = ei;
+        }
+
+        if (v + 1 >= nvars && stop == i + 1)
+        {
+            status |= gr_poly_add_scalar(E, E, GR_ENTRY(A->coeffs, i, sz), K);
+        }
+        else
+        {
+            status |= _eval_rest_rec(F, A, e, i, stop, v + 1, nvars, alphas, tmp, K);
+            status |= gr_poly_add(E, E, F, K);
+        }
+    }
+
+    if (cur > 0 && E->length > 0)
+    {
+        if (cur == 1)
+        {
+            status |= gr_poly_mul(F, E, a, K);
+        }
+        else
+        {
+            status |= gr_poly_pow_ui(t, a, cur, K);
+            status |= gr_poly_mul(F, E, t, K);
+        }
+        gr_poly_swap(E, F, K);
+    }
+
+    return status;
+}
+
+static gr_poly_struct *
+_eval_rest_tmp_init(slong nvars, gr_ctx_t K)
+{
+    slong i;
+    gr_poly_struct * tmp = FLINT_ARRAY_ALLOC(2 * (nvars + 1), gr_poly_struct);
+    for (i = 0; i < 2 * (nvars + 1); i++)
+        gr_poly_init(tmp + i, K);
+    return tmp;
+}
+
+static void
+_eval_rest_tmp_clear(gr_poly_struct * tmp, slong nvars, gr_ctx_t K)
+{
+    slong i;
+    for (i = 0; i < 2 * (nvars + 1); i++)
+        gr_poly_clear(tmp + i, K);
+    flint_free(tmp);
+}
+
+static ulong *
+_unpack_exps(const gr_mpoly_t A, gr_mpoly_ctx_t ctx)
+{
+    mpoly_ctx_struct * mctx = GR_MPOLY_MCTX(ctx);
+    slong i, nvars = mctx->nvars, N = mpoly_words_per_exp(A->bits, mctx);
+    ulong * e = FLINT_ARRAY_ALLOC(nvars * FLINT_MAX(A->length, 1), ulong);
+    for (i = 0; i < A->length; i++)
+        mpoly_get_monomial_ui(e + nvars * i, A->exps + N * i, A->bits, mctx);
+    return e;
+}
+
+/* E in K[y] = A with x_v -> alphas[v - 1] for v >= 1 (A free of x0) */
+static int
+_eval_rest_poly(gr_poly_t E, const gr_mpoly_t A, const gr_poly_struct * alphas,
+                                                        gr_mpoly_ctx_t ctx)
+{
+    gr_ctx_struct * K = GR_MPOLY_CCTX(ctx);
+    slong nvars = GR_MPOLY_NVARS(ctx);
+    ulong * e = _unpack_exps(A, ctx);
+    gr_poly_struct * tmp = _eval_rest_tmp_init(nvars, K);
+    int status = GR_SUCCESS;
+
+    if (A->length == 0)
+        status |= gr_poly_zero(E, K);
+    else
+        status |= _eval_rest_rec(E, A, e, 0, A->length, 1, nvars, alphas, tmp, K);
+    _eval_rest_tmp_clear(tmp, nvars, K);
+    flint_free(e);
+    return status;
+}
+
+/* B in K[y][x0] = A with x_v -> alphas[v - 1] for v >= 1 */
+static int
+_eval_rest_bp(_bp_t B, const gr_mpoly_t A, const gr_poly_struct * alphas,
+                                                        gr_mpoly_ctx_t ctx)
+{
+    gr_ctx_struct * K = GR_MPOLY_CCTX(ctx);
+    slong nvars = GR_MPOLY_NVARS(ctx), i, j, stop;
+    ulong * e = _unpack_exps(A, ctx);
+    gr_poly_struct * tmp = _eval_rest_tmp_init(nvars, K);
+    int status = GR_SUCCESS;
+
+    B->length = 0;
+    for (i = 0; i < A->length && status == GR_SUCCESS; i = stop)
+    {
+        ulong d = e[nvars * i + 0];
+        for (stop = i + 1; stop < A->length && e[nvars * stop + 0] == d; stop++)
+            ;
+        if ((slong) d >= B->length)
+        {
+            _bp_fit_length(B, d + 1, K);
+            for (j = B->length; j <= (slong) d; j++)
+                status |= gr_poly_zero(B->coeffs + j, K);
+            B->length = d + 1;
+        }
+        status |= _eval_rest_rec(B->coeffs + d, A, e, i, stop, 1, nvars, alphas, tmp, K);
+    }
+    _bp_normalise(B);
+    _eval_rest_tmp_clear(tmp, nvars, K);
+    flint_free(e);
+    return status;
+}
+
+/* A in x0 alone (with bits) = B(x0, 0) */
+static int
+_mpoly_set_bp_y0(gr_mpoly_t A, flint_bitcnt_t bits, const _bp_t B, gr_mpoly_ctx_t ctx)
+{
+    gr_ctx_struct * K = GR_MPOLY_CCTX(ctx);
+    mpoly_ctx_struct * mctx = GR_MPOLY_MCTX(ctx);
+    slong i, n = 0, N = mpoly_words_per_exp(bits, mctx), sz = K->sizeof_elem;
+    ulong * e = flint_calloc(mctx->nvars, sizeof(ulong));
+    int status = GR_SUCCESS;
+
+    gr_mpoly_fit_length_reset_bits(A, B->length, bits, ctx);
+    for (i = B->length - 1; i >= 0; i--)
+    {
+        if (B->coeffs[i].length == 0 ||
+            gr_is_zero(B->coeffs[i].coeffs, K) == T_TRUE)
+            continue;
+        e[0] = i;
+        status |= gr_set(GR_ENTRY(A->coeffs, n, sz), B->coeffs[i].coeffs, K);
+        mpoly_set_monomial_ui(A->exps + N * n, e, bits, mctx);
+        n++;
+    }
+    _gr_mpoly_set_length(A, n, ctx);
+    flint_free(e);
+    return status;
+}
+
+/* L = the coefficient of the highest power of x0 in A (x0 kept at 0) */
+static int
+_mpoly_get_lead0(gr_mpoly_t L, const gr_mpoly_t A, gr_mpoly_ctx_t ctx)
+{
+    gr_mpoly_univar_t u;
+    int status;
+
+    gr_mpoly_univar_init(u, ctx);
+    status = gr_mpoly_to_univar(u, A, 0, ctx);
+    if (status == GR_SUCCESS && u->length > 0)
+        status |= gr_mpoly_set(L, u->coeffs + 0, ctx);
+    gr_mpoly_univar_clear(u, ctx);
+    return status;
+}
+
+/* B = A with its leading coefficient in x0 replaced by c */
+static int
+_mpoly_set_lead0(gr_mpoly_t B, const gr_mpoly_t A, const gr_mpoly_t c,
+                                                        gr_mpoly_ctx_t ctx)
+{
+    gr_mpoly_univar_t u;
+    int status;
+
+    gr_mpoly_univar_init(u, ctx);
+    status = gr_mpoly_to_univar(u, A, 0, ctx);
+    if (status == GR_SUCCESS && u->length > 0)
+    {
+        status |= gr_mpoly_set(u->coeffs + 0, c, ctx);
+        status |= _gr_mpoly_from_univar(B, A->bits, u, 0, ctx);
+    }
+    gr_mpoly_univar_clear(u, ctx);
+    return status;
+}
+
+/* the monic gcd of the coefficients of A in x0 */
+static int
+_mpoly_content0(gr_mpoly_t g, const gr_mpoly_t A, gr_mpoly_ctx_t ctx)
+{
+    gr_mpoly_univar_t u;
+    slong i;
+    int status;
+
+    gr_mpoly_univar_init(u, ctx);
+    status = gr_mpoly_to_univar(u, A, 0, ctx);
+    status |= gr_mpoly_zero(g, ctx);
+    for (i = 0; i < u->length && status == GR_SUCCESS; i++)
+    {
+        status |= gr_mpoly_gcd(g, g, u->coeffs + i, ctx);
+        if (g->length == 1 && gr_mpoly_is_one(g, ctx) == T_TRUE)
+            break;
+    }
+    gr_mpoly_univar_clear(u, ctx);
+    return status;
+}
+
+/* the number of times f divides g (both monic, f of positive degree),
+   dividing it out */
+static slong
+_poly_remove(gr_poly_t g, const gr_poly_t f, gr_ctx_t K)
+{
+    gr_poly_t q, r;
+    slong k = 0;
+
+    gr_poly_init(q, K);
+    gr_poly_init(r, K);
+    while (g->length >= f->length)
+    {
+        if (gr_poly_divrem(q, r, g, f, K) != GR_SUCCESS || r->length != 0)
+            break;
+        gr_poly_swap(g, q, K);
+        k++;
+    }
+    gr_poly_clear(q, K);
+    gr_poly_clear(r, K);
+    return k;
+}
+
+/*
+    Wang's leading coefficient distribution: lc_divs[j] is the product of
+    the factors lcAfac[i]^k with lcAfac[i](alphas)^k dividing the leading
+    coefficient of Auf[j] times the content Auc. *success = 0 if the
+    evaluated factors of lcA do not separate.
+*/
+static int
+_lcc_wang(int * success, gr_mpoly_struct * lc_divs, const gr_mpoly_vec_t lcAfac,
+        const gr_poly_t Auc, const _bp_struct * Auf, slong r,
+        const gr_poly_struct * alphas, gr_mpoly_ctx_t ctx)
+{
+    gr_ctx_struct * K = GR_MPOLY_CCTX(ctx);
+    slong i, j, k, nf = lcAfac->length;
+    gr_poly_struct * ev, * d;
+    gr_poly_t Q, R;
+    gr_mpoly_t t;
+    int status = GR_SUCCESS;
+
+    *success = 0;
+
+    gr_poly_init(Q, K);
+    gr_poly_init(R, K);
+    gr_mpoly_init(t, ctx);
+    ev = FLINT_ARRAY_ALLOC(nf, gr_poly_struct);
+    d = FLINT_ARRAY_ALLOC(nf + 1, gr_poly_struct);
+    for (i = 0; i < nf; i++)
+        gr_poly_init(ev + i, K);
+    for (i = 0; i < nf + 1; i++)
+        gr_poly_init(d + i, K);
+
+    for (j = 0; j < nf; j++)
+        status |= _eval_rest_poly(ev + j, lcAfac->entries + j, alphas, ctx);
+
+    status |= gr_poly_set(d + 0, Auc, K);
+    for (i = 0; i < nf && status == GR_SUCCESS; i++)
+    {
+        status |= gr_poly_make_monic(Q, ev + i, K);
+        if (Q->length < 2)
+            goto cleanup;
+        for (j = i; j >= 0; j--)
+        {
+            status |= gr_poly_set(R, d + j, K);
+            while (status == GR_SUCCESS && R->length > 1)
+            {
+                status |= gr_poly_gcd(R, R, Q, K);
+                if (R->length > 1)
+                    status |= gr_poly_divexact(Q, Q, R, K);
+                if (Q->length < 2)
+                    goto cleanup;
+            }
+        }
+        status |= gr_poly_set(d + i + 1, Q, K);
+    }
+
+    for (j = 0; j < r && status == GR_SUCCESS; j++)
+    {
+        status |= gr_mpoly_one(lc_divs + j, ctx);
+        status |= gr_poly_mul(R, Auf[j].coeffs + Auf[j].length - 1, Auc, K);
+        for (i = nf - 1; i >= 0 && status == GR_SUCCESS; i--)
+        {
+            status |= gr_poly_make_monic(Q, ev + i, K);
+            if (Q->length < 2)
+                continue;
+            status |= gr_poly_make_monic(R, R, K);
+            k = _poly_remove(R, Q, K);
+            status |= gr_mpoly_pow_ui(t, lcAfac->entries + i, k, ctx);
+            status |= gr_mpoly_mul(lc_divs + j, lc_divs + j, t, ctx);
+        }
+    }
+
+    *success = (status == GR_SUCCESS);
+
+cleanup:
+    gr_poly_clear(Q, K);
+    gr_poly_clear(R, K);
+    gr_mpoly_clear(t, ctx);
+    for (i = 0; i < nf; i++)
+        gr_poly_clear(ev + i, K);
+    for (i = 0; i < nf + 1; i++)
+        gr_poly_clear(d + i, K);
+    flint_free(ev);
+    flint_free(d);
+    return status;
+}
+
+/****************** multivariate partial fractions **************************/
+
+/*
+    Over the variables x0, ..., xw: for betas b_0, ..., b_{r-1} (pairwise
+    prime images at x_l = alpha[l - 1] for l >= 1), the deltas with
+    sum_i delta_i prod_{j != i} b_j = t, by recursion on the variables
+    through the expansions in powers of (x_l - alpha[l - 1]), and in x0 by
+    the univariate inverses.
+*/
+typedef struct
+{
+    slong w, r;
+    gr_poly_struct * dbetas;            /* b_i at all points, in x0 */
+    gr_poly_struct * inv_prod_dbetas;   /* (prod_{j != i} b_j)^-1 mod b_i */
+    gr_mpoly_struct * mbetas;           /* (w + 1) r: b_i at level l */
+    gr_mpoly_struct * prod_mbetas;
+    gr_mpoly_vec_struct * prod_mbetas_coeffs;
+    gr_mpoly_struct * deltas;           /* (w + 1) r */
+    gr_mpoly_vec_struct * delta_coeffs;
+    gr_mpoly_struct * xalpha;           /* w + 1 */
+}
+_pfrac_struct;
+
+typedef _pfrac_struct _pfrac_t[1];
+
+/* the coefficients of A in powers of X = x_l - alpha (A in x0, ..., x_l) */
+static int
+_mpoly_to_mpolyv(gr_mpoly_vec_t V, const gr_mpoly_t A, const gr_mpoly_t X,
+                                                        gr_mpoly_ctx_t ctx)
+{
+    gr_mpoly_t q, t;
+    int status = GR_SUCCESS;
+
+    gr_mpoly_init(q, ctx);
+    gr_mpoly_init(t, ctx);
+    status |= gr_mpoly_set(t, A, ctx);
+    gr_mpoly_vec_set_length(V, 0, ctx);
+    while (t->length > 0 && status == GR_SUCCESS)
+    {
+        gr_mpoly_vec_fit_length(V, V->length + 1, ctx);
+        status |= gr_mpoly_divrem(q, V->entries + V->length, t, X, ctx);
+        V->length++;
+        gr_mpoly_swap(t, q, ctx);
+    }
+    gr_mpoly_clear(q, ctx);
+    gr_mpoly_clear(t, ctx);
+    return status;
+}
+
+static int
+_mpoly_from_mpolyv(gr_mpoly_t A, const gr_mpoly_vec_t V, const gr_mpoly_t X,
+                                                        gr_mpoly_ctx_t ctx)
+{
+    slong i;
+    gr_mpoly_t t;
+    int status = GR_SUCCESS;
+
+    gr_mpoly_init(t, ctx);
+    status |= gr_mpoly_zero(A, ctx);
+    for (i = V->length - 1; i >= 0; i--)
+    {
+        status |= gr_mpoly_mul(t, A, X, ctx);
+        status |= gr_mpoly_add(A, t, V->entries + i, ctx);
+    }
+    gr_mpoly_clear(t, ctx);
+    return status;
+}
+
+/* the univariate polynomial in x0 of A (only x0 present) */
+static int
+_mpoly_get_poly0(gr_poly_t p, const gr_mpoly_t A, gr_mpoly_ctx_t ctx)
+{
+    gr_ctx_struct * K = GR_MPOLY_CCTX(ctx);
+    mpoly_ctx_struct * mctx = GR_MPOLY_MCTX(ctx);
+    slong i, N = mpoly_words_per_exp(A->bits, mctx);
+    ulong * e = FLINT_ARRAY_ALLOC(mctx->nvars, ulong);
+    int status = gr_poly_zero(p, K);
+
+    for (i = 0; i < A->length; i++)
+    {
+        slong v;
+        mpoly_get_monomial_ui(e, A->exps + N * i, A->bits, mctx);
+        for (v = 1; v < mctx->nvars; v++)
+            if (e[v] != 0)
+                status |= GR_UNABLE;
+        status |= gr_poly_set_coeff_scalar(p, e[0], GR_ENTRY(A->coeffs, i, K->sizeof_elem), K);
+    }
+    flint_free(e);
+    return status;
+}
+
+static int
+_mpoly_set_poly0(gr_mpoly_t A, flint_bitcnt_t bits, const gr_poly_t p, gr_mpoly_ctx_t ctx)
+{
+    gr_ctx_struct * K = GR_MPOLY_CCTX(ctx);
+    mpoly_ctx_struct * mctx = GR_MPOLY_MCTX(ctx);
+    slong i, n = 0, N = mpoly_words_per_exp(bits, mctx), sz = K->sizeof_elem;
+    ulong * e = flint_calloc(mctx->nvars, sizeof(ulong));
+    int status = GR_SUCCESS;
+
+    gr_mpoly_fit_length_reset_bits(A, p->length, bits, ctx);
+    for (i = p->length - 1; i >= 0; i--)
+    {
+        if (gr_is_zero(GR_ENTRY(p->coeffs, i, sz), K) == T_TRUE)
+            continue;
+        e[0] = i;
+        status |= gr_set(GR_ENTRY(A->coeffs, n, sz), GR_ENTRY(p->coeffs, i, sz), K);
+        mpoly_set_monomial_ui(A->exps + N * n, e, bits, mctx);
+        n++;
+    }
+    _gr_mpoly_set_length(A, n, ctx);
+    flint_free(e);
+    return status;
+}
+
+static int
+_pfrac_init(_pfrac_t I, slong r, slong w, const gr_mpoly_struct * betas,
+                                gr_srcptr alpha, gr_mpoly_ctx_t ctx)
+{
+    gr_ctx_struct * K = GR_MPOLY_CCTX(ctx);
+    slong i, j, k, sz = K->sizeof_elem;
+    gr_poly_t G, S, pq;
+    int status = GR_SUCCESS;
+
+    I->r = r;
+    I->w = w;
+    I->dbetas = FLINT_ARRAY_ALLOC(r, gr_poly_struct);
+    I->inv_prod_dbetas = FLINT_ARRAY_ALLOC(r, gr_poly_struct);
+    I->mbetas = FLINT_ARRAY_ALLOC((w + 1) * r, gr_mpoly_struct);
+    I->prod_mbetas = FLINT_ARRAY_ALLOC((w + 1) * r, gr_mpoly_struct);
+    I->prod_mbetas_coeffs = FLINT_ARRAY_ALLOC((w + 1) * r, gr_mpoly_vec_struct);
+    I->deltas = FLINT_ARRAY_ALLOC((w + 1) * r, gr_mpoly_struct);
+    I->delta_coeffs = FLINT_ARRAY_ALLOC((w + 1) * r, gr_mpoly_vec_struct);
+    I->xalpha = FLINT_ARRAY_ALLOC(w + 1, gr_mpoly_struct);
+
+    for (i = 0; i <= w; i++)
+    {
+        gr_mpoly_init(I->xalpha + i, ctx);
+        if (i > 0)
+            status |= _mpoly_xalpha(I->xalpha + i, i, GR_ENTRY(alpha, i - 1, sz), ctx);
+        for (j = 0; j < r; j++)
+        {
+            gr_mpoly_init(I->mbetas + i * r + j, ctx);
+            gr_mpoly_init(I->prod_mbetas + i * r + j, ctx);
+            gr_mpoly_vec_init(I->prod_mbetas_coeffs + i * r + j, 0, ctx);
+            gr_mpoly_init(I->deltas + i * r + j, ctx);
+            gr_mpoly_vec_init(I->delta_coeffs + i * r + j, 0, ctx);
+        }
+    }
+
+    for (j = 0; j < r; j++)
+        status |= gr_mpoly_set(I->mbetas + w * r + j, betas + j, ctx);
+    for (i = w - 1; i >= 0; i--)
+        for (j = 0; j < r; j++)
+            status |= gr_mpoly_evaluate_one(I->mbetas + i * r + j,
+                    I->mbetas + (i + 1) * r + j, i + 1, GR_ENTRY(alpha, i, sz), ctx);
+
+    for (j = 0; j < r; j++)
+    {
+        gr_poly_init(I->dbetas + j, K);
+        gr_poly_init(I->inv_prod_dbetas + j, K);
+        status |= _mpoly_get_poly0(I->dbetas + j, I->mbetas + 0 * r + j, ctx);
+        if (I->dbetas[j].length - 1 != gr_mpoly_degree_si(betas + j, 0, ctx))
+            status |= GR_UNABLE;
+    }
+
+    for (i = w; i >= 0; i--)
+        for (j = 0; j < r; j++)
+        {
+            status |= gr_mpoly_one(I->prod_mbetas + i * r + j, ctx);
+            for (k = 0; k < r; k++)
+                if (k != j)
+                    status |= gr_mpoly_mul(I->prod_mbetas + i * r + j,
+                            I->prod_mbetas + i * r + j, I->mbetas + i * r + k, ctx);
+            if (i > 0)
+                status |= _mpoly_to_mpolyv(I->prod_mbetas_coeffs + i * r + j,
+                            I->prod_mbetas + i * r + j, I->xalpha + i, ctx);
+        }
+
+    gr_poly_init(G, K);
+    gr_poly_init(S, K);
+    gr_poly_init(pq, K);
+    for (j = 0; j < r && status == GR_SUCCESS; j++)
+    {
+        status |= gr_poly_one(pq, K);
+        for (k = 0; k < r; k++)
+            if (k != j)
+                status |= gr_poly_mul(pq, pq, I->dbetas + k, K);
+        status |= gr_poly_xgcd(G, S, I->inv_prod_dbetas + j, I->dbetas + j, pq, K);
+        if (status != GR_SUCCESS || G->length != 1)
+        {
+            status |= GR_UNABLE;
+            break;
+        }
+        if (gr_is_one(G->coeffs, K) != T_TRUE)
+        {
+            gr_ptr c;
+            GR_TMP_INIT(c, K);
+            status |= gr_inv(c, G->coeffs, K);
+            status |= gr_poly_mul_scalar(I->inv_prod_dbetas + j, I->inv_prod_dbetas + j, c, K);
+            GR_TMP_CLEAR(c, K);
+        }
+    }
+    gr_poly_clear(G, K);
+    gr_poly_clear(S, K);
+    gr_poly_clear(pq, K);
+
+    return status;
+}
+
+static void
+_pfrac_clear(_pfrac_t I, gr_mpoly_ctx_t ctx)
+{
+    gr_ctx_struct * K = GR_MPOLY_CCTX(ctx);
+    slong i, j, r = I->r, w = I->w;
+
+    for (i = 0; i <= w; i++)
+    {
+        gr_mpoly_clear(I->xalpha + i, ctx);
+        for (j = 0; j < r; j++)
+        {
+            gr_mpoly_clear(I->mbetas + i * r + j, ctx);
+            gr_mpoly_clear(I->prod_mbetas + i * r + j, ctx);
+            gr_mpoly_vec_clear(I->prod_mbetas_coeffs + i * r + j, ctx);
+            gr_mpoly_clear(I->deltas + i * r + j, ctx);
+            gr_mpoly_vec_clear(I->delta_coeffs + i * r + j, ctx);
+        }
+    }
+    for (j = 0; j < r; j++)
+    {
+        gr_poly_clear(I->dbetas + j, K);
+        gr_poly_clear(I->inv_prod_dbetas + j, K);
+    }
+    flint_free(I->dbetas);
+    flint_free(I->inv_prod_dbetas);
+    flint_free(I->mbetas);
+    flint_free(I->prod_mbetas);
+    flint_free(I->prod_mbetas_coeffs);
+    flint_free(I->deltas);
+    flint_free(I->delta_coeffs);
+    flint_free(I->xalpha);
+}
+
+/* the deltas at level l for t (clobbered); *ok = 0 if their degrees in x_l
+   exceed degs[l] (no solution) */
+static int
+_pfrac(int * ok, slong l, gr_mpoly_t t, const slong * degs, _pfrac_t I,
+                                        flint_bitcnt_t bits, gr_mpoly_ctx_t ctx)
+{
+    gr_ctx_struct * K = GR_MPOLY_CCTX(ctx);
+    slong i, j, k, r = I->r;
+    gr_mpoly_struct * deltas = I->deltas + l * r;
+    int status = GR_SUCCESS;
+
+    *ok = 1;
+
+    if (l < 1)
+    {
+        gr_poly_t p, q, s;
+        gr_poly_init(p, K);
+        gr_poly_init(q, K);
+        gr_poly_init(s, K);
+        status |= _mpoly_get_poly0(p, t, ctx);
+        for (i = 0; i < r && status == GR_SUCCESS; i++)
+        {
+            status |= gr_poly_rem(q, p, I->dbetas + i, K);
+            status |= gr_poly_mul(s, q, I->inv_prod_dbetas + i, K);
+            status |= gr_poly_rem(q, s, I->dbetas + i, K);
+            status |= _mpoly_set_poly0(deltas + i, bits, q, ctx);
+        }
+        gr_poly_clear(p, K);
+        gr_poly_clear(q, K);
+        gr_poly_clear(s, K);
+        return status;
+    }
+
+    {
+        gr_mpoly_struct * newdeltas = I->deltas + (l - 1) * r;
+        gr_mpoly_vec_struct * dc = I->delta_coeffs + l * r;
+        gr_mpoly_vec_struct * pc = I->prod_mbetas_coeffs + l * r;
+        gr_mpoly_t q, newt, qt;
+
+        gr_mpoly_init(q, ctx);
+        gr_mpoly_init(newt, ctx);
+        gr_mpoly_init(qt, ctx);
+
+        for (i = 0; i < r; i++)
+            gr_mpoly_vec_set_length(dc + i, 0, ctx);
+
+        for (k = 0; k <= degs[l] && status == GR_SUCCESS && *ok; k++)
+        {
+            status |= gr_mpoly_divrem(q, newt, t, I->xalpha + l, ctx);
+            gr_mpoly_swap(t, q, ctx);
+
+            for (j = 0; j < k; j++)
+                for (i = 0; i < r; i++)
+                {
+                    if (j >= dc[i].length || k - j >= pc[i].length)
+                        continue;
+                    status |= gr_mpoly_mul(qt, dc[i].entries + j, pc[i].entries + k - j, ctx);
+                    status |= gr_mpoly_sub(newt, newt, qt, ctx);
+                }
+
+            if (newt->length == 0)
+                continue;
+
+            status |= _pfrac(ok, l - 1, newt, degs, I, bits, ctx);
+            if (status != GR_SUCCESS || !*ok)
+                break;
+
+            for (i = 0; i < r; i++)
+            {
+                if (newdeltas[i].length == 0)
+                    continue;
+                if (k + pc[i].length - 1 > degs[l])
+                {
+                    *ok = 0;
+                    break;
+                }
+                if (dc[i].length <= k)
+                {
+                    slong m;
+                    gr_mpoly_vec_fit_length(dc + i, k + 1, ctx);
+                    for (m = dc[i].length; m <= k; m++)
+                        status |= gr_mpoly_zero(dc[i].entries + m, ctx);
+                    dc[i].length = k + 1;
+                }
+                status |= gr_mpoly_set(dc[i].entries + k, newdeltas + i, ctx);
+            }
+        }
+
+        for (i = 0; i < r && status == GR_SUCCESS && *ok; i++)
+            status |= _mpoly_from_mpolyv(deltas + i, dc + i, I->xalpha + l, ctx);
+
+        gr_mpoly_clear(q, ctx);
+        gr_mpoly_clear(newt, ctx);
+        gr_mpoly_clear(qt, ctx);
+    }
+
+    return status;
+}
+
+/*
+    As _hlift below, on the coefficients B[i][j] of the factors in powers of
+    X = x_m - alpha[m-1], with the partial products U[k] = B[k] ... B[r-1]
+    (k = 1, ..., r - 2; for r = 2, U[1] is B[1]) kept up to date, so that
+    each step needs the coefficient j of the products only.
+*/
+static int
+_hlift_quartic(int * ok, slong m, gr_mpoly_struct * f, slong r, gr_srcptr alpha,
+            const gr_mpoly_t A, const slong * degs, gr_mpoly_ctx_t ctx)
+{
+    gr_ctx_struct * K = GR_MPOLY_CCTX(ctx);
+    slong i, j, k, tdeg, D = degs[m], sz = K->sizeof_elem;
+    gr_mpoly_t Aq, t, t1, t2, xalpha;
+    gr_mpoly_struct * betas, * deltas;
+    gr_mpoly_vec_struct * B, * U;
+    slong * blen;
+    _pfrac_t I;
+    int status = GR_SUCCESS;
+
+    *ok = 0;
+
+    B = FLINT_ARRAY_ALLOC(2 * r, gr_mpoly_vec_struct);
+    U = B + r;
+    blen = FLINT_ARRAY_ALLOC(r, slong);
+    betas = FLINT_ARRAY_ALLOC(r, gr_mpoly_struct);
+
+    gr_mpoly_init(Aq, ctx);
+    gr_mpoly_init(t, ctx);
+    gr_mpoly_init(t1, ctx);
+    gr_mpoly_init(t2, ctx);
+    gr_mpoly_init(xalpha, ctx);
+
+    status |= _mpoly_xalpha(xalpha, m, GR_ENTRY(alpha, m - 1, sz), ctx);
+
+    for (k = 0; k < r; k++)
+    {
+        gr_mpoly_vec_init(U + k, D + 1, ctx);
+        gr_mpoly_vec_init(B + k, 0, ctx);
+        status |= _mpoly_to_mpolyv(B + k, f + k, xalpha, ctx);
+        blen[k] = B[k].length;
+        gr_mpoly_vec_fit_length(B + k, D + 1, ctx);
+        for (j = B[k].length; j <= D; j++)
+            status |= gr_mpoly_zero(B[k].entries + j, ctx);
+        B[k].length = D + 1;
+        gr_mpoly_set_shallow(betas + k, B[k].entries + 0, ctx);
+    }
+
+    status |= _pfrac_init(I, r, m - 1, betas, alpha, ctx);
+    deltas = I->deltas + (m - 1) * r;
+    if (status != GR_SUCCESS)
+        goto cleanup;
+
+    if (r > 2)
+    {
+        k = r - 2;
+        status |= gr_mpoly_mul(U[k].entries + 0, B[k].entries + 0, B[k + 1].entries + 0, ctx);
+        for (k--; k >= 1; k--)
+            status |= gr_mpoly_mul(U[k].entries + 0, B[k].entries + 0, U[k + 1].entries + 0, ctx);
+    }
+
+    status |= gr_mpoly_divrem(t2, t, A, xalpha, ctx);
+    gr_mpoly_swap(Aq, t2, ctx);
+
+    for (j = 1; j <= D && status == GR_SUCCESS; j++)
+    {
+        const gr_mpoly_vec_struct * U1 = (r > 2) ? U + 1 : B + 1;
+        int pok;
+
+        if (r > 2)
+        {
+            k = r - 2;
+            status |= gr_mpoly_zero(U[k].entries + j, ctx);
+            for (i = 0; i <= j; i++)
+            {
+                if (B[k].entries[i].length == 0 || B[k + 1].entries[j - i].length == 0)
+                    continue;
+                status |= gr_mpoly_mul(t1, B[k].entries + i, B[k + 1].entries + j - i, ctx);
+                status |= gr_mpoly_add(U[k].entries + j, U[k].entries + j, t1, ctx);
+            }
+            for (k--; k >= 1; k--)
+            {
+                status |= gr_mpoly_zero(U[k].entries + j, ctx);
+                for (i = 0; i <= j; i++)
+                {
+                    if (B[k].entries[i].length == 0 || U[k + 1].entries[j - i].length == 0)
+                        continue;
+                    status |= gr_mpoly_mul(t1, B[k].entries + i, U[k + 1].entries + j - i, ctx);
+                    status |= gr_mpoly_add(U[k].entries + j, U[k].entries + j, t1, ctx);
+                }
+            }
+        }
+
+        /* t = the coefficient of X^j of A - B[0] U[1] */
+        status |= gr_mpoly_divrem(t2, t, Aq, xalpha, ctx);
+        gr_mpoly_swap(Aq, t2, ctx);
+        for (i = 0; i <= j; i++)
+        {
+            if (B[0].entries[i].length == 0 || U1->entries[j - i].length == 0)
+                continue;
+            status |= gr_mpoly_mul(t1, B[0].entries + i, U1->entries + j - i, ctx);
+            status |= gr_mpoly_sub(t, t, t1, ctx);
+        }
+
+        if (t->length == 0)
+            continue;
+
+        status |= _pfrac(&pok, m - 1, t, degs, I, A->bits, ctx);
+        if (status != GR_SUCCESS || !pok)
+            goto cleanup;
+
+        tdeg = 0;
+        for (i = 0; i < r; i++)
+        {
+            status |= gr_mpoly_add(B[i].entries + j, B[i].entries + j, deltas + i, ctx);
+            if (B[i].entries[j].length != 0)
+                blen[i] = FLINT_MAX(blen[i], j + 1);
+            tdeg += blen[i] - 1;
+        }
+
+        if (tdeg > D)
+            goto cleanup;
+
+        if (r > 2)
+        {
+            /* the corrections of the U[k] at X^j */
+            k = r - 2;
+            status |= gr_mpoly_mul(t, B[k].entries + 0, deltas + k + 1, ctx);
+            status |= gr_mpoly_mul(t1, deltas + k, B[k + 1].entries + 0, ctx);
+            status |= gr_mpoly_add(t, t, t1, ctx);
+            status |= gr_mpoly_add(U[k].entries + j, U[k].entries + j, t, ctx);
+            for (k--; k >= 1; k--)
+            {
+                status |= gr_mpoly_mul(t1, B[k].entries + 0, t, ctx);
+                gr_mpoly_swap(t, t1, ctx);
+                status |= gr_mpoly_mul(t1, deltas + k, U[k + 1].entries + 0, ctx);
+                status |= gr_mpoly_add(t, t, t1, ctx);
+                status |= gr_mpoly_add(U[k].entries + j, U[k].entries + j, t, ctx);
+            }
+        }
+    }
+
+    if (status == GR_SUCCESS)
+    {
+        *ok = 1;
+        for (i = 0; i < r; i++)
+        {
+            B[i].length = blen[i];
+            status |= _mpoly_from_mpolyv(f + i, B + i, xalpha, ctx);
+        }
+    }
+
+cleanup:
+    _pfrac_clear(I, ctx);
+    for (k = 0; k < r; k++)
+    {
+        gr_mpoly_vec_clear(U + k, ctx);
+        gr_mpoly_vec_clear(B + k, ctx);
+    }
+    flint_free(B);
+    flint_free(blen);
+    flint_free(betas);
+    gr_mpoly_clear(Aq, ctx);
+    gr_mpoly_clear(t, ctx);
+    gr_mpoly_clear(t1, ctx);
+    gr_mpoly_clear(t2, ctx);
+    gr_mpoly_clear(xalpha, ctx);
+
+    if (status == GR_UNABLE)
+        status = GR_SUCCESS;
+
+    return status;
+}
+
+/* f[0] ... f[r-1] = A mod (x_m - alpha[m-1]), in x0, ..., x_m: lifted to
+   A (*ok = 0 if not possible within the degrees degs) */
+static int
+_hlift(int * ok, slong m, gr_mpoly_struct * f, slong r, gr_srcptr alpha,
+            const gr_mpoly_t A, const slong * degs, gr_mpoly_ctx_t ctx)
+{
+    gr_ctx_struct * K = GR_MPOLY_CCTX(ctx);
+    slong i, j, sz = K->sizeof_elem;
+    gr_mpoly_t e, t, pw, xalpha, q;
+    gr_mpoly_struct * betas, * deltas;
+    _pfrac_t I;
+    int status = GR_SUCCESS;
+
+    *ok = 0;
+
+    gr_mpoly_init(e, ctx);
+    gr_mpoly_init(t, ctx);
+    gr_mpoly_init(pw, ctx);
+    gr_mpoly_init(xalpha, ctx);
+    gr_mpoly_init(q, ctx);
+
+    betas = FLINT_ARRAY_ALLOC(r, gr_mpoly_struct);
+    for (i = 0; i < r; i++)
+    {
+        gr_mpoly_init(betas + i, ctx);
+        status |= gr_mpoly_evaluate_one(betas + i, f + i, m, GR_ENTRY(alpha, m - 1, sz), ctx);
+    }
+
+    status |= gr_mpoly_mul(t, f + 0, f + 1, ctx);
+    for (i = 2; i < r; i++)
+        status |= gr_mpoly_mul(t, t, f + i, ctx);
+    status |= gr_mpoly_sub(e, A, t, ctx);
+
+    status |= gr_mpoly_one(pw, ctx);
+    status |= _mpoly_xalpha(xalpha, m, GR_ENTRY(alpha, m - 1, sz), ctx);
+
+    status |= _pfrac_init(I, r, m - 1, betas, alpha, ctx);
+    deltas = I->deltas + (m - 1) * r;
+
+    if (status == GR_SUCCESS)
+    {
+        for (j = 1; j <= degs[m] && status == GR_SUCCESS; j++)
+        {
+            int pok;
+
+            if (e->length == 0)
+            {
+                *ok = 1;
+                break;
+            }
+
+            status |= gr_mpoly_mul(pw, pw, xalpha, ctx);
+            status |= gr_mpoly_divides(q, e, pw, ctx);
+            status |= gr_mpoly_evaluate_one(t, q, m, GR_ENTRY(alpha, m - 1, sz), ctx);
+
+            status |= _pfrac(&pok, m - 1, t, degs, I, A->bits, ctx);
+            if (status != GR_SUCCESS || !pok)
+                break;
+
+            for (i = 0; i < r; i++)
+            {
+                status |= gr_mpoly_mul(t, deltas + i, pw, ctx);
+                status |= gr_mpoly_add(f + i, f + i, t, ctx);
+            }
+
+            status |= gr_mpoly_mul(t, f + 0, f + 1, ctx);
+            for (i = 2; i < r; i++)
+                status |= gr_mpoly_mul(t, t, f + i, ctx);
+            status |= gr_mpoly_sub(e, A, t, ctx);
+        }
+
+        if (status == GR_SUCCESS && e->length == 0)
+            *ok = 1;
+    }
+
+    _pfrac_clear(I, ctx);
+    gr_mpoly_clear(e, ctx);
+    gr_mpoly_clear(t, ctx);
+    gr_mpoly_clear(pw, ctx);
+    gr_mpoly_clear(xalpha, ctx);
+    gr_mpoly_clear(q, ctx);
+    for (i = 0; i < r; i++)
+        gr_mpoly_clear(betas + i, ctx);
+    flint_free(betas);
+
+    /* a failed lift (no solution of the partial fractions) is not an error */
+    if (status == GR_UNABLE)
+        status = GR_SUCCESS;
+
+    return status;
+}
+
+/* a uniformly random element of K (of q elements, q < 2^64; else gr_randtest) */
+static int
+_rand_elem(gr_ptr x, flint_rand_t state, ulong q, ulong p, gr_srcptr gen, gr_ctx_t K)
+{
+    if (q == 0)
+        return gr_randtest(x, state, K);
+    return _elem_from_index(x, n_urandint(state, q), p, gen, K);
+}
+
+typedef struct
+{
+    ulong q, p;     /* the size (0 if large) and characteristic (0 if large
+                       or for prime fields) for _elem_from_index */
+    gr_ptr gen;
+}
+_field_info_struct;
+
+static void
+_field_info_init(_field_info_struct * F, gr_ctx_t K)
+{
+    fmpz_t t;
+    slong d;
+
+    fmpz_init(t);
+    F->q = F->p = 0;
+    F->gen = gr_heap_init(K);
+    if (gr_ctx_cardinality_fmpz(t, K) == GR_SUCCESS && fmpz_abs_fits_ui(t))
+        F->q = fmpz_get_ui(t);
+    if (gr_ctx_fq_degree(&d, K) == GR_SUCCESS && d > 1 &&
+        gr_gen(F->gen, K) == GR_SUCCESS &&
+        gr_ctx_fq_prime(t, K) == GR_SUCCESS && fmpz_abs_fits_ui(t))
+        F->p = fmpz_get_ui(t);
+    fmpz_clear(t);
+}
+
+static void
+_field_info_clear(_field_info_struct * F, gr_ctx_t K)
+{
+    gr_heap_clear(F->gen, K);
+}
+
+/*
+    The dense lift in y of the factors of A = sum_j A[j] y^j (A[j] in K[x]),
+    with B[i][0] the factors of A[0] and B[i][j] (j > 0) the known parts of
+    the leading coefficients in x; *ok = 0 if the B[i][0] are not pairwise
+    prime. Linear lifting, with the partial products U[k] = B[k] ... B[r-1]
+    kept up to date.
+*/
+static int
+_ylift(int * ok, gr_poly_struct ** B, slong r, const gr_poly_struct * A,
+                                                    slong Dy, gr_ctx_t K)
+{
+    slong i, j, k, l;
+    gr_poly_struct * s, * M, ** U;
+    gr_poly_t e, t, g, u, v;
+    int status = GR_SUCCESS;
+
+    *ok = 0;
+
+    s = FLINT_ARRAY_ALLOC(2 * r, gr_poly_struct);
+    M = s + r;
+    U = FLINT_ARRAY_ALLOC(r, gr_poly_struct *);
+    for (i = 0; i < 2 * r; i++)
+        gr_poly_init(s + i, K);
+    for (k = 1; k + 1 < r; k++)
+    {
+        U[k] = FLINT_ARRAY_ALLOC(Dy + 1, gr_poly_struct);
+        for (j = 0; j <= Dy; j++)
+            gr_poly_init(U[k] + j, K);
+    }
+    U[r - 1] = B[r - 1];
+    gr_poly_init(e, K);
+    gr_poly_init(t, K);
+    gr_poly_init(g, K);
+    gr_poly_init(u, K);
+    gr_poly_init(v, K);
+
+    /* s[i] = (prod_(k != i) B[k][0])^-1 mod B[i][0] */
+    for (i = 0; i < r && status == GR_SUCCESS; i++)
+    {
+        status |= gr_poly_one(t, K);
+        for (k = 0; k < r; k++)
+            if (k != i)
+            {
+                status |= gr_poly_mul(t, t, B[k] + 0, K);
+                status |= gr_poly_rem(t, t, B[i] + 0, K);
+            }
+        status |= gr_poly_xgcd(g, s + i, u, t, B[i] + 0, K);
+        if (status != GR_SUCCESS || g->length != 1)
+            goto cleanup;
+        if (gr_is_one(g->coeffs, K) != T_TRUE)
+        {
+            status |= gr_inv(g->coeffs, g->coeffs, K);
+            status |= gr_poly_mul_scalar(s + i, s + i, g->coeffs, K);
+        }
+    }
+
+    for (k = r - 2; k >= 1; k--)
+        status |= gr_poly_mul(U[k] + 0, B[k] + 0, U[k + 1] + 0, K);
+
+    for (j = 1; j <= Dy && status == GR_SUCCESS; j++)
+    {
+        /* [y^j] B[k] U[k+1] = B[k][0] U[k+1][j] + B[k][j] U[k+1][0] + M[k],
+           M[k] the terms with 0 < l < j, which the update leaves alone */
+        for (k = 0; k + 1 < r; k++)
+        {
+            status |= gr_poly_zero(M + k, K);
+            for (l = 1; l < j; l++)
+            {
+                status |= gr_poly_mul(t, B[k] + l, U[k + 1] + j - l, K);
+                status |= gr_poly_add(M + k, M + k, t, K);
+            }
+        }
+
+        /* U[k][j] with the known parts of B[.][j] */
+        for (k = r - 2; k >= 1; k--)
+        {
+            status |= gr_poly_mul(t, B[k] + 0, U[k + 1] + j, K);
+            status |= gr_poly_add(U[k] + j, M + k, t, K);
+            status |= gr_poly_mul(t, B[k] + j, U[k + 1] + 0, K);
+            status |= gr_poly_add(U[k] + j, U[k] + j, t, K);
+        }
+
+        status |= gr_poly_sub(e, A + j, M + 0, K);
+        status |= gr_poly_mul(t, B[0] + 0, U[1] + j, K);
+        status |= gr_poly_sub(e, e, t, K);
+        status |= gr_poly_mul(t, B[0] + j, U[1] + 0, K);
+        status |= gr_poly_sub(e, e, t, K);
+
+        if (e->length == 0)
+            continue;
+
+        for (i = 0; i < r; i++)
+        {
+            status |= gr_poly_rem(t, e, B[i] + 0, K);
+            status |= gr_poly_mul(t, t, s + i, K);
+            status |= gr_poly_rem(t, t, B[i] + 0, K);
+            status |= gr_poly_add(B[i] + j, B[i] + j, t, K);
+        }
+
+        for (k = r - 2; k >= 1; k--)
+        {
+            status |= gr_poly_mul(t, B[k] + 0, U[k + 1] + j, K);
+            status |= gr_poly_add(U[k] + j, M + k, t, K);
+            status |= gr_poly_mul(t, B[k] + j, U[k + 1] + 0, K);
+            status |= gr_poly_add(U[k] + j, U[k] + j, t, K);
+        }
+    }
+
+    *ok = (status == GR_SUCCESS);
+
+cleanup:
+
+    for (i = 0; i < 2 * r; i++)
+        gr_poly_clear(s + i, K);
+    for (k = 1; k + 1 < r; k++)
+    {
+        for (j = 0; j <= Dy; j++)
+            gr_poly_clear(U[k] + j, K);
+        flint_free(U[k]);
+    }
+    flint_free(s);
+    flint_free(U);
+    gr_poly_clear(e, K);
+    gr_poly_clear(t, K);
+    gr_poly_clear(g, K);
+    gr_poly_clear(u, K);
+    gr_poly_clear(v, K);
+
+    return status;
+}
+
+/* D[a][c] (a the power of x0, c of x2) = the coefficients of P(x0, z, x2)
+   (P in K[x0, x1, x2], zpow the powers of z) */
+static int
+_tri_eval_x1(gr_ptr D, slong Dx, slong Dy, const gr_mpoly_t P,
+                    gr_srcptr zpow, gr_mpoly_ctx_t ctx3)
+{
+    gr_ctx_struct * K = GR_MPOLY_CCTX(ctx3);
+    mpoly_ctx_struct * mctx = GR_MPOLY_MCTX(ctx3);
+    slong i, sz = K->sizeof_elem, N = mpoly_words_per_exp(P->bits, mctx);
+    ulong e[3];
+    int status;
+
+    status = _gr_vec_zero(D, (Dx + 1) * (Dy + 1), K);
+    for (i = 0; i < P->length; i++)
+    {
+        mpoly_get_monomial_ui(e, P->exps + N * i, P->bits, mctx);
+        status |= gr_addmul(GR_ENTRY(D, e[0] * (Dy + 1) + e[2], sz),
+                            GR_ENTRY(P->coeffs, i, sz), GR_ENTRY(zpow, e[1], sz), K);
+    }
+    return status;
+}
+
+/*
+    The trivariate lift in x2 of the factors B[i] of A in K[x0, x1, x2]
+    at x2 = alpha, the leading coefficients in x0 known: A and the B[i]
+    evaluated at points x1 = z, each lifted densely, and the coefficients
+    interpolated in x1. *ok = 0 if no lift (or no good points).
+*/
+static int
+_hlift_tri(int * ok, gr_mpoly_struct * B, slong r, gr_srcptr alpha,
+            const gr_mpoly_t A, gr_mpoly_ctx_t ctx3, const _field_info_struct * F)
+{
+    gr_ctx_struct * K = GR_MPOLY_CCTX(ctx3);
+    slong i, j, k, a, c, Dx, Dz, Dy, npts, idx, sz = K->sizeof_elem;
+    slong * d, degs[3];
+    gr_ptr zs, zpow, D, nalpha, * V;
+    gr_poly_struct * Ay, ** By, * yp;
+    _bp_t T, T2;
+    ulong e[3];
+    int lok, status = GR_SUCCESS;
+
+    *ok = 0;
+
+    gr_mpoly_degrees_si(degs, A, ctx3);
+    Dx = degs[0];
+    Dz = degs[1];
+    Dy = degs[2];
+    npts = Dz + 1;
+
+    d = FLINT_ARRAY_ALLOC(r, slong);
+    for (i = 0; i < r; i++)
+    {
+        d[i] = gr_mpoly_degree_si(B + i, 0, ctx3);
+        if (gr_mpoly_degree_si(B + i, 1, ctx3) > Dz ||
+            gr_mpoly_degree_si(B + i, 2, ctx3) > Dy)
+        {
+            flint_free(d);
+            return GR_SUCCESS;
+        }
+    }
+
+    zs = gr_heap_init_vec(npts, K);
+    zpow = gr_heap_init_vec(Dz + 1, K);
+    D = gr_heap_init_vec((Dx + 1) * (Dy + 1), K);
+    nalpha = gr_heap_init(K);
+    V = FLINT_ARRAY_ALLOC(r, gr_ptr);
+    By = FLINT_ARRAY_ALLOC(r, gr_poly_struct *);
+    Ay = FLINT_ARRAY_ALLOC(Dy + 1, gr_poly_struct);
+    yp = Ay;
+    for (j = 0; j <= Dy; j++)
+        gr_poly_init(Ay + j, K);
+    for (i = 0; i < r; i++)
+    {
+        V[i] = gr_heap_init_vec((d[i] + 1) * (Dy + 1) * npts, K);
+        By[i] = FLINT_ARRAY_ALLOC(Dy + 1, gr_poly_struct);
+        for (j = 0; j <= Dy; j++)
+            gr_poly_init(By[i] + j, K);
+    }
+    _bp_init(T);
+    _bp_init(T2);
+
+    status |= gr_neg(nalpha, alpha, K);
+
+    /* the images at the points z = elements 1, 2, ... */
+    for (k = 0, idx = 1; k < npts && status == GR_SUCCESS; idx++)
+    {
+        gr_ptr z = GR_ENTRY(zs, k, sz);
+        slong n, dd;
+
+        if (F->q != 0 && (ulong) idx >= F->q)
+            goto cleanup;   /* out of points */
+
+        status |= _elem_from_index(z, idx, F->p, F->gen, K);
+        status |= _gr_vec_set_powers(zpow, z, Dz + 1, K);
+
+        /* A(x0, z, x2) in powers of x2 - alpha, transposed to Ay[c][a] */
+        status |= _tri_eval_x1(D, Dx, Dy, A, zpow, ctx3);
+        _bp_fit_length(T, Dx + 1, K);
+        for (a = 0; a <= Dx; a++)
+        {
+            gr_poly_fit_length(T->coeffs + a, Dy + 1, K);
+            status |= _gr_vec_set(T->coeffs[a].coeffs, GR_ENTRY(D, a * (Dy + 1), sz), Dy + 1, K);
+            _gr_poly_set_length(T->coeffs + a, Dy + 1, K);
+            _gr_poly_normalise(T->coeffs + a, K);
+        }
+        T->length = Dx + 1;
+        if (T->coeffs[Dx].length == 0)
+            continue;   /* the degree in x0 drops */
+        status |= _bp_taylor_shift_gen1(T2, T, alpha, K);
+        for (c = 0; c <= Dy; c++)
+        {
+            gr_poly_fit_length(Ay + c, Dx + 1, K);
+            for (a = 0; a <= Dx; a++)
+                status |= gr_poly_get_coeff_scalar(GR_ENTRY(Ay[c].coeffs, a, sz), T2->coeffs + a, c, K);
+            _gr_poly_set_length(Ay + c, Dx + 1, K);
+            _gr_poly_normalise(Ay + c, K);
+        }
+
+        /* the factors */
+        for (i = 0; i < r; i++)
+        {
+            status |= _tri_eval_x1(D, d[i], Dy, B + i, zpow, ctx3);
+            _bp_fit_length(T, d[i] + 1, K);
+            for (a = 0; a <= d[i]; a++)
+            {
+                gr_poly_fit_length(T->coeffs + a, Dy + 1, K);
+                status |= _gr_vec_set(T->coeffs[a].coeffs, GR_ENTRY(D, a * (Dy + 1), sz), Dy + 1, K);
+                _gr_poly_set_length(T->coeffs + a, Dy + 1, K);
+                _gr_poly_normalise(T->coeffs + a, K);
+            }
+            T->length = d[i] + 1;
+            status |= _bp_taylor_shift_gen1(T2, T, alpha, K);
+            for (c = 0; c <= Dy; c++)
+            {
+                gr_poly_fit_length(By[i] + c, d[i] + 1, K);
+                for (a = 0; a <= d[i]; a++)
+                    status |= gr_poly_get_coeff_scalar(GR_ENTRY(By[i][c].coeffs, a, sz), T2->coeffs + a, c, K);
+                _gr_poly_set_length(By[i] + c, d[i] + 1, K);
+                _gr_poly_normalise(By[i] + c, K);
+            }
+        }
+        if (status != GR_SUCCESS)
+            break;
+
+        /* the leading coefficients must not vanish */
+        for (i = 0, dd = 0; i < r; i++)
+        {
+            if (By[i][0].length != d[i] + 1)
+                break;
+            dd += d[i];
+        }
+        if (i < r || dd != Dx || Ay[0].length != Dx + 1)
+            continue;
+
+        status |= _ylift(&lok, By, r, Ay, Dy, K);
+        if (status != GR_SUCCESS)
+            break;
+        if (!lok)
+            continue;   /* not pairwise prime at z: another point */
+
+        /* back to powers of x2, recorded */
+        for (i = 0; i < r; i++)
+        {
+            _bp_fit_length(T, d[i] + 1, K);
+            for (a = 0; a <= d[i]; a++)
+            {
+                gr_poly_fit_length(T->coeffs + a, Dy + 1, K);
+                for (c = 0; c <= Dy; c++)
+                    status |= gr_poly_get_coeff_scalar(GR_ENTRY(T->coeffs[a].coeffs, c, sz), By[i] + c, a, K);
+                _gr_poly_set_length(T->coeffs + a, Dy + 1, K);
+                _gr_poly_normalise(T->coeffs + a, K);
+            }
+            T->length = d[i] + 1;
+            status |= _bp_taylor_shift_gen1(T2, T, nalpha, K);
+            for (a = 0; a <= d[i]; a++)
+            {
+                n = T2->coeffs[a].length;
+                if (n > Dy + 1)
+                    goto cleanup;   /* too large in x2 */
+                for (c = 0; c <= Dy; c++)
+                {
+                    gr_ptr dst = GR_ENTRY(V[i], (a * (Dy + 1) + c) * npts + k, sz);
+                    if (c < n)
+                        status |= gr_set(dst, GR_ENTRY(T2->coeffs[a].coeffs, c, sz), K);
+                    else
+                        status |= gr_zero(dst, K);
+                }
+            }
+        }
+
+        k++;
+    }
+
+    if (status != GR_SUCCESS)
+        goto cleanup;
+
+    /* interpolate in x1 */
+    for (i = 0; i < r && status == GR_SUCCESS; i++)
+    {
+        slong len = 0, N3;
+        gr_ptr cbuf = gr_heap_init_vec(npts, K);
+
+        gr_mpoly_fit_length_reset_bits(B + i, 16, B[i].bits, ctx3);
+        N3 = mpoly_words_per_exp(B[i].bits, GR_MPOLY_MCTX(ctx3));
+        for (a = d[i]; a >= 0 && status == GR_SUCCESS; a--)
+        {
+            for (c = Dy; c >= 0; c--)
+            {
+                gr_srcptr ys = GR_ENTRY(V[i], (a * (Dy + 1) + c) * npts, sz);
+                if (_gr_vec_is_zero(ys, npts, K) == T_TRUE)
+                    continue;
+                status |= _gr_poly_interpolate_newton(cbuf, zs, ys, npts, K);
+                for (j = 0; j < npts; j++)
+                {
+                    if (gr_is_zero(GR_ENTRY(cbuf, j, sz), K) == T_TRUE)
+                        continue;
+                    gr_mpoly_fit_length(B + i, len + 1, ctx3);
+                    status |= gr_set(GR_ENTRY(B[i].coeffs, len, sz), GR_ENTRY(cbuf, j, sz), K);
+                    e[0] = a;
+                    e[1] = j;
+                    e[2] = c;
+                    mpoly_set_monomial_ui(B[i].exps + N3 * len, e, B[i].bits, GR_MPOLY_MCTX(ctx3));
+                    len++;
+                }
+            }
+        }
+        _gr_mpoly_set_length(B + i, len, ctx3);
+        gr_mpoly_sort_terms(B + i, ctx3);
+        gr_heap_clear_vec(cbuf, npts, K);
+    }
+
+    *ok = (status == GR_SUCCESS);
+
+cleanup:
+
+    gr_heap_clear_vec(zs, npts, K);
+    gr_heap_clear_vec(zpow, Dz + 1, K);
+    gr_heap_clear_vec(D, (Dx + 1) * (Dy + 1), K);
+    gr_heap_clear(nalpha, K);
+    for (j = 0; j <= Dy; j++)
+        gr_poly_clear(yp + j, K);
+    flint_free(Ay);
+    for (i = 0; i < r; i++)
+    {
+        gr_heap_clear_vec(V[i], (d[i] + 1) * (Dy + 1) * npts, K);
+        for (j = 0; j <= Dy; j++)
+            gr_poly_clear(By[i] + j, K);
+        flint_free(By[i]);
+    }
+    flint_free(V);
+    flint_free(By);
+    flint_free(d);
+    _bp_clear(T, K);
+    _bp_clear(T2, K);
+
+    return status;
+}
+
+/*
+    Zippel's sparse lifting of variable m > 2. The factors B[i] of A at
+    x_m = alpha[m-1], with their leading coefficients in x0 known, have
+    the support in x2, ..., x_(m-1) of each coefficient of x0^a x1^b; so
+    do the true factors, in each power of x_m. The images at x_k = beta_k^t
+    (k = 2, ..., m-1; t = 1, 2, ...) are lifted as trivariate polynomials
+    in x0, x1, x_m, and the coefficients recovered by transposed Vandermonde
+    solves. *ok = 0 if the lift fails (as for an unlucky beta).
+*/
+
+typedef struct
+{
+    ulong x, z, y;
+    slong i;
+}
+_zkey_struct;
+
+static int
+_zkey_cmp(const void * a, const void * b)
+{
+    const _zkey_struct * A = a, * B = b;
+    if (A->x != B->x)
+        return A->x > B->x ? -1 : 1;
+    if (A->z != B->z)
+        return A->z > B->z ? -1 : 1;
+    if (A->y != B->y)
+        return A->y > B->y ? -1 : 1;
+    return (A->i > B->i) - (A->i < B->i);
+}
+
+/* the images of a polynomial at x_k = beta_k^t: cur = coefficients
+   times w^t (w the monomial evaluations), in the order of the keys */
+typedef struct
+{
+    slong len, nkeys;
+    gr_ptr cur, w;
+    slong * kend;       /* the runs of equal keys */
+    ulong * kexps;      /* the packed keys, in three variables */
+    flint_bitcnt_t bits;
+}
+_zimg_struct;
+
+static int
+_zimg_init(_zimg_struct * Z, const gr_mpoly_t P, const ulong * pexps,
+            gr_srcptr pw_w, slong m, flint_bitcnt_t bits3,
+            gr_mpoly_ctx_t ctx3, gr_mpoly_ctx_t ctx)
+{
+    gr_ctx_struct * K = GR_MPOLY_CCTX(ctx);
+    slong i, n = GR_MPOLY_NVARS(ctx), N3, sz = K->sizeof_elem;
+    _zkey_struct * keys;
+    ulong e3[3];
+    int status = GR_SUCCESS;
+
+    Z->len = P->length;
+    Z->bits = bits3;
+    N3 = mpoly_words_per_exp(bits3, GR_MPOLY_MCTX(ctx3));
+    keys = FLINT_ARRAY_ALLOC(FLINT_MAX(P->length, 1), _zkey_struct);
+    for (i = 0; i < P->length; i++)
+    {
+        keys[i].x = pexps[n * i + 0];
+        keys[i].z = pexps[n * i + 1];
+        keys[i].y = pexps[n * i + m];
+        keys[i].i = i;
+    }
+    qsort(keys, P->length, sizeof(_zkey_struct), _zkey_cmp);
+
+    Z->cur = gr_heap_init_vec(FLINT_MAX(P->length, 1), K);
+    Z->w = gr_heap_init_vec(FLINT_MAX(P->length, 1), K);
+    Z->kend = FLINT_ARRAY_ALLOC(FLINT_MAX(P->length, 1), slong);
+    Z->kexps = FLINT_ARRAY_ALLOC(N3 * FLINT_MAX(P->length, 1), ulong);
+    Z->nkeys = 0;
+    for (i = 0; i < P->length; i++)
+    {
+        status |= gr_set(GR_ENTRY(Z->cur, i, sz), GR_ENTRY(P->coeffs, keys[i].i, sz), K);
+        status |= gr_set(GR_ENTRY(Z->w, i, sz), GR_ENTRY(pw_w, keys[i].i, sz), K);
+        if (i > 0 && keys[i].x == keys[i - 1].x && keys[i].z == keys[i - 1].z
+                  && keys[i].y == keys[i - 1].y)
+        {
+            Z->kend[Z->nkeys - 1] = i + 1;
+            continue;
+        }
+        e3[0] = keys[i].x;
+        e3[1] = keys[i].z;
+        e3[2] = keys[i].y;
+        mpoly_set_monomial_ui(Z->kexps + N3 * Z->nkeys, e3, bits3, GR_MPOLY_MCTX(ctx3));
+        Z->kend[Z->nkeys] = i + 1;
+        Z->nkeys++;
+    }
+    flint_free(keys);
+    return status;
+}
+
+static void
+_zimg_clear(_zimg_struct * Z, gr_ctx_t K)
+{
+    gr_heap_clear_vec(Z->cur, FLINT_MAX(Z->len, 1), K);
+    gr_heap_clear_vec(Z->w, FLINT_MAX(Z->len, 1), K);
+    flint_free(Z->kend);
+    flint_free(Z->kexps);
+}
+
+/* I = the next image */
+static int
+_zimg_step(gr_mpoly_t I, _zimg_struct * Z, gr_mpoly_ctx_t ctx3)
+{
+    gr_ctx_struct * K = GR_MPOLY_CCTX(ctx3);
+    slong u, s, n, sz = K->sizeof_elem;
+    slong N3 = mpoly_words_per_exp(Z->bits, GR_MPOLY_MCTX(ctx3));
+    int status;
+
+    status = _gr_vec_mul(Z->cur, Z->cur, Z->w, Z->len, K);
+    gr_mpoly_fit_length_reset_bits(I, Z->nkeys, Z->bits, ctx3);
+    for (u = 0, s = 0, n = 0; u < Z->nkeys; u++)
+    {
+        gr_ptr c = GR_ENTRY(I->coeffs, n, sz);
+        status |= gr_set(c, GR_ENTRY(Z->cur, s, sz), K);
+        for (s++; s < Z->kend[u]; s++)
+            status |= gr_add(c, c, GR_ENTRY(Z->cur, s, sz), K);
+        if (gr_is_zero(c, K) != T_TRUE)
+        {
+            mpoly_monomial_set(I->exps + N3 * n, Z->kexps + N3 * u, N3);
+            n++;
+        }
+    }
+    _gr_mpoly_set_length(I, n, ctx3);
+    return status;
+}
+
+/* the unpacked exponents of P (nvars per term) */
+static ulong *
+_zip_unpack(const gr_mpoly_t P, gr_mpoly_ctx_t ctx)
+{
+    mpoly_ctx_struct * mctx = GR_MPOLY_MCTX(ctx);
+    slong i, n = mctx->nvars, N = mpoly_words_per_exp(P->bits, mctx);
+    ulong * e = FLINT_ARRAY_ALLOC(n * FLINT_MAX(P->length, 1), ulong);
+    for (i = 0; i < P->length; i++)
+        mpoly_get_monomial_ui(e + n * i, P->exps + N * i, P->bits, mctx);
+    return e;
+}
+
+/* w[i] = prod_(k = 2)^(m - 1) beta_k^(e_ik), from the tables of powers */
+static int
+_zip_monomial_evals(gr_ptr w, const ulong * e, slong len, slong m,
+                        gr_ptr const * pw, slong nvars, gr_ctx_t K)
+{
+    slong i, k, sz = K->sizeof_elem;
+    int status = GR_SUCCESS;
+
+    for (i = 0; i < len; i++)
+    {
+        gr_ptr wi = GR_ENTRY(w, i, sz);
+        int first = 1;
+        for (k = 2; k < m; k++)
+        {
+            ulong ek = e[nvars * i + k];
+            if (ek == 0)
+                continue;
+            if (first)
+                status |= gr_set(wi, GR_ENTRY(pw[k], ek, sz), K);
+            else
+                status |= gr_mul(wi, wi, GR_ENTRY(pw[k], ek, sz), K);
+            first = 0;
+        }
+        if (first)
+            status |= gr_one(wi, K);
+    }
+    return status;
+}
+
+typedef struct
+{
+    ulong x, z, y;
+    slong t, v;         /* the image and the index of the value */
+}
+_zrec_struct;
+
+static int
+_zrec_cmp(const void * a, const void * b)
+{
+    const _zrec_struct * A = a, * B = b;
+    if (A->x != B->x)
+        return A->x > B->x ? -1 : 1;
+    if (A->z != B->z)
+        return A->z > B->z ? -1 : 1;
+    if (A->y != B->y)
+        return A->y > B->y ? -1 : 1;
+    return (A->t > B->t) - (A->t < B->t);
+}
+
+static int
+_hlift_zippel(int * ok, slong m, gr_mpoly_struct * B, slong r, gr_srcptr alpha,
+        const gr_mpoly_t A, const slong * degs, gr_mpoly_ctx_t ctx,
+        flint_rand_t state, const _field_info_struct * F)
+{
+    gr_ctx_struct * K = GR_MPOLY_CCTX(ctx);
+    mpoly_ctx_struct * mctx = GR_MPOLY_MCTX(ctx);
+    const slong nvars = mctx->nvars;
+    slong i, j, k, t, T, g, sz = K->sizeof_elem;
+    slong * Bdeg, ** gstart, * ngroups, * nrec, * arec, * Bwlen;
+    _zrec_struct ** rec;
+    gr_vec_struct * vals;
+    ulong ** Bexps, * Aexps, * maxe, * e;
+    gr_ptr * pw, beta, Aw, * Bw, p, x, rhs;
+    gr_mpoly_ctx_t ctx3;
+    gr_mpoly_t A3, T1, T2;
+    gr_mpoly_struct * B3, * newB;
+    _zimg_struct ZA, * ZB;
+    flint_bitcnt_t bits3;
+    int zip_fails_remaining = 3, lok, status = GR_SUCCESS;
+
+    *ok = 0;
+
+    FLINT_ASSERT(m > 2 && r > 1);
+
+    gr_mpoly_ctx_init(ctx3, K, 3, ORD_LEX);
+    gr_mpoly_init(A3, ctx3);
+    gr_mpoly_init(T1, ctx);
+    gr_mpoly_init(T2, ctx);
+    B3 = FLINT_ARRAY_ALLOC(r, gr_mpoly_struct);
+    newB = FLINT_ARRAY_ALLOC(r, gr_mpoly_struct);
+    ZB = FLINT_ARRAY_ALLOC(r, _zimg_struct);
+    Bexps = FLINT_ARRAY_ALLOC(r, ulong *);
+    Bw = FLINT_ARRAY_ALLOC(r, gr_ptr);
+    Bdeg = FLINT_ARRAY_ALLOC(4 * r, slong);
+    ngroups = Bdeg + r;
+    nrec = Bdeg + 2 * r;
+    Bwlen = Bdeg + 3 * r;
+    arec = FLINT_ARRAY_ALLOC(r, slong);
+    gstart = FLINT_ARRAY_ALLOC(r, slong *);
+    rec = FLINT_ARRAY_ALLOC(r, _zrec_struct *);
+    vals = FLINT_ARRAY_ALLOC(r, gr_vec_struct);
+    pw = FLINT_ARRAY_ALLOC(nvars, gr_ptr);
+    maxe = FLINT_ARRAY_ALLOC(2 * nvars, ulong);
+    e = maxe + nvars;
+    beta = gr_heap_init_vec(nvars, K);
+
+    Aw = p = NULL;
+    for (k = 0; k < nvars; k++)
+        pw[k] = NULL;
+    bits3 = A->bits;
+    for (i = 0; i < r; i++)
+    {
+        Bexps[i] = NULL;
+        gstart[i] = NULL;
+        Bw[i] = NULL;
+        gr_mpoly_init(B3 + i, ctx3);
+        gr_mpoly_init(newB + i, ctx);
+        gr_vec_init(vals + i, 0, K);
+        rec[i] = NULL;
+        arec[i] = 0;
+        bits3 = FLINT_MAX(bits3, B[i].bits);
+    }
+
+
+    /* the exponents, the largest exponents, and the skeletons: the runs
+       of terms of B[i] below its leading coefficient in x0 with equal
+       exponents of x0 and x1 (contiguous in lex order) */
+    Aexps = _zip_unpack(A, ctx);
+    for (k = 0; k < nvars; k++)
+        maxe[k] = 0;
+    for (j = 0; j < A->length; j++)
+        for (k = 0; k < nvars; k++)
+            maxe[k] = FLINT_MAX(maxe[k], Aexps[nvars * j + k]);
+
+    T = 1;
+    for (i = 0; i < r; i++)
+    {
+        ulong * be;
+        slong len = B[i].length;
+
+        be = Bexps[i] = _zip_unpack(B + i, ctx);
+        for (j = 0; j < len; j++)
+            for (k = 0; k < nvars; k++)
+                maxe[k] = FLINT_MAX(maxe[k], be[nvars * j + k]);
+
+        Bdeg[i] = len > 0 ? be[0] : 0;
+        gstart[i] = FLINT_ARRAY_ALLOC(len + 1, slong);
+        ngroups[i] = 0;
+        for (j = 0; j < len && be[nvars * j] == (ulong) Bdeg[i]; j++)
+            ;
+        for ( ; j < len; j++)
+        {
+            if (be[nvars * j + m] != 0)
+                goto cleanup_all;   /* x_m outside the leading coefficient */
+            if (ngroups[i] == 0 || be[nvars * j] != be[nvars * gstart[i][ngroups[i] - 1]]
+                     || be[nvars * j + 1] != be[nvars * gstart[i][ngroups[i] - 1] + 1])
+            {
+                gstart[i][ngroups[i]] = j;
+                ngroups[i]++;
+            }
+        }
+        gstart[i][ngroups[i]] = len;
+        for (g = 0; g < ngroups[i]; g++)
+            T = FLINT_MAX(T, gstart[i][g + 1] - gstart[i][g]);
+        /* the lengths of B change on success: Bwlen keeps them */
+        Bwlen[i] = FLINT_MAX(len, 1);
+        Bw[i] = gr_heap_init_vec(Bwlen[i], K);
+    }
+
+    Aw = gr_heap_init_vec(FLINT_MAX(A->length, 1), K);
+    for (k = 2; k < m; k++)
+        pw[k] = gr_heap_init_vec(maxe[k] + 1, K);
+    p = gr_heap_init_vec(3 * T + 1, K);
+    x = GR_ENTRY(p, T + 1, sz);
+    rhs = GR_ENTRY(x, T, sz);
+
+choose_betas:
+
+    if (status != GR_SUCCESS)
+        goto cleanup_all;
+
+    for (k = 2; k < m; k++)
+    {
+        gr_ptr bk = GR_ENTRY(beta, k, sz);
+        do {
+            status |= _rand_elem(bk, state, F->q, F->p, F->gen, K);
+        } while (status == GR_SUCCESS && (gr_is_zero(bk, K) == T_TRUE ||
+                                          gr_is_one(bk, K) == T_TRUE));
+        status |= _gr_vec_set_powers(pw[k], bk, maxe[k] + 1, K);
+    }
+
+    status |= _zip_monomial_evals(Aw, Aexps, A->length, m, pw, nvars, K);
+    status |= _zimg_init(&ZA, A, Aexps, Aw, m, bits3, ctx3, ctx);
+    for (i = 0; i < r; i++)
+    {
+        status |= _zip_monomial_evals(Bw[i], Bexps[i], B[i].length, m, pw, nvars, K);
+        status |= _zimg_init(ZB + i, B + i, Bexps[i], Bw[i], m, bits3, ctx3, ctx);
+        nrec[i] = 0;
+        vals[i].length = 0;
+    }
+
+    lok = 1;
+    for (t = 1; t <= T && status == GR_SUCCESS; t++)
+    {
+        status |= _zimg_step(A3, &ZA, ctx3);
+        for (i = 0; i < r; i++)
+            status |= _zimg_step(B3 + i, ZB + i, ctx3);
+        if (status != GR_SUCCESS)
+            break;
+
+        if (A3->length == 0 || gr_mpoly_degree_si(A3, 0, ctx3) != degs[0])
+        {
+            lok = 0;
+            break;
+        }
+
+        status |= _hlift_tri(&lok, B3, r, GR_ENTRY(alpha, m - 1, sz), A3, ctx3, F);
+        if (status != GR_SUCCESS || !lok)
+            break;
+
+        /* record the coefficients below the leading coefficients */
+        for (i = 0; i < r; i++)
+        {
+            slong N3 = mpoly_words_per_exp(B3[i].bits, GR_MPOLY_MCTX(ctx3));
+            ulong e3[3];
+            for (j = 0; j < B3[i].length; j++)
+            {
+                mpoly_get_monomial_ui(e3, B3[i].exps + N3 * j, B3[i].bits,
+                                                        GR_MPOLY_MCTX(ctx3));
+                if (e3[0] == (ulong) Bdeg[i])
+                    continue;
+                if (nrec[i] >= arec[i])
+                {
+                    arec[i] = FLINT_MAX(2 * arec[i], nrec[i] + 16);
+                    rec[i] = flint_realloc(rec[i], arec[i] * sizeof(_zrec_struct));
+                }
+                rec[i][nrec[i]].x = e3[0];
+                rec[i][nrec[i]].z = e3[1];
+                rec[i][nrec[i]].y = e3[2];
+                rec[i][nrec[i]].t = t;
+                rec[i][nrec[i]].v = vals[i].length;
+                nrec[i]++;
+                status |= gr_vec_append(vals + i, GR_ENTRY(B3[i].coeffs, j, sz), K);
+            }
+        }
+    }
+
+    _zimg_clear(&ZA, K);
+    for (i = 0; i < r; i++)
+        _zimg_clear(ZB + i, K);
+
+    if (status != GR_SUCCESS)
+        goto cleanup_all;
+
+    if (!lok)
+    {
+        if (--zip_fails_remaining >= 0)
+            goto choose_betas;
+        goto cleanup_all;
+    }
+
+    /* the coefficients of each power x0^a x1^b x_m^c from the skeletons */
+    for (i = 0; i < r && status == GR_SUCCESS; i++)
+    {
+        const ulong * be = Bexps[i];
+        slong s, s1, len = 0, bi;
+        flint_bitcnt_t nbits = FLINT_MAX(A->bits, B[i].bits);
+        slong NB = mpoly_words_per_exp(nbits, mctx);
+
+        qsort(rec[i], nrec[i], sizeof(_zrec_struct), _zrec_cmp);
+
+        gr_mpoly_fit_length_reset_bits(newB + i, B[i].length + nrec[i] + 1, nbits, ctx);
+
+        /* the leading coefficient in x0 is kept */
+        for (bi = 0; bi < B[i].length && be[nvars * bi] == (ulong) Bdeg[i]; bi++)
+        {
+            status |= gr_set(GR_ENTRY(newB[i].coeffs, len, sz), GR_ENTRY(B[i].coeffs, bi, sz), K);
+            mpoly_set_monomial_ui(newB[i].exps + NB * len, be + nvars * bi, nbits, mctx);
+            len++;
+        }
+
+        for (s = 0, g = 0; s < nrec[i]; s = s1)
+        {
+            slong n, j0;
+            gr_srcptr wk;
+
+            for (s1 = s + 1; s1 < nrec[i] && rec[i][s1].x == rec[i][s].x &&
+                    rec[i][s1].z == rec[i][s].z && rec[i][s1].y == rec[i][s].y; s1++)
+                ;
+
+            /* the skeleton of x0^x x1^z (both sorted descending) */
+            while (g < ngroups[i] && (be[nvars * gstart[i][g]] > rec[i][s].x ||
+                   (be[nvars * gstart[i][g]] == rec[i][s].x &&
+                    be[nvars * gstart[i][g] + 1] > rec[i][s].z)))
+                g++;
+            if (g >= ngroups[i] || be[nvars * gstart[i][g]] != rec[i][s].x ||
+                                   be[nvars * gstart[i][g] + 1] != rec[i][s].z)
+                goto cleanup_all;   /* not in the skeleton: fail */
+
+            j0 = gstart[i][g];
+            n = gstart[i][g + 1] - j0;
+            wk = GR_ENTRY(Bw[i], j0, sz);
+
+            status |= _gr_vec_zero(rhs, n, K);
+            for (j = s; j < s1; j++)
+                if (rec[i][j].t <= n)
+                    status |= gr_set(GR_ENTRY(rhs, rec[i][j].t - 1, sz),
+                                GR_ENTRY(vals[i].entries, rec[i][j].v, sz), K);
+
+            status |= _gr_mpoly_zip_master_poly(p, wk, n, K);
+            status |= _gr_mpoly_zip_tvand_solve(x, wk, rhs, p, n, K);
+            if (status != GR_SUCCESS)
+            {
+                /* repeated monomial evaluations */
+                status = GR_SUCCESS;
+                goto cleanup_all;
+            }
+
+            for (j = 0; j < n; j++)
+            {
+                if (gr_is_zero(GR_ENTRY(x, j, sz), K) == T_TRUE)
+                    continue;
+                for (k = 0; k < nvars; k++)
+                    e[k] = be[nvars * (j0 + j) + k];
+                e[m] = rec[i][s].y;
+                gr_mpoly_fit_length(newB + i, len + 1, ctx);
+                status |= gr_set(GR_ENTRY(newB[i].coeffs, len, sz), GR_ENTRY(x, j, sz), K);
+                mpoly_set_monomial_ui(newB[i].exps + NB * len, e, nbits, mctx);
+                len++;
+            }
+        }
+
+        _gr_mpoly_set_length(newB + i, len, ctx);
+        gr_mpoly_sort_terms(newB + i, ctx);
+    }
+
+    if (status != GR_SUCCESS)
+        goto cleanup_all;
+
+    /* check */
+    status |= gr_mpoly_mul(T1, newB + 0, newB + 1, ctx);
+    for (i = 2; i < r; i++)
+    {
+        status |= gr_mpoly_mul(T2, T1, newB + i, ctx);
+        gr_mpoly_swap(T1, T2, ctx);
+    }
+    if (status == GR_SUCCESS && gr_mpoly_equal(T1, A, ctx) == T_TRUE)
+    {
+        for (i = 0; i < r; i++)
+            gr_mpoly_swap(B + i, newB + i, ctx);
+        *ok = 1;
+    }
+
+cleanup_all:
+
+    if (p != NULL)
+        gr_heap_clear_vec(p, 3 * T + 1, K);
+    if (Aw != NULL)
+        gr_heap_clear_vec(Aw, FLINT_MAX(A->length, 1), K);
+    for (k = 2; k < m; k++)
+        if (pw[k] != NULL)
+            gr_heap_clear_vec(pw[k], maxe[k] + 1, K);
+    flint_free(Aexps);
+    for (i = 0; i < r; i++)
+    {
+        if (Bw[i] != NULL)
+            gr_heap_clear_vec(Bw[i], Bwlen[i], K);
+        flint_free(Bexps[i]);
+        flint_free(gstart[i]);
+        gr_mpoly_clear(B3 + i, ctx3);
+        gr_mpoly_clear(newB + i, ctx);
+        gr_vec_clear(vals + i, K);
+        flint_free(rec[i]);
+    }
+    gr_mpoly_clear(A3, ctx3);
+    gr_mpoly_clear(T1, ctx);
+    gr_mpoly_clear(T2, ctx);
+    gr_mpoly_ctx_clear(ctx3);
+    gr_heap_clear_vec(beta, nvars, K);
+    flint_free(B3);
+    flint_free(newB);
+    flint_free(ZB);
+    flint_free(Bw);
+    flint_free(Bexps);
+    flint_free(gstart);
+    flint_free(Bdeg);
+    flint_free(arec);
+    flint_free(rec);
+    flint_free(vals);
+    flint_free(pw);
+    flint_free(maxe);
+
+    return status;
+}
+
+/*
+    Wang's algorithm: random points alpha for x1, ..., xn keeping the
+    degrees and a squarefree univariate image; the bivariate image along
+    curves x_i = alpha_i + beta_i y + ... factored at y = 0; the leading
+    coefficients distributed by lcAfac; the univariate factors lifted one
+    variable at a time. *success = 0 when the tries run out.
+*/
+static int
+_factor_wang(int * success, gr_mpoly_vec_t fac, const gr_mpoly_t A,
+        const gr_mpoly_vec_t lcAfac, const gr_mpoly_t lcA, int zippel,
+        gr_mpoly_ctx_t ctx, flint_rand_t state)
+{
+    gr_ctx_struct * K = GR_MPOLY_CCTX(ctx);
+    const slong n = GR_MPOLY_NVARS(ctx) - 1;
+    slong i, j, k, r = 0, sz = K->sizeof_elem;
+    int alphas_tries_remaining, alphabetas_tries_remaining, alphabetas_length;
+    gr_ptr alpha, c;
+    gr_poly_struct * alphabetas;
+    gr_mpoly_struct * Aevals;
+    slong * degs, * degeval;
+    gr_mpoly_vec_t tfac, new_lcs, lc_divs;
+    gr_mpoly_t t, Acopy, m, mpow;
+    const gr_mpoly_struct * newA;
+    gr_poly_t Abfc;
+    _bp_t Ab;
+    _bp_struct * Abfp = NULL;
+    slong Abfp_len = 0;
+    _field_info_struct F;
+    int bsuccess, ok, status = GR_SUCCESS;
+
+    *success = 0;
+
+    _field_info_init(&F, K);
+    gr_mpoly_init(Acopy, ctx);
+    gr_mpoly_init(m, ctx);
+    gr_mpoly_init(mpow, ctx);
+    gr_mpoly_init(t, ctx);
+    gr_mpoly_vec_init(new_lcs, 0, ctx);
+    gr_mpoly_vec_init(lc_divs, 0, ctx);
+    gr_mpoly_vec_init(tfac, 0, ctx);
+    gr_poly_init(Abfc, K);
+    _bp_init(Ab);
+    GR_TMP_INIT(c, K);
+
+    degs = FLINT_ARRAY_ALLOC(2 * (n + 1), slong);
+    degeval = degs + n + 1;
+    alpha = gr_heap_init_vec(n, K);
+    alphabetas = FLINT_ARRAY_ALLOC(n, gr_poly_struct);
+    Aevals = FLINT_ARRAY_ALLOC(n, gr_mpoly_struct);
+    for (i = 0; i < n; i++)
+    {
+        gr_poly_init(alphabetas + i, K);
+        gr_mpoly_init(Aevals + i, ctx);
+    }
+
+    alphabetas_length = 2;
+    alphas_tries_remaining = 10;
+    gr_mpoly_degrees_si(degs, A, ctx);
+
+next_alpha:
+
+    if (--alphas_tries_remaining < 0 || status != GR_SUCCESS)
+        goto cleanup;
+
+    for (i = 0; i < n; i++)
+    {
+        gr_ptr ai = GR_ENTRY(alpha, i, sz);
+        do {
+            status |= _rand_elem(ai, state, F.q, F.p, F.gen, K);
+        } while (status == GR_SUCCESS && gr_is_zero(ai, K) == T_TRUE);
+    }
+
+    /* the degrees must not drop */
+    for (i = n - 1; i >= 0; i--)
+    {
+        status |= gr_mpoly_evaluate_one(Aevals + i, i == n - 1 ? A : Aevals + i + 1,
+                                            i + 1, GR_ENTRY(alpha, i, sz), ctx);
+        gr_mpoly_degrees_si(degeval, Aevals + i, ctx);
+        for (j = 0; j <= i; j++)
+            if (degeval[j] != degs[j])
+                goto next_alpha;
+    }
+
+    /* the univariate image must be squarefree */
+    status |= gr_mpoly_derivative(t, Aevals + 0, 0, ctx);
+    status |= gr_mpoly_gcd(t, t, Aevals + 0, ctx);
+    if (status != GR_SUCCESS)
+        goto cleanup;
+    if (gr_mpoly_is_one(t, ctx) != T_TRUE)
+        goto next_alpha;
+
+    alphabetas_tries_remaining = 2 + alphabetas_length;
+
+next_alphabetas:
+
+    if (status != GR_SUCCESS)
+        goto cleanup;
+
+    if (--alphabetas_tries_remaining < 0)
+    {
+        if (++alphabetas_length > 10)
+            goto cleanup;
+        goto next_alpha;
+    }
+
+    for (i = 0; i < n; i++)
+    {
+        gr_poly_fit_length(alphabetas + i, alphabetas_length, K);
+        status |= gr_set(alphabetas[i].coeffs, GR_ENTRY(alpha, i, sz), K);
+        /* nonzero, so that each variable stays in the curve */
+        for (j = 1; j < alphabetas_length; j++)
+            do {
+                status |= _rand_elem(GR_ENTRY(alphabetas[i].coeffs, j, sz), state,
+                                                        F.q, F.p, F.gen, K);
+            } while (status == GR_SUCCESS &&
+                     gr_is_zero(GR_ENTRY(alphabetas[i].coeffs, j, sz), K) == T_TRUE);
+        _gr_poly_set_length(alphabetas + i, alphabetas_length, K);
+        _gr_poly_normalise(alphabetas + i, K);
+    }
+
+    status |= _eval_rest_bp(Ab, A, alphabetas, ctx);
+    _fac_clear_bp(Abfp, Abfp_len, K);
+    Abfp = NULL;
+    Abfp_len = 0;
+    status |= _bp_factor_smprime(&bsuccess, Abfc, &Abfp, &Abfp_len, Ab, 0, K);
+    if (status != GR_SUCCESS)
+        goto cleanup;
+    if (!bsuccess)
+        goto next_alpha;
+
+    r = Abfp_len;
+
+    if (r < 2)
+    {
+        gr_mpoly_vec_set_length(fac, 1, ctx);
+        status |= gr_mpoly_set(fac->entries + 0, A, ctx);
+        *success = 1;
+        goto cleanup;
+    }
+
+    gr_mpoly_vec_set_length(lc_divs, r, ctx);
+    if (lcAfac->length > 0)
+    {
+        int lsuccess;
+        status |= _lcc_wang(&lsuccess, lc_divs->entries, lcAfac, Abfc, Abfp, r,
+                                                            alphabetas, ctx);
+        if (!lsuccess)
+            goto next_alphabetas;
+    }
+    else
+    {
+        for (i = 0; i < r; i++)
+            status |= gr_mpoly_one(lc_divs->entries + i, ctx);
+    }
+
+    /* unlucky evaluations can give incompatible divisors */
+    if (gr_mpoly_divides(m, lcA, lc_divs->entries + 0, ctx) != GR_SUCCESS)
+        goto next_alphabetas;
+    for (i = 1; i < r; i++)
+        if (gr_mpoly_divides(m, m, lc_divs->entries + i, ctx) != GR_SUCCESS)
+            goto next_alphabetas;
+
+    status |= gr_mpoly_pow_ui(mpow, m, r - 1, ctx);
+    if (gr_mpoly_is_one(mpow, ctx) == T_TRUE)
+    {
+        newA = A;
+    }
+    else
+    {
+        status |= gr_mpoly_mul(Acopy, A, mpow, ctx);
+        newA = Acopy;
+    }
+
+    gr_mpoly_degrees_si(degs, newA, ctx);
+
+    status |= gr_mpoly_set(t, mpow, ctx);
+    for (i = n - 1; i >= 0; i--)
+    {
+        status |= gr_mpoly_evaluate_one(t, mpow, i + 1, GR_ENTRY(alpha, i, sz), ctx);
+        gr_mpoly_swap(t, mpow, ctx);
+        status |= gr_mpoly_mul(Aevals + i, Aevals + i, mpow, ctx);
+    }
+
+    gr_mpoly_vec_set_length(new_lcs, (n + 1) * r, ctx);
+    for (j = 0; j < r; j++)
+        status |= gr_mpoly_mul(new_lcs->entries + n * r + j, lc_divs->entries + j, m, ctx);
+    for (i = n - 1; i >= 0; i--)
+        for (j = 0; j < r; j++)
+            status |= gr_mpoly_evaluate_one(new_lcs->entries + i * r + j,
+                    new_lcs->entries + (i + 1) * r + j, i + 1, GR_ENTRY(alpha, i, sz), ctx);
+
+    gr_mpoly_vec_set_length(fac, r, ctx);
+    for (i = 0; i < r && status == GR_SUCCESS; i++)
+    {
+        /* the factor in x0 scaled to its leading coefficient */
+        status |= _mpoly_set_bp_y0(fac->entries + i, newA->bits, Abfp + i, ctx);
+        status |= gr_inv(c, fac->entries[i].coeffs, K);
+        status |= gr_mul(c, c, new_lcs->entries[i].coeffs, K);
+        status |= gr_mpoly_mul_scalar(fac->entries + i, fac->entries + i, c, ctx);
+    }
+
+    gr_mpoly_vec_set_length(tfac, r, ctx);
+    for (k = 1; k <= n && status == GR_SUCCESS; k++)
+    {
+        for (i = 0; i < r; i++)
+            status |= _mpoly_set_lead0(tfac->entries + i, fac->entries + i,
+                                            new_lcs->entries + k * r + i, ctx);
+
+        if (zippel && k > 2)
+            status |= _hlift_zippel(&ok, k, tfac->entries, r, alpha,
+                            k < n ? Aevals + k : newA, degs, ctx, state, &F);
+        else if (r < 20)
+            status |= _hlift_quartic(&ok, k, tfac->entries, r, alpha,
+                                    k < n ? Aevals + k : newA, degs, ctx);
+        else
+            status |= _hlift(&ok, k, tfac->entries, r, alpha,
+                                    k < n ? Aevals + k : newA, degs, ctx);
+        if (status != GR_SUCCESS)
+            goto cleanup;
+        if (!ok)
+            goto next_alphabetas;
+
+        FLINT_SWAP(gr_mpoly_vec_struct, *tfac, *fac);
+    }
+
+    if (!_mpoly_is_scalar(m, ctx))
+    {
+        for (i = 0; i < r && status == GR_SUCCESS; i++)
+        {
+            status |= _mpoly_content0(t, fac->entries + i, ctx);
+            status |= gr_mpoly_divides(fac->entries + i, fac->entries + i, t, ctx);
+        }
+    }
+
+    for (i = 0; i < r; i++)
+        status |= gr_mpoly_canonical_associate(fac->entries + i, NULL, fac->entries + i, ctx);
+
+    *success = (status == GR_SUCCESS);
+
+cleanup:
+
+    _field_info_clear(&F, K);
+    gr_mpoly_clear(Acopy, ctx);
+    gr_mpoly_clear(m, ctx);
+    gr_mpoly_clear(mpow, ctx);
+    gr_mpoly_clear(t, ctx);
+    gr_mpoly_vec_clear(new_lcs, ctx);
+    gr_mpoly_vec_clear(lc_divs, ctx);
+    gr_mpoly_vec_clear(tfac, ctx);
+    gr_poly_clear(Abfc, K);
+    _bp_clear(Ab, K);
+    _fac_clear_bp(Abfp, Abfp_len, K);
+    GR_TMP_CLEAR(c, K);
+    gr_heap_clear_vec(alpha, n, K);
+    for (i = 0; i < n; i++)
+    {
+        gr_poly_clear(alphabetas + i, K);
+        gr_mpoly_clear(Aevals + i, ctx);
+    }
+    flint_free(alphabetas);
+    flint_free(Aevals);
+    flint_free(degs);
+
+    return status;
+}
+
+#define EXT_TRIES 4
+
+/*
+    One try of _factor_wang (Wang's lifting, or Zippel's): over K itself
+    (k = 1), or over GF(q^k), the factors over K being the products of the
+    Frobenius orbits of the factors there. *success = 0 if it fails.
+*/
+static int
+_factor_attempt(int * success, gr_mpoly_vec_t Af, const gr_mpoly_t A,
+        const gr_mpoly_vec_t lcAfac, const gr_mpoly_t lcA, int zippel, slong k,
+        gr_mpoly_ctx_t ctx, flint_rand_t state)
+{
+    gr_ctx_struct * F = GR_MPOLY_CCTX(ctx);
+    gr_mpoly_ext_struct ext;
+    gr_mpoly_ctx_t Ectx;
+    gr_mpoly_t AE, lcAE;
+    gr_mpoly_vec_t lcAfacE, AfE;
+    slong i;
+    int status;
+
+    *success = 0;
+
+    if (k == 1)
+        return _factor_wang(success, Af, A, lcAfac, lcA, zippel, ctx, state);
+
+    if (_gr_mpoly_ext_init(&ext, F, k) != GR_SUCCESS)
+        return GR_SUCCESS;
+
+    _gr_mpoly_ctx_init_same_monomials(Ectx, ext.E, ctx);
+    gr_mpoly_init(AE, Ectx);
+    gr_mpoly_init(lcAE, Ectx);
+    gr_mpoly_vec_init(lcAfacE, lcAfac->length, Ectx);
+    gr_mpoly_vec_init(AfE, 0, Ectx);
+
+    status = _gr_mpoly_ext_map(AE, Ectx, A, ctx, &ext, 0);
+    status |= _gr_mpoly_ext_map(lcAE, Ectx, lcA, ctx, &ext, 0);
+    for (i = 0; i < lcAfac->length; i++)
+        status |= _gr_mpoly_ext_map(lcAfacE->entries + i, Ectx,
+                                        lcAfac->entries + i, ctx, &ext, 0);
+
+    if (status == GR_SUCCESS)
+        status = _factor_wang(success, AfE, AE, lcAfacE, lcAE, zippel, Ectx, state);
+
+    if (status == GR_SUCCESS && *success)
+    {
+        status = _gr_mpoly_ext_frobenius_combine(Af, ctx, AfE, Ectx, &ext);
+        if (status == GR_UNABLE)
+        {
+            *success = 0;
+            status = GR_SUCCESS;
+        }
+    }
+
+    gr_mpoly_vec_clear(AfE, Ectx);
+    gr_mpoly_vec_clear(lcAfacE, Ectx);
+    gr_mpoly_clear(AE, Ectx);
+    gr_mpoly_clear(lcAE, Ectx);
+    gr_mpoly_ctx_clear(Ectx);
+    _gr_mpoly_ext_clear(&ext, F);
+
+    return status;
+}
+
+/* B in Bctx = A in Actx, same number of variables (another ordering) */
+static int
+_mpoly_change_ordering(gr_mpoly_t B, gr_mpoly_ctx_t Bctx, const gr_mpoly_t A,
+                                                        gr_mpoly_ctx_t Actx)
+{
+    gr_ctx_struct * K = GR_MPOLY_CCTX(Actx);
+    slong i, NA = mpoly_words_per_exp(A->bits, GR_MPOLY_MCTX(Actx));
+    slong NB = mpoly_words_per_exp(A->bits, GR_MPOLY_MCTX(Bctx));
+    ulong * e = FLINT_ARRAY_ALLOC(GR_MPOLY_NVARS(Actx), ulong);
+    int status = GR_SUCCESS;
+
+    gr_mpoly_fit_length_reset_bits(B, A->length, A->bits, Bctx);
+    for (i = 0; i < A->length; i++)
+    {
+        status |= gr_set(GR_ENTRY(B->coeffs, i, K->sizeof_elem),
+                         GR_ENTRY(A->coeffs, i, K->sizeof_elem), K);
+        mpoly_get_monomial_ui(e, A->exps + NA * i, A->bits, GR_MPOLY_MCTX(Actx));
+        mpoly_set_monomial_ui(B->exps + NB * i, e, A->bits, GR_MPOLY_MCTX(Bctx));
+    }
+    _gr_mpoly_set_length(B, A->length, Bctx);
+    flint_free(e);
+    gr_mpoly_sort_terms(B, Bctx);
+    return status | gr_mpoly_canonical_associate(B, NULL, B, Bctx);
+}
+
+/* A = A with the exponents divided by the strides and permuted (or back) */
+static int
+_mpoly_deflate_perm(gr_mpoly_t A, flint_bitcnt_t bits, const ulong * strides,
+                    const slong * perm, int inflate, gr_mpoly_ctx_t ctx)
+{
+    mpoly_ctx_struct * mctx = GR_MPOLY_MCTX(ctx);
+    slong i, j, nvars = mctx->nvars, N;
+    ulong * t, * s;
+    int status = GR_SUCCESS;
+
+    for (j = 0; j < nvars; j++)
+        if (strides[j] != 1 || perm[j] != j)
+            break;
+    if (j == nvars)
+        return GR_SUCCESS;
+
+    t = FLINT_ARRAY_ALLOC(2 * nvars, ulong);
+    s = t + nvars;
+
+    if (inflate && A->bits != bits)
+    {
+        /* back to the bits of the input (which held these exponents) */
+        ulong * exps;
+        slong NB = mpoly_words_per_exp(bits, mctx);
+        exps = flint_malloc(NB * FLINT_MAX(A->length, 1) * sizeof(ulong));
+        if (!mpoly_repack_monomials(exps, bits, A->exps, A->bits, A->length, mctx))
+        {
+            flint_free(exps);
+            flint_free(t);
+            return GR_UNABLE;
+        }
+        flint_free(A->exps);
+        A->exps = exps;
+        A->exps_alloc = NB * FLINT_MAX(A->length, 1);
+        A->bits = bits;
+    }
+
+    N = mpoly_words_per_exp(A->bits, mctx);
+    for (i = 0; i < A->length; i++)
+    {
+        mpoly_get_monomial_ui(t, A->exps + N * i, A->bits, mctx);
+        if (!inflate)
+        {
+            for (j = 0; j < nvars; j++)
+                s[j] = t[perm[j]] / strides[perm[j]];
+        }
+        else
+        {
+            for (j = 0; j < nvars; j++)
+                s[perm[j]] = t[j] * strides[perm[j]];
+        }
+        mpoly_set_monomial_ui(A->exps + N * i, s, A->bits, mctx);
+    }
+
+    flint_free(t);
+    gr_mpoly_sort_terms(A, ctx);
+    return status | gr_mpoly_canonical_associate(A, NULL, A, ctx);
+}
+
+/*
+    The irreducible factors of A in three or more variables (as for a
+    factorization core) over a finite field, by Wang's algorithm.
+    GR_UNABLE if it fails (as when the field is too small).
+*/
+int
+_gr_mpoly_factor_irred_multivar(gr_mpoly_vec_t Af, gr_mpoly_t A, gr_mpoly_ctx_t ctx)
+{
+    gr_ctx_struct * K = GR_MPOLY_CCTX(ctx);
+    mpoly_ctx_struct * mctx = GR_MPOLY_MCTX(ctx);
+    slong i, j, nvars = mctx->nvars, N;
+    ulong * strides, * e;
+    slong * perm;
+    flint_bitcnt_t Abits;
+    fmpz_t p;
+    gr_mpoly_t lcA, B;
+    gr_mpoly_vec_t lcAfac;
+    fmpz_vec_t lcAexp;
+    gr_ptr lcc;
+    flint_rand_t state;
+    int success, status = GR_SUCCESS;
+
+    if (nvars < 3 || gr_ctx_is_finite(K) != T_TRUE)
+        return GR_UNABLE;
+
+    /* the algorithm works in lexicographic order */
+    if (mctx->ord != ORD_LEX)
+    {
+        gr_mpoly_ctx_t Lctx;
+        gr_mpoly_t L;
+        gr_mpoly_vec_t Lf;
+
+        gr_mpoly_ctx_init(Lctx, K, nvars, ORD_LEX);
+        gr_mpoly_init(L, Lctx);
+        gr_mpoly_vec_init(Lf, 0, Lctx);
+        status |= _mpoly_change_ordering(L, Lctx, A, ctx);
+        if (status == GR_SUCCESS)
+            status = _gr_mpoly_factor_irred_multivar(Lf, L, Lctx);
+        if (status == GR_SUCCESS)
+        {
+            gr_mpoly_vec_set_length(Af, Lf->length, ctx);
+            for (i = 0; i < Lf->length; i++)
+                status |= _mpoly_change_ordering(Af->entries + i, ctx, Lf->entries + i, Lctx);
+        }
+        gr_mpoly_vec_clear(Lf, Lctx);
+        gr_mpoly_clear(L, Lctx);
+        gr_mpoly_ctx_clear(Lctx);
+        return status;
+    }
+
+    Abits = A->bits;
+    N = mpoly_words_per_exp(Abits, mctx);
+
+    strides = FLINT_ARRAY_ALLOC(2 * nvars, ulong);
+    e = strides + nvars;
+    perm = FLINT_ARRAY_ALLOC(nvars, slong);
+
+    /* the strides: the largest power of p dividing all exponents of each
+       variable; x0 a variable of stride 1 */
+    fmpz_init(p);
+    {
+        ulong ppow = 1, pt;
+        if (gr_ctx_fq_prime(p, K) == GR_SUCCESS && fmpz_abs_fits_ui(p))
+        {
+            ppow = fmpz_get_ui(p);
+            while (!n_mul_checked(&pt, ppow, fmpz_get_ui(p)))
+                ppow = pt;
+        }
+        for (j = 0; j < nvars; j++)
+        {
+            strides[j] = ppow;
+            perm[j] = j;
+        }
+        for (i = 0; i < A->length; i++)
+        {
+            mpoly_get_monomial_ui(e, A->exps + N * i, Abits, mctx);
+            for (j = 0; j < nvars; j++)
+                strides[j] = n_gcd(strides[j], e[j]);
+        }
+        for (j = 0; j < nvars; j++)
+            if (strides[j] == 1)
+            {
+                FLINT_SWAP(slong, perm[0], perm[j]);
+                break;
+            }
+    }
+    fmpz_clear(p);
+
+    gr_mpoly_init(B, ctx);
+    gr_mpoly_init(lcA, ctx);
+    gr_mpoly_vec_init(lcAfac, 0, ctx);
+    fmpz_vec_init(lcAexp, 0);
+    lcc = gr_heap_init(K);
+    flint_rand_init(state);
+
+    status |= gr_mpoly_set(B, A, ctx);
+    status |= _mpoly_deflate_perm(B, Abits, strides, perm, 0, ctx);
+
+    if (status != GR_SUCCESS)
+        goto cleanup;
+
+    if (gr_mpoly_degree_si(B, 0, ctx) == 1)
+    {
+        gr_mpoly_vec_set_length(Af, 1, ctx);
+        status |= gr_mpoly_set(Af->entries + 0, A, ctx);
+        goto cleanup;
+    }
+
+    status |= _mpoly_get_lead0(lcA, B, ctx);
+    status |= gr_mpoly_factor(lcc, lcAfac, lcAexp, lcA, 0, ctx);
+    if (status != GR_SUCCESS)
+        goto cleanup;
+
+    /* as in nmod_mpoly_factor: Wang's dense lifting first for dense inputs
+       and Zippel's sparse lifting first for sparse ones, each over F and
+       then over extensions GF(q^k) */
+    {
+        slong * degs = FLINT_ARRAY_ALLOC(nvars, slong);
+        double tdensity;
+        ulong sdeg = 0;
+        int alg, first_zip;
+        fmpz_t t, q;
+
+        fmpz_init(t);
+        fmpz_init(q);
+        if (gr_ctx_cardinality_fmpz(q, K) != GR_SUCCESS)
+            fmpz_zero(q);
+
+        /* the density among the monomials of at most the total degree */
+        gr_mpoly_total_degree_fmpz(t, B, ctx);
+        fmpz_add_ui(t, t, nvars);
+        fmpz_bin_uiui(t, fmpz_get_ui(t), nvars);
+        tdensity = B->length / fmpz_get_d(t);
+
+        gr_mpoly_degrees_si(degs, B, ctx);
+        for (j = 0; j < nvars; j++)
+            sdeg += degs[j];
+        flint_free(degs);
+
+        first_zip = (tdensity <= 0.005);
+
+        success = 0;
+        for (alg = 0; alg < 2 && !success && status == GR_SUCCESS; alg++)
+        {
+            int zippel = (alg == 0) ? first_zip : !first_zip;
+            slong k, k0, try;
+
+            /* over F, then over the extensions of degree k0, k0 + 1, ... */
+            fmpz_set_ui(t, B->length + 1);
+            if (fmpz_is_zero(q) || fmpz_cmp_ui(q, 1) <= 0)
+                k0 = 2;
+            else if (zippel)
+                k0 = 1 + fmpz_clog(t, q);
+            else
+                k0 = 1 + fmpz_clog(t, q) / 2;
+            k0 = FLINT_MAX(k0, 2);
+
+            for (try = 0; try <= EXT_TRIES && !success && status == GR_SUCCESS; try++)
+            {
+                k = (try == 0) ? 1 : k0 + try - 1;
+
+                if (zippel)
+                {
+                    /* at least 7 elements, more than the sum of degrees */
+                    if (!fmpz_is_zero(q))
+                    {
+                        fmpz_pow_ui(t, q, k);
+                        if (fmpz_cmp_ui(t, 7) < 0 || fmpz_cmp_ui(t, sdeg) < 0)
+                            continue;
+                    }
+                }
+
+                if (k > 1 && fmpz_is_zero(q))
+                    break;
+
+                status |= _factor_attempt(&success, Af, B, lcAfac, lcA,
+                                                zippel, k, ctx, state);
+            }
+        }
+
+        fmpz_clear(t);
+        fmpz_clear(q);
+    }
+    if (status == GR_SUCCESS && !success)
+        status = GR_UNABLE;
+
+    for (i = 0; i < Af->length && status == GR_SUCCESS; i++)
+        status |= _mpoly_deflate_perm(Af->entries + i, Abits, strides, perm, 1, ctx);
+
+cleanup:
+    flint_rand_clear(state);
+    gr_heap_clear(lcc, K);
+    gr_mpoly_clear(B, ctx);
+    gr_mpoly_clear(lcA, ctx);
+    gr_mpoly_vec_clear(lcAfac, ctx);
+    fmpz_vec_clear(lcAexp);
+    flint_free(strides);
+    flint_free(perm);
     return status;
 }

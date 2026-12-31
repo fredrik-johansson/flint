@@ -2559,8 +2559,8 @@ _monomial_values(gr_ptr u, const ulong * exps, slong len, flint_bitcnt_t bits,
 }
 
 /* p = prod (z - w_j), monic of length n + 1 */
-static int
-_master_poly(gr_ptr p, gr_srcptr w, slong n, gr_ctx_t cctx)
+int
+_gr_mpoly_zip_master_poly(gr_ptr p, gr_srcptr w, slong n, gr_ctx_t cctx)
 {
     slong i, j, sz = cctx->sizeof_elem;
     int status = gr_one(p, cctx);
@@ -2587,8 +2587,8 @@ _master_poly(gr_ptr p, gr_srcptr w, slong n, gr_ctx_t cctx)
     (sum_i q_j[i] b_(i + 1)) / q_j(w_j) with q_j = p / (z - w_j); sets
     x_j = y_j / w_j. GR_DOMAIN if the w_j are not distinct and nonzero.
 */
-static int
-_tvand_solve(gr_ptr x, gr_srcptr w, gr_srcptr b, gr_srcptr p, slong n, gr_ctx_t cctx)
+int
+_gr_mpoly_zip_tvand_solve(gr_ptr x, gr_srcptr w, gr_srcptr b, gr_srcptr p, slong n, gr_ctx_t cctx)
 {
     slong i, j, sz = cctx->sizeof_elem;
     gr_ptr q, num, den;
@@ -2852,7 +2852,7 @@ _skel_image(gr_mpoly_t G, const gr_mpoly_t A, const gr_mpoly_t B,
                 slong n = F->gstart[k + 1] - F->gstart[k], q;
                 gr_srcptr wk = GR_ENTRY(w, F->gstart[k], sz);
 
-                status |= _master_poly(p, wk, n, cctx);
+                status |= _gr_mpoly_zip_master_poly(p, wk, n, cctx);
                 /* rows: sum_{i} p[i - q] g_i[e] lambda_i = 0, q = 1..S-n,
                    with point i (1-based) in column i - 1 */
                 for (q = 1; q <= S - n; q++, r++)
@@ -2899,8 +2899,8 @@ _skel_image(gr_mpoly_t G, const gr_mpoly_t A, const gr_mpoly_t B,
                     status |= gr_zero(GR_ENTRY(rhs, i, sz), cctx);
             }
 
-            status |= _master_poly(p, wk, n, cctx);
-            status |= _tvand_solve(x, wk, rhs, p, n, cctx);
+            status |= _gr_mpoly_zip_master_poly(p, wk, n, cctx);
+            status |= _gr_mpoly_zip_tvand_solve(x, wk, rhs, p, n, cctx);
             if (status != GR_SUCCESS)
             {
                 status = GR_SUCCESS;
@@ -6953,8 +6953,8 @@ _z2_skel_solve(gr_mpoly_t R, _z2_skel_struct * S, const gr_mpoly_t X,
     {
         s = S->gstart[g];
         n = S->gstart[g + 1] - s;
-        status |= _master_poly(p, GR_ENTRY(S->h, s, sz), n, cctx);
-        status |= _tvand_solve(GR_ENTRY(S->sol, s, sz), GR_ENTRY(S->h, s, sz),
+        status |= _gr_mpoly_zip_master_poly(p, GR_ENTRY(S->h, s, sz), n, cctx);
+        status |= _gr_mpoly_zip_tvand_solve(GR_ENTRY(S->sol, s, sz), GR_ENTRY(S->h, s, sz),
                     GR_ENTRY(S->Zv, g * S->req, sz), p, n, cctx);
         if (status != GR_SUCCESS)
             break;

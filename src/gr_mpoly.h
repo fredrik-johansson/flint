@@ -634,6 +634,7 @@ WARN_UNUSED_RESULT int _gr_mpoly_factor_reduce(gr_ptr c, gr_mpoly_vec_t fac, fmp
 WARN_UNUSED_RESULT int gr_mpoly_factor_generic(gr_ptr c, gr_mpoly_vec_t fac, fmpz_vec_t exp, const gr_mpoly_t A, int flags, gr_mpoly_ctx_t ctx);
 WARN_UNUSED_RESULT int gr_mpoly_factor_squarefree(gr_ptr c, gr_mpoly_vec_t fac, fmpz_vec_t exp, const gr_mpoly_t A, gr_mpoly_ctx_t ctx);
 WARN_UNUSED_RESULT int _gr_mpoly_factor_irred_bivar(gr_mpoly_vec_t Af, gr_mpoly_t A, gr_mpoly_ctx_t ctx);
+WARN_UNUSED_RESULT int _gr_mpoly_factor_irred_multivar(gr_mpoly_vec_t Af, gr_mpoly_t A, gr_mpoly_ctx_t ctx);
 WARN_UNUSED_RESULT int _gr_mpoly_factor_irred_generic(gr_mpoly_vec_t Af, gr_mpoly_t A, gr_mpoly_ctx_t ctx);
 
 /* Extensions GF(q^k) of finite fields GF(q) (internal): the field E, with
@@ -653,6 +654,14 @@ gr_mpoly_ext_struct;
 WARN_UNUSED_RESULT int _gr_mpoly_ext_init(gr_mpoly_ext_struct * ext, gr_ctx_t F, slong k);
 WARN_UNUSED_RESULT int _gr_mpoly_ext_map(gr_mpoly_t B, gr_mpoly_ctx_t Bctx, const gr_mpoly_t A, gr_mpoly_ctx_t Actx, const gr_mpoly_ext_struct * ext, int down);
 void _gr_mpoly_ext_clear(gr_mpoly_ext_struct * ext, gr_ctx_t F);
+
+/* sparse interpolation: p = prod (z - w_j) of length n + 1; x with
+   sum_j x_j w_j^i = b_i (i = 1, ..., n), GR_DOMAIN unless the w_j are
+   distinct and nonzero */
+WARN_UNUSED_RESULT int _gr_mpoly_ext_frobenius_combine(gr_mpoly_vec_t Af, gr_mpoly_ctx_t ctx, const gr_mpoly_vec_t AfE, gr_mpoly_ctx_t Ectx, const gr_mpoly_ext_struct * ext);
+
+WARN_UNUSED_RESULT int _gr_mpoly_zip_master_poly(gr_ptr p, gr_srcptr w, slong n, gr_ctx_t cctx);
+WARN_UNUSED_RESULT int _gr_mpoly_zip_tvand_solve(gr_ptr x, gr_srcptr w, gr_srcptr b, gr_srcptr p, slong n, gr_ctx_t cctx);
 
 GR_MPOLY_INLINE WARN_UNUSED_RESULT int
 gr_mpoly_factor(gr_ptr c, gr_mpoly_vec_t fac, fmpz_vec_t exp, const gr_mpoly_t A, int flags, gr_mpoly_ctx_t ctx)

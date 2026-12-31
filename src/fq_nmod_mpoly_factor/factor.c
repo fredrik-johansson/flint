@@ -581,9 +581,15 @@ _gr_core(gr_mpoly_vec_t Af, gr_mpoly_t A, gr_mpoly_ctx_t gctx, void * data)
     fq_nmod_mpoly_ctx_struct lctx[1];
     int success;
 
-    /* two variables: the generic factorization */
-    if (GR_MPOLY_NVARS(gctx) == 2)
-        return _gr_mpoly_factor_irred_generic(Af, A, gctx);
+    /* the generic factorization, unless one algorithm is asked for in
+       three or more variables; the typed algorithms (with Zassenhaus as
+       the last resort) if it gives up */
+    if (GR_MPOLY_NVARS(gctx) == 2 || D->algo == MPOLY_FACTOR_USE_ALL)
+    {
+        int status = _gr_mpoly_factor_irred_generic(Af, A, gctx);
+        if (status != GR_UNABLE || GR_MPOLY_NVARS(gctx) == 2)
+            return status;
+    }
 
     *lctx->minfo = *GR_MPOLY_MCTX(gctx);
     *lctx->fqctx = *D->ctx->fqctx;

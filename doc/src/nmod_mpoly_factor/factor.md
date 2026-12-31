@@ -56,8 +56,9 @@ irreducible factorization (content, separable factorization, compression,
 one variable) are those of [`gr_mpoly_factor`](gr_mpoly#factorization),
 which `nmod_mpoly_factor_algo` calls with the typed irreducible
 factorization as its core for three or more variables and the generic
-one for two; `fmpz_mod_mpoly_factor` and `fq_nmod_mpoly_factor` do the
-same.
+one for two; `fmpz_mod_mpoly_factor` does the same, and
+`fq_nmod_mpoly_factor` uses the generic one in three or more variables
+too (except for the variants restricted to one method).
 
 ## Example {#example}
 

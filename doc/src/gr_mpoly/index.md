@@ -963,20 +963,23 @@ Sets `c`, `fac` and `exp` to the factorization of `A` into irreducible
 factors, calling the kernel method `GR_METHOD_MPOLY_FACTOR`, whose default
 is `gr_mpoly_factor_generic`. `flags` is reserved and should be zero.
 The generic version uses the reductions with the core
-`_gr_mpoly_factor_irred_generic`, which so far handles two variables over
-finite fields: it returns `GR_UNABLE` when a factor in three or more
-variables is left. The typed factorizations of `nmod_mpoly`,
-`fmpz_mod_mpoly` and `fq_nmod_mpoly` use the reductions with their own
-cores for three or more variables (see `_gr_mpoly_factor_reduce`), and
-the generic core for two.
+`_gr_mpoly_factor_irred_generic`, which handles finite fields: over other
+fields it returns `GR_UNABLE` when a factor in two or more variables is
+left. The typed factorizations of `nmod_mpoly`, `fmpz_mod_mpoly` and
+`fq_nmod_mpoly` use the reductions (see `_gr_mpoly_factor_reduce`) with
+the generic core in two variables; in three or more, `fq_nmod_mpoly_factor`
+uses it too (with its own algorithms if it gives up), the others their
+own algorithms, as do the variants restricted to one method
+(`nmod_mpoly_factor_wang` and so on).
 :::
 
 ::: function
 int _gr_mpoly_factor_irred_generic(gr_mpoly_vec_t Af, gr_mpoly_t A, gr_mpoly_ctx_t ctx)
 int _gr_mpoly_factor_irred_bivar(gr_mpoly_vec_t Af, gr_mpoly_t A, gr_mpoly_ctx_t ctx)
 
-The irreducible factors of `A` in two variables, as for a factorization
-core, over a finite field $F$. `_gr_mpoly_factor_irred_bivar` follows
+The irreducible factors of `A` in two variables (or, for
+`_gr_mpoly_factor_irred_generic`, two or more variables), as for a
+factorization core, over a finite field $F$. `_gr_mpoly_factor_irred_bivar` follows
 the bivariate factorization of Daniel Schultz in `nmod_mpoly_factor`
 (`n_bpoly_mod_factor_smprime`): $A$ is written in $F[y][x]$, $x$ being a
 variable in which some exponent is not a multiple of the characteristic;
@@ -993,7 +996,38 @@ point is found, that is when $F$ is too small;
 $GF(q^k)$ with at least 64 elements and 4 times the product of the
 degree bounds (with Zech logarithms up to $2^{16}$ elements, as the GCD
 does), and multiplies the orbits of the factors under the Frobenius of
-the extension over $F$, which are the irreducible factors over $F$.
+the extension over $F$, which are the irreducible factors over $F$. In
+three or more variables it calls `_gr_mpoly_factor_irred_multivar`.
+:::
+
+::: function
+int _gr_mpoly_factor_irred_multivar(gr_mpoly_vec_t Af, gr_mpoly_t A, gr_mpoly_ctx_t ctx)
+
+The irreducible factors of `A` in three or more variables, as for a
+factorization core, over a finite field $F$, following the factorization
+of Daniel Schultz in `nmod_mpoly_factor`. In lexicographic order, with
+the exponents of each variable divided by the largest power of the
+characteristic dividing them all and a variable $x_0$ of stride one
+first, the leading coefficient of $A$ in $x_0$ is factored, and Wang's
+algorithm finds the factors: points $\alpha_i$ for $x_1, \ldots, x_n$
+that keep the degrees and a squarefree image in $x_0$; the bivariate
+image along a curve $x_i = \alpha_i + \beta_i y + \ldots$, factored by
+the bivariate algorithm; the leading coefficients of the factors from
+the factors of the leading coefficient of $A$ (Wang's method); and the
+factors of the image lifted one variable at a time, by Hensel lifting
+with partial fractions (quartic in the factors, or quintic for 20 or
+more) or, from the third variable on, by Zippel's sparse lifting: the
+factors at the points $x_k = \beta_k^t$ ($t = 1, 2, \ldots$) of the
+variables already lifted beyond $x_1$, lifted in three variables densely
+(at points of $x_1$, then interpolated), give the coefficients of the
+monomials of the previous factors by transposed Vandermonde solves. As
+in `nmod_mpoly_factor`, dense polynomials (more than 0.005 of the
+monomials up to the total degree) try Wang's lifting first, the others
+Zippel's (which needs a field of at least 7 elements, larger than the
+sum of the degrees); each first over $F$, then over extensions
+$GF(q^k)$ whose degree grows with the logarithm of the number of terms,
+the factors over $F$ being the products of the Frobenius orbits. It
+returns `GR_UNABLE` if both fail.
 :::
 
 ::: function
