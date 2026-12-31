@@ -628,14 +628,20 @@ bessel_0f1_loss(int kind, const acb_t nu, const acb_t z)
    for len 2, at 1024 bits twice the cost; K 5-10 percent worse at 64
    and 128 bits, from 192 bits better (429 bits: 6.0 -> 5.2, len 8 22
    -> 15; 1024 bits len 8 19 -> 15, len 2 the same, some cells 1.6 times
-   slower); I the same throughout) */
+   slower); I the same throughout.  Not for K at an integer order from
+   384 bits, where the 0F1 jet by the limit costs less: K_n for n in {0,
+   ..., 5} at z = 300 and n in {16, ..., 1000} at z / n in {0.1, ..., 10},
+   len 2-8, geomean 0.92 at 384 and 429 bits, 0.89 at 700, 0.79 at 1024
+   bits, K_1(300) at 1086 bits len 3 14 -> 3.3 ms (the recurrence for
+   K_600(300) starts there); at 192 bits 1.03, K_1000(100) len 8 3.9
+   times slower) */
 static int
-bessel_jet_quad_first(int kind, slong prec)
+bessel_jet_quad_first(int kind, const acb_t nu, slong prec)
 {
     if (kind == ACB_HYPGEOM_KIND_BESSEL_J || kind == ACB_HYPGEOM_KIND_BESSEL_Y)
         return prec <= 200;
     if (kind == ACB_HYPGEOM_KIND_BESSEL_K)
-        return prec >= 192 && prec <= 1200;
+        return prec >= 192 && prec <= 1200 && (prec < 384 || !acb_is_int(nu));
     return 0;
 }
 
@@ -1406,6 +1412,22 @@ bessel_yk_large_order_jet(acb_ptr res, int kind, const acb_t nu, const acb_t z, 
         }
     }
 
+    /* (outside mode B, the same for the binary splitting of P below where
+       the terms of its second half matter: all its n terms are summed,
+       and term by term, with products at full length, the sum took 50 ms
+       of the 100 for Y_1000(1) at 33220 bits, len 3) */
+    if (!modeB && n >= 512 && prec >= 4096)
+    {
+        sufmax = flint_malloc(sizeof(double) * (n + 1));
+        sufmax[n] = -1e300;
+        for (k = n - 1; k >= 0; k--)
+        {
+            double lt = k * log(xa) + lgamma(nr - k) - lgamma(k + 1.0);
+            sufmax[k] = FLINT_MAX(sufmax[k + 1], lt);
+        }
+        Lmax = sufmax[0];
+    }
+
     g = _acb_vec_init(len); S = _acb_vec_init(len); E = _acb_vec_init(len);
     T = _acb_vec_init(len); h = _acb_vec_init(2);
     fmpz_init(Nk);
@@ -1452,7 +1474,7 @@ bessel_yk_large_order_jet(acb_ptr res, int kind, const acb_t nu, const acb_t z, 
        (Not for more terms than 4 prec: the cost grows with the terms,
        Y_nu(0.81 nu), nu ~ 1.44 10^6, took 17 s at 33220 bits that way
        against 0.8 s by the integration.)) */
-    if (modeB && sh >= 0 && n >= 512 && prec >= 4096 && acb_is_exact(x) && acb_bits(x) <= 256
+    if (sufmax != NULL && sh >= 0 && n >= 512 && prec >= 4096 && acb_is_exact(x) && acb_bits(x) <= 256
         && Lmax - sufmax[n / 2] < 0.6931471805599453 * wp)
     {
         ykb_param YP;
@@ -1469,7 +1491,13 @@ bessel_yk_large_order_jet(acb_ptr res, int kind, const acb_t nu, const acb_t z, 
         RJ.leaf = ykb_leaf;
         RJ.param = &YP;
         acb_one(X);
-        _acb_hypgeom_bbt_sum_jet(X, S0, S1, &RJ, n, wp);
+        /* (n - 1 steps and the term n - 1 itself, which X holds then: the
+           step from n - 1 to n divides by nu_0 - n + e, whose constant
+           term vanishes at the integer order nu_0 = n, and the sum was
+           not finite; Y_1000(100) at 33220 bits, len 3, then went to the
+           series of J_(-nu), 0.32 s) */
+        _acb_hypgeom_bbt_sum_jet(X, S0, S1, &RJ, n - 1, wp);
+        _acb_vec_add(S0, S0, X, len, wp);
         _acb_poly_mullow(S, G0, len, S0, len, len, wp);
         acb_clear(YP.x2);
         _acb_vec_clear(X, len);
@@ -2331,12 +2359,12 @@ bessel_jet_nu(acb_ptr res, int kind, const acb_t nu, const acb_t z, slong len, s
                     || bessel_yk_0f1_jet(res, kind, m, mz, len, prec)))
         || (bessel_j_asymp_regime(m, mz, prec)
             && bessel_asymp_jet(res, kind, m, mz, len, prec))
-        || _acb_hypgeom_bessel_integration_jet_quad(res, kind, m, mz, len, prec, bessel_jet_quad_first(kind, prec))
-        || (!bessel_jet_quad_first(kind, prec) && bessel_y_quad_first(kind, m, mz, prec)
+        || _acb_hypgeom_bessel_integration_jet_quad(res, kind, m, mz, len, prec, bessel_jet_quad_first(kind, m, prec))
+        || (!bessel_jet_quad_first(kind, m, prec) && bessel_y_quad_first(kind, m, mz, prec)
             && _acb_hypgeom_bessel_integration_jet_quad(res, kind, m, mz, len, prec, 1))
         || bessel_ji_0f1_jet(res, kind, m, mz, len, prec)
         || bessel_yk_0f1_jet(res, kind, m, mz, len, prec)
-        || (!bessel_jet_quad_first(kind, prec) && !bessel_y_quad_first(kind, m, mz, prec)
+        || (!bessel_jet_quad_first(kind, m, prec) && !bessel_y_quad_first(kind, m, mz, prec)
             && _acb_hypgeom_bessel_integration_jet_quad(res, kind, m, mz, len, prec, 1))))
     {
         slong k2;

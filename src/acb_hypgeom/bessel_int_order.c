@@ -336,33 +336,49 @@ _acb_hypgeom_bessel_yk_int_limit(acb_t res, int kind, int scaled,
 
     /* F (n terms), times (n-1)! (z/2)^(-n).  For |x| <= (n-1)/2 the
        ratios |x| / ((k+1)(n-k-1)) are at most 1/2, and the sum is
-       truncated once a term is below 2^(-wp) of it (the rest is at most
-       that term); otherwise the generic sum of n - 1 terms */
+       truncated once a term is below 2^(-wp) (F >= 1/2; the rest is at
+       most twice the next term); otherwise all n terms */
     acb_zero(F);
     if (n > 0)
     {
-        mag_t xm, tm, sm;
-        mag_init(xm); mag_init(tm); mag_init(sm);
+        mag_t xm, tm;
+        mag_init(xm); mag_init(tm);
         acb_get_mag(xm, x);
         if (mag_cmp_2exp_si(xm, 60) < 0 && 2.0 * mag_get_d(xm) <= (double) (n - 1))
         {
-            slong k;
-            acb_one(t);
-            acb_one(F);
-            for (k = 0; k + 1 < (slong) n; k++)
+            /* (the number of terms N from the ratios in doubles; the
+               generic sum of N terms by rectangular splitting or binary
+               splitting, and the rest at most twice the next term, for
+               which the sum gives a bound: term by term, the two
+               divisions per term at full precision took most of the
+               15 ms for Y_2000(3) at 33220 bits) */
+            double lx = log2(mag_get_d(xm)), lt = 0.0;
+            slong N;
+            for (N = 0; N + 1 < (slong) n; N++)
             {
-                acb_mul(t, t, x, wp);
-                acb_div_si(t, t, (k + 1), wp);
-                acb_div_si(t, t, (k + 1) - (slong) n, wp);
-                acb_add(F, F, t, wp);
-                acb_get_mag(tm, t);
-                acb_get_mag_lower(sm, F);
-                mag_mul_2exp_si(sm, sm, -wp - 4);
-                if (k + 2 < (slong) n && mag_cmp(tm, sm) < 0)
-                {
-                    acb_add_error_mag(F, tm);
+                lt += lx - log2((double) (N + 1)) - log2((double) ((slong) n - N - 1));
+                if (lt < -(double) wp - 10.0)
                     break;
-                }
+            }
+            N += 1;     /* terms 0, ..., N - 1 */
+            acb_set_si(b + 0, 1 - (slong) n);
+            acb_one(b + 1);
+            if (N >= (slong) n)
+            {
+                acb_hypgeom_pfq_sum(F, t, NULL, 0, b, 2, x, n - 1, wp);
+                acb_neg(t, x);
+                acb_pow_ui(t, t, n - 1, wp);
+                arb_fac_ui(c, n - 1, wp);
+                acb_div_arb(t, t, c, wp);
+                acb_div_arb(t, t, c, wp);
+                acb_add(F, F, t, wp);
+            }
+            else
+            {
+                acb_hypgeom_pfq_sum(F, t, NULL, 0, b, 2, x, N, wp);
+                acb_get_mag(tm, t);
+                mag_mul_2exp_si(tm, tm, 1);
+                acb_add_error_mag(F, tm);
             }
         }
         else
@@ -381,7 +397,7 @@ _acb_hypgeom_bessel_yk_int_limit(acb_t res, int kind, int scaled,
             acb_div_arb(t, t, c, wp);
             acb_add(F, F, t, wp);
         }
-        mag_clear(xm); mag_clear(tm); mag_clear(sm);
+        mag_clear(xm); mag_clear(tm);
         arb_fac_ui(c, n - 1, wp);
         acb_mul_arb(F, F, c, wp);
     }
@@ -392,9 +408,32 @@ _acb_hypgeom_bessel_yk_int_limit(acb_t res, int kind, int scaled,
     acb_poly_set_coeff_si(bp + 1, 0, n + 1);
     acb_poly_set_coeff_si(bp + 1, 1, 1);
     acb_poly_set_acb(zp, x);
-    acb_hypgeom_pfq_series_direct(Pp, NULL, 0, bp, 2, zp, 0, -1, 2, wp);
-    acb_poly_get_coeff_acb(P0, Pp, 0);
-    acb_poly_get_coeff_acb(P1, Pp, 1);
+    /* (by rectangular splitting with exact short block numerators where
+       that applies, else the generic series in e) */
+    {
+        acb_struct pb[4], PP[2];
+        int have;
+        acb_init(pb); acb_init(pb + 1); acb_init(pb + 2); acb_init(pb + 3);
+        acb_init(PP); acb_init(PP + 1);
+        acb_one(pb);
+        acb_set_ui(pb + 1, n + 1);
+        acb_one(pb + 2);
+        acb_one(pb + 3);
+        have = _acb_hypgeom_pfq_jet_rs(PP, NULL, NULL, 0, pb, pb + 2, 2, x, 2, wp);
+        if (have)
+        {
+            acb_swap(P0, PP);
+            acb_swap(P1, PP + 1);
+        }
+        else
+        {
+            acb_hypgeom_pfq_series_direct(Pp, NULL, 0, bp, 2, zp, 0, -1, 2, wp);
+            acb_poly_get_coeff_acb(P0, Pp, 0);
+            acb_poly_get_coeff_acb(P1, Pp, 1);
+        }
+        acb_clear(pb); acb_clear(pb + 1); acb_clear(pb + 2); acb_clear(pb + 3);
+        acb_clear(PP); acb_clear(PP + 1);
+    }
 
     /* Psi n! = -P1 + (H_n - 2 gamma) P0, in P1; S n! = P0 */
     arb_set_ui(c, n + 1);
