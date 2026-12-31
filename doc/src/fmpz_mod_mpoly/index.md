@@ -659,8 +659,9 @@ int fmpz_mod_mpoly_gcd_cofactors(fmpz_mod_mpoly_t G, fmpz_mod_mpoly_t Abar, fmpz
 
 Set `G` to the monic GCD of `A` and `B` (zero if both are zero), and
 `fmpz_mod_mpoly_gcd_cofactors` also $\bar{A} = A/G$ and $\bar{B} = B/G$.
-For a word-size modulus the computation is done by `nmod_mpoly`, and for
-larger moduli by the generic GCD of [`gr_mpoly`](gr_mpoly).
+The computation is done by the generic GCD of [`gr_mpoly`](gr_mpoly):
+for a word-size modulus through `nmod_mpoly_gcd_cofactors`, with word-size
+arithmetic, and for larger moduli directly.
 :::
 
 ::: function

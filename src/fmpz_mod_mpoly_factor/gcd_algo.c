@@ -940,6 +940,8 @@ cleanup:
     return success;
 }
 
+/* the gcd by nmod_mpoly (a word-size modulus): its gcd (the generic one)
+   with MPOLY_GCD_USE_ALL, else the typed algorithm algo */
 static int _try_nmod(
     fmpz_mod_mpoly_t G,
     fmpz_mod_mpoly_t Abar,
@@ -966,7 +968,11 @@ static int _try_nmod(
     _fmpz_mod_mpoly_get_nmod_mpoly(nA, nctx, A, ctx);
     _fmpz_mod_mpoly_get_nmod_mpoly(nB, nctx, B, ctx);
 
-    success = _nmod_mpoly_gcd_algo_small(nG, Abar == NULL ? NULL : nAbar,
+    if (algo == MPOLY_GCD_USE_ALL)
+        success = _nmod_mpoly_gcd_algo(nG, Abar == NULL ? NULL : nAbar,
+                              Bbar == NULL ? NULL : nBbar, nA, nB, nctx, algo);
+    else
+        success = _nmod_mpoly_gcd_algo_small(nG, Abar == NULL ? NULL : nAbar,
                               Bbar == NULL ? NULL : nBbar, nA, nB, nctx, algo);
 
     _fmpz_mod_mpoly_set_nmod_mpoly(G, ctx, nG, nctx);
@@ -1363,11 +1369,15 @@ int _fmpz_mod_mpoly_gcd_algo(
     _gr_mpoly_ctx_view_fmpz_mod_mpoly(gctx, cctx, ctx);
     GR_MUST_SUCCEED(gr_ctx_set_is_field(cctx, T_TRUE));
 
-    if (algo == MPOLY_GCD_USE_ALL &&
-            !fmpz_abs_fits_ui(fmpz_mod_ctx_modulus(ctx->ffinfo)))
+    /* the generic gcd: by nmod_mpoly for a word-size modulus */
+    if (algo == MPOLY_GCD_USE_ALL)
+    {
+        if (fmpz_abs_fits_ui(fmpz_mod_ctx_modulus(ctx->ffinfo)))
+            return _try_nmod(G, Abar, Bbar, A, B, ctx, algo);
         return GR_SUCCESS == gr_mpoly_gcd_cofactors_generic((gr_mpoly_struct *) G,
                 (gr_mpoly_struct *) Abar, (gr_mpoly_struct *) Bbar,
                 (const gr_mpoly_struct *) A, (const gr_mpoly_struct *) B, gctx);
+    }
 
     d.ctx = ctx;
     d.algo = algo;
