@@ -233,7 +233,40 @@ void _acb_hypgeom_bessel_k_nointegration(acb_t res, const acb_t nu, const acb_t 
    contour is found. */
 int _acb_hypgeom_bessel_integration(acb_t res, acb_t res2, int kind, const acb_t nu, const acb_t z, int scaled, slong prec);
 int _acb_hypgeom_bessel_integration_contour(acb_t res, acb_t res2, int kind, const acb_t nu, const acb_t z, int scaled, slong prec);
-extern FLINT_TLS_PREFIX int _acb_hypgeom_bessel_noquad;
+/* flags of _acb_hypgeom_bessel_integration_flags and of the internal
+   dispatcher _acb_hypgeom_bessel_flags: the integration fails rather
+   than fall back to the quadrature (whose Gauss-Legendre nodes cost
+   minutes at high precision: the start values of the bit-burst
+   algorithm, the Hankel functions at high precision, the probe near a
+   turning point) */
+#define ACB_HYPGEOM_BESSEL_NOQUAD 1
+
+/* The route of the Bessel dispatcher, for tests: while
+   _acb_hypgeom_bessel_trace points to a record, each method attempt of
+   the dispatcher is noted in it (a letter, the working precision and
+   the depth of nesting: 1 for the outermost evaluation).  The letters:
+   n the implementation without integration (series or expansion by
+   its own choice), s the series, a the asymptotic expansion, x extreme
+   arguments, i the integration, q the integration without the
+   quadrature, b the bit-burst algorithm, d the band algorithm near the
+   turning point, o the limit formula at integer order, r the
+   recurrence at integer order, m the corners (monotone), p the midpoint
+   with the Taylor bound, e the midpoint with the bound from the
+   differential equation, c the midpoint with the Cauchy bound. */
+#define ACB_HYPGEOM_BESSEL_TRACE_LEN 64
+typedef struct
+{
+    slong n;            /* number of attempts (may exceed the length) */
+    int depth;          /* current depth of nesting */
+    char route[ACB_HYPGEOM_BESSEL_TRACE_LEN + 1];
+    slong wp[ACB_HYPGEOM_BESSEL_TRACE_LEN];
+    int level[ACB_HYPGEOM_BESSEL_TRACE_LEN];
+}
+acb_hypgeom_bessel_trace_struct;
+
+extern FLINT_TLS_PREFIX acb_hypgeom_bessel_trace_struct * _acb_hypgeom_bessel_trace;
+int _acb_hypgeom_bessel_integration_flags(acb_t res, acb_t res2, int kind, const acb_t nu, const acb_t z, int scaled, slong prec, int flags);
+void _acb_hypgeom_bessel_flags(acb_t res, int kind, int scaled, const acb_t nu, const acb_t z, slong prec, int flags);
 int _acb_hypgeom_bessel_jy_band(acb_t res, int kind, const acb_t nu, const acb_t z, slong prec);
 int _acb_hypgeom_gamma_incomplete_integration(acb_t res, const acb_t s, const acb_t z, int upper, slong prec);
 

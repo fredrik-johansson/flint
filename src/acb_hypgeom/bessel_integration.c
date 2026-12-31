@@ -114,18 +114,15 @@ typedef struct
     slong prec;
     int ready;
     int quad;       /* jets: the pieces without a series by quadrature */
+    int noquad;     /* values: no quadrature (ACB_HYPGEOM_BESSEL_NOQUAD) */
 }
 bessel_ctx;
-
-/* (set by the bit-burst algorithm for its start values at high
-   precision, bessel_bb.c: the integration fails rather than fall back
-   to the quadrature, whose Gauss-Legendre nodes then cost minutes) */
-FLINT_TLS_PREFIX int _acb_hypgeom_bessel_noquad = 0;
 
 static int
 bessel_ctx_init(bessel_ctx * B, const acb_t nu, const acb_t z, int rot, slong prec)
 {
     B->quad = 0;
+    B->noquad = 0;
     acb_init(B->alpha);
     bessel_alpha(B->alpha, z, rot);
     B->nu = nu;
@@ -239,7 +236,7 @@ bessel_integral_plan(acb_t res, bessel_ctx * B, sd_problem * P, sd_work * W,
                 ok = bessel_integral_deeper(res, B, P, a, b, acc);
         }
     }
-    ok = ok || (!_acb_hypgeom_bessel_noquad && _sd_integrate(res, &C, P, B->alpha, 1, B->nu, NULL, B->prec));
+    ok = ok || (!B->noquad && _sd_integrate(res, &C, P, B->alpha, 1, B->nu, NULL, B->prec));
     _sd_contour_clear(&C);
     return ok;
 }
@@ -297,7 +294,7 @@ bessel_integral(acb_t res, bessel_ctx * B, sd_end a, sd_end b)
 
 /* J, Y, H1 or H2, or J and Y together */
 static int
-bessel_jyh(acb_t res, acb_t res2, int kind, const acb_t nu, const acb_t z, slong prec)
+bessel_jyh(acb_t res, acb_t res2, int kind, const acb_t nu, const acb_t z, slong prec, int flags)
 {
     bessel_ctx B;
     acb_t I1, I2, t;
@@ -307,6 +304,7 @@ bessel_jyh(acb_t res, acb_t res2, int kind, const acb_t nu, const acb_t z, slong
 
     if (!bessel_ctx_init(&B, nu, z, 0, prec))
         return 0;
+    B.noquad = (flags & ACB_HYPGEOM_BESSEL_NOQUAD) != 0;
 
     acb_init(I1);
     acb_init(I2);
@@ -428,7 +426,7 @@ bessel_large_bits(const acb_t z)
 
 /* I or K, optionally scaled by exp(-+z) */
 static int
-bessel_ik(acb_t res, int kind, const acb_t nu, const acb_t z, int scaled, slong prec)
+bessel_ik(acb_t res, int kind, const acb_t nu, const acb_t z, int scaled, slong prec, int flags)
 {
     bessel_ctx B;
     acb_t t, u;
@@ -438,6 +436,7 @@ bessel_ik(acb_t res, int kind, const acb_t nu, const acb_t z, int scaled, slong 
 
     if (!bessel_ctx_init(&B, nu, z, rot, prec))
         return 0;
+    B.noquad = (flags & ACB_HYPGEOM_BESSEL_NOQUAD) != 0;
 
     acb_init(t);
     acb_init(u);
@@ -529,11 +528,11 @@ bessel_ik(acb_t res, int kind, const acb_t nu, const acb_t z, int scaled, slong 
 }
 
 static int
-bessel_nosplit(acb_t res, acb_t res2, int kind, const acb_t nu, const acb_t z, int scaled, slong prec)
+bessel_nosplit(acb_t res, acb_t res2, int kind, const acb_t nu, const acb_t z, int scaled, slong prec, int flags)
 {
     if (kind == KIND_I || kind == KIND_K)
-        return bessel_ik(res, kind, nu, z, scaled, prec);
-    return bessel_jyh(res, res2, kind, nu, z, prec);
+        return bessel_ik(res, kind, nu, z, scaled, prec, flags);
+    return bessel_jyh(res, res2, kind, nu, z, prec, flags);
 }
 
 /* res = the union of f(nu, z+) and f(nu, z-), where z+ and z- are the
@@ -583,17 +582,17 @@ _acb_hypgeom_split_at_cut(acb_t res, acb_t res2, const acb_t nu, const acb_t z, 
     return ok;
 }
 
-typedef struct { int kind; int scaled; } bessel_param;
+typedef struct { int kind; int scaled; int flags; } bessel_param;
 
 static int
 bessel_func(acb_t res, acb_t res2, const acb_t nu, const acb_t z, int FLINT_UNUSED(side), slong prec, void * param)
 {
     return bessel_nosplit(res, res2, ((bessel_param *) param)->kind, nu, z,
-        ((bessel_param *) param)->scaled, prec);
+        ((bessel_param *) param)->scaled, prec, ((bessel_param *) param)->flags);
 }
 
-int
-_acb_hypgeom_bessel_integration_contour(acb_t res, acb_t res2, int kind, const acb_t nu, const acb_t z, int scaled, slong prec)
+static int
+bessel_integration_contour(acb_t res, acb_t res2, int kind, const acb_t nu, const acb_t z, int scaled, slong prec, int flags)
 {
     acb_t t, t2;
     int ok;
@@ -613,7 +612,7 @@ _acb_hypgeom_bessel_integration_contour(acb_t res, acb_t res2, int kind, const a
         int odd = acb_is_int(nu) && !arf_is_int_2exp_si(arb_midref(acb_realref(nu)), 1);
 
         acb_neg(t, nu);
-        ok = _acb_hypgeom_bessel_integration_contour(res, res2, kind, t, z, scaled, prec);
+        ok = bessel_integration_contour(res, res2, kind, t, z, scaled, prec, flags);
 
         if (ok && (kind == KIND_H1 || kind == KIND_H2))
         {
@@ -640,10 +639,11 @@ _acb_hypgeom_bessel_integration_contour(acb_t res, acb_t res2, int kind, const a
         bessel_param param;
         param.kind = kind;
         param.scaled = scaled;
+        param.flags = flags;
         ok = _acb_hypgeom_split_at_cut(t, t2, nu, z, prec, bessel_func, &param);
     }
     else
-        ok = bessel_nosplit(t, t2, kind, nu, z, scaled, prec);
+        ok = bessel_nosplit(t, t2, kind, nu, z, scaled, prec, flags);
 
     ok = ok && acb_is_finite(t) && acb_is_finite(t2);
 
@@ -672,7 +672,19 @@ bessel_small_imag(const acb_t nu)
    I from I_-a = I_a + (2/pi) sin(pi a) K_a (and I_-n = I_n), J and Y from
    J_a and Y_a (see below). */
 int
+_acb_hypgeom_bessel_integration_contour(acb_t res, acb_t res2, int kind, const acb_t nu, const acb_t z, int scaled, slong prec)
+{
+    return bessel_integration_contour(res, res2, kind, nu, z, scaled, prec, 0);
+}
+
+int
 _acb_hypgeom_bessel_integration(acb_t res, acb_t res2, int kind, const acb_t nu, const acb_t z, int scaled, slong prec)
+{
+    return _acb_hypgeom_bessel_integration_flags(res, res2, kind, nu, z, scaled, prec, 0);
+}
+
+int
+_acb_hypgeom_bessel_integration_flags(acb_t res, acb_t res2, int kind, const acb_t nu, const acb_t z, int scaled, slong prec, int flags)
 {
     int ok;
 
@@ -688,7 +700,7 @@ _acb_hypgeom_bessel_integration(acb_t res, acb_t res2, int kind, const acb_t nu,
             acb_t a;
             acb_init(a);
             acb_neg(a, nu);
-            ok = _acb_hypgeom_bessel_integration(res, NULL, KIND_I, a, z, scaled, prec);
+            ok = _acb_hypgeom_bessel_integration_flags(res, NULL, KIND_I, a, z, scaled, prec, flags);
             acb_clear(a);
             return ok;
         }
@@ -699,8 +711,8 @@ _acb_hypgeom_bessel_integration(acb_t res, acb_t res2, int kind, const acb_t nu,
 
             acb_init(a); acb_init(I); acb_init(K); acb_init(s);
             acb_neg(a, nu);
-            ok = _acb_hypgeom_bessel_integration(I, NULL, KIND_I, a, z, scaled, wp)
-                && _acb_hypgeom_bessel_integration(K, NULL, KIND_K, a, z, scaled, wp);
+            ok = _acb_hypgeom_bessel_integration_flags(I, NULL, KIND_I, a, z, scaled, wp, flags)
+                && _acb_hypgeom_bessel_integration_flags(K, NULL, KIND_K, a, z, scaled, wp, flags);
             if (ok)
             {
                 acb_sin_pi(s, a, wp);
@@ -739,7 +751,7 @@ _acb_hypgeom_bessel_integration(acb_t res, acb_t res2, int kind, const acb_t nu,
 
         acb_init(a); acb_init(J); acb_init(Y); acb_init(c); acb_init(s); acb_init(t);
         acb_neg(a, nu);
-        ok = _acb_hypgeom_bessel_integration(J, Y, KIND_JY, a, z, 0, wp);
+        ok = _acb_hypgeom_bessel_integration_flags(J, Y, KIND_JY, a, z, 0, wp, flags);
         if (ok)
         {
             /* (the reduction of the exact argument: no loss near the
@@ -764,7 +776,7 @@ _acb_hypgeom_bessel_integration(acb_t res, acb_t res2, int kind, const acb_t nu,
             return 1;
     }
 
-    return _acb_hypgeom_bessel_integration_contour(res, res2, kind, nu, z, scaled, prec);
+    return bessel_integration_contour(res, res2, kind, nu, z, scaled, prec, flags);
 }
 
 /* Bounds for sup |F|, sup |dF/dz|, sup |dF/dnu| over the input balls

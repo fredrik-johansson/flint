@@ -293,15 +293,10 @@ hankel(acb_t res, const acb_t nu, const acb_t z, int which, slong prec)
        by the quadrature and 1.1 s by K) */
     if (prec >= HANKEL_NOQUAD_PREC)
     {
-        int noquad = _acb_hypgeom_bessel_noquad;
-
-        /* (the flag restored before TRY, which may leave) */
-        _acb_hypgeom_bessel_noquad = 1;
-        if (which == 1)
-            acb_hypgeom_bessel_h1_integration(t, nu, z, prec);
-        else
-            acb_hypgeom_bessel_h2_integration(t, nu, z, prec);
-        _acb_hypgeom_bessel_noquad = noquad;
+        if (!_acb_hypgeom_bessel_integration_flags(t, NULL,
+                (which == 1) ? ACB_HYPGEOM_KIND_HANKEL_1 : ACB_HYPGEOM_KIND_HANKEL_2,
+                nu, z, 0, prec, ACB_HYPGEOM_BESSEL_NOQUAD))
+            acb_indeterminate(t);
         TRY((void) 0);
 
         if (!kfirst && hankel_k_applies(which, z))

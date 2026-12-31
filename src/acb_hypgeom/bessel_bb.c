@@ -1076,19 +1076,9 @@ bbb_base(acb_t f, acb_t f1, int kind, const acb_t nu, const acb_t z, slong wp)
     if (m > 0 && arf_cmpabs_ui(arb_midref(acb_realref(nu)), 20 * wp) < 0
         && acb_is_real(nu) && acb_is_real(z))
     {
-        int noquad = _acb_hypgeom_bessel_noquad;
-        _acb_hypgeom_bessel_noquad = 1;
-        if (kind == ACB_HYPGEOM_KIND_BESSEL_J)
-        {
-            acb_hypgeom_bessel_j(f, nu, z, wp);
-            acb_hypgeom_bessel_j(g, nu1, z, wp);
-        }
-        else
-        {
-            acb_hypgeom_bessel_y(f, nu, z, wp);
-            acb_hypgeom_bessel_y(g, nu1, z, wp);
-        }
-        _acb_hypgeom_bessel_noquad = noquad;
+        /* (without the quadrature, see impl.h) */
+        _acb_hypgeom_bessel_flags(f, kind, 0, nu, z, wp, ACB_HYPGEOM_BESSEL_NOQUAD);
+        _acb_hypgeom_bessel_flags(g, kind, 0, nu1, z, wp, ACB_HYPGEOM_BESSEL_NOQUAD);
         if (acb_rel_accuracy_bits(f) >= wp - 40 && acb_rel_accuracy_bits(g) >= wp - 40)
             m = -1;
     }
