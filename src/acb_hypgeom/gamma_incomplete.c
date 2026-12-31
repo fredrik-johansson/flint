@@ -1874,7 +1874,13 @@ gamma_incomplete_core_u(acb_t res, const acb_t s, const acb_t z, int upper,
        for Re(z) <= 0 from |z| >= 300, where the series costs more: theta
        = 1.7 to 3, c = 100 0.70 to 0.74, c = 300 0.55 to 0.95 at 4096 bits,
        c = 1000 0.40 to 0.71 at 8192, c = 2500 0.25 to 0.5 at 16384; c = 30
-       0.93 to 0.96 */
+       0.93 to 0.96.  Since the tighter choice of the expansion in the
+       kernel (2565bc9b), also smaller |z| for the upper function (31 Dec;
+       s = 1/4, (1 + 14i)/4, 3 - 2i, z = pi c e^(i theta), theta = 0.93,
+       2.21, -0.28): complex s from |z| >= 20 at 4096 bits 0.6 to 1.07, from
+       |z| >= 8 at 16384 bits 0.6 to 0.96; real s from 32768 bits (0.59 to
+       0.78 at 65536 for c = 1 to 190, but 1.4 to 2.4 at 4096 and 16384
+       for c <= 30) */
     /* (the lower function as Gamma(s) - Gamma(s, z) where these differ in
        size by 8 bits or more, each to the bits it needs, unless Gamma(s, z)
        is below Gamma(s) by more than prec / 4 bits (the other methods then
@@ -1885,7 +1891,9 @@ gamma_incomplete_core_u(acb_t res, const acb_t s, const acb_t z, int upper,
        30 ms) */
     if (!inexact && !acb_is_real(z)
         && acb_bits(s) <= ACB_HYPGEOM_GAMMA_BB_CBITS(prec) && num <= 256.0 && prec >= 4096
-        && zn >= (arb_is_positive(acb_realref(z)) ? 600.0 : 300.0) && zn < 0.69 * prec && goal >= prec
+        && (zn >= (arb_is_positive(acb_realref(z)) ? 600.0 : 300.0)
+            || (upper && zn >= (prec >= 16384 ? 8.0 : 20.0) && (prec >= 32768 || !acb_is_real(s))))
+        && zn < 0.69 * prec && goal >= prec
         && !(acb_is_int(s) && arb_is_nonpositive(acb_realref(s)))
         && (upper || (zn >= 2.0 * num + 8.0 && fabs(_lower_by_upper_dl(s, zn, z)) >= 8.0
             && _lower_by_upper_dl(s, zn, z) < 0.25 * prec)))
