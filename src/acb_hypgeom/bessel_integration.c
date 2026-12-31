@@ -946,7 +946,10 @@ acb_hypgeom_bessel_jy_integration(acb_t res1, acb_t res2, const acb_t nu, const 
 */
 
 /* the jet along the planned contour for the problem P (with the work
-   W): 1 on success, 0 on failure, -1 if no contour was found */
+   W): 1 on success, 0 on failure, -1 if no contour was found, -2 if a
+   piece needs the quadrature where that is not allowed (K_32.25(64.5) at
+   128 bits, len 4: six planned attempts, two thirds of the 3.5 ms of the
+   jet, before the 0F1 series) */
 static int
 bessel_integral_jet_plan(acb_ptr res, bessel_ctx * B, sd_problem * P, sd_work * W,
     sd_end a, sd_end b, slong len, const mag_t re)
@@ -957,6 +960,13 @@ bessel_integral_jet_plan(acb_ptr res, bessel_ctx * B, sd_problem * P, sd_work * 
     if (!_sd_plan(&C, W, P, a, b, 1))
         return -1;
     ok = _sd_series_jet(res, len, re, &C, P, B->alpha, B->nu, B->prec, B->quad);
+    /* (a piece that needs the quadrature where it is not allowed: no
+       retry helps, -2) */
+    if (ok < 0)
+    {
+        _sd_contour_clear(&C);
+        return -2;
+    }
     /* (near the limit of the Gaussian series, the linear term r_e in its
        bound can make it fail where the values succeed: a smaller disk,
        at the cost of log2(r_e / r) bits per order, which the precision
@@ -967,6 +977,7 @@ bessel_integral_jet_plan(acb_ptr res, bessel_ctx * B, sd_problem * P, sd_work * 
         mag_init(r);
         mag_mul_2exp_si(r, re, -4);
         ok = _sd_series_jet(res, len, r, &C, P, B->alpha, B->nu, B->prec + 4 * len, B->quad);
+        ok = FLINT_MAX(ok, 0);
         mag_clear(r);
     }
     _sd_contour_clear(&C);
@@ -983,6 +994,8 @@ bessel_integral_jet(acb_ptr res, bessel_ctx * B, sd_end a, sd_end b, slong len, 
     ok = bessel_integral_jet_plan(res, B, &B->P, &B->W, a, b, len, re);
     if (ok > 0)
         return ok;
+    if (ok == -2)
+        return 0;
 
     /* (no contour: once more with the narrow pair threshold, then with
        frames, as for the values in bessel_integral) */

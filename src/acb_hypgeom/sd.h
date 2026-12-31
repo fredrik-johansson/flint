@@ -408,7 +408,8 @@ int _sd_series(acb_t res, const sd_contour * C, const sd_problem * P,
    the saddle points (Gaussian, rational points, cubic) and from a
    starting point in series arithmetic, and the pieces without a series,
    if quad is set, by the quadrature in series arithmetic
-   (_sd_integrate_pieces_jet); returns 0 otherwise */
+   (_sd_integrate_pieces_jet); returns 0 otherwise, or -1 where the only
+   obstacle was a piece that needs the quadrature where it is not allowed */
 int _sd_series_jet(acb_ptr res, slong m, const mag_t re, const sd_contour * C, const sd_problem * P,
     const acb_t alpha, const acb_t nu, slong prec, int quad);
 /* The generic parts, also for the series of the exp-log integrals

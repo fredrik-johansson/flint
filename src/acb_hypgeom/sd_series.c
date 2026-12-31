@@ -6575,21 +6575,26 @@ _sd_series_jet(acb_ptr res, slong m, const mag_t re, const sd_contour * C, const
 {
     sd_contour C2;
     cd * buf = NULL;
-    int ok, mi, pass, turning;
+    int ok, mi, pass, turning, noquad;
 
     ok = sd_series_jet_impl(res, m, re, C, P, alpha, nu, prec, quad);
-    if (ok || !P->sym || m <= 0)
+    if (ok > 0 || !P->sym || m <= 0)
         return ok;
 
+    /* (-1 if every attempt failed only for a piece that needs the
+       quadrature where it is not allowed) */
+    noquad = (ok < 0);
     turning = _sd_turning_ok(P, prec);
     mi = sds_merge_turning(&C2, &buf, C, P, prec, turning);
-    for (pass = turning ? 2 : 1; pass >= 1 && mi >= 0 && !ok; pass = (pass == 2) ? 3 : (pass == 3) ? 1 : 0)
+    ok = 0;
+    for (pass = turning ? 2 : 1; pass >= 1 && mi >= 0 && ok <= 0; pass = (pass == 2) ? 3 : (pass == 3) ? 1 : 0)
     {
         C2.piece[mi].pair = pass;
         ok = sd_series_jet_impl(res, m, re, &C2, P, alpha, nu, prec, quad);
+        noquad = noquad && (ok < 0);
     }
     flint_free(buf);
-    return ok;
+    return (ok > 0) ? ok : (noquad ? -1 : 0);
 }
 
 static int
@@ -6714,9 +6719,9 @@ sd_series_jet_impl(acb_ptr res, slong m, const mag_t re, const sd_contour * C, c
                 ts = fmax(ts, C->piece[i].top);
         }
         if (tb > ts - (prec + 10) * SD_LN2 + 8.0)
-            ok = 0;
+            ok = -1;
     }
-    if (!ok)
+    if (ok <= 0)
         goto cleanup;
 
     sum = _acb_vec_init(m);

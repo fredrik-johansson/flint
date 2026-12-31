@@ -368,12 +368,15 @@ _acb_hypgeom_gamma_incomplete_integration_jet(acb_ptr res, const acb_t s, const 
         L = 4.0;
     mag_set_d(re, 1.0 / L);
 
+    /* (failure: 0, or -1 for a piece that needs the quadrature, which
+       the series do not allow at high precision) */
     ok = _sd_series_jet(T, len, re, &G.C, &G.P, G.alpha, G.nu, jprec, 1);
-    if (!ok)
+    if (ok == 0)
     {
         mag_mul_2exp_si(re, re, -4);
         ok = _sd_series_jet(T, len, re, &G.C, &G.P, G.alpha, G.nu, jprec + 4 * len, 1);
     }
+    ok = (ok > 0);
 
     if (ok)
     {
