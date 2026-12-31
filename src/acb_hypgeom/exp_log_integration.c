@@ -2916,112 +2916,136 @@ cel_piece_vertex(acb_t v, const cel_piece * pc, int k, const cel_frame * Fr, con
         acb_set_d_d(v, pc->t[k].re, pc->t[k].im);
 }
 
-static int
-cel_integrate(acb_t res, const acb_t dir, const acb_t lambda, acb_srcptr mu,
-    acb_srcptr al, acb_srcptr be, int m, int end0, int end1, int infinite, double logscale,
-    slong prec, int level, const acb_struct * via, int tilted, int exclude)
+/* The state of cel_integrate, shared by its stages */
+typedef struct
 {
+    acb_ptr res;
+    acb_srcptr dir;
+    acb_srcptr lambda;
+    acb_srcptr mu;
+    acb_srcptr al;
+    acb_srcptr be;
+    int m;
+    int end0;
+    int end1;
+    int infinite;
+    double logscale;
+    slong prec;
+    int level;
+    const acb_struct * via;
+    int tilted;
+    int exclude;
     cel_kernel K;
     cel_plan P0;
     cel_frame F[CEL_NFRAMES];
-    cel_trace * tr = NULL;
-    cel_piece * pcs = NULL, * bpc = NULL;
-    cel_cd tpabs[CEL_MAXTERMS], * ab = NULL, dummy, d1, d2;
-    int nf = 0, ntr = 0, npc = 0, nbest = 0, ns = 0, fdirect = -1;
-    int j, k, i, ok = 1, nterm = 0, tix[CEL_MAXTERMS], sing0, sing1;
-    int elab[8][2], etr[8][2], esad[8], efr[8], ne = 0;   /* the edges */
-    int cand[20][3], cdir[20][3], clab[20][3], clen[20], ncand = 0, ci, have = 0, target, direct = 0, bdirect = 0;
-    int ckey[20], ckv[20], ckj[20], ckend[20], ckbase[20], cfree[20], keyj = -1, keyk = 0;
-    char * abbrk = NULL;
+    cel_trace * tr;
+    cel_piece * pcs, * bpc;
+    cel_cd tpabs[CEL_MAXTERMS], * ab, dummy, d1, d2;
+    int nf, ntr, npc, nbest, ns, fdirect;
+    int j, k, i, ok, nterm, tix[CEL_MAXTERMS], sing0, sing1;
+    int elab[8][2], etr[8][2], esad[8], efr[8], ne;
+    int cand[20][3], cdir[20][3], clab[20][3], clen[20], ncand, ci, have, target, direct, bdirect;
+    int ckey[20], ckv[20], ckj[20], ckend[20], ckbase[20], cfree[20], keyj, keyk;
+    char * abbrk;
     acb_t zero, one, konst, bkonst, c, t, u, total;
     acb_ptr ral, rbe, bal, bbe, sad, Jv, bJ, H, bH, tal;
     arb_t score, bscore, vmax, x;
-    slong wp0, redo = 0, bits = 0;
-    int bci = -1, retry = -1, degenerate = 0, into_saddle = 0;
-    double logI = 0.0, toplen = 1.0;
+    slong wp0, redo, bits;
+    int bci, retry, degenerate, into_saddle;
+    double logI, toplen;
+}
+cel_state;
 
-    if (m > CEL_MAXTERMS || end0 < 0 || end0 >= m || (!infinite && (end1 < 0 || end1 >= m || end1 == end0))
-        || !acb_is_finite(lambda))
-        return 0;
-    for (j = 0; j < m; j++)
-        if (!acb_is_finite(mu + j) || !acb_is_finite(al + j) || !acb_is_finite(be + j))
-            return 0;
-    if (!acb_is_zero(al + end0) || !arb_is_nonnegative(acb_realref(mu + end0)))
-        return 0;
+#define CEL_CONTINUE 0
+#define CEL_CLEANUP 1
+#define CEL_RETURN0 2
 
-    acb_init(zero); acb_init(one); acb_init(konst); acb_init(bkonst); acb_init(c); acb_init(t);
-    acb_init(u); acb_init(total);
-    arb_init(score); arb_init(bscore); arb_init(vmax); arb_init(x);
-    ral = _acb_vec_init(m);
-    rbe = _acb_vec_init(m);
-    bal = _acb_vec_init(m);
-    bbe = _acb_vec_init(m);
-    tal = _acb_vec_init(m);
-    sad = _acb_vec_init(2);
-    Jv = _acb_vec_init(4);
-    bJ = _acb_vec_init(4);
-    H = _acb_vec_init(4);
-    bH = _acb_vec_init(4);
-    acb_one(one);
+/* the kernel in doubles, the tilted plans */
+static int
+cel_stage_kernel(cel_state * S)
+{
+    if (S->m > CEL_MAXTERMS || S->end0 < 0 || S->end0 >= S->m || (!S->infinite && (S->end1 < 0 || S->end1 >= S->m || S->end1 == S->end0))
+        || !acb_is_finite(S->lambda))
+        return CEL_RETURN0;
+    for (S->j = 0; S->j < S->m; S->j++)
+        if (!acb_is_finite(S->mu + S->j) || !acb_is_finite(S->al + S->j) || !acb_is_finite(S->be + S->j))
+            return CEL_RETURN0;
+    if (!acb_is_zero(S->al + S->end0) || !arb_is_nonnegative(acb_realref(S->mu + S->end0)))
+        return CEL_RETURN0;
 
-    if (!infinite)
+    acb_init(S->zero); acb_init(S->one); acb_init(S->konst); acb_init(S->bkonst); acb_init(S->c); acb_init(S->t);
+    acb_init(S->u); acb_init(S->total);
+    arb_init(S->score); arb_init(S->bscore); arb_init(S->vmax); arb_init(S->x);
+    S->ral = _acb_vec_init(S->m);
+    S->rbe = _acb_vec_init(S->m);
+    S->bal = _acb_vec_init(S->m);
+    S->bbe = _acb_vec_init(S->m);
+    S->tal = _acb_vec_init(S->m);
+    S->sad = _acb_vec_init(2);
+    S->Jv = _acb_vec_init(4);
+    S->bJ = _acb_vec_init(4);
+    S->H = _acb_vec_init(4);
+    S->bH = _acb_vec_init(4);
+    acb_one(S->one);
+
+    if (!S->infinite)
     {
-        acb_add(t, al + end1, be + end1, 4096);
-        if (!acb_is_zero(t) || !arb_is_nonnegative(acb_realref(mu + end1)))
-            ok = 0;
+        acb_add(S->t, S->al + S->end1, S->be + S->end1, 4096);
+        if (!acb_is_zero(S->t) || !arb_is_nonnegative(acb_realref(S->mu + S->end1)))
+            S->ok = 0;
     }
 
     /* the kernel with the principal logarithms, in doubles */
-    K.m = m;
-    K.lam = lambda;
-    K.konst = zero;
-    K.mu = mu;
-    K.al = al;
-    K.be = be;
-    K.dlam = cel_get(lambda);
-    K.dkonst = cel_mk(0.0, 0.0);
-    K.stable = 0;
-    K.end0 = end0;
-    K.end1 = infinite ? -1 : end1;
-    K.E0 = zero;
-    K.E1 = one;
-    P0.K = &K;
-    P0.infinite = infinite;
-    P0.E0 = cel_mk(0.0, 0.0);
-    P0.E1 = cel_mk(1.0, 0.0);
-    P0.d0 = cel_mk(1.0, 0.0);
-    for (j = 0; j < m; j++)
+    S->K.m = S->m;
+    S->K.lam = S->lambda;
+    S->K.konst = S->zero;
+    S->K.mu = S->mu;
+    S->K.al = S->al;
+    S->K.be = S->be;
+    S->K.dlam = cel_get(S->lambda);
+    S->K.dkonst = cel_mk(0.0, 0.0);
+    S->K.stable = 0;
+    S->K.end0 = S->end0;
+    S->K.end1 = S->infinite ? -1 : S->end1;
+    S->K.E0 = S->zero;
+    S->K.E1 = S->one;
+    S->P0.K = &S->K;
+    S->P0.infinite = S->infinite;
+    S->P0.E0 = cel_mk(0.0, 0.0);
+    S->P0.E1 = cel_mk(1.0, 0.0);
+    S->P0.d0 = cel_mk(1.0, 0.0);
+    for (S->j = 0; S->j < S->m; S->j++)
     {
         mag_t mg;
 
-        K.dmu[j] = cel_get(mu + j);
-        K.dal[j] = cel_get(al + j);
-        K.dbe[j] = cel_get(be + j);
-        P0.sing[j] = !cel_is0(K.dmu[j]) && !cel_is0(K.dbe[j]);
-        tpabs[j] = P0.sing[j] ? cel_scale(cel_div(K.dal[j], K.dbe[j]), -1.0) : cel_mk(0.0, 0.0);
-        P0.tp[j] = tpabs[j];
-        P0.tilt[j] = cel_mk(0.0, 0.0);
-        if (P0.sing[j])
-            tix[nterm++] = j;
-        if (!(cel_abs(K.dmu[j]) < 1e290) || !(cel_abs(K.dal[j]) < 1e290) || !(cel_abs(K.dbe[j]) < 1e290))
-            ok = 0;
+        S->K.dmu[S->j] = cel_get(S->mu + S->j);
+        S->K.dal[S->j] = cel_get(S->al + S->j);
+        S->K.dbe[S->j] = cel_get(S->be + S->j);
+        S->P0.sing[S->j] = !cel_is0(S->K.dmu[S->j]) && !cel_is0(S->K.dbe[S->j]);
+        S->tpabs[S->j] = S->P0.sing[S->j] ? cel_scale(cel_div(S->K.dal[S->j], S->K.dbe[S->j]), -1.0) : cel_mk(0.0, 0.0);
+        S->P0.tp[S->j] = S->tpabs[S->j];
+        S->P0.tilt[S->j] = cel_mk(0.0, 0.0);
+        if (S->P0.sing[S->j])
+            S->tix[S->nterm++] = S->j;
+        if (!(cel_abs(S->K.dmu[S->j]) < 1e290) || !(cel_abs(S->K.dal[S->j]) < 1e290) || !(cel_abs(S->K.dbe[S->j]) < 1e290))
+            S->ok = 0;
 
         /* (the bits of the parameters; numbers too large for doubles
            are rejected above) */
         mag_init(mg);
-        acb_get_mag(mg, mu + j);
+        acb_get_mag(mg, S->mu + S->j);
         if (mag_cmp_2exp_si(mg, 0) > 0 && mag_cmp_2exp_si(mg, 1100) < 0)
-            bits = FLINT_MAX(bits, MAG_EXP(mg));
-        acb_get_mag(mg, be + j);
+            S->bits = FLINT_MAX(S->bits, MAG_EXP(mg));
+        acb_get_mag(mg, S->be + S->j);
         if (mag_cmp_2exp_si(mg, 0) > 0 && mag_cmp_2exp_si(mg, 1100) < 0)
-            bits = FLINT_MAX(bits, MAG_EXP(mg));
-        acb_get_mag(mg, lambda);
+            S->bits = FLINT_MAX(S->bits, MAG_EXP(mg));
+        acb_get_mag(mg, S->lambda);
         if (mag_cmp_2exp_si(mg, 0) > 0 && mag_cmp_2exp_si(mg, 1100) < 0)
-            bits = FLINT_MAX(bits, MAG_EXP(mg));
+            S->bits = FLINT_MAX(S->bits, MAG_EXP(mg));
         mag_clear(mg);
     }
-    if (!(cel_abs(K.dlam) < 1e290))
-        ok = 0;
+    if (!(cel_abs(S->K.dlam) < 1e290))
+        S->ok = 0;
 
     /* (balls with huge radii: the vertices of the path are exact
        numbers computed from these) */
@@ -3029,20 +3053,20 @@ cel_integrate(acb_t res, const acb_t dir, const acb_t lambda, acb_srcptr mu,
         mag_t mg;
 
         mag_init(mg);
-        acb_get_mag(mg, lambda);
+        acb_get_mag(mg, S->lambda);
         if (mag_cmp_2exp_si(mg, 1000) >= 0)
-            ok = 0;
-        for (j = 0; j < m; j++)
+            S->ok = 0;
+        for (S->j = 0; S->j < S->m; S->j++)
         {
-            acb_get_mag(mg, mu + j);
+            acb_get_mag(mg, S->mu + S->j);
             if (mag_cmp_2exp_si(mg, 1000) >= 0)
-                ok = 0;
-            acb_get_mag(mg, al + j);
+                S->ok = 0;
+            acb_get_mag(mg, S->al + S->j);
             if (mag_cmp_2exp_si(mg, 1000) >= 0)
-                ok = 0;
-            acb_get_mag(mg, be + j);
+                S->ok = 0;
+            acb_get_mag(mg, S->be + S->j);
             if (mag_cmp_2exp_si(mg, 1000) >= 0)
-                ok = 0;
+                S->ok = 0;
         }
         mag_clear(mg);
     }
@@ -3057,19 +3081,19 @@ cel_integrate(acb_t res, const acb_t dir, const acb_t lambda, acb_srcptr mu,
        phase of the order of one: the line then passes the second
        saddle point on the side of via and turns to the end point.
        The path is integrated with the kernel as it is. */
-    if (tilted == 1 && via != NULL && ok)
+    if (S->tilted == 1 && S->via != NULL && S->ok)
     {
-        double side = cel_get(via).im;
+        double side = cel_get(S->via).im;
 
-        for (j = 0; j < m; j++)
+        for (S->j = 0; S->j < S->m; S->j++)
         {
-            if (P0.sing[j] && j != end0 && j != end1 && side != 0.0 && K.dmu[j].re < 0.0)
+            if (S->P0.sing[S->j] && S->j != S->end0 && S->j != S->end1 && side != 0.0 && S->K.dmu[S->j].re < 0.0)
             {
-                double d = fmin(cel_abs(tpabs[j]), cel_abs(cel_sub(tpabs[j], cel_mk(1.0, 0.0))));
-                double eta = fmin(0.05, 2.0 / (cel_abs(K.dmu[j]) + 1e-300));
+                double d = fmin(cel_abs(S->tpabs[S->j]), cel_abs(cel_sub(S->tpabs[S->j], cel_mk(1.0, 0.0))));
+                double eta = fmin(0.05, 2.0 / (cel_abs(S->K.dmu[S->j]) + 1e-300));
 
-                P0.tilt[j] = cel_mk(0.0, (side < 0.0) ? eta * d : -eta * d);
-                P0.tp[j] = cel_add(tpabs[j], P0.tilt[j]);
+                S->P0.tilt[S->j] = cel_mk(0.0, (side < 0.0) ? eta * d : -eta * d);
+                S->P0.tp[S->j] = cel_add(S->tpabs[S->j], S->P0.tilt[S->j]);
             }
         }
     }
@@ -3079,146 +3103,153 @@ cel_integrate(acb_t res, const acb_t dir, const acb_t lambda, acb_srcptr mu,
        than the end points (with real data, the line of descent from a
        real saddle point can run into another one, or along the real axis
        past an end point at which the integrand does not vanish). */
-    if (tilted >= 2 && ok)
+    if (S->tilted >= 2 && S->ok)
     {
-        for (j = 0; j < m; j++)
+        for (S->j = 0; S->j < S->m; S->j++)
         {
-            if (P0.sing[j] && j != end0 && (infinite || j != end1))
+            if (S->P0.sing[S->j] && S->j != S->end0 && (S->infinite || S->j != S->end1))
             {
-                double d = infinite ? cel_abs(tpabs[j])
-                    : fmin(cel_abs(tpabs[j]), cel_abs(cel_sub(tpabs[j], cel_mk(1.0, 0.0))));
-                double eta = fmin(0.05, 2.0 / (cel_abs(K.dmu[j]) + 1e-300));
+                double d = S->infinite ? cel_abs(S->tpabs[S->j])
+                    : fmin(cel_abs(S->tpabs[S->j]), cel_abs(cel_sub(S->tpabs[S->j], cel_mk(1.0, 0.0))));
+                double eta = fmin(0.05, 2.0 / (cel_abs(S->K.dmu[S->j]) + 1e-300));
 
-                P0.tilt[j] = cel_mk(0.0, (tilted == 2) ? eta * d : -eta * d);
-                P0.tp[j] = cel_add(tpabs[j], P0.tilt[j]);
+                S->P0.tilt[S->j] = cel_mk(0.0, (S->tilted == 2) ? eta * d : -eta * d);
+                S->P0.tp[S->j] = cel_add(S->tpabs[S->j], S->P0.tilt[S->j]);
             }
         }
     }
 
-    wp0 = 192 + 2 * bits;
-    sing0 = P0.sing[end0];
-    sing1 = (!infinite && P0.sing[end1]);
+    S->wp0 = 192 + 2 * S->bits;
+    S->sing0 = S->P0.sing[S->end0];
+    S->sing1 = (!S->infinite && S->P0.sing[S->end1]);
 
+    return CEL_CONTINUE;
+}
+
+/* the frames, the lines of the saddle points and from the end points */
+static int
+cel_stage_graph(cel_state * S)
+{
     /* infinity: a valley in the directions where exp(lambda t) decays,
        or all around if lambda = 0 and the sum of the mu_j has a
        negative real part */
-    if (!cel_is0(K.dlam))
-        P0.inf_valley = 1;
+    if (!cel_is0(S->K.dlam))
+        S->P0.inf_valley = 1;
     else
     {
         double s = 0.0;
-        for (j = 0; j < m; j++)
-            s += K.dmu[j].re;
-        P0.inf_valley = (s < 0.0);
+        for (S->j = 0; S->j < S->m; S->j++)
+            s += S->K.dmu[S->j].re;
+        S->P0.inf_valley = (s < 0.0);
     }
 
-    if (infinite)
+    if (S->infinite)
     {
         /* the direction of the ray: a Gaussian integer, where
            exp(lambda t) decays */
-        P0.d0 = cel_get(dir);
-        if (cel_is0(K.dlam) || !acb_is_exact(dir) || !acb_is_finite(dir) || cel_is0(P0.d0)
-            || fabs(P0.d0.re) > 2.0 || fabs(P0.d0.im) > 2.0
-            || !(-(K.dlam.re / cel_abs(K.dlam)) * P0.d0.re + (K.dlam.im / cel_abs(K.dlam)) * P0.d0.im
-                > 0.2 * cel_abs(P0.d0)))
-            ok = 0;
+        S->P0.d0 = cel_get(S->dir);
+        if (cel_is0(S->K.dlam) || !acb_is_exact(S->dir) || !acb_is_finite(S->dir) || cel_is0(S->P0.d0)
+            || fabs(S->P0.d0.re) > 2.0 || fabs(S->P0.d0.im) > 2.0
+            || !(-(S->K.dlam.re / cel_abs(S->K.dlam)) * S->P0.d0.re + (S->K.dlam.im / cel_abs(S->K.dlam)) * S->P0.d0.im
+                > 0.2 * cel_abs(S->P0.d0)))
+            S->ok = 0;
     }
 
-    P0.D = (prec + 20.0) * CEL_LN2 + 6.0;
+    S->P0.D = (S->prec + 20.0) * CEL_LN2 + 6.0;
 
-    if (!ok)
-        goto cleanup;
+    if (!S->ok)
+        return CEL_CLEANUP;
 
-    tr = flint_malloc(sizeof(cel_trace) * 6);
-    pcs = flint_malloc(sizeof(cel_piece) * 4);
-    bpc = flint_malloc(sizeof(cel_piece) * 4);
-    ab = flint_malloc(sizeof(cel_cd) * (4 * CEL_PIECEMAX + 8));
-    abbrk = flint_malloc(4 * CEL_PIECEMAX + 8);
+    S->tr = flint_malloc(sizeof(cel_trace) * 6);
+    S->pcs = flint_malloc(sizeof(cel_piece) * 4);
+    S->bpc = flint_malloc(sizeof(cel_piece) * 4);
+    S->ab = flint_malloc(sizeof(cel_cd) * (4 * CEL_PIECEMAX + 8));
+    S->abbrk = flint_malloc(4 * CEL_PIECEMAX + 8);
 
-    ok = cel_saddles(sad, &ns, &K, tix, nterm, wp0);
+    S->ok = cel_saddles(S->sad, &S->ns, &S->K, S->tix, S->nterm, S->wp0);
     /* (short base points, for binary splitting: the data of the frames
        al_j + be_j base and the vertices are then short) */
-    if (prec >= CEL_BS_PREC && cel_data_exact(lambda, mu, al, be, m))
-        for (k = 0; k < ns && ok; k++)
+    if (S->prec >= CEL_BS_PREC && cel_data_exact(S->lambda, S->mu, S->al, S->be, S->m))
+        for (S->k = 0; S->k < S->ns && S->ok; S->k++)
         {
             /* (to 2^-CEL_BS_BASE_BITS of the width |phi''|^(-1/2) of
                the saddle point, or of its distance from 0) */
-            cel_cd p0, p1, p2, sd = cel_get(sad + k);
+            cel_cd p0, p1, p2, sd = cel_get(S->sad + S->k);
             double sc = cel_abs(sd);
-            cel_phi(&p0, &p1, &p2, &K, sd, -1);
+            cel_phi(&p0, &p1, &p2, &S->K, sd, -1);
             if (cel_abs(p2) > 0.0)
                 sc = fmin(sc, 1.0 / sqrt(cel_abs(p2)));
-            if (sc > 0.0 && sc < 1e300 && acb_is_finite(sad + k))
-                cel_round_2exp(sad + k, (slong) floor(log2(sc)) - CEL_BS_BASE_BITS);
+            if (sc > 0.0 && sc < 1e300 && acb_is_finite(S->sad + S->k))
+                cel_round_2exp(S->sad + S->k, (slong) floor(log2(sc)) - CEL_BS_BASE_BITS);
         }
 
     /* the frames and the lines of the saddle points */
-    for (k = 0; k < ns && ok; k++)
+    for (S->k = 0; S->k < S->ns && S->ok; S->k++)
     {
-        cel_frame * Fr = F + nf;
+        cel_frame * Fr = S->F + S->nf;
         cel_cd dirn, st, o = cel_mk(0.0, 0.0);
         double a2, ang, w;
 
-        ok = cel_frame_init(Fr, &K, &P0, sad + k, wp0);
-        nf++;
-        if (!ok)
+        S->ok = cel_frame_init(Fr, &S->K, &S->P0, S->sad + S->k, S->wp0);
+        S->nf++;
+        if (!S->ok)
             break;
 
-        cel_phi(&dummy, &d1, &d2, &Fr->K, o, -1);
-        a2 = cel_abs(d2);
+        cel_phi(&S->dummy, &S->d1, &S->d2, &Fr->K, o, -1);
+        a2 = cel_abs(S->d2);
         if (!(a2 > 0.0) || !(a2 < 1e300))
         {
-            ok = 0;
+            S->ok = 0;
             break;
         }
         /* u^2 phi'' < 0: u = i / sqrt(phi'') */
-        ang = 0.5 * (CEL_PI - atan2(d2.im, d2.re));
+        ang = 0.5 * (CEL_PI - atan2(S->d2.im, S->d2.re));
         dirn = cel_mk(cos(ang), sin(ang));
         w = fmin(0.5 / sqrt(a2), 0.3 * cel_sing_dist(&Fr->P, o));
         st = cel_scale(dirn, w);
         /* (negligible: on a path of the length of the geometry, compared
            to the width of the saddle point) */
-        Fr->P.D += log(fmax(cel_frame_scale(Fr, infinite) * sqrt(a2), 1.0));
+        Fr->P.D += log(fmax(cel_frame_scale(Fr, S->infinite) * sqrt(a2), 1.0));
 
-        cel_trace_run(tr + ntr, &Fr->P, st);
-        cel_trace_run(tr + ntr + 1, &Fr->P, cel_scale(st, -1.0));
-        elab[ne][0] = tr[ntr].label;
-        elab[ne][1] = tr[ntr + 1].label;
-        etr[ne][0] = ntr;
-        etr[ne][1] = ntr + 1;
-        esad[ne] = 1;
-        efr[ne] = nf - 1;
-        ne++;
-        ntr += 2;
+        cel_trace_run(S->tr + S->ntr, &Fr->P, st);
+        cel_trace_run(S->tr + S->ntr + 1, &Fr->P, cel_scale(st, -1.0));
+        S->elab[S->ne][0] = S->tr[S->ntr].label;
+        S->elab[S->ne][1] = S->tr[S->ntr + 1].label;
+        S->etr[S->ne][0] = S->ntr;
+        S->etr[S->ne][1] = S->ntr + 1;
+        S->esad[S->ne] = 1;
+        S->efr[S->ne] = S->nf - 1;
+        S->ne++;
+        S->ntr += 2;
     }
 
     /* the lines from the end points where the integrand does not vanish */
-    for (i = 0; i < 2 && ok; i++)
+    for (S->i = 0; S->i < 2 && S->ok; S->i++)
     {
-        cel_frame * Fr = F + nf;
-        int je = (i == 0) ? end0 : end1;
+        cel_frame * Fr = S->F + S->nf;
+        int je = (S->i == 0) ? S->end0 : S->end1;
 
-        if ((i == 1 && infinite) || !cel_is0(K.dmu[je]))
+        if ((S->i == 1 && S->infinite) || !cel_is0(S->K.dmu[je]))
             continue;
-        ok = cel_frame_init(Fr, &K, &P0, (i == 0) ? zero : one, wp0);
-        nf++;
-        if (!ok)
+        S->ok = cel_frame_init(Fr, &S->K, &S->P0, (S->i == 0) ? S->zero : S->one, S->wp0);
+        S->nf++;
+        if (!S->ok)
             break;
-        cel_phi(&dummy, &d1, &d2, &Fr->K, cel_mk(0.0, 0.0), -1);
-        Fr->P.D += log(fmax(cel_frame_scale(Fr, infinite) * cel_abs(d1), 1.0));
-        cel_trace_run(tr + ntr, &Fr->P, cel_mk(0.0, 0.0));
-        elab[ne][0] = (i == 0) ? CEL_LE0 : CEL_LE1;
-        elab[ne][1] = tr[ntr].label;
-        etr[ne][0] = -1;
-        etr[ne][1] = ntr;
-        esad[ne] = 0;
-        efr[ne] = nf - 1;
-        ne++;
-        ntr++;
+        cel_phi(&S->dummy, &S->d1, &S->d2, &Fr->K, cel_mk(0.0, 0.0), -1);
+        Fr->P.D += log(fmax(cel_frame_scale(Fr, S->infinite) * cel_abs(S->d1), 1.0));
+        cel_trace_run(S->tr + S->ntr, &Fr->P, cel_mk(0.0, 0.0));
+        S->elab[S->ne][0] = (S->i == 0) ? CEL_LE0 : CEL_LE1;
+        S->elab[S->ne][1] = S->tr[S->ntr].label;
+        S->etr[S->ne][0] = -1;
+        S->etr[S->ne][1] = S->ntr;
+        S->esad[S->ne] = 0;
+        S->efr[S->ne] = S->nf - 1;
+        S->ne++;
+        S->ntr++;
     }
 
-    if (!ok)
-        goto cleanup;
+    if (!S->ok)
+        return CEL_CLEANUP;
 
     /* A line of a saddle point which runs into the other saddle point
        (with real data, along the real line: the integrand is then
@@ -3228,9 +3259,9 @@ cel_integrate(acb_t res, const acb_t dir, const acb_t lambda, acb_srcptr mu,
        saddle point (esad = 2), each one of its lines, like the lines
        from the end points. */
     {
-        int nsad = ne, e, d, k2, q;
+        int nsad = S->ne, e, d, k2, q;
 
-        for (e = 0; e < nsad && ns == 2; e++)
+        for (e = 0; e < nsad && S->ns == 2; e++)
         for (d = 0; d < 2; d++)
         {
             cel_trace * T;
@@ -3240,56 +3271,63 @@ cel_integrate(acb_t res, const acb_t dir, const acb_t lambda, acb_srcptr mu,
 
             /* (also a line with a label: through the negligible, the line
                can also lead to an end point by a chord) */
-            if (esad[e] != 1 || (elab[e][d] & (CEL_LS(0) | CEL_LS(1))))
+            if (S->esad[e] != 1 || (S->elab[e][d] & (CEL_LS(0) | CEL_LS(1))))
                 continue;
-            T = tr + etr[e][d];
-            k2 = 1 - efr[e];
-            if (efr[e] > 1 || T->n < 2)
+            T = S->tr + S->etr[e][d];
+            k2 = 1 - S->efr[e];
+            if (S->efr[e] > 1 || T->n < 2)
                 continue;
-            pe = cel_sub(cel_add(F[efr[e]].babs, T->t[T->n - 1]), F[k2].babs);
-            cel_phi(&dum1, &dum2, &dd2, &F[k2].K, cel_mk(0.0, 0.0), -1);
+            pe = cel_sub(cel_add(S->F[S->efr[e]].babs, T->t[T->n - 1]), S->F[k2].babs);
+            cel_phi(&dum1, &dum2, &dd2, &S->F[k2].K, cel_mk(0.0, 0.0), -1);
             wb = 1.0 / sqrt(cel_abs(dd2) + 1e-300);
             /* (the line stops close to it: within a few widths, or
                where the integrand is negligible, where the steps are of
                the size of the distance to the singular points, closer
                than half of that; the junction from there is straight) */
-            dab = cel_abs(cel_sub(F[efr[e]].babs, F[k2].babs));
-            negl = (T->phi[0].re - T->phi[T->n - 1].re >= F[efr[e]].P.D);
+            dab = cel_abs(cel_sub(S->F[S->efr[e]].babs, S->F[k2].babs));
+            negl = (T->phi[0].re - T->phi[T->n - 1].re >= S->F[S->efr[e]].P.D);
             if (!(cel_abs(pe) < 4.0 * wb || cel_abs(pe) < 1e-3 * dab
                     || (negl && cel_abs(pe) < 0.5 * dab
-                        && cel_abs(pe) < 0.5 * cel_sing_dist(&F[k2].P, cel_mk(0.0, 0.0)))))
+                        && cel_abs(pe) < 0.5 * cel_sing_dist(&S->F[k2].P, cel_mk(0.0, 0.0)))))
                 continue;
-            into_saddle = 1;
-            elab[e][d] |= CEL_LS(k2);
-            for (q = 0; q < ne; q++)
-                if (esad[q] == 2 && efr[q] == k2)
+            S->into_saddle = 1;
+            S->elab[e][d] |= CEL_LS(k2);
+            for (q = 0; q < S->ne; q++)
+                if (S->esad[q] == 2 && S->efr[q] == k2)
                     break;
-            if (q < ne)
+            if (q < S->ne)
                 continue;
             for (q = 0; q < nsad; q++)
             {
                 int dq;
-                if (esad[q] != 1 || efr[q] != k2)
+                if (S->esad[q] != 1 || S->efr[q] != k2)
                     continue;
-                for (dq = 0; dq < 2 && ne < 8; dq++)
+                for (dq = 0; dq < 2 && S->ne < 8; dq++)
                 {
-                    elab[ne][0] = CEL_LS(k2);
-                    elab[ne][1] = elab[q][dq];
-                    etr[ne][0] = -1;
-                    etr[ne][1] = etr[q][dq];
-                    esad[ne] = 2;
-                    efr[ne] = k2;
-                    ne++;
+                    S->elab[S->ne][0] = CEL_LS(k2);
+                    S->elab[S->ne][1] = S->elab[q][dq];
+                    S->etr[S->ne][0] = -1;
+                    S->etr[S->ne][1] = S->etr[q][dq];
+                    S->esad[S->ne] = 2;
+                    S->efr[S->ne] = k2;
+                    S->ne++;
                 }
             }
         }
     }
 
+    return CEL_CONTINUE;
+}
+
+/* the routes and the choice of one */
+static int
+cel_stage_routes(cel_state * S)
+{
     /* The routes: the chains of at most three edges from one end to the
        other through valleys between (infinity or zeros of the
        integrand, or a saddle point), the shorter ones first, and last
        the contour itself */
-    target = infinite ? CEL_LINF : CEL_LE1;
+    S->target = S->infinite ? CEL_LINF : CEL_LE1;
     {
         /* (on a ray, also through infinity on the way: out along a line
            and back over a saddle point, which passes a singular point on
@@ -3297,129 +3335,129 @@ cel_integrate(acb_t res, const acb_t dir, const acb_t lambda, acb_srcptr mu,
         int a, b, cc, da, db, dc, len, v, v2, mid = ~(CEL_LE0 | CEL_LE1);
 
         for (len = 1; len <= 3; len++)
-        for (a = 0; a < ne; a++) for (da = 0; da < 2; da++)
+        for (a = 0; a < S->ne; a++) for (da = 0; da < 2; da++)
         {
-            if (!(elab[a][da] & CEL_LE0))
+            if (!(S->elab[a][da] & CEL_LE0))
                 continue;
-            if ((elab[a][1 - da] & target) && len == 1 && ncand < 8)
+            if ((S->elab[a][1 - da] & S->target) && len == 1 && S->ncand < 8)
             {
-                cand[ncand][0] = a; cdir[ncand][0] = da; clab[ncand][0] = CEL_LE0; clen[ncand++] = 1;
+                S->cand[S->ncand][0] = a; S->cdir[S->ncand][0] = da; S->clab[S->ncand][0] = CEL_LE0; S->clen[S->ncand++] = 1;
             }
             for (v = 4; v < CEL_LS(2); v <<= 1)
             {
-                if (!(elab[a][1 - da] & v & mid))
+                if (!(S->elab[a][1 - da] & v & mid))
                     continue;
-                for (b = 0; b < ne; b++) for (db = 0; db < 2; db++)
+                for (b = 0; b < S->ne; b++) for (db = 0; db < 2; db++)
                 {
-                    if (b == a || !(elab[b][db] & v))
+                    if (b == a || !(S->elab[b][db] & v))
                         continue;
-                    if ((elab[b][1 - db] & target) && len == 2 && ncand < 8)
+                    if ((S->elab[b][1 - db] & S->target) && len == 2 && S->ncand < 8)
                     {
-                        cand[ncand][0] = a; cdir[ncand][0] = da; clab[ncand][0] = CEL_LE0;
-                        cand[ncand][1] = b; cdir[ncand][1] = db; clab[ncand][1] = v;
-                        clen[ncand++] = 2;
+                        S->cand[S->ncand][0] = a; S->cdir[S->ncand][0] = da; S->clab[S->ncand][0] = CEL_LE0;
+                        S->cand[S->ncand][1] = b; S->cdir[S->ncand][1] = db; S->clab[S->ncand][1] = v;
+                        S->clen[S->ncand++] = 2;
                     }
                     for (v2 = 4; v2 < CEL_LS(2); v2 <<= 1)
                     {
-                        if (!(elab[b][1 - db] & v2 & mid) || v2 == v)
+                        if (!(S->elab[b][1 - db] & v2 & mid) || v2 == v)
                             continue;
-                        for (cc = 0; cc < ne; cc++) for (dc = 0; dc < 2; dc++)
+                        for (cc = 0; cc < S->ne; cc++) for (dc = 0; dc < 2; dc++)
                         {
-                            if (cc == a || cc == b || !(elab[cc][dc] & v2) || !(elab[cc][1 - dc] & target))
+                            if (cc == a || cc == b || !(S->elab[cc][dc] & v2) || !(S->elab[cc][1 - dc] & S->target))
                                 continue;
-                            if (len == 3 && ncand < 8)
+                            if (len == 3 && S->ncand < 8)
                             {
-                                cand[ncand][0] = a; cdir[ncand][0] = da; clab[ncand][0] = CEL_LE0;
-                                cand[ncand][1] = b; cdir[ncand][1] = db; clab[ncand][1] = v;
-                                cand[ncand][2] = cc; cdir[ncand][2] = dc; clab[ncand][2] = v2;
-                                clen[ncand++] = 3;
+                                S->cand[S->ncand][0] = a; S->cdir[S->ncand][0] = da; S->clab[S->ncand][0] = CEL_LE0;
+                                S->cand[S->ncand][1] = b; S->cdir[S->ncand][1] = db; S->clab[S->ncand][1] = v;
+                                S->cand[S->ncand][2] = cc; S->cdir[S->ncand][2] = dc; S->clab[S->ncand][2] = v2;
+                                S->clen[S->ncand++] = 3;
                             }
                         }
                     }
                 }
             }
         }
-        for (ci = 0; ci < ncand; ci++)
+        for (S->ci = 0; S->ci < S->ncand; S->ci++)
         {
-            ckey[ci] = -1;
-            cfree[ci] = 0;
+            S->ckey[S->ci] = -1;
+            S->cfree[S->ci] = 0;
         }
 
         /* The routes with a path from a zero (where the route passes it
            on the other side than the contour): each route above, with an
            edge from the zero of the term j (Re(mu_j) > 0) to an end
            point which is not one of its own (see the integration). */
-        if (!infinite)
+        if (!S->infinite)
         {
-            int nstd = ncand, c0, e2, dv, ee;
+            int nstd = S->ncand, c0, e2, dv, ee;
 
             for (c0 = 0; c0 < nstd; c0++)
-            for (e2 = 0; e2 < ne; e2++) for (dv = 0; dv < 2; dv++)
-            for (j = 0; j < m; j++)
+            for (e2 = 0; e2 < S->ne; e2++) for (dv = 0; dv < 2; dv++)
+            for (S->j = 0; S->j < S->m; S->j++)
             {
-                if (esad[e2] != 1 || !(elab[e2][dv] & CEL_LV(j)) || !P0.sing[j]
-                    || j == end0 || j == end1 || !(K.dmu[j].re > 0.0) || ncand >= 19)
+                if (S->esad[e2] != 1 || !(S->elab[e2][dv] & CEL_LV(S->j)) || !S->P0.sing[S->j]
+                    || S->j == S->end0 || S->j == S->end1 || !(S->K.dmu[S->j].re > 0.0) || S->ncand >= 19)
                     continue;
-                for (ee = 0; ee < clen[c0]; ee++)
-                    if (cand[c0][ee] == e2)
+                for (ee = 0; ee < S->clen[c0]; ee++)
+                    if (S->cand[c0][ee] == e2)
                         break;
-                if (ee < clen[c0])
+                if (ee < S->clen[c0])
                     continue;
-                if (!(elab[e2][1 - dv] & (CEL_LE0 | CEL_LE1)))
+                if (!(S->elab[e2][1 - dv] & (CEL_LE0 | CEL_LE1)))
                     continue;
-                memcpy(cand[ncand], cand[c0], sizeof(cand[0]));
-                memcpy(cdir[ncand], cdir[c0], sizeof(cdir[0]));
-                memcpy(clab[ncand], clab[c0], sizeof(clab[0]));
-                clen[ncand] = clen[c0];
-                ckey[ncand] = e2;
-                ckbase[ncand] = c0;
-                cfree[ncand] = 0;
-                ckv[ncand] = dv;
-                ckj[ncand] = j;
-                ckend[ncand] = (elab[e2][1 - dv] & CEL_LE1) ? 1 : 0;
-                ncand++;
+                memcpy(S->cand[S->ncand], S->cand[c0], sizeof(S->cand[0]));
+                memcpy(S->cdir[S->ncand], S->cdir[c0], sizeof(S->cdir[0]));
+                memcpy(S->clab[S->ncand], S->clab[c0], sizeof(S->clab[0]));
+                S->clen[S->ncand] = S->clen[c0];
+                S->ckey[S->ncand] = e2;
+                S->ckbase[S->ncand] = c0;
+                S->cfree[S->ncand] = 0;
+                S->ckv[S->ncand] = dv;
+                S->ckj[S->ncand] = S->j;
+                S->ckend[S->ncand] = (S->elab[e2][1 - dv] & CEL_LE1) ? 1 : 0;
+                S->ncand++;
             }
         }
 
-        ckey[ncand] = -1;
-        cfree[ncand] = 0;
-        clen[ncand++] = 0;
+        S->ckey[S->ncand] = -1;
+        S->cfree[S->ncand] = 0;
+        S->clen[S->ncand++] = 0;
     }
 
     /* Of the routes for which cuts are found (the others pass a
        singular point on the wrong side), the lowest one is taken; the
        contour itself only if there is no other, and the parameters are
        not large. */
-    for (ci = 0; ci < ncand; ci++)
+    for (S->ci = 0; S->ci < S->ncand; S->ci++)
     {
-    int pass, narc = 0, found = 0, nroute = clen[ci];
+    int pass, narc = 0, found = 0, nroute = S->clen[S->ci];
 
-    if (exclude & (1 << ci))
+    if (S->exclude & (1 << S->ci))
         continue;
     /* (those with a path from a zero only if no other route is found, and
        if the route alone has a cut for the term which avoids it and
        crosses the contour) */
-    if (ckey[ci] >= 0 && (have || !(cfree[ckbase[ci]] & (1 << ckj[ci]))))
+    if (S->ckey[S->ci] >= 0 && (S->have || !(S->cfree[S->ckbase[S->ci]] & (1 << S->ckj[S->ci]))))
         continue;
 
-    direct = (nroute == 0);
-    if (direct && (have || bits > 20 || via != NULL))
+    S->direct = (nroute == 0);
+    if (S->direct && (S->have || S->bits > 20 || S->via != NULL))
         break;
 
     for (pass = 0; pass < 2 && !found; pass++)
     {
         int okc = 1, na = 0;
 
-        npc = 0;
+        S->npc = 0;
         narc = 0;
 
-        if (direct)
+        if (S->direct)
         {
             /* The contour itself, which will do if the integrand does
                not oscillate much on it (small parameters, where the
                lines of descent can wind around the end points): in a
                frame at a point of the contour */
-            cel_piece * pc = pcs;
+            cel_piece * pc = S->pcs;
             cel_frame * Fr;
 
             pc->n = 0;
@@ -3427,39 +3465,39 @@ cel_integrate(acb_t res, const acb_t dir, const acb_t lambda, acb_srcptr mu,
             pc->junction = 0;
             pc->key = 0;
             pc->e0 = 1;
-            pc->e1 = !infinite;
+            pc->e1 = !S->infinite;
 
-            if (fdirect < 0)
+            if (S->fdirect < 0)
             {
-                if (infinite)
+                if (S->infinite)
                 {
-                    double sc = 1.0 / (cel_abs(K.dlam) + 1e-300);
-                    for (j = 0; j < m; j++)
-                        if (P0.sing[j] && j != end0)
-                            sc = fmin(sc, cel_abs(tpabs[j]));
-                    acb_set_d(t, ldexp(1.0, (int) floor(log2(0.125 * sc / cel_abs(P0.d0)))));
-                    acb_mul(t, t, dir, wp0);
+                    double sc = 1.0 / (cel_abs(S->K.dlam) + 1e-300);
+                    for (S->j = 0; S->j < S->m; S->j++)
+                        if (S->P0.sing[S->j] && S->j != S->end0)
+                            sc = fmin(sc, cel_abs(S->tpabs[S->j]));
+                    acb_set_d(S->t, ldexp(1.0, (int) floor(log2(0.125 * sc / cel_abs(S->P0.d0)))));
+                    acb_mul(S->t, S->t, S->dir, S->wp0);
                 }
                 else
                 {
-                    acb_one(t);
-                    acb_mul_2exp_si(t, t, -1);
+                    acb_one(S->t);
+                    acb_mul_2exp_si(S->t, S->t, -1);
                 }
-                fdirect = nf;
-                okc = cel_frame_init(F + nf, &K, &P0, t, wp0);
-                nf++;
+                S->fdirect = S->nf;
+                okc = cel_frame_init(S->F + S->nf, &S->K, &S->P0, S->t, S->wp0);
+                S->nf++;
             }
-            pc->f = fdirect;
-            Fr = F + fdirect;
+            pc->f = S->fdirect;
+            Fr = S->F + S->fdirect;
 
             if (!okc)
             {
             }
-            else if (!infinite)
+            else if (!S->infinite)
             {
-                for (i = 0; i <= 16 && okc; i++)
-                    okc = cel_piece_push(pc, (i == 0) ? Fr->P.E0 : (i == 16) ? Fr->P.E1
-                        : cel_mk(i / 16.0 - 0.5, 0.0));
+                for (S->i = 0; S->i <= 16 && okc; S->i++)
+                    okc = cel_piece_push(pc, (S->i == 0) ? Fr->P.E0 : (S->i == 16) ? Fr->P.E1
+                        : cel_mk(S->i / 16.0 - 0.5, 0.0));
                 pc->sidx = 8;
             }
             else
@@ -3467,11 +3505,11 @@ cel_integrate(acb_t res, const acb_t dir, const acb_t lambda, acb_srcptr mu,
                 cel_cd L[CEL_MAXTERMS], xq, xp = cel_mk(0.0, 0.0), p;
                 double r = 1.0, hi = 0.0;
 
-                for (j = 0; j < m; j++)
-                    L[j] = cel_mk(0.0, 0.0);
+                for (S->j = 0; S->j < S->m; S->j++)
+                    L[S->j] = cel_mk(0.0, 0.0);
                 okc = cel_piece_push(pc, Fr->P.E0) && cel_piece_push(pc, xp);
                 pc->sidx = 1;
-                for (i = 0; i < 300 && okc; i++)
+                for (S->i = 0; S->i < 300 && okc; S->i++)
                 {
                     /* (the points base (1.5^i), i = 1, 2, ...) */
                     r *= 1.5;
@@ -3481,15 +3519,15 @@ cel_integrate(acb_t res, const acb_t dir, const acb_t lambda, acb_srcptr mu,
                     okc = cel_piece_push(pc, xq);
                     xp = xq;
                     hi = fmax(hi, p.re);
-                    if (p.re <= hi - P0.D && cel_abs(K.dlam) * cel_abs(Fr->babs) * r
-                        > 4.0 * cel_abs(K.dmu[0]) + 4.0 * cel_abs(K.dmu[m - 1]))
+                    if (p.re <= hi - S->P0.D && cel_abs(S->K.dlam) * cel_abs(Fr->babs) * r
+                        > 4.0 * cel_abs(S->K.dmu[0]) + 4.0 * cel_abs(S->K.dmu[S->m - 1]))
                         break;
                 }
-                if (i == 300)
+                if (S->i == 300)
                     okc = 0;
-                toplen = cel_abs(Fr->babs) * r;
+                S->toplen = cel_abs(Fr->babs) * r;
             }
-            npc = 1;
+            S->npc = 1;
         }
 
         /* The pieces: the lines of each edge of the route, from the
@@ -3497,15 +3535,15 @@ cel_integrate(acb_t res, const acb_t dir, const acb_t lambda, acb_srcptr mu,
            next valley (an edge from an end point is its one line), in
            the frame of the edge.  The first and the last vertex of the
            path are the end points, reached by chords from the lines. */
-        for (i = 0; i < nroute && okc; i++)
+        for (S->i = 0; S->i < nroute && okc; S->i++)
         {
-            int e = cand[ci][i], da = cdir[ci][i], lab = clab[ci][i];
-            int ta = etr[e][da], tb = etr[e][1 - da];
-            int rev = (esad[e] != 1 && da == 1);   /* the line of an end point, backwards */
-            int last = (i == nroute - 1), kk, nxs;
+            int e = S->cand[S->ci][S->i], da = S->cdir[S->ci][S->i], lab = S->clab[S->ci][S->i];
+            int ta = S->etr[e][da], tb = S->etr[e][1 - da];
+            int rev = (S->esad[e] != 1 && da == 1);   /* the line of an end point, backwards */
+            int last = (S->i == nroute - 1), kk, nxs;
             cel_cd xs[24];
-            cel_piece * pc = pcs + npc;
-            cel_frame * Fr = F + efr[e];
+            cel_piece * pc = S->pcs + S->npc;
+            cel_frame * Fr = S->F + S->efr[e];
             /* (a line into a saddle point stops at the distance r from
                it, half that to the singular points, and at least 1e-6
                times that to the base: closer, the cells could be too
@@ -3517,59 +3555,59 @@ cel_integrate(acb_t res, const acb_t dir, const acb_t lambda, acb_srcptr mu,
 
             if (rev)
             {
-                ta = etr[e][1];
+                ta = S->etr[e][1];
                 tb = -1;
             }
 
             if (lab >= CEL_LS(0) && ta >= 0)
             {
                 int k2 = (lab == CEL_LS(0)) ? 0 : 1;
-                sin_c = cel_sub(F[k2].babs, Fr->babs);
-                rin = FLINT_MIN(FLINT_MAX(0.5 * cel_sing_dist(&F[k2].P, cel_mk(0.0, 0.0)),
+                sin_c = cel_sub(S->F[k2].babs, Fr->babs);
+                rin = FLINT_MIN(FLINT_MAX(0.5 * cel_sing_dist(&S->F[k2].P, cel_mk(0.0, 0.0)),
                     1e-6 * cel_abs(sin_c)), 0.25 * cel_abs(sin_c));
             }
-            if (!last && clab[ci][i + 1] >= CEL_LS(0) && tb >= 0)
+            if (!last && S->clab[S->ci][S->i + 1] >= CEL_LS(0) && tb >= 0)
             {
-                int k2 = (clab[ci][i + 1] == CEL_LS(0)) ? 0 : 1;
-                sout_c = cel_sub(F[k2].babs, Fr->babs);
-                rout = FLINT_MIN(FLINT_MAX(0.5 * cel_sing_dist(&F[k2].P, cel_mk(0.0, 0.0)),
+                int k2 = (S->clab[S->ci][S->i + 1] == CEL_LS(0)) ? 0 : 1;
+                sout_c = cel_sub(S->F[k2].babs, Fr->babs);
+                rout = FLINT_MIN(FLINT_MAX(0.5 * cel_sing_dist(&S->F[k2].P, cel_mk(0.0, 0.0)),
                     1e-6 * cel_abs(sout_c)), 0.25 * cel_abs(sout_c));
             }
 
-            pc->f = efr[e];
+            pc->f = S->efr[e];
             pc->n = 0;
             pc->sidx = -1;
-            pc->saddle = esad[e];
-            pc->junction = (i > 0);
+            pc->saddle = S->esad[e];
+            pc->junction = (S->i > 0);
             pc->key = 0;
-            pc->e0 = (i == 0);
-            pc->e1 = (last && !infinite);
+            pc->e0 = (S->i == 0);
+            pc->e1 = (last && !S->infinite);
 
-            if (i == 0 && ta >= 0)
+            if (S->i == 0 && ta >= 0)
             {
                 okc = cel_piece_push(pc, Fr->P.E0);
                 /* (and the points of the chord from where the integrand
                    is negligible) */
-                nxs = cel_chord_split(xs, 24, Fr, tr[ta].t[tr[ta].eidx[0]], Fr->P.E0);
-                for (k = nxs - 1; k >= 0 && okc; k--)
+                nxs = cel_chord_split(xs, 24, Fr, S->tr[ta].t[S->tr[ta].eidx[0]], Fr->P.E0);
+                for (S->k = nxs - 1; S->k >= 0 && okc; S->k--)
                 {
-                    okc = cel_piece_push(pc, xs[k]);
+                    okc = cel_piece_push(pc, xs[S->k]);
                     pc->fix[pc->n - 1] = 1;
                 }
             }
 
-            if (i > 0)
+            if (S->i > 0)
             {
                 /* from the last vertex of the piece before (as an exact
                    number), through the valley between: far out, or
                    around a zero */
-                cel_piece * pv = pcs + npc - 1;
-                cel_cd p1, p2 = (ta >= 0) ? tr[ta].t[tr[ta].n - 1] : cel_mk(0.0, 0.0);
+                cel_piece * pv = S->pcs + S->npc - 1;
+                cel_cd p1, p2 = (ta >= 0) ? S->tr[ta].t[S->tr[ta].n - 1] : cel_mk(0.0, 0.0);
 
-                acb_set_d_d(Jv + npc, pv->t[pv->n - 1].re, pv->t[pv->n - 1].im);
-                acb_add(Jv + npc, Jv + npc, F[pv->f].base, 4 * wp0 + 8192);
-                acb_sub(Jv + npc, Jv + npc, Fr->base, 4 * wp0 + 8192);
-                p1 = cel_get(Jv + npc);
+                acb_set_d_d(S->Jv + S->npc, pv->t[pv->n - 1].re, pv->t[pv->n - 1].im);
+                acb_add(S->Jv + S->npc, S->Jv + S->npc, S->F[pv->f].base, 4 * S->wp0 + 8192);
+                acb_sub(S->Jv + S->npc, S->Jv + S->npc, Fr->base, 4 * S->wp0 + 8192);
+                p1 = cel_get(S->Jv + S->npc);
                 okc = cel_piece_push(pc, p1);
 
                 if (lab >= CEL_LS(0))
@@ -3585,11 +3623,11 @@ cel_integrate(acb_t res, const acb_t dir, const acb_t lambda, acb_srcptr mu,
                     int rises = 0, s3;
 
                     /* (unless the chord stays as low as its ends) */
-                    cel_phi(&q1, &d1, &d2, &Fr->K, p1, -1);
-                    cel_phi(&q2, &d1, &d2, &Fr->K, p2, -1);
+                    cel_phi(&q1, &S->d1, &S->d2, &Fr->K, p1, -1);
+                    cel_phi(&q2, &S->d1, &S->d2, &Fr->K, p2, -1);
                     for (s3 = 1; s3 < 8; s3++)
                     {
-                        cel_phi(&qs, &d1, &d2, &Fr->K, cel_add(p1, cel_scale(cel_sub(p2, p1), 0.125 * s3)), -1);
+                        cel_phi(&qs, &S->d1, &S->d2, &Fr->K, cel_add(p1, cel_scale(cel_sub(p2, p1), 0.125 * s3)), -1);
                         if (!(qs.re <= fmax(q1.re, q2.re) + 2.0))
                             rises = 1;
                     }
@@ -3597,8 +3635,8 @@ cel_integrate(acb_t res, const acb_t dir, const acb_t lambda, acb_srcptr mu,
                     if (rises && (a1.re * a2.re + a1.im * a2.im) < 0.5 * r1 * r2)
                     {
                         /* by way of the direction of the fastest decay */
-                        cel_cd dd = cel_is0(K.dlam) ? cel_add(a1, a2)
-                            : cel_scale(cel_conj(K.dlam), -1.0 / cel_abs(K.dlam));
+                        cel_cd dd = cel_is0(S->K.dlam) ? cel_add(a1, a2)
+                            : cel_scale(cel_conj(S->K.dlam), -1.0 / cel_abs(S->K.dlam));
                         if (cel_abs(dd) > 0.0)
                             okc = okc && cel_piece_push(pc, cel_sub(cel_scale(dd,
                                 2.0 * fmax(r1, r2) / cel_abs(dd)), Fr->babs));
@@ -3612,9 +3650,9 @@ cel_integrate(acb_t res, const acb_t dir, const acb_t lambda, acb_srcptr mu,
                     double a1, a2, da2, r1, r2;
                     int steps, s2;
 
-                    for (j = 0; j < m; j++)
-                        if (lab == CEL_LV(j))
-                            z0 = Fr->P.tp[j];
+                    for (S->j = 0; S->j < S->m; S->j++)
+                        if (lab == CEL_LV(S->j))
+                            z0 = Fr->P.tp[S->j];
                     v1 = cel_sub(p1, z0);
                     v2 = cel_sub(p2, z0);
                     a1 = atan2(v1.im, v1.re);
@@ -3640,10 +3678,10 @@ cel_integrate(acb_t res, const acb_t dir, const acb_t lambda, acb_srcptr mu,
             {
                 /* towards the base point (from the point of the chord
                    to the end point, on the first piece) */
-                kk = (i == 0) ? tr[ta].eidx[0] : tr[ta].n - 1;
-                for (k = kk; k >= 1 && okc; k--)
-                    if (!(cel_abs(cel_sub(tr[ta].t[k], sin_c)) < rin))
-                        okc = cel_piece_push(pc, tr[ta].t[k]);
+                kk = (S->i == 0) ? S->tr[ta].eidx[0] : S->tr[ta].n - 1;
+                for (S->k = kk; S->k >= 1 && okc; S->k--)
+                    if (!(cel_abs(cel_sub(S->tr[ta].t[S->k], sin_c)) < rin))
+                        okc = cel_piece_push(pc, S->tr[ta].t[S->k]);
             }
             if (okc)
             {
@@ -3652,59 +3690,59 @@ cel_integrate(acb_t res, const acb_t dir, const acb_t lambda, acb_srcptr mu,
             }
             if (tb >= 0)
             {
-                kk = (last && !infinite) ? tr[tb].eidx[1] : tr[tb].n - 1;
-                for (k = 1; k <= kk && okc; k++)
+                kk = (last && !S->infinite) ? S->tr[tb].eidx[1] : S->tr[tb].n - 1;
+                for (S->k = 1; S->k <= kk && okc; S->k++)
                 {
-                    if (cel_abs(cel_sub(tr[tb].t[k], sout_c)) < rout)
+                    if (cel_abs(cel_sub(S->tr[tb].t[S->k], sout_c)) < rout)
                         break;
-                    okc = cel_piece_push(pc, tr[tb].t[k]);
+                    okc = cel_piece_push(pc, S->tr[tb].t[S->k]);
                 }
             }
-            if (last && !infinite && tb >= 0 && okc)
+            if (last && !S->infinite && tb >= 0 && okc)
             {
-                nxs = cel_chord_split(xs, 24, Fr, tr[tb].t[tr[tb].eidx[1]], Fr->P.E1);
-                for (k = 0; k < nxs && okc; k++)
+                nxs = cel_chord_split(xs, 24, Fr, S->tr[tb].t[S->tr[tb].eidx[1]], Fr->P.E1);
+                for (S->k = 0; S->k < nxs && okc; S->k++)
                 {
-                    okc = cel_piece_push(pc, xs[k]);
+                    okc = cel_piece_push(pc, xs[S->k]);
                     pc->fix[pc->n - 1] = 1;
                 }
                 okc = okc && cel_piece_push(pc, Fr->P.E1);
             }
-            npc++;
+            S->npc++;
         }
 
         /* the path from the zero of the term ckj to the end point (or from
            the end point to the zero): the lines of the edge, from the
            point where the line into the zero stopped */
-        if (okc && ckey[ci] >= 0)
+        if (okc && S->ckey[S->ci] >= 0)
         {
-            int e2 = ckey[ci], dv = ckv[ci];
-            int tv = etr[e2][dv], te = etr[e2][1 - dv], nxs;
+            int e2 = S->ckey[S->ci], dv = S->ckv[S->ci];
+            int tv = S->etr[e2][dv], te = S->etr[e2][1 - dv], nxs;
             cel_cd xs[24];
-            cel_piece * pc = pcs + npc;
-            cel_frame * Fr = F + efr[e2];
+            cel_piece * pc = S->pcs + S->npc;
+            cel_frame * Fr = S->F + S->efr[e2];
 
-            pc->f = efr[e2];
+            pc->f = S->efr[e2];
             pc->n = 0;
             pc->sidx = -1;
             pc->saddle = 1;
             pc->junction = 0;
             pc->key = 1;
-            pc->e0 = (ckend[ci] == 0);
-            pc->e1 = (ckend[ci] == 1);
+            pc->e0 = (S->ckend[S->ci] == 0);
+            pc->e1 = (S->ckend[S->ci] == 1);
 
-            if (ckend[ci] == 1)
+            if (S->ckend[S->ci] == 1)
             {
-                for (k = tr[tv].n - 1; k >= 1 && okc; k--)
-                    okc = cel_piece_push(pc, tr[tv].t[k]);
+                for (S->k = S->tr[tv].n - 1; S->k >= 1 && okc; S->k--)
+                    okc = cel_piece_push(pc, S->tr[tv].t[S->k]);
                 okc = okc && cel_piece_push(pc, cel_mk(0.0, 0.0));
                 pc->sidx = pc->n - 1;
-                for (k = 1; k <= tr[te].eidx[1] && okc; k++)
-                    okc = cel_piece_push(pc, tr[te].t[k]);
-                nxs = cel_chord_split(xs, 24, Fr, tr[te].t[tr[te].eidx[1]], Fr->P.E1);
-                for (k = 0; k < nxs && okc; k++)
+                for (S->k = 1; S->k <= S->tr[te].eidx[1] && okc; S->k++)
+                    okc = cel_piece_push(pc, S->tr[te].t[S->k]);
+                nxs = cel_chord_split(xs, 24, Fr, S->tr[te].t[S->tr[te].eidx[1]], Fr->P.E1);
+                for (S->k = 0; S->k < nxs && okc; S->k++)
                 {
-                    okc = cel_piece_push(pc, xs[k]);
+                    okc = cel_piece_push(pc, xs[S->k]);
                     pc->fix[pc->n - 1] = 1;
                 }
                 okc = okc && cel_piece_push(pc, Fr->P.E1);
@@ -3712,44 +3750,44 @@ cel_integrate(acb_t res, const acb_t dir, const acb_t lambda, acb_srcptr mu,
             else
             {
                 okc = cel_piece_push(pc, Fr->P.E0);
-                nxs = cel_chord_split(xs, 24, Fr, tr[te].t[tr[te].eidx[0]], Fr->P.E0);
-                for (k = nxs - 1; k >= 0 && okc; k--)
+                nxs = cel_chord_split(xs, 24, Fr, S->tr[te].t[S->tr[te].eidx[0]], Fr->P.E0);
+                for (S->k = nxs - 1; S->k >= 0 && okc; S->k--)
                 {
-                    okc = cel_piece_push(pc, xs[k]);
+                    okc = cel_piece_push(pc, xs[S->k]);
                     pc->fix[pc->n - 1] = 1;
                 }
-                for (k = tr[te].eidx[0]; k >= 1 && okc; k--)
-                    okc = cel_piece_push(pc, tr[te].t[k]);
+                for (S->k = S->tr[te].eidx[0]; S->k >= 1 && okc; S->k--)
+                    okc = cel_piece_push(pc, S->tr[te].t[S->k]);
                 okc = okc && cel_piece_push(pc, cel_mk(0.0, 0.0));
                 pc->sidx = pc->n - 1;
-                for (k = 1; k <= tr[tv].n - 1 && okc; k++)
-                    okc = cel_piece_push(pc, tr[tv].t[k]);
+                for (S->k = 1; S->k <= S->tr[tv].n - 1 && okc; S->k++)
+                    okc = cel_piece_push(pc, S->tr[tv].t[S->k]);
             }
-            npc++;
+            S->npc++;
         }
 
-        if (!okc || npc == 0)
+        if (!okc || S->npc == 0)
             break;
 
         /* the values along the pieces, and the path in absolute
            coordinates (coarsely, for the choice of the cuts) */
-        for (i = 0; i < npc; i++)
+        for (S->i = 0; S->i < S->npc; S->i++)
         {
-            cel_piece * pc = pcs + i;
+            cel_piece * pc = S->pcs + S->i;
 
             if (pc->n < 2 || pc->sidx < 0)
                 okc = 0;
             else
-                cel_piece_track(pc, F + pc->f, sing0, sing1);
-            for (k = 0; k < pc->n; k++)
+                cel_piece_track(pc, S->F + pc->f, S->sing0, S->sing1);
+            for (S->k = 0; S->k < pc->n; S->k++)
             {
                 /* (no segment from the piece before, which is not joined) */
-                abbrk[na] = (k == 0 && i > 0 && !pc->junction);
-                ab[na] = cel_add(F[pc->f].babs, pc->t[k]);
-                if (k == 0 && pc->e0)
-                    ab[na] = P0.E0;
-                if (k == pc->n - 1 && pc->e1 && !infinite)
-                    ab[na] = P0.E1;
+                S->abbrk[na] = (S->k == 0 && S->i > 0 && !pc->junction);
+                S->ab[na] = cel_add(S->F[pc->f].babs, pc->t[S->k]);
+                if (S->k == 0 && pc->e0)
+                    S->ab[na] = S->P0.E0;
+                if (S->k == pc->n - 1 && pc->e1 && !S->infinite)
+                    S->ab[na] = S->P0.E1;
                 na++;
             }
         }
@@ -3759,53 +3797,53 @@ cel_integrate(acb_t res, const acb_t dir, const acb_t lambda, acb_srcptr mu,
         /* The cuts: for each term, the ray which avoids the path and
            the contour with the widest margin */
         {
-            cel_cd far = infinite ? cel_scale(P0.d0, 1e3 * (1.0 + cel_abs(ab[na - 1]))) : P0.E1;
-            cel_cd dvia = (via != NULL) ? cel_get(via) : cel_mk(0.0, 0.0);
+            cel_cd far = S->infinite ? cel_scale(S->P0.d0, 1e3 * (1.0 + cel_abs(S->ab[na - 1]))) : S->P0.E1;
+            cel_cd dvia = (S->via != NULL) ? cel_get(S->via) : cel_mk(0.0, 0.0);
             int allok = 1;
 
-            for (j = 0; j < m && allok; j++)
+            for (S->j = 0; S->j < S->m && allok; S->j++)
             {
                 double bestcl = 0.12;
                 int bi = -1, a2i;
 
-                acb_set(ral + j, al + j);
-                acb_set(rbe + j, be + j);
-                if (!P0.sing[j])
+                acb_set(S->ral + S->j, S->al + S->j);
+                acb_set(S->rbe + S->j, S->be + S->j);
+                if (!S->P0.sing[S->j])
                     continue;
 
                 for (a2i = 0; a2i < CEL_NROT; a2i++)
                 {
                     cel_cd cc = cel_mk(cel_rot[a2i][0], cel_rot[a2i][1]);
                     /* the ray: t_j - x / (c be_j), x > 0 */
-                    cel_cd dd = cel_scale(cel_div(cel_mk(1.0, 0.0), cel_mul(cc, K.dbe[j])), -1.0);
+                    cel_cd dd = cel_scale(cel_div(cel_mk(1.0, 0.0), cel_mul(cc, S->K.dbe[S->j])), -1.0);
                     double cl = INFINITY, an;
                     int meets = 0;
 
                     dd = cel_scale(dd, 1.0 / cel_abs(dd));
-                    for (k = 0; k + 1 < na && !meets; k++)
-                        if (!abbrk[k + 1])
-                            meets = cel_ray_meets(tpabs[j], dd, ab[k], ab[k + 1]);
+                    for (S->k = 0; S->k + 1 < na && !meets; S->k++)
+                        if (!S->abbrk[S->k + 1])
+                            meets = cel_ray_meets(S->tpabs[S->j], dd, S->ab[S->k], S->ab[S->k + 1]);
                     /* (the cut of the term of the zero of a path from a zero
                        may cross the contour) */
-                    if (ckey[ci] >= 0 && j == ckj[ci])
+                    if (S->ckey[S->ci] >= 0 && S->j == S->ckj[S->ci])
                         ;
-                    else if (via == NULL)
-                        meets = meets || cel_ray_meets(tpabs[j], dd, P0.E0, far);
+                    else if (S->via == NULL)
+                        meets = meets || cel_ray_meets(S->tpabs[S->j], dd, S->P0.E0, far);
                     else
-                        meets = meets || cel_ray_meets(tpabs[j], dd, P0.E0, dvia)
-                            || cel_ray_meets(tpabs[j], dd, dvia, far);
-                    if (infinite)
-                        meets = meets || cel_ray_meets(tpabs[j], dd, ab[na - 1], cel_add(ab[na - 1], far));
+                        meets = meets || cel_ray_meets(S->tpabs[S->j], dd, S->P0.E0, dvia)
+                            || cel_ray_meets(S->tpabs[S->j], dd, dvia, far);
+                    if (S->infinite)
+                        meets = meets || cel_ray_meets(S->tpabs[S->j], dd, S->ab[na - 1], cel_add(S->ab[na - 1], far));
                     if (meets)
                         continue;
 
                     /* the margin: the smallest angle to a vertex */
-                    for (k = 0; k <= na + 1; k++)
+                    for (S->k = 0; S->k <= na + 1; S->k++)
                     {
-                        cel_cd v = (k < na) ? ab[k] : (k == na) ? far
-                            : (via != NULL) ? dvia : cel_scale(cel_add(P0.E0, far), 0.5);
-                        v = cel_sub(v, tpabs[j]);
-                        if (cel_abs(v) <= 1e-14 * (1.0 + cel_abs(tpabs[j])))
+                        cel_cd v = (S->k < na) ? S->ab[S->k] : (S->k == na) ? far
+                            : (S->via != NULL) ? dvia : cel_scale(cel_add(S->P0.E0, far), 0.5);
+                        v = cel_sub(v, S->tpabs[S->j]);
+                        if (cel_abs(v) <= 1e-14 * (1.0 + cel_abs(S->tpabs[S->j])))
                             continue;
                         an = fabs(atan2(v.re * dd.im - v.im * dd.re, v.re * dd.re + v.im * dd.im));
                         cl = fmin(cl, an);
@@ -3823,21 +3861,21 @@ cel_integrate(acb_t res, const acb_t dir, const acb_t lambda, acb_srcptr mu,
 
                     /* (whether some cut avoids the path, crossing the
                        contour: for the routes with a path from a zero) */
-                    if (ckey[ci] < 0 && !infinite)
+                    if (S->ckey[S->ci] < 0 && !S->infinite)
                     {
                         for (a2i = 0; a2i < CEL_NROT; a2i++)
                         {
                             cel_cd cc = cel_mk(cel_rot[a2i][0], cel_rot[a2i][1]);
-                            cel_cd dd = cel_scale(cel_div(cel_mk(1.0, 0.0), cel_mul(cc, K.dbe[j])), -1.0);
+                            cel_cd dd = cel_scale(cel_div(cel_mk(1.0, 0.0), cel_mul(cc, S->K.dbe[S->j])), -1.0);
                             int meets = 0;
 
                             dd = cel_scale(dd, 1.0 / cel_abs(dd));
-                            for (k = 0; k + 1 < na && !meets; k++)
-                                if (!abbrk[k + 1])
-                                    meets = cel_ray_meets(tpabs[j], dd, ab[k], ab[k + 1]);
+                            for (S->k = 0; S->k + 1 < na && !meets; S->k++)
+                                if (!S->abbrk[S->k + 1])
+                                    meets = cel_ray_meets(S->tpabs[S->j], dd, S->ab[S->k], S->ab[S->k + 1]);
                             if (!meets)
                             {
-                                cfree[ci] |= (1 << j);
+                                S->cfree[S->ci] |= (1 << S->j);
                                 break;
                             }
                         }
@@ -3845,9 +3883,9 @@ cel_integrate(acb_t res, const acb_t dir, const acb_t lambda, acb_srcptr mu,
                 }
                 else
                 {
-                    acb_set_si_si(t, cel_rot[bi][0], cel_rot[bi][1]);
-                    acb_mul(ral + j, al + j, t, 16384);
-                    acb_mul(rbe + j, be + j, t, 16384);
+                    acb_set_si_si(S->t, cel_rot[bi][0], cel_rot[bi][1]);
+                    acb_mul(S->ral + S->j, S->al + S->j, S->t, 16384);
+                    acb_mul(S->rbe + S->j, S->be + S->j, S->t, 16384);
                 }
             }
             found = allok;
@@ -3859,66 +3897,66 @@ cel_integrate(acb_t res, const acb_t dir, const acb_t lambda, acb_srcptr mu,
                cuts: at the base points in ball arithmetic, with
                k = sum_j mu_j gamma_j, gamma_j = Log(w) - Log(c w) at a
                point of the contour */
-            cel_kernel KR = K;
+            cel_kernel KR = S->K;
 
-            acb_zero(konst);
-            if (infinite)
-                acb_set(u, dir);
-            else if (via != NULL)
-                acb_set(u, via);
+            acb_zero(S->konst);
+            if (S->infinite)
+                acb_set(S->u, S->dir);
+            else if (S->via != NULL)
+                acb_set(S->u, S->via);
             else
             {
-                acb_one(u);
-                acb_mul_2exp_si(u, u, -1);
+                acb_one(S->u);
+                acb_mul_2exp_si(S->u, S->u, -1);
             }
-            for (j = 0; j < m; j++)
+            for (S->j = 0; S->j < S->m; S->j++)
             {
-                if (acb_is_zero(mu + j))
+                if (acb_is_zero(S->mu + S->j))
                     continue;
-                acb_mul(t, be + j, u, wp0);
-                acb_add(t, t, al + j, wp0);
-                acb_log(c, t, wp0);
-                acb_mul(t, rbe + j, u, wp0);
-                acb_add(t, t, ral + j, wp0);
-                acb_log(t, t, wp0);
-                acb_sub(c, c, t, wp0);
-                acb_addmul(konst, c, mu + j, wp0);
+                acb_mul(S->t, S->be + S->j, S->u, S->wp0);
+                acb_add(S->t, S->t, S->al + S->j, S->wp0);
+                acb_log(S->c, S->t, S->wp0);
+                acb_mul(S->t, S->rbe + S->j, S->u, S->wp0);
+                acb_add(S->t, S->t, S->ral + S->j, S->wp0);
+                acb_log(S->t, S->t, S->wp0);
+                acb_sub(S->c, S->c, S->t, S->wp0);
+                acb_addmul(S->konst, S->c, S->mu + S->j, S->wp0);
             }
 
-            KR.al = ral;
-            KR.be = rbe;
-            KR.konst = konst;
-            for (i = 0; i < npc; i++)
+            KR.al = S->ral;
+            KR.be = S->rbe;
+            KR.konst = S->konst;
+            for (S->i = 0; S->i < S->npc; S->i++)
             {
                 double mx = -INFINITY;
 
-                cel_phi_acb(H + i, NULL, NULL, &KR, F[pcs[i].f].base, -1, wp0);
-                for (k = 0; k < pcs[i].n; k++)
-                    mx = fmax(mx, pcs[i].phi[k].re);
-                arb_set_d(x, mx);
-                arb_add(x, x, acb_realref(H + i), wp0);
-                if (i == 0)
-                    arb_set(score, x);
+                cel_phi_acb(S->H + S->i, NULL, NULL, &KR, S->F[S->pcs[S->i].f].base, -1, S->wp0);
+                for (S->k = 0; S->k < S->pcs[S->i].n; S->k++)
+                    mx = fmax(mx, S->pcs[S->i].phi[S->k].re);
+                arb_set_d(S->x, mx);
+                arb_add(S->x, S->x, acb_realref(S->H + S->i), S->wp0);
+                if (S->i == 0)
+                    arb_set(S->score, S->x);
                 else
-                    arb_max(score, score, x, wp0);
+                    arb_max(S->score, S->score, S->x, S->wp0);
             }
 
             /* (lower by a margin: the first of equals) */
-            arb_sub(x, bscore, score, wp0);
-            if (arb_is_finite(score) && (!have
-                || arf_cmp_d(arb_midref(x), 0.01) > 0))
+            arb_sub(S->x, S->bscore, S->score, S->wp0);
+            if (arb_is_finite(S->score) && (!S->have
+                || arf_cmp_d(arb_midref(S->x), 0.01) > 0))
             {
-                have = 1;
-                bci = ci;
-                arb_set(bscore, score);
-                bdirect = direct;
-                nbest = npc;
-                memcpy(bpc, pcs, sizeof(cel_piece) * npc);
-                _acb_vec_set(bJ, Jv, 3);
-                _acb_vec_set(bH, H, 3);
-                _acb_vec_set(bal, ral, m);
-                _acb_vec_set(bbe, rbe, m);
-                acb_set(bkonst, konst);
+                S->have = 1;
+                S->bci = S->ci;
+                arb_set(S->bscore, S->score);
+                S->bdirect = S->direct;
+                S->nbest = S->npc;
+                memcpy(S->bpc, S->pcs, sizeof(cel_piece) * S->npc);
+                _acb_vec_set(S->bJ, S->Jv, 3);
+                _acb_vec_set(S->bH, S->H, 3);
+                _acb_vec_set(S->bal, S->ral, S->m);
+                _acb_vec_set(S->bbe, S->rbe, S->m);
+                acb_set(S->bkonst, S->konst);
             }
         }
 
@@ -3927,39 +3965,46 @@ cel_integrate(acb_t res, const acb_t dir, const acb_t lambda, acb_srcptr mu,
     }
     }
 
-    if (!have)
+    if (!S->have)
     {
         /* (a line of a saddle point which leads nowhere: with real data,
            typically into another saddle point) */
-        for (k = 0; k < ne; k++)
-            if (esad[k] && (elab[k][0] == 0 || elab[k][1] == 0))
-                degenerate = 1;
-        degenerate = degenerate || into_saddle;
-        ok = 0;
-        goto cleanup;
+        for (S->k = 0; S->k < S->ne; S->k++)
+            if (S->esad[S->k] && (S->elab[S->k][0] == 0 || S->elab[S->k][1] == 0))
+                S->degenerate = 1;
+        S->degenerate = S->degenerate || S->into_saddle;
+        S->ok = 0;
+        return CEL_CLEANUP;
     }
-    direct = bdirect;
+    S->direct = S->bdirect;
 
+    return CEL_CONTINUE;
+}
+
+/* the rigorous check of the contour */
+static int
+cel_stage_check(cel_state * S)
+{
     /* Rigorous: the contour avoids the principal and the new cuts, and
        k for these */
     {
-        slong wp = wp0 + prec;
+        slong wp = S->wp0 + S->prec;
         acb_t d, half, w, lw;
 
         acb_init(d); acb_init(half); acb_init(w); acb_init(lw);
 
-        if (infinite)
+        if (S->infinite)
         {
-            acb_set(d, dir);
-            acb_set(half, dir);
+            acb_set(d, S->dir);
+            acb_set(half, S->dir);
         }
-        else if (via != NULL)
+        else if (S->via != NULL)
         {
             /* (the two chords of the polygon: d from 0, and 1 - via,
                an exact number, from via) */
-            acb_set(d, via);
-            acb_set(half, via);
-            acb_sub(w, one, via, ARF_PREC_EXACT);
+            acb_set(d, S->via);
+            acb_set(half, S->via);
+            acb_sub(w, S->one, S->via, ARF_PREC_EXACT);
         }
         else
         {
@@ -3968,27 +4013,27 @@ cel_integrate(acb_t res, const acb_t dir, const acb_t lambda, acb_srcptr mu,
             acb_mul_2exp_si(half, half, -1);
         }
 
-        keyj = (ckey[bci] >= 0) ? ckj[bci] : -1;
-        keyk = 0;
+        S->keyj = (S->ckey[S->bci] >= 0) ? S->ckj[S->bci] : -1;
+        S->keyk = 0;
 
-        acb_zero(konst);
-        for (j = 0; j < m && ok; j++)
+        acb_zero(S->konst);
+        for (S->j = 0; S->j < S->m && S->ok; S->j++)
         {
-            if (acb_is_zero(mu + j))
+            if (acb_is_zero(S->mu + S->j))
                 continue;
-            if (via != NULL)
+            if (S->via != NULL)
             {
-                acb_sub(w, one, via, ARF_PREC_EXACT);
-                ok = cel_avoids_cut(al + j, be + j, zero, d, 0, j == end0, 0, wp)
-                    && (j == keyj || cel_avoids_cut(bal + j, bbe + j, zero, d, 0, j == end0, 0, wp))
-                    && cel_avoids_cut(al + j, be + j, via, w, 0, 0, j == end1, wp)
-                    && (j == keyj || cel_avoids_cut(bal + j, bbe + j, via, w, 0, 0, j == end1, wp));
+                acb_sub(w, S->one, S->via, ARF_PREC_EXACT);
+                S->ok = cel_avoids_cut(S->al + S->j, S->be + S->j, S->zero, d, 0, S->j == S->end0, 0, wp)
+                    && (S->j == S->keyj || cel_avoids_cut(S->bal + S->j, S->bbe + S->j, S->zero, d, 0, S->j == S->end0, 0, wp))
+                    && cel_avoids_cut(S->al + S->j, S->be + S->j, S->via, w, 0, 0, S->j == S->end1, wp)
+                    && (S->j == S->keyj || cel_avoids_cut(S->bal + S->j, S->bbe + S->j, S->via, w, 0, 0, S->j == S->end1, wp));
             }
             else
-            ok = cel_avoids_cut(al + j, be + j, zero, d, infinite, j == end0, !infinite && j == end1, wp)
-                && (j == keyj || cel_avoids_cut(bal + j, bbe + j, zero, d, infinite, j == end0, !infinite && j == end1, wp));
+            S->ok = cel_avoids_cut(S->al + S->j, S->be + S->j, S->zero, d, S->infinite, S->j == S->end0, !S->infinite && S->j == S->end1, wp)
+                && (S->j == S->keyj || cel_avoids_cut(S->bal + S->j, S->bbe + S->j, S->zero, d, S->infinite, S->j == S->end0, !S->infinite && S->j == S->end1, wp));
 
-            if (ok && j == keyj)
+            if (S->ok && S->j == S->keyj)
             {
                 /* The term of a path from a zero, whose new cut may cross
                    the contour: gamma at xa close to 0 and at y close to 1
@@ -4003,33 +4048,33 @@ cel_integrate(acb_t res, const acb_t dir, const acb_t lambda, acb_srcptr mu,
                 arb_init(r);
 
                 acb_mul_2exp_si(xa, d, -20);
-                if (via != NULL)
+                if (S->via != NULL)
                 {
-                    acb_sub(e, one, via, ARF_PREC_EXACT);
+                    acb_sub(e, S->one, S->via, ARF_PREC_EXACT);
                     acb_mul_2exp_si(e, e, -20);
-                    acb_sub(y, one, e, ARF_PREC_EXACT);
+                    acb_sub(y, S->one, e, ARF_PREC_EXACT);
                 }
                 else
                 {
                     acb_mul_2exp_si(e, d, -20);
-                    acb_sub(y, one, e, ARF_PREC_EXACT);
+                    acb_sub(y, S->one, e, ARF_PREC_EXACT);
                 }
-                ok = cel_avoids_cut(bal + j, bbe + j, zero, xa, 0, 0, 0, wp)
-                    && cel_avoids_cut(bal + j, bbe + j, y, e, 0, 0, 0, wp);
+                S->ok = cel_avoids_cut(S->bal + S->j, S->bbe + S->j, S->zero, xa, 0, 0, 0, wp)
+                    && cel_avoids_cut(S->bal + S->j, S->bbe + S->j, y, e, 0, 0, 0, wp);
 
                 /* lw = gamma(xa), g2 = gamma(y) */
-                acb_mul(w, be + j, xa, wp);
-                acb_add(w, w, al + j, wp);
+                acb_mul(w, S->be + S->j, xa, wp);
+                acb_add(w, w, S->al + S->j, wp);
                 acb_log(lw, w, wp);
-                acb_mul(w, bbe + j, xa, wp);
-                acb_add(w, w, bal + j, wp);
+                acb_mul(w, S->bbe + S->j, xa, wp);
+                acb_add(w, w, S->bal + S->j, wp);
                 acb_log(w, w, wp);
                 acb_sub(lw, lw, w, wp);
-                acb_mul(w, be + j, y, wp);
-                acb_add(w, w, al + j, wp);
+                acb_mul(w, S->be + S->j, y, wp);
+                acb_add(w, w, S->al + S->j, wp);
                 acb_log(g2, w, wp);
-                acb_mul(w, bbe + j, y, wp);
-                acb_add(w, w, bal + j, wp);
+                acb_mul(w, S->bbe + S->j, y, wp);
+                acb_add(w, w, S->bal + S->j, wp);
                 acb_log(w, w, wp);
                 acb_sub(g2, g2, w, wp);
 
@@ -4039,155 +4084,162 @@ cel_integrate(acb_t res, const acb_t dir, const acb_t lambda, acb_srcptr mu,
                 arb_const_pi(r, wp);
                 arb_mul_2exp_si(r, r, 1);
                 acb_div_arb(g2, g2, r, wp);
-                if (ok)
+                if (S->ok)
                 {
-                    keyk = (int) arf_get_si(arb_midref(acb_realref(g2)), ARF_RND_NEAR);
-                    ok = (keyk >= -1 && keyk <= 1) && arb_contains_si(acb_realref(g2), keyk)
+                    S->keyk = (int) arf_get_si(arb_midref(acb_realref(g2)), ARF_RND_NEAR);
+                    S->ok = (S->keyk >= -1 && S->keyk <= 1) && arb_contains_si(acb_realref(g2), S->keyk)
                         && mag_cmp_2exp_si(arb_radref(acb_realref(g2)), -2) < 0
                         && arb_contains_zero(acb_imagref(g2));
                 }
-                acb_addmul(konst, lw, mu + j, wp);
+                acb_addmul(S->konst, lw, S->mu + S->j, wp);
 
                 acb_clear(xa); acb_clear(y); acb_clear(g2); acb_clear(e);
                 arb_clear(r);
                 continue;
             }
 
-            acb_mul(w, be + j, half, wp);
-            acb_add(w, w, al + j, wp);
+            acb_mul(w, S->be + S->j, half, wp);
+            acb_add(w, w, S->al + S->j, wp);
             acb_log(lw, w, wp);
-            acb_mul(w, bbe + j, half, wp);
-            acb_add(w, w, bal + j, wp);
+            acb_mul(w, S->bbe + S->j, half, wp);
+            acb_add(w, w, S->bal + S->j, wp);
             acb_log(w, w, wp);
             acb_sub(lw, lw, w, wp);
-            acb_addmul(konst, lw, mu + j, wp);
+            acb_addmul(S->konst, lw, S->mu + S->j, wp);
         }
 
         acb_clear(d); acb_clear(half); acb_clear(w); acb_clear(lw);
     }
 
-    if (!ok)
-        goto cleanup;
+    if (!S->ok)
+        return CEL_CLEANUP;
 
+    return CEL_CONTINUE;
+}
+
+/* the integrals of the pieces */
+static int
+cel_stage_integrate(cel_state * S)
+{
     /* The pieces are integrated, each in its frame: with t = base + delta,
        the kernel has al_j + be_j base for al_j and k + lambda base for k. */
     {
         /* (zeroed: the loop below stops at a failed piece, and the
            cleanup frees the vectors of those before it) */
-        acb_ptr * pts = flint_calloc(nbest, sizeof(acb_ptr));
-        slong * npts = flint_calloc(nbest, sizeof(slong));
+        acb_ptr * pts = flint_calloc(S->nbest, sizeof(acb_ptr));
+        slong * npts = flint_calloc(S->nbest, sizeof(slong));
         int * keep = flint_malloc(sizeof(int) * CEL_PIECEMAX);
-        acb_ptr cs = _acb_vec_init(nbest), tk = _acb_vec_init(nbest);
-        arb_ptr vI = _arb_vec_init(nbest);
-        cel_kernel KT = K;
-        slong wp = wp0 + prec + 64;
+        acb_ptr cs = _acb_vec_init(S->nbest), tk = _acb_vec_init(S->nbest);
+        arb_ptr vI = _arb_vec_init(S->nbest);
+        cel_kernel KT = S->K;
+        slong wp = S->wp0 + S->prec + 64;
         double logIrel, s = 0.0;
         acb_t ykey;
 
         acb_init(ykey);
 
-        KT.al = tal;
-        KT.be = bbe;
+        KT.al = S->tal;
+        KT.be = S->bbe;
 
-        for (i = 0; i < nbest && ok; i++)
+        for (S->i = 0; S->i < S->nbest && S->ok; S->i++)
         {
-            cel_piece * pc = bpc + i;
-            cel_frame * Fr = F + pc->f;
+            cel_piece * pc = S->bpc + S->i;
+            cel_frame * Fr = S->F + pc->f;
             double neg, mx = -INFINITY, corr;
             int nk, kt = pc->sidx;
 
             /* the chords */
-            arb_sub(x, bscore, acb_realref(bH + i), wp0);
-            neg = arf_get_d(arb_midref(x), ARF_RND_NEAR) - Fr->P.D;
+            arb_sub(S->x, S->bscore, acb_realref(S->bH + S->i), S->wp0);
+            neg = arf_get_d(arb_midref(S->x), ARF_RND_NEAR) - Fr->P.D;
             nk = cel_piece_chords(keep, pc, Fr, neg);
-            pts[i] = _acb_vec_init(nk);
-            npts[i] = nk;
-            for (k = 0; k < nk; k++)
-                cel_piece_vertex(pts[i] + k, pc, keep[k], Fr, bJ + i, infinite);
+            pts[S->i] = _acb_vec_init(nk);
+            npts[S->i] = nk;
+            for (S->k = 0; S->k < nk; S->k++)
+                cel_piece_vertex(pts[S->i] + S->k, pc, keep[S->k], Fr, S->bJ + S->i, S->infinite);
 
             /* the reference value: the exponent at the highest vertex */
-            for (k = 0; k < pc->n; k++)
-                if (pc->phi[k].re > mx)
+            for (S->k = 0; S->k < pc->n; S->k++)
+                if (pc->phi[S->k].re > mx)
                 {
-                    mx = pc->phi[k].re;
-                    kt = k;
+                    mx = pc->phi[S->k].re;
+                    kt = S->k;
                 }
             /* (exactly, for exact parameters: a term vanishes exactly
                at its end point) */
-            for (j = 0; j < m; j++)
+            for (S->j = 0; S->j < S->m; S->j++)
             {
-                acb_mul(tal + j, bbe + j, Fr->base, 4 * wp0 + 8192);
-                acb_add(tal + j, tal + j, bal + j, 4 * wp0 + 8192);
+                acb_mul(S->tal + S->j, S->bbe + S->j, Fr->base, 4 * S->wp0 + 8192);
+                acb_add(S->tal + S->j, S->tal + S->j, S->bal + S->j, 4 * S->wp0 + 8192);
             }
-            acb_mul(tk + i, lambda, Fr->base, wp);
-            acb_add(tk + i, tk + i, konst, wp);
-            KT.konst = tk + i;
-            cel_piece_vertex(t, pc, kt, Fr, bJ + i, infinite);
-            cel_phi_acb(cs + i, NULL, NULL, &KT, t, -1, wp0);
-            acb_get_mid(cs + i, cs + i);
-            if (!acb_is_finite(cs + i))
-                ok = 0;
+            acb_mul(tk + S->i, S->lambda, Fr->base, wp);
+            acb_add(tk + S->i, tk + S->i, S->konst, wp);
+            KT.konst = tk + S->i;
+            cel_piece_vertex(S->t, pc, kt, Fr, S->bJ + S->i, S->infinite);
+            cel_phi_acb(cs + S->i, NULL, NULL, &KT, S->t, -1, S->wp0);
+            acb_get_mid(cs + S->i, cs + S->i);
+            if (!acb_is_finite(cs + S->i))
+                S->ok = 0;
 
             /* the size of the integral: from a saddle point, or from
                the descent at an end point */
-            cel_phi(&dummy, &d1, &d2, &Fr->K, pc->t[kt], -1);
-            if (direct)
-                corr = log(infinite ? toplen : 1.0);
+            cel_phi(&S->dummy, &S->d1, &S->d2, &Fr->K, pc->t[kt], -1);
+            if (S->direct)
+                corr = log(S->infinite ? S->toplen : 1.0);
             else if (pc->saddle && kt == pc->sidx)
-                corr = 0.5 * log(2.0 * CEL_PI / (cel_abs(d2) + 1e-300));
+                corr = 0.5 * log(2.0 * CEL_PI / (cel_abs(S->d2) + 1e-300));
             else
-                corr = -log(cel_abs(d1) + 1e-300);
-            arb_set_d(x, corr);
-            arb_add(vI + i, acb_realref(cs + i), x, wp0);
-            if (i == 0 || arf_cmp(arb_midref(vI + i), arb_midref(vmax)) > 0)
-                arb_set(vmax, vI + i);
+                corr = -log(cel_abs(S->d1) + 1e-300);
+            arb_set_d(S->x, corr);
+            arb_add(vI + S->i, acb_realref(cs + S->i), S->x, S->wp0);
+            if (S->i == 0 || arf_cmp(arb_midref(vI + S->i), arb_midref(S->vmax)) > 0)
+                arb_set(S->vmax, vI + S->i);
         }
 
-        for (i = 0; i < nbest && ok; i++)
+        for (S->i = 0; S->i < S->nbest && S->ok; S->i++)
         {
-            arb_sub(x, vI + i, vmax, wp0);
-            s += exp(arf_get_d(arb_midref(x), ARF_RND_NEAR));
+            arb_sub(S->x, vI + S->i, S->vmax, S->wp0);
+            s += exp(arf_get_d(arb_midref(S->x), ARF_RND_NEAR));
         }
         logIrel = log(s);
-        if (ok && logscale > -INFINITY)
+        if (S->ok && S->logscale > -INFINITY)
         {
-            arb_set_d(x, logscale);
-            arb_sub(x, x, vmax, wp0);
-            if (arf_get_d(arb_midref(x), ARF_RND_NEAR) > logIrel)
-                logIrel = arf_get_d(arb_midref(x), ARF_RND_NEAR);
+            arb_set_d(S->x, S->logscale);
+            arb_sub(S->x, S->x, S->vmax, S->wp0);
+            if (arf_get_d(arb_midref(S->x), ARF_RND_NEAR) > logIrel)
+                logIrel = arf_get_d(arb_midref(S->x), ARF_RND_NEAR);
         }
-        logI = arf_get_d(arb_midref(vmax), ARF_RND_NEAR) + logIrel;
+        S->logI = arf_get_d(arb_midref(S->vmax), ARF_RND_NEAR) + logIrel;
 
-        acb_zero(total);
-        for (i = 0; i < nbest && ok; i++)
+        acb_zero(S->total);
+        for (S->i = 0; S->i < S->nbest && S->ok; S->i++)
         {
-            cel_piece * pc = bpc + i;
-            cel_frame * Fr = F + pc->f;
+            cel_piece * pc = S->bpc + S->i;
+            cel_frame * Fr = S->F + pc->f;
             double logtol;
 
             /* (exactly, for exact parameters: a term vanishes exactly
                at its end point) */
-            for (j = 0; j < m; j++)
+            for (S->j = 0; S->j < S->m; S->j++)
             {
-                acb_mul(tal + j, bbe + j, Fr->base, 4 * wp0 + 8192);
-                acb_add(tal + j, tal + j, bal + j, 4 * wp0 + 8192);
+                acb_mul(S->tal + S->j, S->bbe + S->j, Fr->base, 4 * S->wp0 + 8192);
+                acb_add(S->tal + S->j, S->tal + S->j, S->bal + S->j, 4 * S->wp0 + 8192);
             }
-            arb_sub(x, vmax, acb_realref(cs + i), wp0);
-            logtol = arf_get_d(arb_midref(x), ARF_RND_NEAR) + logIrel - (prec + 5.0) * CEL_LN2 - log(32.0);
+            arb_sub(S->x, S->vmax, acb_realref(cs + S->i), S->wp0);
+            logtol = arf_get_d(arb_midref(S->x), ARF_RND_NEAR) + logIrel - (S->prec + 5.0) * CEL_LN2 - log(32.0);
 
             /* (through a saddle point: the segment through it by the
                saddle-point series, where that applies) */
-            if (pc->saddle == 1 && _acb_hypgeom_exp_log_series(t, lambda, mu, bal, bbe, konst, Fr->base,
-                    tal, tk + i, Fr->g1, m,
-                    pc->e0 ? end0 : -1, (pc->e1 && !infinite) ? end1 : -1,
-                    pts[i], npts[i], cs + i, logtol, prec))
-                ok = 1;
+            if (pc->saddle == 1 && _acb_hypgeom_exp_log_series(S->t, S->lambda, S->mu, S->bal, S->bbe, S->konst, Fr->base,
+                    S->tal, tk + S->i, Fr->g1, S->m,
+                    pc->e0 ? S->end0 : -1, (pc->e1 && !S->infinite) ? S->end1 : -1,
+                    pts[S->i], npts[S->i], cs + S->i, logtol, S->prec))
+                S->ok = 1;
             else
-                ok = _acb_hypgeom_exp_log_path(t, lambda, mu, tal, bbe, tk + i, Fr->g1, m,
-                    pc->e0 ? end0 : -1, (pc->e1 && !infinite) ? end1 : -1,
-                    pts[i], npts[i], cs + i, logtol, prec);
+                S->ok = _acb_hypgeom_exp_log_path(S->t, S->lambda, S->mu, S->tal, S->bbe, tk + S->i, Fr->g1, S->m,
+                    pc->e0 ? S->end0 : -1, (pc->e1 && !S->infinite) ? S->end1 : -1,
+                    pts[S->i], npts[S->i], cs + S->i, logtol, S->prec);
 
-            if (ok && pc->key && keyj >= 0 && keyk != 0)
+            if (S->ok && pc->key && S->keyj >= 0 && S->keyk != 0)
             {
                 /* The path from the zero p of the term keyj starts (or
                    ends) at the vertex q, where the integrand is
@@ -4207,34 +4259,34 @@ cel_integrate(acb_t res, const acb_t dir, const acb_t lambda, acb_srcptr mu,
                 arb_init(xx); arb_init(yy);
                 mag_init(bnd); mag_init(tm);
 
-                acb_div(pz, tal + keyj, bbe + keyj, wp);
+                acb_div(pz, S->tal + S->keyj, S->bbe + S->keyj, wp);
                 acb_neg(pz, pz);
-                acb_set(q, pc->e1 ? pts[i] : pts[i] + npts[i] - 1);
+                acb_set(q, pc->e1 ? pts[S->i] : pts[S->i] + npts[S->i] - 1);
                 acb_sub(dq, pz, q, wp);
-                for (jj = 0; jj < m && ok; jj++)
-                    if (!acb_is_zero(mu + jj))
-                        ok = cel_avoids_cut(tal + jj, bbe + jj, q, dq, 0, 0, jj == keyj, wp);
-                if (ok)
+                for (jj = 0; jj < S->m && S->ok; jj++)
+                    if (!acb_is_zero(S->mu + jj))
+                        S->ok = cel_avoids_cut(S->tal + jj, S->bbe + jj, q, dq, 0, 0, jj == S->keyj, wp);
+                if (S->ok)
                 {
                     acb_add(mm, pz, q, wp);
                     acb_mul_2exp_si(mm, mm, -1);
                     acb_sub(hh, q, pz, wp);
                     acb_mul_2exp_si(hh, hh, -1);
-                    KT.konst = tk + i;
-                    cel_bound(bnd, &KT, cs + i, mm, hh, 0.0, keyj, wp0);
-                    acb_mul(dq, bbe + keyj, mm, wp);
-                    acb_add(dq, dq, tal + keyj, wp);
+                    KT.konst = tk + S->i;
+                    cel_bound(bnd, &KT, cs + S->i, mm, hh, 0.0, S->keyj, S->wp0);
+                    acb_mul(dq, S->bbe + S->keyj, mm, wp);
+                    acb_add(dq, dq, S->tal + S->keyj, wp);
                     acb_abs(xx, dq, wp);
-                    acb_mul(dq, bbe + keyj, hh, wp);
+                    acb_mul(dq, S->bbe + S->keyj, hh, wp);
                     acb_abs(yy, dq, wp);
                     arb_add(xx, xx, yy, wp);
                     arb_get_ubound_arf(arb_midref(xx), xx, wp);
                     mag_zero(arb_radref(xx));
-                    arb_pow(xx, xx, acb_realref(mu + keyj), wp);
-                    arb_abs(yy, acb_imagref(mu + keyj));
+                    arb_pow(xx, xx, acb_realref(S->mu + S->keyj), wp);
+                    arb_abs(yy, acb_imagref(S->mu + S->keyj));
                     arb_const_pi(acb_realref(dq), wp);
                     arb_mul(yy, yy, acb_realref(dq), wp);
-                    arb_add(yy, yy, acb_realref(cs + i), wp);
+                    arb_add(yy, yy, acb_realref(cs + S->i), wp);
                     arb_exp(yy, yy, wp);
                     arb_mul(xx, xx, yy, wp);
                     acb_abs(yy, hh, wp);
@@ -4242,8 +4294,8 @@ cel_integrate(acb_t res, const acb_t dir, const acb_t lambda, acb_srcptr mu,
                     arb_mul_2exp_si(xx, xx, 1);
                     arb_get_mag(tm, xx);
                     mag_mul(bnd, bnd, tm);
-                    ok = mag_is_finite(bnd);
-                    acb_add_error_mag(t, bnd);
+                    S->ok = mag_is_finite(bnd);
+                    acb_add_error_mag(S->t, bnd);
                 }
 
                 acb_clear(pz); acb_clear(q); acb_clear(mm); acb_clear(hh); acb_clear(dq);
@@ -4251,13 +4303,13 @@ cel_integrate(acb_t res, const acb_t dir, const acb_t lambda, acb_srcptr mu,
                 mag_clear(bnd); mag_clear(tm);
             }
 
-            if (ok && pc->key)
+            if (S->ok && pc->key)
             {
-                if (keyk != 0)
-                    acb_add(ykey, ykey, t, prec + 30);
+                if (S->keyk != 0)
+                    acb_add(ykey, ykey, S->t, S->prec + 30);
             }
-            else if (ok)
-                acb_add(total, total, t, prec + 30);
+            else if (S->ok)
+                acb_add(S->total, S->total, S->t, S->prec + 30);
         }
 
         /* With the path T from the zero p of the term keyj, the cut of
@@ -4275,24 +4327,24 @@ cel_integrate(acb_t res, const acb_t dir, const acb_t lambda, acb_srcptr mu,
            from p to 1, int_C = int_R g + (e^(2 pi i keyk mu) - 1) int_T g;
            with T from 0 to p, int_C = e^(2 pi i keyk mu) int_R g
            + (1 - e^(2 pi i keyk mu)) int_T g. */
-        if (ok && keyj >= 0 && keyk != 0)
+        if (S->ok && S->keyj >= 0 && S->keyk != 0)
         {
             acb_t fk;
             acb_init(fk);
-            acb_mul_si(fk, mu + keyj, 2 * keyk, wp);
+            acb_mul_si(fk, S->mu + S->keyj, 2 * S->keyk, wp);
             acb_exp_pi_i(fk, fk, wp);
-            if (ckend[bci] == 1)
+            if (S->ckend[S->bci] == 1)
             {
-                acb_sub_ui(t, fk, 1, wp);
-                acb_addmul(total, t, ykey, wp);
+                acb_sub_ui(S->t, fk, 1, wp);
+                acb_addmul(S->total, S->t, ykey, wp);
             }
             else
             {
-                acb_mul(total, total, fk, wp);
-                acb_sub_ui(t, fk, 1, wp);
-                acb_submul(total, t, ykey, wp);
+                acb_mul(S->total, S->total, fk, wp);
+                acb_sub_ui(S->t, fk, 1, wp);
+                acb_submul(S->total, S->t, ykey, wp);
             }
-            ok = acb_is_finite(total);
+            S->ok = acb_is_finite(S->total);
             acb_clear(fk);
         }
 
@@ -4300,51 +4352,51 @@ cel_integrate(acb_t res, const acb_t dir, const acb_t lambda, acb_srcptr mu,
            the cuts are not met, and with |w_j| increasing along the ray,
            Re(d phi') <= Re(d lambda) + sum_j |d mu_j be_j| / |w_j(T)| = -kappa,
            so that the tail is at most |d| |exp(phi(T))| / kappa. */
-        if (ok && infinite)
+        if (S->ok && S->infinite)
         {
             acb_t w, v;
             arb_t kap;
             mag_t e;
-            acb_srcptr T = pts[nbest - 1] + npts[nbest - 1] - 1;
+            acb_srcptr T = pts[S->nbest - 1] + npts[S->nbest - 1] - 1;
 
             acb_init(w); acb_init(v);
             arb_init(kap);
             mag_init(e);
 
-            KT.konst = tk + nbest - 1;
-            acb_mul(v, lambda, dir, wp);
+            KT.konst = tk + S->nbest - 1;
+            acb_mul(v, S->lambda, S->dir, wp);
             arb_neg(kap, acb_realref(v));
-            for (j = 0; j < m && ok; j++)
+            for (S->j = 0; S->j < S->m && S->ok; S->j++)
             {
-                if (acb_is_zero(mu + j))
+                if (acb_is_zero(S->mu + S->j))
                     continue;
-                ok = cel_avoids_cut(tal + j, bbe + j, T, dir, 1, 0, 0, wp);
-                acb_mul(w, bbe + j, T, wp);
-                acb_add(w, w, tal + j, wp);
+                S->ok = cel_avoids_cut(S->tal + S->j, S->bbe + S->j, T, S->dir, 1, 0, 0, wp);
+                acb_mul(w, S->bbe + S->j, T, wp);
+                acb_add(w, w, S->tal + S->j, wp);
                 /* |w| does not decrease: Re(conj(w) be d) >= 0 */
-                acb_mul(v, bbe + j, dir, wp);
-                acb_conj(t, w);
-                acb_mul(t, t, v, wp);
-                if (!arb_is_nonnegative(acb_realref(t)))
-                    ok = 0;
-                acb_mul(v, v, mu + j, wp);
+                acb_mul(v, S->bbe + S->j, S->dir, wp);
+                acb_conj(S->t, w);
+                acb_mul(S->t, S->t, v, wp);
+                if (!arb_is_nonnegative(acb_realref(S->t)))
+                    S->ok = 0;
+                acb_mul(v, v, S->mu + S->j, wp);
                 acb_div(v, v, w, wp);
-                acb_abs(x, v, wp);
-                arb_sub(kap, kap, x, wp);
+                acb_abs(S->x, v, wp);
+                arb_sub(kap, kap, S->x, wp);
             }
 
-            if (!ok || !arb_is_positive(kap))
-                ok = 0;
+            if (!S->ok || !arb_is_positive(kap))
+                S->ok = 0;
             else
             {
                 cel_phi_acb(v, NULL, NULL, &KT, T, -1, wp);
-                arb_exp(x, acb_realref(v), wp);
-                arb_div(x, x, kap, wp);
-                acb_abs(kap, dir, wp);
-                arb_mul(x, x, kap, wp);
-                arb_get_mag(e, x);
-                acb_add_error_mag(total, e);
-                ok = acb_is_finite(total);
+                arb_exp(S->x, acb_realref(v), wp);
+                arb_div(S->x, S->x, kap, wp);
+                acb_abs(kap, S->dir, wp);
+                arb_mul(S->x, S->x, kap, wp);
+                arb_get_mag(e, S->x);
+                acb_add_error_mag(S->total, e);
+                S->ok = acb_is_finite(S->total);
             }
 
             acb_clear(w); acb_clear(v);
@@ -4352,91 +4404,159 @@ cel_integrate(acb_t res, const acb_t dir, const acb_t lambda, acb_srcptr mu,
             mag_clear(e);
         }
 
-        for (i = 0; i < nbest; i++)
-            if (i < nbest && pts[i] != NULL)
-                _acb_vec_clear(pts[i], npts[i]);
+        for (S->i = 0; S->i < S->nbest; S->i++)
+            if (S->i < S->nbest && pts[S->i] != NULL)
+                _acb_vec_clear(pts[S->i], npts[S->i]);
         flint_free(pts);
         flint_free(npts);
         flint_free(keep);
-        _acb_vec_clear(cs, nbest);
-        _acb_vec_clear(tk, nbest);
-        _arb_vec_clear(vI, nbest);
+        _acb_vec_clear(cs, S->nbest);
+        _acb_vec_clear(tk, S->nbest);
+        _arb_vec_clear(vI, S->nbest);
         acb_clear(ykey);
     }
 
-    if (ok)
-        acb_set(res, total);
+    if (S->ok)
+        acb_set(S->res, S->total);
 
     /* On the contour itself the integrand can cancel: if the integral
        is smaller than was assumed for the tolerance, once more with a
        higher precision. */
-    if (ok && direct)
+    if (S->ok && S->direct)
     {
         mag_t lo;
         double lost;
 
         mag_init(lo);
-        acb_get_mag_lower(lo, res);
+        acb_get_mag_lower(lo, S->res);
         if (mag_is_zero(lo))
-            ok = 0;
+            S->ok = 0;
         else
         {
             /* (log2 |res| from the exponent, which mag_get_d_log2_approx
                clamps to the range of a small fmpz, 2^30 on 32-bit
                systems) */
-            lost = logI - (fmpz_get_d(MAG_EXPREF(lo))
+            lost = S->logI - (fmpz_get_d(MAG_EXPREF(lo))
                 + log2(MAG_MAN(lo) * ldexp(1.0, -MAG_BITS))) * CEL_LN2;
-            if (lost > 4.0 && level == 0)
+            if (lost > 4.0 && S->level == 0)
             {
-                if (lost < 0.5 * prec + 100.0)
-                    redo = prec + (slong) (lost / CEL_LN2) + 10;
+                if (lost < 0.5 * S->prec + 100.0)
+                    S->redo = S->prec + (slong) (lost / CEL_LN2) + 10;
                 else
-                    ok = 0;
+                    S->ok = 0;
             }
         }
         mag_clear(lo);
     }
 
-cleanup:
-    if (!ok && have && bci >= 0 && bci < 30)
-        retry = bci;
-    if (tr != NULL) flint_free(tr);
-    if (pcs != NULL) flint_free(pcs);
-    if (bpc != NULL) flint_free(bpc);
-    if (ab != NULL) flint_free(ab);
-    if (abbrk != NULL) flint_free(abbrk);
-    for (i = 0; i < nf; i++)
-        cel_frame_clear(F + i, m);
-    acb_clear(zero); acb_clear(one); acb_clear(konst); acb_clear(bkonst); acb_clear(c); acb_clear(t);
-    acb_clear(u); acb_clear(total);
-    arb_clear(score); arb_clear(bscore); arb_clear(vmax); arb_clear(x);
-    _acb_vec_clear(ral, m);
-    _acb_vec_clear(rbe, m);
-    _acb_vec_clear(bal, m);
-    _acb_vec_clear(bbe, m);
-    _acb_vec_clear(tal, m);
-    _acb_vec_clear(sad, 2);
-    _acb_vec_clear(Jv, 4);
-    _acb_vec_clear(bJ, 4);
-    _acb_vec_clear(H, 4);
-    _acb_vec_clear(bH, 4);
+    return CEL_CONTINUE;
+}
 
-    if (ok && redo != 0)
-        return cel_integrate(res, dir, lambda, mu, al, be, m, end0, end1, infinite, logscale, redo, 1, via, tilted, exclude);
+static int
+cel_integrate(acb_t res, const acb_t dir, const acb_t lambda, acb_srcptr mu,
+    acb_srcptr al, acb_srcptr be, int m, int end0, int end1, int infinite, double logscale,
+    slong prec, int level, const acb_struct * via, int tilted, int exclude)
+{
+    cel_state S0, * S = &S0;
+    int r;
+
+    S->res = res;
+    S->dir = dir;
+    S->lambda = lambda;
+    S->mu = mu;
+    S->al = al;
+    S->be = be;
+    S->m = m;
+    S->end0 = end0;
+    S->end1 = end1;
+    S->infinite = infinite;
+    S->logscale = logscale;
+    S->prec = prec;
+    S->level = level;
+    S->via = via;
+    S->tilted = tilted;
+    S->exclude = exclude;
+    S->tr = NULL;
+    S->pcs = NULL;
+    S->bpc = NULL;
+    S->ab = NULL;
+    S->nf = 0;
+    S->ntr = 0;
+    S->npc = 0;
+    S->nbest = 0;
+    S->ns = 0;
+    S->fdirect = -1;
+    S->ok = 1;
+    S->nterm = 0;
+    S->ne = 0;
+    S->ncand = 0;
+    S->have = 0;
+    S->direct = 0;
+    S->bdirect = 0;
+    S->keyj = -1;
+    S->keyk = 0;
+    S->abbrk = NULL;
+    S->redo = 0;
+    S->bits = 0;
+    S->bci = -1;
+    S->retry = -1;
+    S->degenerate = 0;
+    S->into_saddle = 0;
+    S->logI = 0.0;
+    S->toplen = 1.0;
+
+    r = cel_stage_kernel(S);
+    if (r == CEL_RETURN0)
+        return 0;
+    if (r == CEL_CONTINUE)
+        r = cel_stage_graph(S);
+    if (r == CEL_CONTINUE)
+        r = cel_stage_routes(S);
+    if (r == CEL_CONTINUE)
+        r = cel_stage_check(S);
+    if (r == CEL_CONTINUE)
+        r = cel_stage_integrate(S);
+
+    /* cleanup */
+    if (!S->ok && S->have && S->bci >= 0 && S->bci < 30)
+        S->retry = S->bci;
+    if (S->tr != NULL) flint_free(S->tr);
+    if (S->pcs != NULL) flint_free(S->pcs);
+    if (S->bpc != NULL) flint_free(S->bpc);
+    if (S->ab != NULL) flint_free(S->ab);
+    if (S->abbrk != NULL) flint_free(S->abbrk);
+    for (S->i = 0; S->i < S->nf; S->i++)
+        cel_frame_clear(S->F + S->i, S->m);
+    acb_clear(S->zero); acb_clear(S->one); acb_clear(S->konst); acb_clear(S->bkonst); acb_clear(S->c); acb_clear(S->t);
+    acb_clear(S->u); acb_clear(S->total);
+    arb_clear(S->score); arb_clear(S->bscore); arb_clear(S->vmax); arb_clear(S->x);
+    _acb_vec_clear(S->ral, S->m);
+    _acb_vec_clear(S->rbe, S->m);
+    _acb_vec_clear(S->bal, S->m);
+    _acb_vec_clear(S->bbe, S->m);
+    _acb_vec_clear(S->tal, S->m);
+    _acb_vec_clear(S->sad, 2);
+    _acb_vec_clear(S->Jv, 4);
+    _acb_vec_clear(S->bJ, 4);
+    _acb_vec_clear(S->H, 4);
+    _acb_vec_clear(S->bH, 4);
+
+    if (S->ok && S->redo != 0)
+        return cel_integrate(S->res, S->dir, S->lambda, S->mu, S->al, S->be, S->m, S->end0, S->end1, S->infinite, S->logscale, S->redo, 1, S->via, S->tilted, S->exclude);
 
     /* (the route was chosen but its integral failed: the next one) */
-    if (!ok && retry >= 0)
-        return cel_integrate(res, dir, lambda, mu, al, be, m, end0, end1, infinite, logscale, prec, level, via, tilted, exclude | (1 << retry));
+    if (!S->ok && S->retry >= 0)
+        return cel_integrate(S->res, S->dir, S->lambda, S->mu, S->al, S->be, S->m, S->end0, S->end1, S->infinite, S->logscale, S->prec, S->level, S->via, S->tilted, S->exclude | (1 << S->retry));
 
     /* (no route, with a line that leads nowhere: the generic tilts; not
        for a ray, where the tilted plan can find a route over a saddle
        point that is much higher than the integral, whose cancellation
        with that of another ray is then left to the caller) */
-    if (!ok && degenerate && tilted == 0 && !infinite)
-        return cel_integrate(res, dir, lambda, mu, al, be, m, end0, end1, infinite, logscale, prec, level, via, 2, exclude)
-            || cel_integrate(res, dir, lambda, mu, al, be, m, end0, end1, infinite, logscale, prec, level, via, 3, exclude);
+    if (!S->ok && S->degenerate && S->tilted == 0 && !S->infinite)
+        return cel_integrate(S->res, S->dir, S->lambda, S->mu, S->al, S->be, S->m, S->end0, S->end1, S->infinite, S->logscale, S->prec, S->level, S->via, 2, S->exclude)
+            || cel_integrate(S->res, S->dir, S->lambda, S->mu, S->al, S->be, S->m, S->end0, S->end1, S->infinite, S->logscale, S->prec, S->level, S->via, 3, S->exclude);
 
-    return ok;
+    return S->ok;
 }
 
 /* res = the integral of exp(lambda t + sum_j mu_j Log(al_j + be_j t))
