@@ -637,7 +637,8 @@ coefficient 1 whose exponents are the minima over the terms of `A`.
 int fq_nmod_mpoly_content_vars(fq_nmod_mpoly_t g, const fq_nmod_mpoly_t A, slong * vars, slong vars_length, const fq_nmod_mpoly_ctx_t ctx)
 
 Sets `g` to the GCD of the coefficients of `A` viewed as a polynomial in
-the variables `vars[i]`, and returns 1 for success.
+the variables `vars[i]`, and returns 1 for success. This is a wrapper of
+`gr_mpoly_content_vars`. Throws if a variable index is out of range.
 :::
 
 ::: function
@@ -849,14 +850,6 @@ polynomials whose coefficients are univariate polynomials in the last
 variable (stored as `n_fq_poly_struct`), and sparse univariate
 polynomials with `fq_nmod_mpolyn_t` coefficients, as the corresponding
 `nmod_mpoly` types.
-:::
-
-::: function
-int fq_nmod_mpolyl_content(fq_nmod_mpoly_t g, const fq_nmod_mpoly_t A, slong num_vars, const fq_nmod_mpoly_ctx_t ctx)
-
-For `A` viewed as a polynomial in its first `num_vars` variables: the
-leading coefficient, and the GCD of the coefficients (returning 1 for
-success).
 :::
 
 ### GCD algorithms

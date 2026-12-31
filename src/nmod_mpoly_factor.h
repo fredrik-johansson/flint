@@ -170,9 +170,6 @@ void _n_poly_vec_mod_mul_poly(n_poly_struct * A, slong Alen,
 void _n_poly_vec_mod_divexact_poly(n_poly_struct * A, slong Alen,
                                                  const n_poly_t g, nmod_t ctx);
 
-void _n_poly_vec_mod_content(n_poly_t g, const n_poly_struct * A,
-                                                       slong Alen, nmod_t ctx);
-
 void _n_poly_vec_mod_remove_content(n_poly_t g, n_poly_struct * A,
                                                        slong Alen, nmod_t ctx);
 
@@ -220,15 +217,6 @@ void nmod_mpoly_to_mpolyv(nmod_mpolyv_t A, const nmod_mpoly_t B,
 void nmod_mpoly_from_mpolyv(nmod_mpoly_t A, flint_bitcnt_t Abits,
                             const nmod_mpolyv_t B, const nmod_mpoly_t xalpha,
                                                    const nmod_mpoly_ctx_t ctx);
-
-int _nmod_mpoly_vec_content_mpoly(nmod_mpoly_t g,
-          const nmod_mpoly_struct * A, slong Alen, const nmod_mpoly_ctx_t ctx);
-
-void _nmod_mpoly_vec_divexact_mpoly(nmod_mpoly_struct * A,
-                 slong Alen, const nmod_mpoly_t c, const nmod_mpoly_ctx_t ctx);
-
-void _nmod_mpoly_vec_mul_mpoly(nmod_mpoly_struct * A,
-                 slong Alen, const nmod_mpoly_t c, const nmod_mpoly_ctx_t ctx);
 
 /*****************************************************************************/
 

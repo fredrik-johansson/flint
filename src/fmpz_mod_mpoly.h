@@ -899,8 +899,6 @@ void _fmpz_mod_mpoly_init_dense_mock(fmpz_mod_poly_t D,
 void mpoly_void_ring_init_fmpz_mod_mpoly_ctx(mpoly_void_ring_t R,
                                               const fmpz_mod_mpoly_ctx_t ctx);
 
-int fmpz_mod_mpolyl_content(fmpz_mod_mpoly_t g,
-     const fmpz_mod_mpoly_t A, slong num_vars, const fmpz_mod_mpoly_ctx_t ctx);
 
 void _fmpz_mod_mpoly_set_nmod_mpoly(fmpz_mod_mpoly_t A,
                         const fmpz_mod_mpoly_ctx_t ctx, const nmod_mpoly_t nA,

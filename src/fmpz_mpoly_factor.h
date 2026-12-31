@@ -187,12 +187,6 @@ void fmpz_mpoly_from_mpolyv(fmpz_mpoly_t A, flint_bitcnt_t Abits,
 int _fmpz_mpoly_vec_content_mpoly(fmpz_mpoly_t g,
           const fmpz_mpoly_struct * A, slong Alen, const fmpz_mpoly_ctx_t ctx);
 
-void _fmpz_mpoly_vec_divexact_mpoly(fmpz_mpoly_struct * A,
-                 slong Alen, const fmpz_mpoly_t c, const fmpz_mpoly_ctx_t ctx);
-
-void _fmpz_mpoly_vec_mul_mpoly(fmpz_mpoly_struct * A,
-                 slong Alen, const fmpz_mpoly_t c, const fmpz_mpoly_ctx_t ctx);
-
 /*****************************************************************************/
 
 int _fmpz_mpoly_gcd_algo(fmpz_mpoly_t G, fmpz_mpoly_t Abar,

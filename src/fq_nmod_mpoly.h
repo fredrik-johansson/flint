@@ -779,9 +779,6 @@ int fq_nmod_mpolyl_gcd_hensel_smprime(
     const fq_nmod_mpoly_t B,
     const fq_nmod_mpoly_ctx_t ctx);
 
-int fq_nmod_mpolyl_content(fq_nmod_mpoly_t g,
-                                    const fq_nmod_mpoly_t A, slong num_vars,
-                                                const fq_nmod_mpoly_ctx_t ctx);
 
 void fq_nmod_mpoly_pow_rmul(fq_nmod_mpoly_t A, const fq_nmod_mpoly_t B,
                                        ulong k, const fq_nmod_mpoly_ctx_t ctx);

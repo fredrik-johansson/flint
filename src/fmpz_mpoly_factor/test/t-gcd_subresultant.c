@@ -13,6 +13,22 @@
 #include "test_helpers.h"
 #include "fmpz_mpoly_factor.h"
 
+static void
+_vec_divexact(fmpz_mpoly_struct * A, slong Alen, const fmpz_mpoly_t c, const fmpz_mpoly_ctx_t ctx)
+{
+    slong i;
+    for (i = 0; i < Alen; i++)
+        fmpz_mpoly_divexact(A + i, A + i, c, ctx);
+}
+
+static void
+_vec_mul(fmpz_mpoly_struct * A, slong Alen, const fmpz_mpoly_t c, const fmpz_mpoly_ctx_t ctx)
+{
+    slong i;
+    for (i = 0; i < Alen; i++)
+        fmpz_mpoly_mul(A + i, A + i, c, ctx);
+}
+
 /* Defined in t-gcd_brown.c, t-gcd_brown_threaded.c, t-gcd_subresultant.c,
  * t-gcd_zippel.c, t-gcd_zippel2.c */
 #define compute_gcd compute_gcd_subresultant
@@ -48,8 +64,8 @@ int compute_gcd(
     if (!success)
         goto cleanup;
 
-    _fmpz_mpoly_vec_divexact_mpoly(Ax->coeffs, Ax->length, Ac, ctx);
-    _fmpz_mpoly_vec_divexact_mpoly(Bx->coeffs, Bx->length, Bc, ctx);
+    _vec_divexact(Ax->coeffs, Ax->length, Ac, ctx);
+    _vec_divexact(Bx->coeffs, Bx->length, Bc, ctx);
 
     success = fmpz_cmp(Ax->exps + 0, Bx->exps + 0) > 0 ?
                             fmpz_mpoly_univar_pseudo_gcd(Gx, Ax, Bx, ctx) :
@@ -62,22 +78,22 @@ int compute_gcd(
     {
         fmpz_mpoly_term_content(s, Gx->coeffs + 0, ctx);
         fmpz_mpoly_divexact(t, Gx->coeffs + 0, s, ctx);
-        _fmpz_mpoly_vec_divexact_mpoly(Gx->coeffs, Gx->length, t, ctx);
+        _vec_divexact(Gx->coeffs, Gx->length, t, ctx);
     }
     else if (fmpz_mpoly_gcd(t, Ax->coeffs + Ax->length - 1,
                            Bx->coeffs + Bx->length - 1, ctx) && t->length == 1)
     {
         fmpz_mpoly_term_content(s, Gx->coeffs + Gx->length - 1, ctx);
         fmpz_mpoly_divexact(t, Gx->coeffs + Gx->length - 1, s, ctx);
-        _fmpz_mpoly_vec_divexact_mpoly(Gx->coeffs, Gx->length, t, ctx);
+        _vec_divexact(Gx->coeffs, Gx->length, t, ctx);
     }
 
     success = _fmpz_mpoly_vec_content_mpoly(t, Gx->coeffs, Gx->length, ctx);
     if (!success)
         goto cleanup;
 
-    _fmpz_mpoly_vec_divexact_mpoly(Gx->coeffs, Gx->length, t, ctx);
-    _fmpz_mpoly_vec_mul_mpoly(Gx->coeffs, Gx->length, Gc, ctx);
+    _vec_divexact(Gx->coeffs, Gx->length, t, ctx);
+    _vec_mul(Gx->coeffs, Gx->length, Gc, ctx);
     _fmpz_mpoly_from_univar(G, FLINT_MIN(A->bits, B->bits), Gx, var, ctx);
 
     fmpz_mpoly_unit_normalize(G, ctx);

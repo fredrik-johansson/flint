@@ -179,14 +179,6 @@ multivariate polynomials with `fmpz_mod_poly` coefficients in the last
 variable, as the corresponding `nmod_mpoly` types.
 :::
 
-::: type
-fmpz_mod_mpolyv_struct
-fmpz_mod_mpolyv_t
-
-Vectors of polynomials (`coeffs`, `alloc`, `length`), and precomputed
-data for multivariate partial fractions.
-:::
-
 ### Bivariate and sparse polynomials
 
 ::: function
@@ -273,23 +265,4 @@ void _fmpz_mod_mpoly_factor_set_nmod_mpoly_factor(fmpz_mod_mpoly_factor_t f, con
 
 Sets `f` to the factorisation `nf` computed in the `nmod_mpoly` context
 `nctx` with the same modulus.
-:::
-
-::: function
-void fmpz_mod_mpolyv_init(fmpz_mod_mpolyv_t A, const fmpz_mod_mpoly_ctx_t ctx)
-void fmpz_mod_mpolyv_clear(fmpz_mod_mpolyv_t A, const fmpz_mod_mpoly_ctx_t ctx)
-void fmpz_mod_mpolyv_swap(fmpz_mod_mpolyv_t A, fmpz_mod_mpolyv_t B, const fmpz_mod_mpoly_ctx_t ctx)
-void fmpz_mod_mpolyv_fit_length(fmpz_mod_mpolyv_t A, slong length, const fmpz_mod_mpoly_ctx_t ctx)
-
-Vectors of polynomials, and conversion between `B` and the coefficients
-of its expansion in powers of `xalpha` $= x_j - \alpha$.
-:::
-
-::: function
-int _fmpz_mod_mpoly_vec_content_mpoly(fmpz_mod_mpoly_t g, const fmpz_mod_mpoly_struct * A, slong Alen, const fmpz_mod_mpoly_ctx_t ctx)
-void _fmpz_mod_mpoly_vec_divexact_mpoly(fmpz_mod_mpoly_struct * A, slong Alen, const fmpz_mod_mpoly_t c, const fmpz_mod_mpoly_ctx_t ctx)
-void _fmpz_mod_mpoly_vec_mul_mpoly(fmpz_mod_mpoly_struct * A, slong Alen, const fmpz_mod_mpoly_t c, const fmpz_mod_mpoly_ctx_t ctx)
-
-GCD of `Alen` polynomials (returning 1 for success), and exact division
-or multiplication of all of them by `c`.
 :::

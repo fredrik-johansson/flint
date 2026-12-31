@@ -810,6 +810,7 @@ WARN_UNUSED_RESULT int gr_mpoly_deflate(gr_mpoly_t A, const gr_mpoly_t B, const 
 WARN_UNUSED_RESULT int gr_mpoly_inflate(gr_mpoly_t A, const gr_mpoly_t B, const fmpz * shift, const fmpz * stride, gr_mpoly_ctx_t ctx);
 WARN_UNUSED_RESULT int gr_mpoly_monomial_content(gr_mpoly_t M, const gr_mpoly_t A, gr_mpoly_ctx_t ctx);
 WARN_UNUSED_RESULT int gr_mpoly_term_content(gr_mpoly_t M, const gr_mpoly_t A, gr_mpoly_ctx_t ctx);
+WARN_UNUSED_RESULT int gr_mpoly_content_vars(gr_mpoly_t g, const gr_mpoly_t A, const slong * vars, slong num_vars, gr_mpoly_ctx_t ctx);
 
 /* Evaluation */
 

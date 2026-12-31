@@ -160,30 +160,3 @@ coefficients are univariate polynomials with $d$ words per coefficient,
 the `n_fq` format.
 
 ### Multivariate lifting
-
-::: type
-fq_nmod_mpolyv_struct
-fq_nmod_mpolyv_t
-
-Vectors of polynomials (`coeffs`, `alloc`, `length`), and precomputed
-data for multivariate partial fractions.
-:::
-
-::: function
-void fq_nmod_mpolyv_init(fq_nmod_mpolyv_t A, const fq_nmod_mpoly_ctx_t ctx)
-void fq_nmod_mpolyv_clear(fq_nmod_mpolyv_t A, const fq_nmod_mpoly_ctx_t ctx)
-void fq_nmod_mpolyv_swap(fq_nmod_mpolyv_t A, fq_nmod_mpolyv_t B, const fq_nmod_mpoly_ctx_t ctx)
-void fq_nmod_mpolyv_fit_length(fq_nmod_mpolyv_t A, slong length, const fq_nmod_mpoly_ctx_t ctx)
-
-Vectors of polynomials, and conversion between `B` and the coefficients
-of its expansion in powers of `xalpha` $= x_j - \alpha$.
-:::
-
-::: function
-int _fq_nmod_mpoly_vec_content_mpoly(fq_nmod_mpoly_t g, const fq_nmod_mpoly_struct * A, slong Alen, const fq_nmod_mpoly_ctx_t ctx)
-void _fq_nmod_mpoly_vec_divexact_mpoly(fq_nmod_mpoly_struct * A, slong Alen, const fq_nmod_mpoly_t c, const fq_nmod_mpoly_ctx_t ctx)
-void _fq_nmod_mpoly_vec_mul_mpoly(fq_nmod_mpoly_struct * A, slong Alen, const fq_nmod_mpoly_t c, const fq_nmod_mpoly_ctx_t ctx)
-
-GCD of `Alen` polynomials (returning 1 for success), and exact division
-or multiplication of all of them by `c`.
-:::

@@ -838,7 +838,8 @@ int nmod_mpoly_content_vars(nmod_mpoly_t g, const nmod_mpoly_t A, slong * vars, 
 Sets `g` to the GCD of the coefficients of `A` viewed as a polynomial in
 the `vars_length` variables `vars[i]` with coefficients in the other
 variables, and returns 1 for success. The result does not involve the
-variables in `vars`.
+variables in `vars`. This is a wrapper of `gr_mpoly_content_vars`.
+Throws if a variable index is out of range.
 :::
 
 ::: function
@@ -1248,7 +1249,6 @@ inserting a zero term if necessary.
 
 ::: function
 void nmod_mpolyl_lead_coeff(nmod_mpoly_t c, const nmod_mpoly_t A, slong num_vars, const nmod_mpoly_ctx_t ctx)
-int nmod_mpolyl_content(nmod_mpoly_t g, const nmod_mpoly_t A, slong num_vars, const nmod_mpoly_ctx_t ctx)
 
 For `A` in a lexicographic context, viewed as a polynomial in the first
 `num_vars` variables: set `c` to its leading coefficient, and `g` to the

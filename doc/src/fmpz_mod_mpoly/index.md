@@ -652,7 +652,8 @@ coefficient 1 whose exponents are the minima over the terms of `A`.
 int fmpz_mod_mpoly_content_vars(fmpz_mod_mpoly_t g, const fmpz_mod_mpoly_t A, slong * vars, slong vars_length, const fmpz_mod_mpoly_ctx_t ctx)
 
 Sets `g` to the GCD of the coefficients of `A` viewed as a polynomial in
-the variables `vars[i]`, and returns 1 for success.
+the variables `vars[i]`, and returns 1 for success. This is a wrapper of
+`gr_mpoly_content_vars`. Throws if a variable index is out of range.
 :::
 
 ::: function
@@ -948,14 +949,6 @@ void _fmpz_mod_mpoly_set_nmod_mpoly(fmpz_mod_mpoly_t A, const fmpz_mod_mpoly_ctx
 
 Convert between an `fmpz_mod_mpoly` with a word-size modulus and an
 `nmod_mpoly` in a context with the same variables, ordering and modulus.
-:::
-
-::: function
-int fmpz_mod_mpolyl_content(fmpz_mod_mpoly_t g, const fmpz_mod_mpoly_t A, slong num_vars, const fmpz_mod_mpoly_ctx_t ctx)
-
-For `A` viewed as a polynomial in its first `num_vars` variables (in a
-lexicographic context): the leading coefficient, and the GCD of the
-coefficients (returning 1 for success).
 :::
 
 ::: function

@@ -134,50 +134,6 @@ int fq_nmod_mpoly_factor_matches(const fq_nmod_mpoly_t a,
 
 /*****************************************************************************/
 
-typedef struct
-{
-    fq_nmod_mpoly_struct * coeffs;
-    slong alloc;
-    slong length;
-} fq_nmod_mpolyv_struct;
-
-typedef fq_nmod_mpolyv_struct fq_nmod_mpolyv_t[1];
-
-FQ_NMOD_MPOLY_FACTOR_INLINE
-void fq_nmod_mpolyv_init(fq_nmod_mpolyv_t A, const fq_nmod_mpoly_ctx_t FLINT_UNUSED(ctx))
-{
-    A->coeffs = NULL;
-    A->alloc = 0;
-    A->length = 0;
-}
-
-FQ_NMOD_MPOLY_FACTOR_INLINE
-void fq_nmod_mpolyv_swap(fq_nmod_mpolyv_t A, fq_nmod_mpolyv_t B,
-                                                 const fq_nmod_mpoly_ctx_t FLINT_UNUSED(ctx))
-{
-   fq_nmod_mpolyv_struct t = *A;
-   *A = *B;
-   *B = t;
-}
-
-void fq_nmod_mpolyv_clear(fq_nmod_mpolyv_t A,
-                                                const fq_nmod_mpoly_ctx_t ctx);
-
-void fq_nmod_mpolyv_fit_length(fq_nmod_mpolyv_t A, slong length,
-                                                const fq_nmod_mpoly_ctx_t ctx);
-
-int _fq_nmod_mpoly_vec_content_mpoly(fq_nmod_mpoly_t g,
-                                  const fq_nmod_mpoly_struct * A, slong Alen,
-                                                const fq_nmod_mpoly_ctx_t ctx);
-
-void _fq_nmod_mpoly_vec_divexact_mpoly(fq_nmod_mpoly_struct * A,
-           slong Alen, const fq_nmod_mpoly_t c, const fq_nmod_mpoly_ctx_t ctx);
-
-void _fq_nmod_mpoly_vec_mul_mpoly(fq_nmod_mpoly_struct * A,
-           slong Alen, const fq_nmod_mpoly_t c, const fq_nmod_mpoly_ctx_t ctx);
-
-/*****************************************************************************/
-
 int fq_nmod_mpoly_factor_algo(fq_nmod_mpoly_factor_t f,
     const fq_nmod_mpoly_t A, const fq_nmod_mpoly_ctx_t ctx, unsigned int algo);
 

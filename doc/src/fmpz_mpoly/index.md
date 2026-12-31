@@ -1190,7 +1190,8 @@ Sets $g$ to the GCD of the coefficients of $A$ viewed as a polynomial in
 the variables listed in `vars` (with coefficients in $\Z$ and the other
 variables), and returns 1, or returns 0 if a GCD computation failed. On
 success $g$ does not involve the variables `vars`. Throws if a variable
-index is out of range. With no variables, $g = A$.
+index is out of range. With no variables, $g = A$. This is a wrapper of
+`gr_mpoly_content_vars`.
 :::
 
 ::: function

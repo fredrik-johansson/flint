@@ -39,7 +39,7 @@ void _n_poly_vec_mod_mul_poly(
         n_poly_mod_mul(A + i, A + i, g, ctx);
 }
 
-void _n_poly_vec_mod_content(
+static void _n_poly_vec_mod_content(
     n_poly_t g,
     const n_poly_struct * A,
     slong Alen,

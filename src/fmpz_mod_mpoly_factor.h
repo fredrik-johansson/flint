@@ -380,50 +380,6 @@ int _fmpz_mod_zip_vand_solve(
 
 /*****************************************************************************/
 
-typedef struct
-{
-    fmpz_mod_mpoly_struct * coeffs;
-    slong alloc;
-    slong length;
-} fmpz_mod_mpolyv_struct;
-
-typedef fmpz_mod_mpolyv_struct fmpz_mod_mpolyv_t[1];
-
-FMPZ_MOD_MPOLY_FACTOR_INLINE
-void fmpz_mod_mpolyv_init(fmpz_mod_mpolyv_t A, const fmpz_mod_mpoly_ctx_t FLINT_UNUSED(ctx))
-{
-    A->coeffs = NULL;
-    A->alloc = 0;
-    A->length = 0;
-}
-
-FMPZ_MOD_MPOLY_FACTOR_INLINE
-void fmpz_mod_mpolyv_swap(fmpz_mod_mpolyv_t A, fmpz_mod_mpolyv_t B,
-                                                const fmpz_mod_mpoly_ctx_t FLINT_UNUSED(ctx))
-{
-   fmpz_mod_mpolyv_struct t = *A;
-   *A = *B;
-   *B = t;
-}
-
-void fmpz_mod_mpolyv_clear(fmpz_mod_mpolyv_t A,
-                                               const fmpz_mod_mpoly_ctx_t ctx);
-
-void fmpz_mod_mpolyv_fit_length(fmpz_mod_mpolyv_t A, slong length,
-                                               const fmpz_mod_mpoly_ctx_t ctx);
-
-int _fmpz_mod_mpoly_vec_content_mpoly(fmpz_mod_mpoly_t g,
-                                const fmpz_mod_mpoly_struct * A, slong Alen,
-                                              const fmpz_mod_mpoly_ctx_t ctx);
-
-void _fmpz_mod_mpoly_vec_divexact_mpoly(fmpz_mod_mpoly_struct * A,
-         slong Alen, const fmpz_mod_mpoly_t c, const fmpz_mod_mpoly_ctx_t ctx);
-
-void _fmpz_mod_mpoly_vec_mul_mpoly(fmpz_mod_mpoly_struct * A,
-         slong Alen, const fmpz_mod_mpoly_t c, const fmpz_mod_mpoly_ctx_t ctx);
-
-/*****************************************************************************/
-
 int fmpz_mod_mpoly_factor_algo(fmpz_mod_mpoly_factor_t f,
                     const fmpz_mod_mpoly_t A, const fmpz_mod_mpoly_ctx_t ctx,
                                                             unsigned int algo);

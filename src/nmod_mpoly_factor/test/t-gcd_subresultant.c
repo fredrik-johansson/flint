@@ -12,6 +12,33 @@
 #include "test_helpers.h"
 #include "nmod_mpoly_factor.h"
 
+static int
+_vec_content(nmod_mpoly_t g, const nmod_mpoly_struct * A, slong Alen, const nmod_mpoly_ctx_t ctx)
+{
+    slong i;
+    nmod_mpoly_zero(g, ctx);
+    for (i = 0; i < Alen; i++)
+        if (!nmod_mpoly_gcd(g, g, A + i, ctx))
+            return 0;
+    return 1;
+}
+
+static void
+_vec_divexact(nmod_mpoly_struct * A, slong Alen, const nmod_mpoly_t c, const nmod_mpoly_ctx_t ctx)
+{
+    slong i;
+    for (i = 0; i < Alen; i++)
+        nmod_mpoly_divexact(A + i, A + i, c, ctx);
+}
+
+static void
+_vec_mul(nmod_mpoly_struct * A, slong Alen, const nmod_mpoly_t c, const nmod_mpoly_ctx_t ctx)
+{
+    slong i;
+    for (i = 0; i < Alen; i++)
+        nmod_mpoly_mul(A + i, A + i, c, ctx);
+}
+
 /* Defined in t-gcd_subresultant.c and t-gcd_zippel.c */
 #define compute_gcd compute_gcd_subresultant
 int compute_gcd(
@@ -40,14 +67,14 @@ int compute_gcd(
     nmod_mpoly_to_univar(Ax, A, var, ctx);
     nmod_mpoly_to_univar(Bx, B, var, ctx);
 
-    success = _nmod_mpoly_vec_content_mpoly(Ac, Ax->coeffs, Ax->length, ctx) &&
-              _nmod_mpoly_vec_content_mpoly(Bc, Bx->coeffs, Bx->length, ctx) &&
+    success = _vec_content(Ac, Ax->coeffs, Ax->length, ctx) &&
+              _vec_content(Bc, Bx->coeffs, Bx->length, ctx) &&
               nmod_mpoly_gcd(Gc, Ac, Bc, ctx);
     if (!success)
         goto cleanup;
 
-    _nmod_mpoly_vec_divexact_mpoly(Ax->coeffs, Ax->length, Ac, ctx);
-    _nmod_mpoly_vec_divexact_mpoly(Bx->coeffs, Bx->length, Bc, ctx);
+    _vec_divexact(Ax->coeffs, Ax->length, Ac, ctx);
+    _vec_divexact(Bx->coeffs, Bx->length, Bc, ctx);
 
     success = fmpz_cmp(Ax->exps + 0, Bx->exps + 0) > 0 ?
                             nmod_mpoly_univar_pseudo_gcd(Gx, Ax, Bx, ctx) :
@@ -60,22 +87,22 @@ int compute_gcd(
     {
         nmod_mpoly_term_content(s, Gx->coeffs + 0, ctx);
         nmod_mpoly_divexact(t, Gx->coeffs + 0, s, ctx);
-        _nmod_mpoly_vec_divexact_mpoly(Gx->coeffs, Gx->length, t, ctx);
+        _vec_divexact(Gx->coeffs, Gx->length, t, ctx);
     }
     else if (nmod_mpoly_gcd(t, Ax->coeffs + Ax->length - 1,
                            Bx->coeffs + Bx->length - 1, ctx) && t->length == 1)
     {
         nmod_mpoly_term_content(s, Gx->coeffs + Gx->length - 1, ctx);
         nmod_mpoly_divexact(t, Gx->coeffs + Gx->length - 1, s, ctx);
-        _nmod_mpoly_vec_divexact_mpoly(Gx->coeffs, Gx->length, t, ctx);
+        _vec_divexact(Gx->coeffs, Gx->length, t, ctx);
     }
 
-    success = _nmod_mpoly_vec_content_mpoly(t, Gx->coeffs, Gx->length, ctx);
+    success = _vec_content(t, Gx->coeffs, Gx->length, ctx);
     if (!success)
         goto cleanup;
 
-    _nmod_mpoly_vec_divexact_mpoly(Gx->coeffs, Gx->length, t, ctx);
-    _nmod_mpoly_vec_mul_mpoly(Gx->coeffs, Gx->length, Gc, ctx);
+    _vec_divexact(Gx->coeffs, Gx->length, t, ctx);
+    _vec_mul(Gx->coeffs, Gx->length, Gc, ctx);
     _nmod_mpoly_from_univar(G, FLINT_MIN(A->bits, B->bits), Gx, var, ctx);
     nmod_mpoly_make_monic(G, G, ctx);
 

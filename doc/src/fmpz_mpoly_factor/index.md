@@ -301,14 +301,6 @@ GCD computation failed.
 :::
 
 ::: function
-void _fmpz_mpoly_vec_divexact_mpoly(fmpz_mpoly_struct * A, slong Alen, const fmpz_mpoly_t c, const fmpz_mpoly_ctx_t ctx)
-void _fmpz_mpoly_vec_mul_mpoly(fmpz_mpoly_struct * A, slong Alen, const fmpz_mpoly_t c, const fmpz_mpoly_ctx_t ctx)
-
-Divide each polynomial of $A$ exactly by $c$, respectively multiply each
-by $c$.
-:::
-
-::: function
 void fmpz_mpoly_unit_normalize(fmpz_mpoly_t A, const fmpz_mpoly_ctx_t ctx)
 
 Negates the nonzero polynomial $A$ if its leading coefficient is

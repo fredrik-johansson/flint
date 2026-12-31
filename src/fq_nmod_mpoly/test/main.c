@@ -16,6 +16,7 @@
 #include "t-cmp.c"
 #include "t-compose_fq_nmod_mpoly.c"
 #include "t-compose_fq_nmod_poly.c"
+#include "t-content_vars.c"
 #include "t-degree.c"
 #include "t-derivative.c"
 #include "t-div_monagan_pearce.c"
@@ -67,6 +68,7 @@ test_struct tests[] =
     TEST_FUNCTION(fq_nmod_mpoly_cmp),
     TEST_FUNCTION(fq_nmod_mpoly_compose_fq_nmod_mpoly),
     TEST_FUNCTION(fq_nmod_mpoly_compose_fq_nmod_poly),
+    TEST_FUNCTION(fq_nmod_mpoly_content_vars),
     TEST_FUNCTION(fq_nmod_mpoly_degree),
     TEST_FUNCTION(fq_nmod_mpoly_derivative),
     TEST_FUNCTION(fq_nmod_mpoly_div_monagan_pearce),

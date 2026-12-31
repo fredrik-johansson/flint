@@ -263,19 +263,9 @@ the form $x_j - \alpha$; the coefficients do not involve $x_j$.
 :::
 
 ::: function
-int _nmod_mpoly_vec_content_mpoly(nmod_mpoly_t g, const nmod_mpoly_struct * A, slong Alen, const nmod_mpoly_ctx_t ctx)
-void _nmod_mpoly_vec_divexact_mpoly(nmod_mpoly_struct * A, slong Alen, const nmod_mpoly_t c, const nmod_mpoly_ctx_t ctx)
-void _nmod_mpoly_vec_mul_mpoly(nmod_mpoly_struct * A, slong Alen, const nmod_mpoly_t c, const nmod_mpoly_ctx_t ctx)
-
-The GCD of the `Alen` polynomials `A` (returning 1 for success), and
-exact division or multiplication of all of them by `c`.
-:::
-
-::: function
 slong _n_poly_vec_max_degree(const n_poly_struct * A, slong Alen)
 void _n_poly_vec_mod_mul_poly(n_poly_struct * A, slong Alen, const n_poly_t g, const nmod_t ctx)
 void _n_poly_vec_mod_divexact_poly(n_poly_struct * A, slong Alen, const n_poly_t g, nmod_t ctx)
-void _n_poly_vec_mod_content(n_poly_t g, const n_poly_struct * A, slong Alen, nmod_t ctx)
 void _n_poly_vec_mod_remove_content(n_poly_t g, n_poly_struct * A, slong Alen, nmod_t ctx)
 
 Operations on vectors of univariate polynomials: maximum degree,

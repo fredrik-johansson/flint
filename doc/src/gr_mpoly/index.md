@@ -1300,6 +1300,18 @@ the term content, and the `term_content` functions over $\Z/n\Z$ and
 finite fields are the monomial content.
 :::
 
+::: function
+int gr_mpoly_content_vars(gr_mpoly_t g, const gr_mpoly_t A, const slong * vars, slong num_vars, gr_mpoly_ctx_t ctx)
+
+Sets `g` to the greatest common divisor of the coefficients of `A`
+viewed as a polynomial in the `num_vars` variables `vars[i]` with
+coefficients in the other variables, as `gr_mpoly_gcd` normalizes it.
+The result does not involve the variables in `vars`; with no variables
+it is `A`. Returns `GR_DOMAIN` if a variable index is out of range. In
+a lexicographic context with `vars` the first variables in order, the
+coefficients are runs of consecutive terms and are not copied.
+:::
+
 ## Evaluation {#evaluation}
 
 ::: function
