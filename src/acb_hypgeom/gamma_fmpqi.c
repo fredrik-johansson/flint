@@ -815,7 +815,8 @@ gamma_incomplete_fmpqi_jet(acb_ptr res, const fmpqi_t s, const acb_t z,
         && arf_cmpabs_2exp_si(arb_midref(acb_realref(z)), 50) < 0
         && arf_cmpabs_2exp_si(arb_midref(acb_realref(z)), -50) > 0
         && mag_cmp_2exp_si(arb_radref(acb_realref(z)), arf_abs_bound_lt_2exp_si(arb_midref(acb_realref(z))) - 2) <= 0
-        && fmpzi_bits(fmpqi_numref(s)) <= 64 && fmpz_bits(fmpqi_denref(s)) <= 64)
+        && fmpzi_bits(fmpqi_numref(s)) <= ACB_HYPGEOM_GAMMA_BB_CBITS(prec)
+        && fmpz_bits(fmpqi_denref(s)) <= ACB_HYPGEOM_GAMMA_BB_CBITS(prec))
     {
         double zd = arf_get_d(arb_midref(acb_realref(z)), ARF_RND_NEAR);
         double sd = hypot(fmpz_get_d(fmpzi_realref(fmpqi_numref(s))), fmpz_get_d(fmpzi_imagref(fmpqi_numref(s))))

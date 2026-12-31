@@ -931,7 +931,8 @@ _acb_hypgeom_gamma_upper_bb_cz(acb_t res, const fmpqi_t s, const acb_t z, slong 
         || (!arb_is_zero(acb_imagref(z)) && arf_cmpabs_2exp_si(arb_midref(acb_imagref(z)), -60) <= 0)
         || (!arb_is_zero(acb_realref(z)) && arf_cmpabs_2exp_si(arb_midref(acb_realref(z)), -60) <= 0))
         return 0;
-    if (fmpz_bits(p) > 64 || fmpz_bits(r) > 64 || fmpz_bits(q) > 64)
+    if (fmpz_bits(p) > ACB_HYPGEOM_GAMMA_BB_CBITS(prec) || fmpz_bits(r) > ACB_HYPGEOM_GAMMA_BB_CBITS(prec)
+        || fmpz_bits(q) > ACB_HYPGEOM_GAMMA_BB_CBITS(prec))
         return 0;
     /* (a nonpositive integer: Gamma(a) and the series at 0 have poles) */
     if (fmpz_is_zero(r) && fmpz_is_one(q) && fmpz_sgn(p) <= 0)

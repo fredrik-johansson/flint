@@ -51,7 +51,8 @@ gamma_upper_rational_use_bb(const fmpq_t s, const arb_t z, slong len, int upper,
     if (!arb_is_finite(z) || !arb_is_positive(z)
         || arf_cmpabs_2exp_si(arb_midref(z), 60) >= 0
         || arf_cmpabs_2exp_si(arb_midref(z), -60) <= 0
-        || fmpz_bits(fmpq_numref(s)) > 64 || fmpz_bits(fmpq_denref(s)) > 64)
+        || fmpz_bits(fmpq_numref(s)) > ACB_HYPGEOM_GAMMA_BB_SBITS(prec)
+        || fmpz_bits(fmpq_denref(s)) > ACB_HYPGEOM_GAMMA_BB_SBITS(prec))
         return 0;
 
     if (mag_cmp_2exp_si(arb_radref(z), arf_abs_bound_lt_2exp_si(arb_midref(z)) - 2) > 0)

@@ -504,27 +504,24 @@ sdc_trace_airy(sdc_plan * pl, int side, cd e, double depth, double Kest)
    also with |s|^k <= max(|s0|, |s1|)^k and the chord of Re q alone (for
    m = 0).  This is tight on segments over which the integrand changes
    by many orders of magnitude, so that the path needs few vertices.
-   The plan (in double precision) and the rigorous bound use the same
-   formula, the latter with upper bounds for Re q and log|s| at the
-   vertices (from the rounding errors of the evaluation in double
-   precision and the radii of A and c), upper bounds for the segment
-   data, and a relative slack for the rounding of the formula. */
+   The plan (in double precision) and the rigorous bound (in ball
+   arithmetic, sdc_seg_bound_arb) use the same formula. */
 
 #define SDC_SEG 4      /* llen, lmx, cq, cl per segment */
 
 /* the data of the segment [s0, s1]: the log of its length, log max|s|,
    the curvature terms l^2 (4|A| + 6|c| max|s|) / 8 and l^2 / (8 m^2)
-   (HUGE_VAL for m = 0); with rig, from above */
+   (HUGE_VAL for m = 0), for the plan */
 static void
-sdc_segdata(double * g, cd s0, cd s1, double aA, double ac, int rig)
+sdc_segdata(double * g, cd s0, cd s1, double aA, double ac)
 {
     cd d = cd_sub(s1, s0);
-    double len, a0, a1, mx, m, cr, e, dot0, dot1, n01, f = rig ? 1e-14 : 0.0;
+    double len, a0, a1, mx, m, cr, e, dot0, dot1, n01;
 
-    len = cd_abs(d) * (1.0 + f);
+    len = cd_abs(d);
     a0 = cd_abs(s0);
     a1 = cd_abs(s1);
-    mx = fmax(a0, a1) * (1.0 + f);
+    mx = fmax(a0, a1);
 
     /* the distance from 0: at least the distance from the line
        |s1 x s0| / |s1 - s0|, and the nearer end if the foot of the
@@ -538,20 +535,11 @@ sdc_segdata(double * g, cd s0, cd s1, double aA, double ac, int rig)
     dot1 = (s1.re * s1.re + s1.im * s1.im) - n01;   /* (s1 - s0) . s1 */
     if (dot0 > e || dot1 < -e)
         m = fmax(m, fmin(a0, a1) * (1.0 - 1e-15));
-    m *= (1.0 - f);
 
     g[0] = log(len);
     g[1] = (mx > 0.0) ? log(mx) : -HUGE_VAL;
     g[2] = len * len * (4.0 * aA + 6.0 * ac * mx) / 8.0;
     g[3] = (m > 0.0) ? len * len / (8.0 * m * m) : HUGE_VAL;
-    if (rig)
-    {
-        g[0] += f * (1.0 + fabs(g[0]));
-        if (g[1] > -HUGE_VAL)
-            g[1] += f * (1.0 + fabs(g[1]));
-        g[2] *= (1.0 + 10 * f);
-        g[3] *= (1.0 + 10 * f);
-    }
 }
 
 /* the log of the bound for int |s|^k |e^q| |ds| over a segment, from its
@@ -649,7 +637,7 @@ sdc_pathdata(sdc_plan * pl)
             V = fmax(V, a);
             pl->vmax[side][i] = V;
             if (i + 1 < n)
-                sdc_segdata(pl->seg[side] + SDC_SEG * i, pl->path[side][i], pl->path[side][i + 1], aA, ac, 0);
+                sdc_segdata(pl->seg[side] + SDC_SEG * i, pl->path[side][i], pl->path[side][i + 1], aA, ac);
         }
         pl->out0[side][n - 1] = sdc_ray_log(pl->lin, pl->A, pl->c, pl->path[side][n - 1], pl->dir[side], 0.0);
         for (i = n - 2; i >= 0; i--)
@@ -1082,31 +1070,6 @@ _sd_cubic_clear(sdc_plan * pl)
 
 /* rigorous parts **********************************************************/
 
-/* res = e^x from above (inf for a NaN, which the double arithmetic of
-   the bounds may produce from inf - inf) */
-static void
-sdc_mag_exp_d(mag_t res, double x)
-{
-    mag_t t;
-    if (x != x)
-    {
-        mag_inf(res);
-        return;
-    }
-    mag_init(t);
-    if (x >= 0.0)
-    {
-        mag_set_d(t, x);
-        mag_exp(res, t);
-    }
-    else
-    {
-        mag_set_d_lower(t, -x);
-        mag_expinv(res, t);
-    }
-    mag_clear(t);
-}
-
 /* res = the bound for the integral of |s|^k |e^q| over the final ray
    s_e + t d, t >= 0, where Re q(s_e + t d) = Re q(s_e) + a1 t + a2 t^2
    - |c|_eff t^3 exactly with |c|_eff = -Re(c d^3) > 0 (d is a rounded
@@ -1281,109 +1244,277 @@ cleanup:
 
 /* the integrals in, out0, outK of the error bound (from above): along
    the path up to the vertex iW with |s|^K, and beyond it with 1 and
-   |s|^K including the ray; the vertex values Re q from the evaluation in
-   double precision with A and c rounded to doubles, plus a bound for the
-   error of that, and the segment data from above */
+   |s|^K including the ray.  The bound of each segment is the formula of
+   sdc_seg_logb (see above) in mag arithmetic, from balls for Re q and
+   log|s| at the vertices (q from the balls lin, A, c at the exact
+   vertices): with f the exponent (Re q, or Re q + k log|s|) at the two
+   ends, the integral is at most l e^C times the mean of e^f over the
+   chord, which increases with f0 and f1 and is at most
+   e^(max(f0, f1)) min(1, 1 / |f1 - f0|); so it is at most l e^C
+   max(e^(f0+), e^(f1+)) / max(1, |f1 - f0|-), with upper bounds f+ of
+   the balls and a lower bound of |f1 - f0| over the balls.  (This was in
+   double precision with slacks for the rounding, as for the plan.)  Also
+   certifies the valley index of the final ray, which the moments use. */
+
+/* res = e^x from above, for the ball x */
+static void
+sdc_mag_exp_arb(mag_t res, const arb_t x)
+{
+    arf_t u;
+    mag_t t;
+
+    if (!arb_is_finite(x))
+    {
+        mag_inf(res);
+        return;
+    }
+    arf_init(u);
+    mag_init(t);
+    arb_get_ubound_arf(u, x, MAG_BITS);
+    if (arf_sgn(u) >= 0)
+    {
+        arf_get_mag(t, u);
+        mag_exp(res, t);
+    }
+    else
+    {
+        arf_neg(u, u);
+        arf_get_mag_lower(t, u);
+        mag_expinv(res, t);
+    }
+    arf_clear(u);
+    mag_clear(t);
+}
+
+/* res = 1 / max(1, |x - y|) from above, for balls x, y */
+static void
+sdc_mag_inv_diff(mag_t res, const arb_t x, const arb_t y, arb_t t)
+{
+    arb_sub(t, x, y, 53);
+    arb_get_mag_lower(res, t);
+    if (mag_cmp_2exp_si(res, 0) <= 0)
+        mag_one(res);
+    else
+        mag_inv(res, res);
+}
+
+/* whether the direction d of the final ray is certified to be in the
+   valley m of (3c)^(1/3) s (principal root): Re((3c)^(1/3) d
+   e^(-i (pi/3 + 2 pi m / 3))) > 0.  With the decay -Re(c d^3) > 0,
+   which sdc_ray_bound certifies, d is within pi/6 of the direction of
+   one valley, and those of the other two are more than pi/2 away. */
+static int
+sdc_valley_check(const acb_t c, cd d, int m)
+{
+    acb_t t, w;
+    int ok;
+
+    if (m < 0)
+        return 0;
+
+    acb_init(t); acb_init(w);
+    acb_mul_ui(t, c, 3, 64);
+    acb_root_ui(t, t, 3, 64);
+    acb_set_si(w, -(1 + 2 * m));
+    acb_div_ui(w, w, 3, 64);
+    acb_exp_pi_i(w, w, 64);
+    acb_mul(t, t, w, 64);
+    arb_set_d(acb_realref(w), d.re);
+    arb_set_d(acb_imagref(w), d.im);
+    acb_mul(t, t, w, 64);
+    ok = arb_is_positive(acb_realref(t));
+    acb_clear(t); acb_clear(w);
+    return ok;
+}
+
 static int
 sdc_path_bounds(mag_t in, mag_t out0, mag_t outK, const sdc_plan * pl, int side,
     const acb_t lin, const acb_t A, const acb_t c, slong K)
 {
     int n = pl->npath[side], iW = pl->iW[side], i, ok = 0;
     const cd * p = pl->path[side];
-    double * re, * ls, * g, aA, ac, eA, ec, el = 0.0, x, y0, y1, yK;
-    cd Ad, cdd, ld = cd_make(0.0, 0.0);
-    mag_t m;
+    arb_ptr re, fk;
+    mag_ptr eq, ef, ab, abl;
+    mag_t aA, ac, len, mx, C, eC, b0, b1, b2, t1, t2, dm;
+    arb_t t, x0, y0, x1, y1, cr;
+    acb_t s, v, Ar, cr3, lr;
+    slong wp = 53;
 
-    mag_init(m);
-    re = flint_malloc(sizeof(double) * n);
-    ls = flint_malloc(sizeof(double) * n);
-    g = flint_malloc(sizeof(double) * SDC_SEG);
+    re = _arb_vec_init(n);
+    fk = _arb_vec_init(n);
+    eq = _mag_vec_init(n);
+    ef = _mag_vec_init(n);
+    ab = _mag_vec_init(n);
+    abl = _mag_vec_init(n);
+    mag_init(aA); mag_init(ac); mag_init(len); mag_init(mx); mag_init(C); mag_init(eC);
+    mag_init(b0); mag_init(b1); mag_init(b2); mag_init(t1); mag_init(t2); mag_init(dm);
+    arb_init(t); arb_init(x0); arb_init(y0); arb_init(x1); arb_init(y1); arb_init(cr);
+    acb_init(s); acb_init(v); acb_init(Ar); acb_init(cr3); acb_init(lr);
 
-    /* A, c as doubles, |A - A_d| <= eA, |c - c_d| <= ec, and |A|, |c| from above */
-    {
-        acb_t t;
-        acb_init(t);
-        Ad = cd_make(arf_get_d(arb_midref(acb_realref(A)), ARF_RND_NEAR),
-            arf_get_d(arb_midref(acb_imagref(A)), ARF_RND_NEAR));
-        cdd = cd_make(arf_get_d(arb_midref(acb_realref(c)), ARF_RND_NEAR),
-            arf_get_d(arb_midref(acb_imagref(c)), ARF_RND_NEAR));
-        acb_set_d_d(t, Ad.re, Ad.im);
-        acb_sub(t, A, t, 64);
-        acb_get_mag(m, t);
-        eA = mag_get_d(m);
-        acb_get_mag(m, A);
-        aA = mag_get_d(m);
-        acb_set_d_d(t, cdd.re, cdd.im);
-        acb_sub(t, c, t, 64);
-        acb_get_mag(m, t);
-        ec = mag_get_d(m);
-        acb_get_mag(m, c);
-        ac = mag_get_d(m);
-        if (lin != NULL)
-        {
-            ld = cd_make(arf_get_d(arb_midref(acb_realref(lin)), ARF_RND_NEAR),
-                arf_get_d(arb_midref(acb_imagref(lin)), ARF_RND_NEAR));
-            acb_set_d_d(t, ld.re, ld.im);
-            acb_sub(t, lin, t, 64);
-            acb_get_mag(m, t);
-            el = mag_get_d(m);
-        }
-        acb_clear(t);
-    }
-    if (!(aA < 1e300 && ac < 1e300 && eA < 1e300 && ec < 1e300 && el < 1e300 && cd_abs(ld) < 1e300))
+    if (!sdc_valley_check(c, pl->dir[side], pl->valley[side]))
         goto cleanup;
 
+    acb_get_mag(aA, A);
+    acb_get_mag(ac, c);
+    if (!mag_is_finite(aA) || !mag_is_finite(ac))
+        goto cleanup;
+    /* (the coefficients rounded to the working precision: cheaper
+       products at the vertices) */
+    acb_set_round(Ar, A, wp);
+    acb_mul_2exp_si(Ar, Ar, 1);
+    acb_set_round(cr3, c, wp);
+    if (lin != NULL)
+        acb_set_round(lr, lin, wp);
+
+    /* at the vertices: Re q(s) = Re(lin s + 2 A s^2 + c s^3), e^(Re q),
+       |s| from above and below, and Re q + K log|s|, e^(...) */
     for (i = 0; i < n; i++)
     {
-        double a = cd_abs(p[i]) * (1.0 + 1e-15), a2 = a * a;
-        re[i] = sdc_q(ld, Ad, cdd, p[i]).re
-            + 1e-14 * (cd_abs(ld) * a + 2.0 * cd_abs(Ad) * a2 + cd_abs(cdd) * a2 * a)
-            + el * a + 2.0 * eA * a2 + ec * a2 * a + 1e-300;
-        ls[i] = (a > 0.0) ? log(a) + 1e-15 * (1.0 + fabs(log(a))) : -HUGE_VAL;
+        arb_set_d(acb_realref(s), p[i].re);
+        arb_set_d(acb_imagref(s), p[i].im);
+        acb_mul(v, cr3, s, wp);
+        acb_add(v, v, Ar, wp);
+        acb_mul(v, v, s, wp);
+        if (lin != NULL)
+            acb_add(v, v, lr, wp);
+        acb_mul(v, v, s, wp);
+        arb_swap(re + i, acb_realref(v));
+        if (!arb_is_finite(re + i))
+            goto cleanup;
+        sdc_mag_exp_arb(eq + i, re + i);
+        acb_abs(t, s, wp);
+        arb_get_mag(ab + i, t);
+        arb_get_mag_lower(abl + i, t);
+        if (K > 0 && arb_is_positive(t))
+        {
+            arb_log(t, t, wp);
+            arb_mul_si(t, t, K, wp);
+            arb_add(fk + i, re + i, t, wp);
+            sdc_mag_exp_arb(ef + i, fk + i);
+        }
+        else
+        {
+            arb_indeterminate(fk + i);
+            mag_inf(ef + i);
+        }
     }
 
     /* in: segments 0..iW-1; out: segments iW..n-2 and the ray */
-    y0 = -HUGE_VAL;
-    for (i = 0; i < iW; i++)
+    mag_zero(in);
+    mag_zero(out0);
+    mag_zero(outK);
+    for (i = 0; i + 1 < n; i++)
     {
-        sdc_segdata(g, p[i], p[i + 1], aA, ac, 1);
-        y0 = _sd_logaddexp(y0, sdc_seg_logb(g, re[i], re[i + 1], ls[i], ls[i + 1], K));
-    }
-    x = y0 + 1e-13 * (n + 1) * (1.0 + fabs(y0));
-    if (y0 == -HUGE_VAL)
-        mag_zero(in);
-    else
-        sdc_mag_exp_d(in, x);
+        /* l = |s1 - s0| from above (|fl(x1 - x0)| (1 + 2^-51) from
+           above, rounded: at least |x1 - x0|) */
+        mag_set_d(t1, fabs(p[i + 1].re - p[i].re) * (1.0 + ldexp(1.0, -51)));
+        mag_set_d(t2, fabs(p[i + 1].im - p[i].im) * (1.0 + ldexp(1.0, -51)));
+        mag_hypot(len, t1, t2);
+        mag_max(mx, ab + i, ab + i + 1);
 
-    y1 = yK = -HUGE_VAL;
-    for (i = iW; i + 1 < n; i++)
-    {
-        sdc_segdata(g, p[i], p[i + 1], aA, ac, 1);
-        y1 = _sd_logaddexp(y1, sdc_seg_logb(g, re[i], re[i + 1], ls[i], ls[i + 1], 0));
-        yK = _sd_logaddexp(yK, sdc_seg_logb(g, re[i], re[i + 1], ls[i], ls[i + 1], K));
-    }
-    if (y1 == -HUGE_VAL)
-        mag_zero(out0);
-    else
-        sdc_mag_exp_d(out0, y1 + 1e-13 * (n + 1) * (1.0 + fabs(y1)));
-    if (yK == -HUGE_VAL)
-        mag_zero(outK);
-    else
-        sdc_mag_exp_d(outK, yK + 1e-13 * (n + 1) * (1.0 + fabs(yK)));
+        /* e^C, C = l^2 (4|A| + 6|c| max|s|) / 8 */
+        mag_mul(C, ac, mx);
+        mag_mul_ui(C, C, 6);
+        mag_mul_ui(t1, aA, 4);
+        mag_add(C, C, t1);
+        mag_mul(C, C, len);
+        mag_mul(C, C, len);
+        mag_mul_2exp_si(C, C, -3);
+        mag_exp(eC, C);
 
-    if (!sdc_ray_bound(m, lin, A, c, p[n - 1], pl->dir[side], 0))
+        /* b0: f = Re q */
+        mag_max(b0, eq + i, eq + i + 1);
+        sdc_mag_inv_diff(t1, re + i, re + i + 1, t);
+        mag_mul(b0, b0, t1);
+        mag_mul(b0, b0, len);
+        mag_mul(b0, b0, eC);
+
+        if (i >= iW)
+            mag_add(out0, out0, b0);
+
+        if (K > 0)
+        {
+            /* |s|^K <= max(|s0|, |s1|)^K */
+            mag_pow_ui(b1, mx, K);
+            mag_mul(b1, b1, b0);
+
+            /* f = Re q + K log|s|, curvature + K l^2 / (8 m^2), m the
+               distance of the segment from 0: at least that of its line,
+               |s1 x s0| / l, and min(|s0|, |s1|) if the foot of the
+               perpendicular is outside the segment ((s1 - s0) . s0 > 0
+               or (s1 - s0) . s1 < 0) */
+            if (mag_is_finite(ef + i) && mag_is_finite(ef + i + 1))
+            {
+                arb_set_d(x0, p[i].re);
+                arb_set_d(y0, p[i].im);
+                arb_set_d(x1, p[i + 1].re);
+                arb_set_d(y1, p[i + 1].im);
+                arb_mul(cr, x1, y0, 2 * wp + 4);
+                arb_submul(cr, y1, x0, 2 * wp + 4);
+                arb_get_mag_lower(dm, cr);
+                mag_div_lower(dm, dm, len);
+                /* x1, y1 -> (s1 - s0); t = (s1 - s0) . s0; cr = (s1 - s0) . s1 */
+                arb_sub(x1, x1, x0, wp);
+                arb_sub(y1, y1, y0, wp);
+                arb_mul(t, x1, x0, wp);
+                arb_addmul(t, y1, y0, wp);
+                arb_add(x0, x0, x1, wp);
+                arb_add(y0, y0, y1, wp);
+                arb_mul(cr, x1, x0, wp);
+                arb_addmul(cr, y1, y0, wp);
+                if (arb_is_positive(t) || arb_is_negative(cr))
+                {
+                    mag_min(t1, abl + i, abl + i + 1);
+                    mag_max(dm, dm, t1);
+                }
+
+                if (!mag_is_zero(dm))
+                {
+                    mag_div(t1, len, dm);
+                    mag_mul(t1, t1, t1);
+                    mag_mul_ui(t1, t1, K);
+                    mag_mul_2exp_si(t1, t1, -3);
+                    mag_exp(t1, t1);
+                    mag_mul(t1, t1, eC);
+                    mag_mul(t1, t1, len);
+                    mag_max(b2, ef + i, ef + i + 1);
+                    mag_mul(b2, b2, t1);
+                    sdc_mag_inv_diff(t1, fk + i, fk + i + 1, t);
+                    mag_mul(b2, b2, t1);
+                    mag_min(b1, b1, b2);
+                }
+            }
+        }
+        else
+        {
+            mag_set(b1, b0);
+        }
+
+        if (i < iW)
+            mag_add(in, in, b1);
+        else
+            mag_add(outK, outK, b1);
+    }
+
+    if (!sdc_ray_bound(t1, lin, A, c, p[n - 1], pl->dir[side], 0))
         goto cleanup;
-    mag_add(out0, out0, m);
-    if (!sdc_ray_bound(m, lin, A, c, p[n - 1], pl->dir[side], K))
+    mag_add(out0, out0, t1);
+    if (!sdc_ray_bound(t1, lin, A, c, p[n - 1], pl->dir[side], K))
         goto cleanup;
-    mag_add(outK, outK, m);
+    mag_add(outK, outK, t1);
     ok = mag_is_finite(in) && mag_is_finite(out0) && mag_is_finite(outK);
 
 cleanup:
-    flint_free(re);
-    flint_free(ls);
-    flint_free(g);
-    mag_clear(m);
+    _arb_vec_clear(re, n);
+    _arb_vec_clear(fk, n);
+    _mag_vec_clear(eq, n);
+    _mag_vec_clear(ef, n);
+    _mag_vec_clear(ab, n);
+    _mag_vec_clear(abl, n);
+    mag_clear(aA); mag_clear(ac); mag_clear(len); mag_clear(mx); mag_clear(C); mag_clear(eC);
+    mag_clear(b0); mag_clear(b1); mag_clear(b2); mag_clear(t1); mag_clear(t2); mag_clear(dm);
+    arb_clear(t); arb_clear(x0); arb_clear(y0); arb_clear(x1); arb_clear(y1); arb_clear(cr);
+    acb_clear(s); acb_clear(v); acb_clear(Ar); acb_clear(cr3); acb_clear(lr);
     return ok;
 }
 

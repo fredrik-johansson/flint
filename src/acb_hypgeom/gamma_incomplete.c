@@ -1749,7 +1749,7 @@ gamma_incomplete_core_u(acb_t res, const acb_t s, const acb_t z, int upper,
     if (upper && !inexact
         && (prec >= 256 || (prec >= 128 && zn >= 20.0 && acb_is_int(s) && arb_is_nonpositive(acb_realref(s))))
         && acb_is_real(s) && acb_is_real(z)
-        && arb_is_positive(acb_realref(z)) && acb_bits(s) <= 64 && acb_bits(z) > 128
+        && arb_is_positive(acb_realref(z)) && acb_bits(s) <= ACB_HYPGEOM_GAMMA_BB_SBITS(prec) && acb_bits(z) > 128
         && zn >= _acb_hypgeom_gamma_upper_bb_fmpq_zmin(s, prec) && zn < 1e15 && num < 1e9
         && (num <= 256.0 || zn < 0.95 * num) && goal >= prec
         && !isfinite(asymp_terms(arf_get_d(arb_midref(acb_realref(s)), ARF_RND_NEAR), 0.0, zn, accept + 2, 0.0)))
@@ -1790,7 +1790,7 @@ gamma_incomplete_core_u(acb_t res, const acb_t s, const acb_t z, int upper,
        5000i 0.66 to 0.97 at 8192, s = 1/2 + 10^4 i 0.74 to 0.78 at
        16384, but 1.25 to 1.56 at 4096. */
     if (upper && !inexact && acb_is_real(z) && !arb_is_zero(acb_imagref(s))
-        && arb_is_positive(acb_realref(z)) && acb_bits(s) <= 64
+        && arb_is_positive(acb_realref(z)) && acb_bits(s) <= ACB_HYPGEOM_GAMMA_BB_CBITS(prec)
         && (num <= 256.0 || (prec >= 4096 && num <= FLINT_MAX(1024, prec / 2)))
         && zn < 0.4 * prec && zn < 1e15 && goal >= prec
         && ((acb_bits(z) > 128 && (prec >= 4096 || (prec >= 2048 && zn >= 200.0)))
@@ -1848,7 +1848,7 @@ gamma_incomplete_core_u(acb_t res, const acb_t s, const acb_t z, int upper,
        1000 pi e^(i theta), 8192 bits, theta = 1.5 to 3: 26 to 133 -> 16 to
        30 ms) */
     if (!inexact && !acb_is_real(z)
-        && acb_bits(s) <= 64 && num <= 256.0 && prec >= 4096
+        && acb_bits(s) <= ACB_HYPGEOM_GAMMA_BB_CBITS(prec) && num <= 256.0 && prec >= 4096
         && zn >= (arb_is_positive(acb_realref(z)) ? 600.0 : 300.0) && zn < 0.69 * prec && goal >= prec
         && !(acb_is_int(s) && arb_is_nonpositive(acb_realref(s)))
         && (upper || (zn >= 2.0 * num + 8.0 && fabs(_lower_by_upper_dl(s, zn, z)) >= 8.0
@@ -1914,7 +1914,7 @@ gamma_incomplete_core_u(acb_t res, const acb_t s, const acb_t z, int upper,
        3140: 1.17, 0.93, 0.58, 0.22, at 65536 bits z ~ 3, 31: 0.86, 0.62;
        but below the |z| of the upper function 1.3 to 2.5) */
     if (!upper && !inexact && prec >= 256 && acb_is_real(s) && acb_is_real(z)
-        && arb_is_positive(acb_realref(z)) && acb_bits(s) <= 64 && acb_bits(z) > 128
+        && arb_is_positive(acb_realref(z)) && acb_bits(s) <= ACB_HYPGEOM_GAMMA_BB_SBITS(prec) && acb_bits(z) > 128
         && zn >= _acb_hypgeom_gamma_upper_bb_fmpq_zmin(s, prec) && zn < 1e15 && num <= 256.0
         && !(acb_is_int(s) && arb_is_nonpositive(acb_realref(s))) && goal >= prec)
     {
@@ -2001,7 +2001,7 @@ gamma_incomplete_core_u(acb_t res, const acb_t s, const acb_t z, int upper,
     if (upper && !inexact
         && (prec >= 256 || (prec >= 128 && zn >= 20.0 && acb_is_int(s) && arb_is_nonpositive(acb_realref(s))))
         && acb_is_real(s) && acb_is_real(z)
-        && arb_is_positive(acb_realref(z)) && acb_bits(s) <= 64 && acb_bits(z) <= 128
+        && arb_is_positive(acb_realref(z)) && acb_bits(s) <= ACB_HYPGEOM_GAMMA_BB_SBITS(prec) && acb_bits(z) <= 128
         && zn < 1e15 && num < 1e9 && (num <= 64.0 || zn < 0.95 * num) && goal >= prec)
     {
         fmpq_t a;

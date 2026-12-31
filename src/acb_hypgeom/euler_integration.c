@@ -5191,107 +5191,95 @@ euler_enough(const acb_t a, const acb_t b, const acb_t c, const acb_t z, slong p
     return acc - 16;
 }
 
-/* keeps the more accurate of res (the real result, in its real part)
-   and the result along the paths */
-static void
-euler_keep(acb_t res, const acb_t t)
+/* See impl.h.  The real integral where it applies (u: z > 0), then the
+   paths if the real one did not reach enough bits; best replaced by a
+   more accurate (or the first finite) result.  (The public functions
+   and the dispatchers of 1F1, U and 2F1 had a copy each.) */
+void
+_acb_hypgeom_euler_integrate(acb_t best, slong * bestacc, int which,
+    const acb_t a, const acb_t b, const acb_t c, const acb_t z, int flags,
+    slong prec, slong enough)
 {
-    if (acb_rel_accuracy_bits(t) > acb_rel_accuracy_bits(res)
-        || (acb_is_finite(t) && !acb_is_finite(res)))
-        acb_set(res, t);
+    acb_t t;
+    slong acc, racc = -WORD_MAX;
+    int real;
+
+    acb_init(t);
+
+    real = acb_is_real(a) && acb_is_real(b) && acb_is_real(z)
+        && (which != ACB_HYPGEOM_EULER_2F1 || acb_is_real(c))
+        && (which != ACB_HYPGEOM_EULER_U || arb_is_positive(acb_realref(z)));
+
+    if (real)
+    {
+        if (which == ACB_HYPGEOM_EULER_1F1)
+            arb_hypgeom_1f1_integration(acb_realref(t), acb_realref(a),
+                acb_realref(b), acb_realref(z), flags, prec);
+        else if (which == ACB_HYPGEOM_EULER_U)
+            arb_hypgeom_u_integration(acb_realref(t), acb_realref(a),
+                acb_realref(b), acb_realref(z), prec);
+        else
+            arb_hypgeom_2f1_integration(acb_realref(t), acb_realref(a),
+                acb_realref(b), acb_realref(c), acb_realref(z), flags, prec);
+        arb_zero(acb_imagref(t));
+        acc = racc = acb_rel_accuracy_bits(t);
+
+        if (acc > *bestacc || (acb_is_finite(t) && !acb_is_finite(best)))
+        {
+            acb_swap(best, t);
+            *bestacc = acc;
+        }
+    }
+
+    if (racc < enough)
+    {
+        if (which == ACB_HYPGEOM_EULER_1F1)
+            _acb_hypgeom_1f1_integration_paths(t, a, b, z, flags, prec);
+        else if (which == ACB_HYPGEOM_EULER_U)
+            _acb_hypgeom_u_integration_paths(t, a, b, z, prec);
+        else
+            _acb_hypgeom_2f1_integration_paths(t, a, b, c, z, flags, prec);
+        acc = acb_rel_accuracy_bits(t);
+
+        if (acc > *bestacc || (acb_is_finite(t) && !acb_is_finite(best)))
+        {
+            acb_swap(best, t);
+            *bestacc = acc;
+        }
+    }
+
+    acb_clear(t);
+}
+
+static void
+euler_public(acb_t res, int which, const acb_t a, const acb_t b, const acb_t c,
+    const acb_t z, int flags, slong prec)
+{
+    slong acc = -WORD_MAX;
+
+    acb_indeterminate(res);
+    _acb_hypgeom_euler_integrate(res, &acc, which, a, b, c, z, flags, prec,
+        euler_enough(a, b, c, z, prec));
+    if (!acb_is_finite(res))
+        acb_indeterminate(res);
 }
 
 void
 acb_hypgeom_1f1_integration(acb_t res, const acb_t a, const acb_t b, const acb_t z,
     int regularized, slong prec)
 {
-    acb_t t;
-
-    if (!(acb_is_real(a) && acb_is_real(b) && acb_is_real(z)))
-    {
-        _acb_hypgeom_1f1_integration_paths(res, a, b, z, regularized, prec);
-        return;
-    }
-
-    acb_init(t);
-    arb_hypgeom_1f1_integration(acb_realref(t), acb_realref(a), acb_realref(b),
-        acb_realref(z), regularized, prec);
-    arb_zero(acb_imagref(t));
-    if (!arb_is_finite(acb_realref(t)))
-        acb_indeterminate(t);
-
-    if (acb_rel_accuracy_bits(t) < euler_enough(a, b, NULL, z, prec))
-    {
-        acb_t u;
-        acb_init(u);
-        _acb_hypgeom_1f1_integration_paths(u, a, b, z, regularized, prec);
-        euler_keep(t, u);
-        acb_clear(u);
-    }
-
-    acb_swap(res, t);
-    acb_clear(t);
+    euler_public(res, ACB_HYPGEOM_EULER_1F1, a, b, NULL, z, regularized, prec);
 }
 
 void
 acb_hypgeom_u_integration(acb_t res, const acb_t a, const acb_t b, const acb_t z, slong prec)
 {
-    acb_t t;
-
-    if (!(acb_is_real(a) && acb_is_real(b) && acb_is_real(z)))
-    {
-        _acb_hypgeom_u_integration_paths(res, a, b, z, prec);
-        return;
-    }
-
-    acb_init(t);
-    arb_hypgeom_u_integration(acb_realref(t), acb_realref(a), acb_realref(b),
-        acb_realref(z), prec);
-    arb_zero(acb_imagref(t));
-    if (!arb_is_finite(acb_realref(t)))
-        acb_indeterminate(t);
-
-    if (acb_rel_accuracy_bits(t) < euler_enough(a, b, NULL, z, prec))
-    {
-        acb_t u;
-        acb_init(u);
-        _acb_hypgeom_u_integration_paths(u, a, b, z, prec);
-        euler_keep(t, u);
-        acb_clear(u);
-    }
-
-    acb_swap(res, t);
-    acb_clear(t);
+    euler_public(res, ACB_HYPGEOM_EULER_U, a, b, NULL, z, 0, prec);
 }
 
 void
 acb_hypgeom_2f1_integration(acb_t res, const acb_t a, const acb_t b, const acb_t c,
     const acb_t z, int regularized, slong prec)
 {
-    acb_t t;
-
-    if (!(acb_is_real(a) && acb_is_real(b) && acb_is_real(c) && acb_is_real(z)))
-    {
-        _acb_hypgeom_2f1_integration_paths(res, a, b, c, z, regularized, prec);
-        return;
-    }
-
-    acb_init(t);
-    arb_hypgeom_2f1_integration(acb_realref(t), acb_realref(a), acb_realref(b),
-        acb_realref(c), acb_realref(z), regularized, prec);
-    arb_zero(acb_imagref(t));
-    if (!arb_is_finite(acb_realref(t)))
-        acb_indeterminate(t);
-
-    if (acb_rel_accuracy_bits(t) < euler_enough(a, b, c, z, prec))
-    {
-        acb_t u;
-        acb_init(u);
-        _acb_hypgeom_2f1_integration_paths(u, a, b, c, z, regularized, prec);
-        euler_keep(t, u);
-        acb_clear(u);
-    }
-
-    acb_swap(res, t);
-    acb_clear(t);
+    euler_public(res, ACB_HYPGEOM_EULER_2F1, a, b, c, z, regularized, prec);
 }

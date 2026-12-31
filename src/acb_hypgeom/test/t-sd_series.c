@@ -68,9 +68,9 @@ TEST_FUNCTION_START(acb_hypgeom_sd_series, state)
             {
                 /* (also the expansions at rational points, forced at
                    low precision) */
-                _sd_series_rational_mode = n_randint(state, 3);
+                _sd_series_set_rational_mode(n_randint(state, 3));
                 ok1 = _sd_series(r1, &C, &P, alpha, 1, nu, prec, 1e300);
-                _sd_series_rational_mode = 0;
+                _sd_series_set_rational_mode(0);
                 if (ok1)
                 {
                     nseries++;
@@ -320,9 +320,9 @@ TEST_FUNCTION_START(acb_hypgeom_sd_series, state)
             sd_end t = a; a = b; b = t;
         }
 
-        _sd_series_rational_mode = n_randint(state, 3);
+        _sd_series_set_rational_mode(n_randint(state, 3));
         ok1 = _sd_series_line(r1, alpha, nu, a, b, prec);
-        _sd_series_rational_mode = 0;
+        _sd_series_set_rational_mode(0);
         if (ok1 && _sd_problem_init(&P, alpha, 1, nu, NULL, tol, tol, 16.0))
         {
             nseries++;
@@ -514,9 +514,9 @@ TEST_FUNCTION_START(acb_hypgeom_sd_series, state)
         arb_set_d(acb_imagref(r), 0.375);
         arb_add(acb_realref(z), acb_realref(z), acb_imagref(r), ARF_PREC_EXACT);
 
-        _sd_series_rational_mode = 1;
+        _sd_series_set_rational_mode(1);
         acb_hypgeom_bessel_j_integration(r, nu, z, prec);
-        _sd_series_rational_mode = 0;
+        _sd_series_set_rational_mode(0);
 
         if (acb_rel_accuracy_bits(r) < prec - 30)
         {

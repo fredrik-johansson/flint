@@ -41,7 +41,7 @@ TEST_FUNCTION_START(acb_hypgeom_exp_log_series, state)
 {
     slong iter, nused = 0, count0;
 
-    count0 = _acb_hypgeom_exp_log_series_count;
+    count0 = _acb_hypgeom_exp_log_series_count();
 
     for (iter = 0; iter < 60 * flint_test_multiplier(); iter++)
     {
@@ -106,7 +106,7 @@ TEST_FUNCTION_START(acb_hypgeom_exp_log_series, state)
                 cplx ? (double) n_randint(state, 17) / 16.0 - 0.5 : 0.0);
         }
 
-        _acb_hypgeom_exp_log_series_mode = -1;
+        _acb_hypgeom_exp_log_series_set_mode(-1);
         if (fn == 0)
             acb_hypgeom_1f1_integration(r0, a, b, z, regularized, prec);
         else if (fn == 1)
@@ -114,16 +114,16 @@ TEST_FUNCTION_START(acb_hypgeom_exp_log_series, state)
         else
             acb_hypgeom_2f1_integration(r0, a, b, c, z, regularized, prec);
 
-        _acb_hypgeom_exp_log_series_mode = (prec < 384) ? 1 : 0;
-        used = _acb_hypgeom_exp_log_series_count;
+        _acb_hypgeom_exp_log_series_set_mode((prec < 384) ? 1 : 0);
+        used = _acb_hypgeom_exp_log_series_count();
         if (fn == 0)
             acb_hypgeom_1f1_integration(r1, a, b, z, regularized, prec);
         else if (fn == 1)
             acb_hypgeom_u_integration(r1, a, b, z, prec);
         else
             acb_hypgeom_2f1_integration(r1, a, b, c, z, regularized, prec);
-        used = _acb_hypgeom_exp_log_series_count - used;
-        _acb_hypgeom_exp_log_series_mode = 0;
+        used = _acb_hypgeom_exp_log_series_count() - used;
+        _acb_hypgeom_exp_log_series_set_mode(0);
         nused += (used > 0);
 
         /* the results agree, and the series reaches the accuracy of the
@@ -149,7 +149,7 @@ TEST_FUNCTION_START(acb_hypgeom_exp_log_series, state)
     if (nused < 10 * flint_test_multiplier())
     {
         flint_printf("FAIL: the series was used in %wd cases (%wd segments)\n",
-            nused, _acb_hypgeom_exp_log_series_count - count0);
+            nused, _acb_hypgeom_exp_log_series_count() - count0);
         flint_abort();
     }
 

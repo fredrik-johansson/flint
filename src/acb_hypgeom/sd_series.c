@@ -121,8 +121,14 @@
    1.3 to 1.4 times slower at 1024 to 4096 bits, 1.1 times faster at
    8192, 2 at 16384.  Binary splitting overtakes the steps from about
    80000 bits for parameters of few bits, and from about 8000 h bits.) */
-/* (for testing: 0 automatic, -1 never, 1 or 2 always) */
-int _sd_series_rational_mode = 0;
+/* (for testing: 0 automatic, -1 never, 1 or 2 always; per thread) */
+static FLINT_TLS_PREFIX int _sd_series_rational_mode = 0;
+
+void
+_sd_series_set_rational_mode(int mode)
+{
+    _sd_series_rational_mode = mode;
+}
 
 static int
 sdl_rational_choice(const acb_t alpha, const acb_t nu, slong prec, int real)

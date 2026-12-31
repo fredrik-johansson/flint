@@ -782,49 +782,14 @@ _acb_hypgeom_u_nointegration(acb_t res, const acb_t a, const acb_t b, const acb_
 
 typedef _acb_hypgeom_cd u_cd;
 
-/* Numerical integration, replacing best if more accurate (the complex
-   integral if the real one does not apply, or is less accurate than
-   enough). */
+/* Numerical integration, replacing best if more accurate (see
+   _acb_hypgeom_euler_integrate) */
 static void
 u_integrate(acb_t best, slong * bestacc, const acb_t a, const acb_t b, const acb_t z,
     slong iprec, slong enough)
 {
-    acb_t t;
-    slong acc, racc = -WORD_MAX;
-
-    acb_init(t);
-
-    /* real arguments: on the real line (and for large parameters along
-       paths of steepest descent) */
-    if (acb_is_real(a) && acb_is_real(b) && acb_is_real(z) && arb_is_positive(acb_realref(z)))
-    {
-        arb_hypgeom_u_integration(acb_realref(t),
-                acb_realref(a), acb_realref(b), acb_realref(z), iprec);
-        arb_zero(acb_imagref(t));
-        acc = racc = acb_rel_accuracy_bits(t);
-
-        if (acc > *bestacc || (acb_is_finite(t) && !acb_is_finite(best)))
-        {
-            acb_swap(best, t);
-            *bestacc = acc;
-        }
-    }
-
-    /* complex arguments (or real ones outside of the domain of the real
-       integral): along paths of steepest descent */
-    if (racc < enough)
-    {
-        _acb_hypgeom_u_integration_paths(t, a, b, z, iprec);
-        acc = acb_rel_accuracy_bits(t);
-
-        if (acc > *bestacc || (acb_is_finite(t) && !acb_is_finite(best)))
-        {
-            acb_swap(best, t);
-            *bestacc = acc;
-        }
-    }
-
-    acb_clear(t);
+    _acb_hypgeom_euler_integrate(best, bestacc, ACB_HYPGEOM_EULER_U, a, b, NULL, z,
+        0, iprec, enough);
 }
 
 /* U by the 1F1 series (asymp = 0) or the asymptotic series at precision

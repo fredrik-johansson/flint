@@ -47,6 +47,17 @@ TEST_FUNCTION_START(acb_hypgeom_gamma_upper_bb_fmpq, state)
             static const slong qs[] = { 1, 2, 3, 4, 5, 6, 7, 8, 12 };
             slong q = qs[n_randint(state, 9)];
             fmpq_set_si(a, (slong) n_randint(state, 80 * q + 1) - 40 * q, q);
+            /* (sometimes plus 2^-e: a of more than 64 bits, which the
+               kernels take up to ACB_HYPGEOM_GAMMA_BB_SBITS(prec)) */
+            if (n_randint(state, 8) == 0)
+            {
+                fmpq_t t;
+                fmpq_init(t);
+                fmpz_one(fmpq_numref(t));
+                fmpz_one_2exp(fmpq_denref(t), 1 + n_randint(state, 150));
+                fmpq_add(a, a, t);
+                fmpq_clear(t);
+            }
         }
 
         len = 1 + n_randint(state, 3);
@@ -179,6 +190,15 @@ TEST_FUNCTION_START(acb_hypgeom_gamma_upper_bb_fmpq, state)
             }
             if (fmpz_is_zero(fmpzi_imagref(fmpqi_numref(sc))))
                 fmpz_one(fmpzi_imagref(fmpqi_numref(sc)));
+            /* (sometimes of more than 64 bits) */
+            if (n_randint(state, 8) == 0)
+            {
+                slong e = 1 + n_randint(state, 100);
+                fmpz_mul_2exp(fmpqi_denref(sc), fmpqi_denref(sc), e);
+                fmpz_mul_2exp(fmpzi_realref(fmpqi_numref(sc)), fmpzi_realref(fmpqi_numref(sc)), e);
+                fmpz_add_ui(fmpzi_realref(fmpqi_numref(sc)), fmpzi_realref(fmpqi_numref(sc)), 1);
+                fmpz_mul_2exp(fmpzi_imagref(fmpqi_numref(sc)), fmpzi_imagref(fmpqi_numref(sc)), e);
+            }
             fmpqi_canonicalise(sc);
 
             if (_acb_hypgeom_gamma_upper_bb_fmpqi(c1, sc, z, cprec))

@@ -80,12 +80,23 @@
 #define ELS_PI 3.14159265358979323846
 #define ELS_LN2 0.69314718055994530942
 
-/* for testing: 1 uses the series wherever it applies (also below 384
-   bits), -1 never */
-int _acb_hypgeom_exp_log_series_mode = 0;
+/* for testing (per thread; functions, since a DLL cannot export
+   thread-local data): 1 uses the series wherever it applies (also below
+   384 bits), -1 never; the number of segments computed by the series */
+static FLINT_TLS_PREFIX int els_mode = 0;
+static FLINT_TLS_PREFIX slong els_count = 0;
 
-/* for testing: the number of segments computed by the series */
-slong _acb_hypgeom_exp_log_series_count = 0;
+void
+_acb_hypgeom_exp_log_series_set_mode(int mode)
+{
+    els_mode = mode;
+}
+
+slong
+_acb_hypgeom_exp_log_series_count(void)
+{
+    return els_count;
+}
 
 typedef struct
 {
@@ -600,12 +611,12 @@ _acb_hypgeom_exp_log_series_segment(acb_t res, acb_t Wm, acb_t Wp, const acb_t l
     arb_t Rb, rR, y, z, logM, Lamr, E;
     mag_t err;
 
-    if (_acb_hypgeom_exp_log_series_mode < 0 || m > ELS_MAXT || !(Vabs > 0.0))
+    if (els_mode < 0 || m > ELS_MAXT || !(Vabs > 0.0))
         return 0;
 
     /* (below about 400 bits the quadrature, in N-fold double precision, is
        about as fast; measured with parameters of 5 to 20 prec) */
-    if (_acb_hypgeom_exp_log_series_mode == 0 && prec < 384)
+    if (els_mode == 0 && prec < 384)
         return 0;
 
     al = _acb_vec_init(m);
@@ -912,7 +923,7 @@ _acb_hypgeom_exp_log_series_segment(acb_t res, acb_t Wm, acb_t Wp, const acb_t l
 
     if (ok)
     {
-        _acb_hypgeom_exp_log_series_count++;
+        els_count++;
         acb_set(res, S);
         arb_set_d(y, V);
         acb_mul_arb(u, eR, y, 3 * 53 + 10);
@@ -947,7 +958,7 @@ _acb_hypgeom_exp_log_series(acb_t res, const acb_t lambda, acb_srcptr mu,
     slong k, s = -1, a, b;
     int ok;
 
-    if (_acb_hypgeom_exp_log_series_mode < 0 || np < 3)
+    if (els_mode < 0 || np < 3)
         return 0;
 
     /* the vertex of the polygon (in the frame) closest to base, which
@@ -1046,8 +1057,8 @@ _acb_hypgeom_exp_log_series_cost(const acb_t lambda, acb_srcptr mu, acb_srcptr a
     double quad = _acb_hypgeom_est_integration_cost((double) prec, real), total, K, L;
     int j, i, k, deg, nr = 0, nt = 0;
 
-    if (_acb_hypgeom_exp_log_series_mode < 0 || m > ELS_MAXT
-        || (_acb_hypgeom_exp_log_series_mode == 0 && prec < 384))
+    if (els_mode < 0 || m > ELS_MAXT
+        || (els_mode == 0 && prec < 384))
         return quad;
 
     lam = els_get(lambda);

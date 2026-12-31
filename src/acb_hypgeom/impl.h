@@ -327,8 +327,8 @@ double _acb_hypgeom_exp_log_series_cost(const acb_t lambda, acb_srcptr mu, acb_s
     acb_srcptr be, int m, slong prec, int real);
 double _acb_hypgeom_exp_log_series_cost_d(const acb_t lambda, acb_srcptr mu, const double * alri,
     const double * beri, acb_srcptr bev, int m, slong prec, int real);
-FLINT_DLL extern int _acb_hypgeom_exp_log_series_mode;
-FLINT_DLL extern slong _acb_hypgeom_exp_log_series_count;
+void _acb_hypgeom_exp_log_series_set_mode(int mode);
+slong _acb_hypgeom_exp_log_series_count(void);
 
 /* The integral of exp(lambda t + sum_j mu_j Log(al_j + be_j t)) over
    [0, 1], or over the ray from 0 in the direction dir (a Gaussian
@@ -379,6 +379,31 @@ int _acb_hypgeom_u_loop_integration(acb_t res, const acb_t a, const acb_t b, con
 void _acb_hypgeom_1f1_integration_paths(acb_t res, const acb_t a, const acb_t b, const acb_t z, int regularized, slong prec);
 void _acb_hypgeom_u_integration_paths(acb_t res, const acb_t a, const acb_t b, const acb_t z, slong prec);
 void _acb_hypgeom_2f1_integration_paths(acb_t res, const acb_t a, const acb_t b, const acb_t c, const acb_t z, int regularized, slong prec);
+/* The integral of 1F1 (flags: regularized), U or 2F1 (flags as for
+   acb_hypgeom_2f1) in place of best if more accurate (bestacc its
+   accuracy): on the real line for real input, along the paths if the
+   input is not real or the real integral reached less than enough bits.
+   c is used only for 2F1. */
+/* The bits of the parameter s (acb_bits, or those of the numerator and
+   denominator) up to which the bit-burst kernels of Gamma(s, z) apply:
+   for real s (gamma_upper_bb_fmpq.c) and for s in Q(i) or complex z
+   (gamma_upper_bb_cz.c).  The leaves of the binary splitting grow with
+   the bits of s.  Measured against the routes for s as a ball (31 Dec,
+   s = s_0 + 2^-e): real s = 100000.25 + 2^-e at z = s/2, 1024 to 16384
+   bits, 15 to 300 times faster up to p/8 bits; s = 3.25 + 2^-e 0.11 to
+   0.65 of the time; complex s = 1/2 + 10i + 2^-e, z = 700.5 + 300i of
+   full length at 4096 bits: 1.04 at 120 bits, 1.7 at 250, 2.7 at 500;
+   at 16384 bits 0.48 at 500 bits, 2.3 at 1000 (the cap p/32 for these;
+   z = 31.4, 314.25 at 16384 bits 0.1 to 0.4 up to p/32). */
+#define ACB_HYPGEOM_GAMMA_BB_SBITS(prec) FLINT_MAX(64, (prec) / 8)
+#define ACB_HYPGEOM_GAMMA_BB_CBITS(prec) FLINT_MAX(64, (prec) / 32)
+
+#define ACB_HYPGEOM_EULER_1F1 0
+#define ACB_HYPGEOM_EULER_U 1
+#define ACB_HYPGEOM_EULER_2F1 2
+void _acb_hypgeom_euler_integrate(acb_t best, slong * bestacc, int which,
+    const acb_t a, const acb_t b, const acb_t c, const acb_t z, int flags,
+    slong prec, slong enough);
 
 /* Guard bits for z^nu / Gamma(nu + 1) and similar prefactors
    exp(nu log z - lgamma(nu + 1)) for large |nu|: the logarithms have
