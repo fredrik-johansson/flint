@@ -1229,18 +1229,176 @@ _gr_mpoly_factor_reduce(gr_ptr c, gr_mpoly_vec_t fac, fmpz_vec_t exp,
     return status;
 }
 
+/* the irreducible factors over F of A in two or more variables (as for a
+   core), without extensions */
 static int
-_factor_core_unable(gr_mpoly_vec_t FLINT_UNUSED(Af), gr_mpoly_t FLINT_UNUSED(A),
-                     gr_mpoly_ctx_t FLINT_UNUSED(ctx), void * FLINT_UNUSED(data))
+_factor_core_field(gr_mpoly_vec_t Af, gr_mpoly_t A, gr_mpoly_ctx_t ctx)
 {
+    if (GR_MPOLY_NVARS(ctx) == 2)
+        return _gr_mpoly_factor_irred_bivar(Af, A, ctx);
+
     return GR_UNABLE;
+}
+
+/* B = A with the Frobenius x -> x^(p^e) applied to the coefficients */
+static int
+_mpoly_frobenius(gr_mpoly_t B, const gr_mpoly_t A, slong e, gr_mpoly_ctx_t ctx)
+{
+    gr_ctx_struct * K = GR_MPOLY_CCTX(ctx);
+    slong i, sz = K->sizeof_elem;
+    int status = gr_mpoly_set(B, A, ctx);
+
+    for (i = 0; i < B->length; i++)
+        status |= gr_fq_frobenius(GR_ENTRY(B->coeffs, i, sz),
+                                  GR_ENTRY(B->coeffs, i, sz), e, K);
+    return status;
+}
+
+/* extensions tried: the first with at least EXT_FACTOR_MIN elements and
+   EXT_FACTOR_PER_DEGREE times the product of the degree bounds */
+#define EXT_FACTOR_MIN 64
+#define EXT_FACTOR_PER_DEGREE 4
+#define EXT_FACTOR_TRIES 4
+
+/*
+    Over a small finite field F = GF(q): the factors over an extension
+    E = GF(q^k) with enough evaluation points, and the products of their
+    orbits under the Frobenius of E over F, which are the irreducible
+    factors over F.
+*/
+static int
+_factor_core_extension(gr_mpoly_vec_t Af, gr_mpoly_t A, gr_mpoly_ctx_t ctx)
+{
+    gr_ctx_struct * F = GR_MPOLY_CCTX(ctx);
+    slong i, j, k, try, nvars = GR_MPOLY_NVARS(ctx);
+    slong * degs;
+    double need;
+    fmpz_t q, qk;
+    int status = GR_UNABLE;
+
+    fmpz_init(q);
+    fmpz_init(qk);
+    if (gr_ctx_is_finite(F) != T_TRUE || gr_ctx_cardinality_fmpz(q, F) != GR_SUCCESS)
+        goto cleanup;
+
+    degs = FLINT_ARRAY_ALLOC(nvars, slong);
+    gr_mpoly_degrees_si(degs, A, ctx);
+    need = EXT_FACTOR_PER_DEGREE;
+    for (i = 0; i < nvars; i++)
+        need *= (double) (degs[i] + 1);
+    need = FLINT_MAX(need, EXT_FACTOR_MIN);
+    flint_free(degs);
+
+    fmpz_set(qk, q);
+    for (k = 1; fmpz_get_d(qk) < need; k++)
+        fmpz_mul(qk, qk, q);
+    k = FLINT_MAX(k, 2);
+
+    for (try = 0; try < EXT_FACTOR_TRIES; try++, k++)
+    {
+        gr_mpoly_ext_struct ext;
+        gr_mpoly_ctx_t Ectx;
+        gr_mpoly_t AE, f, h;
+        gr_mpoly_vec_t AfE;
+        char * used;
+
+        if (_gr_mpoly_ext_init(&ext, F, k) != GR_SUCCESS)
+            break;
+
+        _gr_mpoly_ctx_init_same_monomials(Ectx, ext.E, ctx);
+        gr_mpoly_init(AE, Ectx);
+        gr_mpoly_init(f, Ectx);
+        gr_mpoly_init(h, Ectx);
+        gr_mpoly_vec_init(AfE, 0, Ectx);
+
+        status = _gr_mpoly_ext_map(AE, Ectx, A, ctx, &ext, 0);
+        if (status == GR_SUCCESS)
+            status = _factor_core_field(AfE, AE, Ectx);
+
+        if (status == GR_SUCCESS)
+        {
+            used = flint_calloc(AfE->length, 1);
+            gr_mpoly_vec_set_length(Af, 0, ctx);
+
+            for (i = 0; i < AfE->length && status == GR_SUCCESS; i++)
+            {
+                if (used[i])
+                    continue;
+                used[i] = 1;
+
+                /* the product of the orbit of AfE[i] */
+                status |= gr_mpoly_set(f, AfE->entries + i, Ectx);
+                status |= _mpoly_frobenius(h, AfE->entries + i, ext.d, Ectx);
+                while (status == GR_SUCCESS &&
+                       gr_mpoly_equal(h, AfE->entries + i, Ectx) != T_TRUE)
+                {
+                    for (j = 0; j < AfE->length; j++)
+                        if (!used[j] && gr_mpoly_equal(h, AfE->entries + j, Ectx) == T_TRUE)
+                            break;
+                    if (j == AfE->length)
+                    {
+                        status = GR_UNABLE;
+                        break;
+                    }
+                    used[j] = 1;
+                    status |= gr_mpoly_mul(f, f, h, Ectx);
+                    status |= _mpoly_frobenius(h, h, ext.d, Ectx);
+                }
+
+                if (status == GR_SUCCESS)
+                {
+                    gr_mpoly_vec_fit_length(Af, Af->length + 1, ctx);
+                    status |= _gr_mpoly_ext_map(Af->entries + Af->length, ctx,
+                                                        f, Ectx, &ext, 1);
+                    Af->length++;
+                }
+            }
+
+            flint_free(used);
+        }
+
+        gr_mpoly_vec_clear(AfE, Ectx);
+        gr_mpoly_clear(AE, Ectx);
+        gr_mpoly_clear(f, Ectx);
+        gr_mpoly_clear(h, Ectx);
+        gr_mpoly_ctx_clear(Ectx);
+        _gr_mpoly_ext_clear(&ext, F);
+
+        if (status != GR_UNABLE)
+            break;
+    }
+
+cleanup:
+    fmpz_clear(q);
+    fmpz_clear(qk);
+    return status;
+}
+
+/* the generic core: two variables over finite fields, through an
+   extension when F has too few elements */
+int
+_gr_mpoly_factor_irred_generic(gr_mpoly_vec_t Af, gr_mpoly_t A, gr_mpoly_ctx_t ctx)
+{
+    int status = _factor_core_field(Af, A, ctx);
+
+    if (status == GR_UNABLE)
+        status = _factor_core_extension(Af, A, ctx);
+
+    return status;
+}
+
+static int
+_factor_core_generic(gr_mpoly_vec_t Af, gr_mpoly_t A, gr_mpoly_ctx_t ctx,
+                                                    void * FLINT_UNUSED(data))
+{
+    return _gr_mpoly_factor_irred_generic(Af, A, ctx);
 }
 
 int
 gr_mpoly_factor_generic(gr_ptr c, gr_mpoly_vec_t fac, fmpz_vec_t exp,
         const gr_mpoly_t A, int FLINT_UNUSED(flags), gr_mpoly_ctx_t ctx)
 {
-    return _gr_mpoly_factor_reduce(c, fac, exp, A, ctx, _factor_core_unable, NULL);
+    return _gr_mpoly_factor_reduce(c, fac, exp, A, ctx, _factor_core_generic, NULL);
 }
 
 int

@@ -55,8 +55,9 @@ order from the density of the polynomial; see
 irreducible factorization (content, separable factorization, compression,
 one variable) are those of [`gr_mpoly_factor`](gr_mpoly#factorization),
 which `nmod_mpoly_factor_algo` calls with the typed irreducible
-factorization as its core; `fmpz_mod_mpoly_factor` and
-`fq_nmod_mpoly_factor` do the same.
+factorization as its core for three or more variables and the generic
+one for two; `fmpz_mod_mpoly_factor` and `fq_nmod_mpoly_factor` do the
+same.
 
 ## Example {#example}
 

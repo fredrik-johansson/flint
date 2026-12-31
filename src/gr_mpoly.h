@@ -633,6 +633,26 @@ typedef int (*gr_mpoly_factor_core_func)(gr_mpoly_vec_t Af, gr_mpoly_t A, gr_mpo
 WARN_UNUSED_RESULT int _gr_mpoly_factor_reduce(gr_ptr c, gr_mpoly_vec_t fac, fmpz_vec_t exp, const gr_mpoly_t A, gr_mpoly_ctx_t ctx, gr_mpoly_factor_core_func core, void * data);
 WARN_UNUSED_RESULT int gr_mpoly_factor_generic(gr_ptr c, gr_mpoly_vec_t fac, fmpz_vec_t exp, const gr_mpoly_t A, int flags, gr_mpoly_ctx_t ctx);
 WARN_UNUSED_RESULT int gr_mpoly_factor_squarefree(gr_ptr c, gr_mpoly_vec_t fac, fmpz_vec_t exp, const gr_mpoly_t A, gr_mpoly_ctx_t ctx);
+WARN_UNUSED_RESULT int _gr_mpoly_factor_irred_bivar(gr_mpoly_vec_t Af, gr_mpoly_t A, gr_mpoly_ctx_t ctx);
+WARN_UNUSED_RESULT int _gr_mpoly_factor_irred_generic(gr_mpoly_vec_t Af, gr_mpoly_t A, gr_mpoly_ctx_t ctx);
+
+/* Extensions GF(q^k) of finite fields GF(q) (internal): the field E, with
+   the Frobenius of E over GF(q) the d-th power of the absolute Frobenius;
+   k may be raised (over GF(p^d), to be prime to p) */
+typedef struct
+{
+    gr_ctx_struct E[1];
+    slong k;
+    slong d;
+    int prime;
+    int embed;
+    void * X;
+}
+gr_mpoly_ext_struct;
+
+WARN_UNUSED_RESULT int _gr_mpoly_ext_init(gr_mpoly_ext_struct * ext, gr_ctx_t F, slong k);
+WARN_UNUSED_RESULT int _gr_mpoly_ext_map(gr_mpoly_t B, gr_mpoly_ctx_t Bctx, const gr_mpoly_t A, gr_mpoly_ctx_t Actx, const gr_mpoly_ext_struct * ext, int down);
+void _gr_mpoly_ext_clear(gr_mpoly_ext_struct * ext, gr_ctx_t F);
 
 GR_MPOLY_INLINE WARN_UNUSED_RESULT int
 gr_mpoly_factor(gr_ptr c, gr_mpoly_vec_t fac, fmpz_vec_t exp, const gr_mpoly_t A, int flags, gr_mpoly_ctx_t ctx)

@@ -581,6 +581,10 @@ _gr_core(gr_mpoly_vec_t Af, gr_mpoly_t A, gr_mpoly_ctx_t gctx, void * data)
     fq_nmod_mpoly_ctx_struct lctx[1];
     int success;
 
+    /* two variables: the generic factorization */
+    if (GR_MPOLY_NVARS(gctx) == 2)
+        return _gr_mpoly_factor_irred_generic(Af, A, gctx);
+
     *lctx->minfo = *GR_MPOLY_MCTX(gctx);
     *lctx->fqctx = *D->ctx->fqctx;
 

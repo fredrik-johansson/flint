@@ -962,11 +962,38 @@ int gr_mpoly_factor_generic(gr_ptr c, gr_mpoly_vec_t fac, fmpz_vec_t exp, const 
 Sets `c`, `fac` and `exp` to the factorization of `A` into irreducible
 factors, calling the kernel method `GR_METHOD_MPOLY_FACTOR`, whose default
 is `gr_mpoly_factor_generic`. `flags` is reserved and should be zero.
-The generic version has no core yet: it returns `GR_UNABLE` when a factor
-in two or more variables is left after the reductions. The typed
-factorizations of `nmod_mpoly`, `fmpz_mod_mpoly` and
-`fq_nmod_mpoly` use its reductions with their own cores (see
-`_gr_mpoly_factor_reduce`).
+The generic version uses the reductions with the core
+`_gr_mpoly_factor_irred_generic`, which so far handles two variables over
+finite fields: it returns `GR_UNABLE` when a factor in three or more
+variables is left. The typed factorizations of `nmod_mpoly`,
+`fmpz_mod_mpoly` and `fq_nmod_mpoly` use the reductions with their own
+cores for three or more variables (see `_gr_mpoly_factor_reduce`), and
+the generic core for two.
+:::
+
+::: function
+int _gr_mpoly_factor_irred_generic(gr_mpoly_vec_t Af, gr_mpoly_t A, gr_mpoly_ctx_t ctx)
+int _gr_mpoly_factor_irred_bivar(gr_mpoly_vec_t Af, gr_mpoly_t A, gr_mpoly_ctx_t ctx)
+
+The irreducible factors of `A` in two variables, as for a factorization
+core, over a finite field $F$. `_gr_mpoly_factor_irred_bivar` follows
+the bivariate factorization of Daniel Schultz in `nmod_mpoly_factor`
+(`n_bpoly_mod_factor_smprime`): $A$ is written in $F[y][x]$, $x$ being a
+variable in which some exponent is not a multiple of the characteristic;
+of the points $y = \alpha$ keeping the degree in $x$ and the
+squarefreeness, the first two are tried and the one giving fewer factors
+of the image kept; the factorization of the image is lifted to
+$F[[y - \alpha]][x]$, linearly or (for many factors) by a Hensel tree
+with quadratic steps; lattice reduction against the bounds on the
+coefficients of $A g'/g$ for the true factors $g$ (van Hoeij) finds the
+combinations of lifted factors that can be true factors, and Zassenhaus
+recombination of these the true factors. It returns `GR_UNABLE` if no
+point is found, that is when $F$ is too small;
+`_gr_mpoly_factor_irred_generic` then factors $A$ over an extension
+$GF(q^k)$ with at least 64 elements and 4 times the product of the
+degree bounds (with Zech logarithms up to $2^{16}$ elements, as the GCD
+does), and multiplies the orbits of the factors under the Frobenius of
+the extension over $F$, which are the irreducible factors over $F$.
 :::
 
 ::: function

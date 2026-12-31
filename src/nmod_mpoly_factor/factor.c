@@ -583,6 +583,10 @@ _gr_core(gr_mpoly_vec_t Af, gr_mpoly_t A, gr_mpoly_ctx_t gctx, void * data)
 {
     const nmod_mpoly_ctx_struct * ctx = (const nmod_mpoly_ctx_struct *) GR_MPOLY_MCTX(gctx);
 
+    /* two variables: the generic factorization */
+    if (GR_MPOLY_NVARS(gctx) == 2)
+        return _gr_mpoly_factor_irred_generic(Af, A, gctx);
+
     return _factor_irred_compressed((nmod_mpolyv_struct *) Af,
                 (nmod_mpoly_struct *) A, ctx, *(const unsigned int *) data)
                 ? GR_SUCCESS : GR_UNABLE;

@@ -4395,6 +4395,98 @@ _ext_embed_mpoly(gr_mpoly_t B, gr_mpoly_ctx_t Bctx, const gr_mpoly_t A,
     return status;
 }
 
+/* the extension GF(q^k) of a finite field F = GF(q) as above, for other
+   modules (factoring): over a prime field with Zech logarithms up to
+   EXT_ZECH_MAX elements, else packed; over GF(p^d) through the embedding
+   (the degree raised to be prime to p) */
+int
+_gr_mpoly_ext_init(gr_mpoly_ext_struct * ext, gr_ctx_t F, slong k)
+{
+    fmpz_t q, pp;
+    slong d;
+    int status = GR_UNABLE;
+
+    ext->prime = 0;
+    ext->embed = 0;
+    ext->X = NULL;
+    ext->k = k;
+    ext->d = 1;
+
+    fmpz_init(q);
+    fmpz_init(pp);
+
+    if (k < 1 || gr_ctx_is_finite(F) != T_TRUE ||
+        gr_ctx_cardinality_fmpz(q, F) != GR_SUCCESS)
+        goto cleanup;
+
+    if (fmpz_abs_fits_ui(q) && n_is_prime(fmpz_get_ui(q)))
+    {
+        ulong p = fmpz_get_ui(q), size = 1;
+        slong i;
+        for (i = 0; i < k && size <= EXT_ZECH_MAX; i++)
+            size *= p;
+        if (size <= EXT_ZECH_MAX)
+            gr_ctx_init_fq_zech(ext->E, p, k, "z");
+        else
+            _ext_packed_init(ext->E, p, k);
+        ext->prime = 1;
+        status = GR_SUCCESS;
+    }
+    else if (gr_ctx_fq_degree(&d, F) == GR_SUCCESS && d > 1 &&
+             gr_ctx_fq_prime(pp, F) == GR_SUCCESS && fmpz_abs_fits_ui(pp))
+    {
+        ulong pu = fmpz_get_ui(pp), size = 1;
+        slong i, ke = k;
+        _ext_embed_struct * X;
+
+        while (ke % pu == 0)
+            ke++;
+        for (i = 0; i < d * ke && size <= EXT_ZECH_MAX; i++)
+            size *= pu;
+
+        X = flint_malloc(sizeof(_ext_embed_struct));
+        if (_ext_embed_init(X, ext->E, F, ke, size <= EXT_ZECH_MAX) == GR_SUCCESS)
+        {
+            ext->embed = 1;
+            ext->X = X;
+            ext->k = ke;
+            ext->d = d;
+            status = GR_SUCCESS;
+        }
+        else
+        {
+            flint_free(X);
+        }
+    }
+
+cleanup:
+    fmpz_clear(q);
+    fmpz_clear(pp);
+    return status;
+}
+
+/* B over E = A over F, or back (down; GR_UNABLE for coefficients not in F) */
+int
+_gr_mpoly_ext_map(gr_mpoly_t B, gr_mpoly_ctx_t Bctx, const gr_mpoly_t A,
+            gr_mpoly_ctx_t Actx, const gr_mpoly_ext_struct * ext, int down)
+{
+    if (ext->embed)
+        return _ext_embed_mpoly(B, Bctx, A, Actx, ext->X, down);
+    else
+        return _ext_map_mpoly(B, Bctx, A, Actx, 1, down);
+}
+
+void
+_gr_mpoly_ext_clear(gr_mpoly_ext_struct * ext, gr_ctx_t F)
+{
+    if (ext->embed)
+    {
+        _ext_embed_clear(ext->X, ext->E, F);
+        flint_free(ext->X);
+    }
+    gr_ctx_clear(ext->E);
+}
+
 static int _gr_mpoly_gcd_zippel2(gr_mpoly_t G, gr_mpoly_t Abar,
         gr_mpoly_t Bbar, const gr_mpoly_t A0, const gr_mpoly_t B0,
         gr_mpoly_ctx_t ctx);
