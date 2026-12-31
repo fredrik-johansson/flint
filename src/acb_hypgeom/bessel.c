@@ -1785,8 +1785,18 @@ series_cancellation(int kind, bessel_model * B)
            estimate, Y_nu(13 nu / 16), nu = 2^17 (11 + 3i) / 8 + 1/4, at
            33220 bits took the series at 166000 bits, 4.3 s, against
            0.9 s at 33245 bits, which lose 20) */
+        /* (and where the terms of both series decrease from the first
+           ones, as for K below, without the classical estimate for each:
+           Y_nu(z), nu ~ 2^40 e^(0.85i), z ~ 2^20 e^(-1.2i), at 53 bits took
+           the integration, 350 us, for a series estimate of about 10^5
+           bits, against 20 us by the series; not for huge orders, where
+           sin(pi nu) does not come out finite and the series fails) */
         if (kind == KIND_Y && !B->intorder)
+        {
+            if (B->nr >= 0.0 && num > 2.0 && num < 1e15 && B->nser < 1.0 && zn < 0.5 * num)
+                B->cancel_pos = B->cancel_neg = fmin(cancel, 1.45 * (zn + zim) * zn / num + 10.0);
             return 0.0;
+        }
 
         /* (K with |z| < |nu| / 2, Re(nu) >= 0: the terms of both series
            decrease from the first ones, and K ~ Gamma(nu) (z/2)^(-nu) / 2
