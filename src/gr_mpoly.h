@@ -632,6 +632,7 @@ gr_mpoly_gcd(gr_mpoly_t G, const gr_mpoly_t A, const gr_mpoly_t B, gr_mpoly_ctx_
 typedef int (*gr_mpoly_factor_core_func)(gr_mpoly_vec_t Af, gr_mpoly_t A, gr_mpoly_ctx_t ctx, void * data);
 WARN_UNUSED_RESULT int _gr_mpoly_factor_reduce(gr_ptr c, gr_mpoly_vec_t fac, fmpz_vec_t exp, const gr_mpoly_t A, gr_mpoly_ctx_t ctx, gr_mpoly_factor_core_func core, void * data);
 WARN_UNUSED_RESULT int gr_mpoly_factor_generic(gr_ptr c, gr_mpoly_vec_t fac, fmpz_vec_t exp, const gr_mpoly_t A, int flags, gr_mpoly_ctx_t ctx);
+WARN_UNUSED_RESULT int _gr_mpoly_factor_separable(gr_ptr c, gr_mpoly_vec_t fac, fmpz_vec_t exp, const gr_mpoly_t A, int sep, gr_mpoly_ctx_t ctx);
 WARN_UNUSED_RESULT int gr_mpoly_factor_squarefree(gr_ptr c, gr_mpoly_vec_t fac, fmpz_vec_t exp, const gr_mpoly_t A, gr_mpoly_ctx_t ctx);
 WARN_UNUSED_RESULT int _gr_mpoly_factor_irred_bivar(gr_mpoly_vec_t Af, gr_mpoly_t A, gr_mpoly_ctx_t ctx);
 WARN_UNUSED_RESULT int _gr_mpoly_factor_irred_multivar(gr_mpoly_vec_t Af, gr_mpoly_t A, gr_mpoly_ctx_t ctx);

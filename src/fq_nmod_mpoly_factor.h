@@ -314,9 +314,6 @@ void _fq_nmod_mpoly_vec_mul_mpoly(fq_nmod_mpoly_struct * A,
 
 /*****************************************************************************/
 
-int _fq_nmod_mpoly_factor_separable(fq_nmod_mpoly_factor_t f,
-              const fq_nmod_mpoly_t A, const fq_nmod_mpoly_ctx_t ctx, int sep);
-
 int fq_nmod_mpoly_factor_lcc_wang(
     fq_nmod_mpoly_struct * lc_divs,
     const fq_nmod_mpoly_factor_t lcAfac,

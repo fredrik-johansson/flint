@@ -264,9 +264,6 @@ void _nmod_mpoly_vec_mul_mpoly(nmod_mpoly_struct * A,
 
 /*****************************************************************************/
 
-int _nmod_mpoly_factor_separable(nmod_mpoly_factor_t f,
-                    const nmod_mpoly_t A, const nmod_mpoly_ctx_t ctx, int sep);
-
 int nmod_mpoly_factor_lcc_wang(nmod_mpoly_struct * lc_divs,
              const nmod_mpoly_factor_t lcAfac, const n_poly_t Auc,
              const n_bpoly_struct * Auf, slong r, const n_poly_struct * alpha,

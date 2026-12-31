@@ -1472,20 +1472,28 @@ gr_mpoly_factor_generic(gr_ptr c, gr_mpoly_vec_t fac, fmpz_vec_t exp,
 }
 
 int
-gr_mpoly_factor_squarefree(gr_ptr c, gr_mpoly_vec_t fac, fmpz_vec_t exp,
-        const gr_mpoly_t A, gr_mpoly_ctx_t ctx)
+_gr_mpoly_factor_separable(gr_ptr c, gr_mpoly_vec_t fac, fmpz_vec_t exp,
+        const gr_mpoly_t A, int sep, gr_mpoly_ctx_t ctx)
 {
     _fac_t f;
     int status;
 
-    if (gr_ctx_is_field(GR_MPOLY_CCTX(ctx)) != T_TRUE)
+    if (gr_ctx_is_field(GR_MPOLY_CCTX(ctx)) != T_TRUE &&
+        GR_MPOLY_CCTX(ctx)->which_ring != GR_CTX_FMPZ)
         return GR_UNABLE;
 
     _fac_init(f, ctx);
-    status = _factor_separable(c, f, A, 0, ctx);
+    status = _factor_separable(c, f, A, sep, ctx);
     if (status == GR_SUCCESS)
         _fac_get(fac, exp, f, ctx);
     _fac_clear(f, ctx);
 
     return status;
+}
+
+int
+gr_mpoly_factor_squarefree(gr_ptr c, gr_mpoly_vec_t fac, fmpz_vec_t exp,
+        const gr_mpoly_t A, gr_mpoly_ctx_t ctx)
+{
+    return _gr_mpoly_factor_separable(c, fac, exp, A, 0, ctx);
 }

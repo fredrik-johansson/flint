@@ -13,130 +13,8 @@
 #include "fmpz_mod.h"
 #include "nmod_mpoly_factor.h"
 #include "fmpz_mod_mpoly_factor.h"
-
-static void _fmpz_mod_mpoly_factor_mul_mpoly_fmpz(
-    fmpz_mod_mpoly_factor_t f,
-    fmpz_mod_mpoly_t A,
-    const fmpz_t e,
-    const fmpz_mod_mpoly_ctx_t ctx)
-{
-    if (fmpz_mod_mpoly_is_fmpz(A, ctx))
-    {
-        FLINT_ASSERT(fmpz_mod_mpoly_is_one(A, ctx));
-    }
-    else
-    {
-        fmpz_mod_mpoly_factor_append_fmpz_swap(f, A, e, ctx);
-    }
-}
-
-int _fmpz_mod_mpoly_factor_separable(
-    fmpz_mod_mpoly_factor_t f,
-    const fmpz_mod_mpoly_t A,
-    const fmpz_mod_mpoly_ctx_t ctx,
-    int sep)
-{
-	int success;
-	slong v, var;
-	fmpz_t k;
-    fmpz_mod_mpoly_t U, V, W, G;
-
-    FLINT_ASSERT(A->length > 0);
-    FLINT_ASSERT(fmpz_is_one(A->coeffs + 0));
-
-    if (fmpz_abs_fits_ui(fmpz_mod_ctx_modulus(ctx->ffinfo)))
-    {
-        nmod_mpoly_ctx_t nctx;
-        nmod_mpoly_t nA;
-        nmod_mpoly_factor_t nf;
-
-        *nctx->minfo = *ctx->minfo;
-        nmod_init(&nctx->mod, fmpz_get_ui(fmpz_mod_ctx_modulus(ctx->ffinfo)));
-        nmod_mpoly_init(nA, nctx);
-        nmod_mpoly_factor_init(nf, nctx);
-
-        _fmpz_mod_mpoly_get_nmod_mpoly(nA, nctx, A, ctx);
-        success = _nmod_mpoly_factor_separable(nf, nA, nctx, sep);
-        _fmpz_mod_mpoly_factor_set_nmod_mpoly_factor(f, ctx, nf, nctx);
-
-        nmod_mpoly_factor_clear(nf, nctx);
-        nmod_mpoly_clear(nA, nctx);
-
-        return success;
-    }
-
-    fmpz_mod_mpoly_factor_one(f, ctx);
-
-    if (!fmpz_mod_mpoly_degrees_fit_si(A, ctx))
-        return 0;
-
-    fmpz_init(k);
-    fmpz_mod_mpoly_init(U, ctx);
-    fmpz_mod_mpoly_init(V, ctx);
-    fmpz_mod_mpoly_init(W, ctx);
-    fmpz_mod_mpoly_init(G, ctx);
-
-    /* take the variable with shortest derivative */
-    var = -1;
-    for (v = 0; v < ctx->minfo->nvars; v++)
-    {
-        fmpz_mod_mpoly_derivative(U, A, v, ctx);
-
-        if (U->length > 0 && (var < 0 || U->length < G->length))
-        {
-            var = v;
-            fmpz_mod_mpoly_swap(V, U, ctx);
-        }
-    }
-
-    if (var < 0)
-    {
-        FLINT_ASSERT(fmpz_mod_mpoly_is_one(A, ctx));
-        success = 1;
-        goto cleanup;
-    }
-
-    success = fmpz_mod_mpoly_gcd_cofactors(G, W, V, A, V, ctx);
-    if (!success)
-        goto cleanup;
-
-    fmpz_one(k);
-
-    while (1)
-    {
-        fmpz_add_ui(k, k, 1);
-        if (fmpz_cmp(k, fmpz_mod_ctx_modulus(ctx->ffinfo)) >= 0)
-            break;
-        fmpz_sub_ui(k, k, 1);
-
-        fmpz_mod_mpoly_derivative(G, W, var, ctx);
-        fmpz_mod_mpoly_sub(U, V, G, ctx);
-        if (fmpz_mod_mpoly_is_zero(U, ctx))
-            break;
-
-        success = fmpz_mod_mpoly_gcd_cofactors(G, W, V, W, U, ctx);
-        if (!success)
-            goto cleanup;
-
-        _fmpz_mod_mpoly_factor_mul_mpoly_fmpz(f, G, k, ctx);
-
-        fmpz_add_ui(k, k, 1);
-    }
-
-    _fmpz_mod_mpoly_factor_mul_mpoly_fmpz(f, W, k, ctx);
-
-	success = 1;
-
-cleanup:
-
-    fmpz_clear(k);
-    fmpz_mod_mpoly_clear(U, ctx);
-    fmpz_mod_mpoly_clear(V, ctx);
-    fmpz_mod_mpoly_clear(W, ctx);
-    fmpz_mod_mpoly_clear(G, ctx);
-
-	return success;
-}
+#include "fmpz_vec.h"
+#include "gr_mpoly.h"
 
 /*
     if sep = true, each returned factor should satisfy:
@@ -154,47 +32,42 @@ int fmpz_mod_mpoly_factor_separable(
     const fmpz_mod_mpoly_ctx_t ctx,
     int sep)
 {
-    int success;
-    slong i, j;
-    fmpz_mod_mpoly_factor_t g, t;
+    gr_ctx_t cctx;
+    gr_mpoly_ctx_t gctx;
+    gr_mpoly_vec_t fac;
+    fmpz_vec_t exp;
+    fmpz_t c;
+    slong i;
+    int status;
 
-    if (!fmpz_mod_mpoly_factor_content(f, A, ctx))
-        return 0;
+    _gr_mpoly_ctx_view_fmpz_mod_mpoly(gctx, cctx, ctx);
+    GR_MUST_SUCCEED(gr_ctx_set_is_field(cctx, T_TRUE));
 
-    fmpz_mod_mpoly_factor_init(g, ctx);
-    fmpz_mod_mpoly_factor_init(t, ctx);
+    gr_mpoly_vec_init(fac, 0, gctx);
+    fmpz_vec_init(exp, 0);
+    fmpz_init(c);
 
-    fmpz_swap(g->constant, f->constant);
-    g->num = 0;
-    for (j = 0; j < f->num; j++)
+    status = _gr_mpoly_factor_separable(c, fac, exp,
+                                (const gr_mpoly_struct *) A, sep, gctx);
+
+    if (status == GR_SUCCESS)
     {
-		success = _fmpz_mod_mpoly_factor_separable(t, f->poly + j, ctx, sep);
-		if (!success)
-			goto cleanup;
-
-        FLINT_ASSERT(fmpz_is_one(t->constant));
-
-        fmpz_mod_mpoly_factor_fit_length(g, g->num + t->num, ctx);
-        for (i = 0; i < t->num; i++)
+        fmpz_mod_mpoly_factor_fit_length(f, fac->length, ctx);
+        fmpz_swap(f->constant, c);
+        f->num = fac->length;
+        for (i = 0; i < fac->length; i++)
         {
-            fmpz_mul(g->exp + g->num, t->exp + i, f->exp + j);
-            fmpz_mod_mpoly_swap(g->poly + g->num, t->poly + i, ctx);
-            g->num++;
+            fmpz_mod_mpoly_swap(f->poly + i, (fmpz_mod_mpoly_struct *) (fac->entries + i), ctx);
+            fmpz_swap(f->exp + i, exp->entries + i);
         }
     }
 
-    fmpz_mod_mpoly_factor_swap(f, g, ctx);
+    fmpz_clear(c);
+    gr_mpoly_vec_clear(fac, gctx);
+    fmpz_vec_clear(exp);
 
-    success = 1;
-
-cleanup:
-
-    fmpz_mod_mpoly_factor_clear(t, ctx);
-    fmpz_mod_mpoly_factor_clear(g, ctx);
-
-    FLINT_ASSERT(!success || fmpz_mod_mpoly_factor_matches(A, f, ctx));
-
-    return success;
+    FLINT_ASSERT(status != GR_SUCCESS || fmpz_mod_mpoly_factor_matches(A, f, ctx));
+    return status == GR_SUCCESS;
 }
 
 

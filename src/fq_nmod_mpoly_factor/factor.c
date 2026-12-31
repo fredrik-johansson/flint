@@ -226,7 +226,7 @@ cleanup:
 
 /*
     The property "sep" used here is that of the returned factors of
-    _nmod_mpoly_factor_separable with sep = 1, namely:
+    the separable factorization with sep = 1, namely:
         (1) monic
         (2) primitive wrt each variable
         (3) for all i, derivative(A, gen(i)) = 0, or

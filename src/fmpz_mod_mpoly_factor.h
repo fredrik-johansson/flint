@@ -1125,9 +1125,6 @@ void _fmpz_mod_mpoly_vec_mul_mpoly(fmpz_mod_mpoly_struct * A,
 
 /*****************************************************************************/
 
-int _fmpz_mod_mpoly_factor_separable(fmpz_mod_mpoly_factor_t f,
-            const fmpz_mod_mpoly_t A, const fmpz_mod_mpoly_ctx_t ctx, int sep);
-
 int fmpz_mod_mpoly_factor_lcc_wang(fmpz_mod_mpoly_struct * lc_divs,
              const fmpz_mod_mpoly_factor_t lcAfac, const fmpz_mod_poly_t Auc,
              const fmpz_mod_bpoly_struct * Auf, slong r,

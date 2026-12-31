@@ -476,10 +476,6 @@ int fmpz_bpoly_factor_ordered(
 
 void fmpz_mpoly_unit_normalize(fmpz_mpoly_t A, const fmpz_mpoly_ctx_t ctx);
 
-int _fmpz_mpoly_factor_squarefree(fmpz_mpoly_factor_t f,
-                   fmpz_mpoly_t A, const fmpz_t e, const fmpz_mpoly_ctx_t ctx);
-
-
 int fmpz_mpoly_factor_lcc_wang(fmpz_mpoly_struct * lc_divs,
                         const fmpz_mpoly_factor_t lcAfac, const fmpz_t Auc,
                     const fmpz_poly_struct * Auf, slong r, const fmpz * alpha,
