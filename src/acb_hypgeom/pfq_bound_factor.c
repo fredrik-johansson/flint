@@ -495,15 +495,18 @@ _bound_factor_huge_pole(mag_t C, acb_srcptr a, slong p, acb_srcptr b, slong q,
     mag_div(R2, C0, t);
     mag_div(w, C0, y);
     mag_mul_2exp_si(w, w, 1);
-    if (mag_cmp_2exp_si(w, 30) > 0)
+    /* (2 (L + 1) below must fit in a word) */
+    if (mag_cmp_2exp_si(w, FLINT_BITS == 64 ? 30 : 28) > 0)
         goto cleanup;
     L = 2 * (ulong) (mag_get_d(w) * 1.001) + 4;
 
-    /* M = K1 - n >= beta/2 - n - 1, capped */
+    /* M = K1 - n >= beta/2 - n - 1, capped (at 2^40, or at 2^24 on
+       32-bit systems, where 1 << 40 does not fit in a word and gave M =
+       0, an infinite bound) */
     mag_set_ui(t, n + 1);
     mag_sub_lower(u, half_beta, t);
-    if (mag_cmp_2exp_si(u, 40) > 0)
-        M = UWORD(1) << 40;
+    if (mag_cmp_2exp_si(u, FLINT_BITS == 64 ? 40 : 24) > 0)
+        M = UWORD(1) << (FLINT_BITS == 64 ? 40 : 24);
     else
         M = (ulong) (mag_get_d(u) * 0.999);
     if (M == 0)
