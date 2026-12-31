@@ -819,13 +819,12 @@ int fmpz_mpoly_compose_fmpz_mpoly_horner(fmpz_mpoly_t A, const fmpz_mpoly_t B, f
 Set `A` to $B(C_0, \ldots, C_{n-1})$, where `B` belongs to `ctxB` and `A`
 and the $n$ polynomials $C_i$ (one per variable of `ctxB`) belong to
 `ctxAC`. `A` must not alias `B` or any $C_i$. Return 1 for success and 0
-for failure. If every $C_i$ is zero or a monomial with coefficient 1,
-`fmpz_mpoly_compose_fmpz_mpoly` maps the exponents by a matrix
-(`_fmpz_mpoly_compose_mat`) and cannot fail; otherwise it uses the Horner
-method if some $C_i$ has more than one term and the geobucket method
-otherwise. The geobucket version computes powers of the $C_i$ and sums the
-terms in a geobucket; the Horner version evaluates a recursive Horner
-scheme.
+for failure. These are `gr_mpoly_compose_gr_mpoly` and its variants: if
+every $C_i$ is zero or a monomial times a scalar, the exponents are
+mapped by a matrix; otherwise the Horner method is used if some $C_i$ has
+more than one term and the geobucket method otherwise. The geobucket
+version computes powers of the $C_i$ and sums the terms in a geobucket;
+the Horner version evaluates a recursive Horner scheme.
 :::
 
 ::: function

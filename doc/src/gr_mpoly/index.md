@@ -1312,6 +1312,56 @@ elements multiplied in with a single vector product. `A` and `B` may
 alias.
 :::
 
+## Composition {#composition}
+
+::: function
+int gr_mpoly_compose_gr_mpoly(gr_mpoly_t A, const gr_mpoly_t B, gr_mpoly_struct * const * C, gr_mpoly_ctx_t ctxB, gr_mpoly_ctx_t ctxAC)
+int gr_mpoly_compose_gr_mpoly_horner(gr_mpoly_t A, const gr_mpoly_t B, gr_mpoly_struct * const * C, gr_mpoly_ctx_t ctxB, gr_mpoly_ctx_t ctxAC)
+int gr_mpoly_compose_gr_mpoly_geobucket(gr_mpoly_t A, const gr_mpoly_t B, gr_mpoly_struct * const * C, gr_mpoly_ctx_t ctxB, gr_mpoly_ctx_t ctxAC)
+
+Sets `A` to $B(C_0, \ldots, C_{n-1})$, where `B` belongs to `ctxB` and
+`A` and the $n$ polynomials $C_i$ (one per variable of `ctxB`) to
+`ctxAC`, which must have the same coefficient ring. `A` must not alias
+`B`. If every $C_i$ is zero or a monomial times a scalar,
+`gr_mpoly_compose_gr_mpoly` and the geobucket version map the exponents
+of each term by a matrix and multiply its coefficient by the powers of the
+scalars; otherwise the first uses the Horner version, which evaluates $B$
+by a recursive Horner scheme (pulling out at each step the power of the
+variable that saves the most work), and the geobucket version sums the
+terms, products of powers of the $C_i$, in a geobucket. These return
+`GR_UNABLE` for a power of a polynomial of several terms to an exponent
+that does not fit an `slong`, as such a result would be too large.
+:::
+
+::: function
+int gr_mpoly_compose_gr_mpoly_gen(gr_mpoly_t A, const gr_mpoly_t B, const slong * c, gr_mpoly_ctx_t ctxB, gr_mpoly_ctx_t ctxAC)
+
+Sets `A` to `B` with the variable of index $i$ of `ctxB` replaced by the
+variable of index `c[i]` of `ctxAC`, or by zero if `c[i]` is negative.
+This is done term by term on the exponents, with a sort and a combination
+of like terms unless the renaming is increasing and the orderings agree.
+`A` may alias `B` if the contexts are the same.
+:::
+
+::: function
+int _gr_mpoly_compose_mat(gr_mpoly_t A, const gr_mpoly_t B, const fmpz_mat_struct * M, gr_mpoly_ctx_t ctxB, gr_mpoly_ctx_t ctxAC)
+
+Sets `A` to the image of `B` under the monomial map given by the matrix
+`M`, as filled by `mpoly_compose_mat_gen` or
+`mpoly_compose_mat_fill_column`: each unpacked monomial of `B` is
+multiplied by `M`, terms whose image has a nonzero last entry are
+dropped, and the result is sorted and combined. `A` must not alias `B`.
+:::
+
+::: function
+int gr_mpoly_compose_gr_poly(gr_poly_t A, const gr_mpoly_t B, gr_poly_struct * const * C, gr_mpoly_ctx_t ctx)
+
+Sets `A` to $B(C_0, \ldots, C_{n-1})$ for univariate polynomials $C_i$
+over the coefficient ring, from the powers $C_i^{2^j}$ for the bits of
+the degrees of $B$. Returns `GR_UNABLE` if a power would be too large to
+allocate.
+:::
+
 ## Univariate form {#univar}
 
 ::: type

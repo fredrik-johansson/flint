@@ -505,8 +505,9 @@ Sets `A` to `B` with the variable of index `var` replaced by `val`.
 ::: function
 int fq_nmod_mpoly_compose_fq_nmod_poly(fq_nmod_poly_t A, const fq_nmod_mpoly_t B, fq_nmod_poly_struct * const * C, const fq_nmod_mpoly_ctx_t ctx)
 
-Sets `A` to `B` evaluated at the univariate polynomials `C[i]`. Returns 1
-for success and 0 if the result would be too large.
+Sets `A` to `B` evaluated at the univariate polynomials `C[i]`, by
+`gr_mpoly_compose_gr_poly`. Returns 1 for success and 0 if the result
+would be too large.
 :::
 
 ::: function
@@ -517,9 +518,9 @@ int fq_nmod_mpoly_compose_fq_nmod_mpoly_geobucket(fq_nmod_mpoly_t A, const fq_nm
 Set `A` to `B` evaluated at the polynomials `C[i]` of the context
 `ctxAC`, one per variable of `ctxB`; `A` must not alias `B` or any
 `C[i]`. Return 1 for success and 0 if the computation would be too large.
-The main function uses a matrix transformation of the exponents when every
-`C[i]` is zero or a monomial with coefficient 1, and otherwise a Horner
-scheme or a geobucket sum.
+These are `gr_mpoly_compose_gr_mpoly` and its variants: a matrix
+transformation of the exponents when every `C[i]` is zero or a monomial
+times a scalar, and otherwise a Horner scheme or a geobucket sum.
 :::
 
 ::: function
@@ -783,7 +784,6 @@ slong _fq_nmod_mpoly_add(ulong * coeff1, ulong * exp1, ulong * coeff2, const ulo
 void _fq_nmod_mpoly_mul_johnson(fq_nmod_mpoly_t A, const ulong * Bcoeffs, const ulong * Bexps, slong Blen, const ulong * Ccoeffs, const ulong * Cexps, slong Clen, flint_bitcnt_t bits, slong N, const ulong * cmpmask, const fq_nmod_ctx_t ctx)
 int _fq_nmod_mpoly_divides_monagan_pearce(fq_nmod_mpoly_t A, const ulong * coeff2, const ulong * exp2, slong len2, const ulong * coeff3, const ulong * exp3, slong len3, flint_bitcnt_t bits, slong N, const ulong * cmpmask, const fq_nmod_ctx_t fqctx)
 void _fq_nmod_mpoly_eval_all_fq_nmod(fq_nmod_t ev, const ulong * Acoeffs, const ulong * Aexps, slong Alen, flint_bitcnt_t Abits, fq_nmod_struct * const * alphas, const mpoly_ctx_t mctx, const fq_nmod_ctx_t fqctx)
-void _fq_nmod_mpoly_compose_mat(fq_nmod_mpoly_t A, const fq_nmod_mpoly_t B, const fmpz_mat_t M, const fq_nmod_mpoly_ctx_t ctxB, const fq_nmod_mpoly_ctx_t ctxAC)
 
 Kernels on term arrays: merge-addition, heap multiplication and exact
 division (returning 0 if not exact), evaluation at a point, and
@@ -816,25 +816,6 @@ int fq_nmod_next(fq_nmod_t alpha, const fq_nmod_ctx_t fqctx)
 
 Step `alpha` through the elements of $\mathbb{F}_q$ in the lexicographic
 order of their coordinates; returns 0 when it wraps around to zero.
-:::
-
-::: type
-fq_nmod_mpoly_geobucket_struct
-fq_nmod_mpoly_geobucket_t
-
-A geobucket [@Yan1998], as for `nmod_mpoly_geobucket_t`.
-:::
-
-::: function
-void fq_nmod_mpoly_geobucket_init(fq_nmod_mpoly_geobucket_t B, const fq_nmod_mpoly_ctx_t ctx)
-void fq_nmod_mpoly_geobucket_clear(fq_nmod_mpoly_geobucket_t B, const fq_nmod_mpoly_ctx_t ctx)
-void fq_nmod_mpoly_geobucket_fit_length(fq_nmod_mpoly_geobucket_t B, slong i, const fq_nmod_mpoly_ctx_t ctx)
-void fq_nmod_mpoly_geobucket_add(fq_nmod_mpoly_geobucket_t B, fq_nmod_mpoly_t p, const fq_nmod_mpoly_ctx_t ctx)
-void fq_nmod_mpoly_geobucket_empty(fq_nmod_mpoly_t p, fq_nmod_mpoly_geobucket_t B, const fq_nmod_mpoly_ctx_t ctx)
-
-As the `nmod_mpoly_geobucket` functions: `set` swaps `p` into the
-geobucket, `add` and `sub` add or subtract `p`, `empty` returns the sum in
-`p`.
 :::
 
 ### Embeddings into extension fields

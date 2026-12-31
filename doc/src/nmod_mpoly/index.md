@@ -623,8 +623,8 @@ Sets `A` to `B` with the variable of index `var` replaced by the constant
 int nmod_mpoly_compose_nmod_poly(nmod_poly_t A, const nmod_mpoly_t B, nmod_poly_struct * const * C, const nmod_mpoly_ctx_t ctx)
 
 Sets `A` to `B` evaluated at the univariate polynomials `C[0]`, `C[1]`,
-..., one per variable of the context. Returns 1 for success and 0 if the
-result would be too large to compute.
+..., one per variable of the context, by `gr_mpoly_compose_gr_poly`.
+Returns 1 for success and 0 if the result would be too large to compute.
 :::
 
 ::: function
@@ -635,10 +635,11 @@ int nmod_mpoly_compose_nmod_mpoly_geobucket(nmod_mpoly_t A, const nmod_mpoly_t B
 Set `A` to `B` evaluated at the polynomials `C[0]`, `C[1]`, ..., one per
 variable of `ctxB`, where `A` and the `C[i]` belong to `ctxAC`. `A` must
 not alias `B` or any `C[i]`. Return 1 for success and 0 if the result
-would be too large to compute. If every `C[i]` is zero or a monomial with
-coefficient 1, `nmod_mpoly_compose_nmod_mpoly` only transforms the
-exponent vectors by a matrix; otherwise it uses a Horner scheme (if some
-`C[i]` has more than one term) or a geobucket sum of the powered terms.
+would be too large to compute. These are `gr_mpoly_compose_gr_mpoly`
+and its variants: if every `C[i]` is zero or a monomial times a scalar,
+the exponent vectors are transformed by a matrix; otherwise a Horner
+scheme (if some `C[i]` has more than one term) or a geobucket sum of the
+powered terms is used.
 :::
 
 ::: function
@@ -1120,23 +1121,6 @@ returns 0 if the division is not exact.
 ulong _nmod_mpoly_eval_all_ui(const ulong * Acoeffs, const ulong * Aexps, slong Alen, flint_bitcnt_t Abits, const ulong * alphas, const mpoly_ctx_t mctx, nmod_t mod)
 
 Evaluates the polynomial given by the term arrays at the point `alphas`.
-:::
-
-::: function
-int _ff_poly_pow_ui_is_not_feasible(slong length, ulong e)
-int _ff_poly_pow_fmpz_is_not_feasible(slong length, const fmpz_t e)
-
-Return whether raising a univariate polynomial of the given length to the
-power $e$ would exceed the addressable memory; used by the composition
-functions.
-:::
-
-::: function
-void _nmod_mpoly_compose_mat(nmod_mpoly_t A, const nmod_mpoly_t B, const fmpz_mat_t M, const nmod_mpoly_ctx_t ctxB, const nmod_mpoly_ctx_t ctxAC)
-
-Sets `A` to `B` with each exponent vector multiplied by the matrix `M`
-(with one more row than the number of fields of `ctxAC`), which
-implements substitutions of monomials for variables.
 :::
 
 ::: function

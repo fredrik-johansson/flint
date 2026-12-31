@@ -592,10 +592,6 @@ void fmpz_mod_mpoly_evaluate_one_fmpz(fmpz_mod_mpoly_t A,
                         const fmpz_mod_mpoly_t B, slong var, const fmpz_t val,
                                                const fmpz_mod_mpoly_ctx_t ctx);
 
-void _fmpz_mod_mpoly_compose_mat(fmpz_mod_mpoly_t A,
-            const fmpz_mod_mpoly_t B, const fmpz_mat_t M,
-            const fmpz_mod_mpoly_ctx_t ctxB, const fmpz_mod_mpoly_ctx_t ctxAC);
-
 int fmpz_mod_mpoly_compose_fmpz_mod_mpoly_geobucket(fmpz_mod_mpoly_t A,
             const fmpz_mod_mpoly_t B, fmpz_mod_mpoly_struct * const * C,
             const fmpz_mod_mpoly_ctx_t ctxB, const fmpz_mod_mpoly_ctx_t ctxAC);
@@ -902,32 +898,6 @@ void _fmpz_mod_mpoly_init_dense_mock(fmpz_mod_poly_t D,
 
 void mpoly_void_ring_init_fmpz_mod_mpoly_ctx(mpoly_void_ring_t R,
                                               const fmpz_mod_mpoly_ctx_t ctx);
-
-/* geobuckets ****************************************************************/
-
-typedef struct fmpz_mod_mpoly_geobucket
-{
-    fmpz_mod_mpoly_struct polys[FLINT_BITS/2];
-    fmpz_mod_mpoly_struct temps[FLINT_BITS/2];
-    slong length;
-} fmpz_mod_mpoly_geobucket_struct;
-
-typedef fmpz_mod_mpoly_geobucket_struct fmpz_mod_mpoly_geobucket_t[1];
-
-void fmpz_mod_mpoly_geobucket_init(fmpz_mod_mpoly_geobucket_t B,
-                                               const fmpz_mod_mpoly_ctx_t ctx);
-
-void fmpz_mod_mpoly_geobucket_clear(fmpz_mod_mpoly_geobucket_t B,
-                                               const fmpz_mod_mpoly_ctx_t ctx);
-
-void fmpz_mod_mpoly_geobucket_empty(fmpz_mod_mpoly_t p,
-                 fmpz_mod_mpoly_geobucket_t B, const fmpz_mod_mpoly_ctx_t ctx);
-
-void fmpz_mod_mpoly_geobucket_fit_length(fmpz_mod_mpoly_geobucket_t B,
-                                      slong i, const fmpz_mod_mpoly_ctx_t ctx);
-
-void fmpz_mod_mpoly_geobucket_add(fmpz_mod_mpoly_geobucket_t B,
-                           fmpz_mod_mpoly_t p, const fmpz_mod_mpoly_ctx_t ctx);
 
 int fmpz_mod_mpolyl_content(fmpz_mod_mpoly_t g,
      const fmpz_mod_mpoly_t A, slong num_vars, const fmpz_mod_mpoly_ctx_t ctx);

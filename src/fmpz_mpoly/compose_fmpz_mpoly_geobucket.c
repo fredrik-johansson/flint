@@ -9,53 +9,45 @@
     (at your option) any later version.  See <https://www.gnu.org/licenses/>.
 */
 
-#include "fmpz_vec.h"
+#include "fmpz.h"
+#include "fmpz_mat.h"
 #include "mpoly.h"
 #include "fmpz_mpoly.h"
+#include "gr_mpoly.h"
 
-/* evaluate B(xbar) at xbar = C */
 int fmpz_mpoly_compose_fmpz_mpoly_geobucket(fmpz_mpoly_t A,
-                  const fmpz_mpoly_t B, fmpz_mpoly_struct * const * C,
+                     const fmpz_mpoly_t B, fmpz_mpoly_struct * const * C,
                      const fmpz_mpoly_ctx_t ctxB, const fmpz_mpoly_ctx_t ctxAC)
 {
-    int success = 1;
-    slong i, j;
-    slong Blen = B->length;
-    const fmpz * Bcoeff = B->coeffs;
-    const ulong * Bexp = B->exps;
-    flint_bitcnt_t Bbits = B->bits;
-    slong BN = mpoly_words_per_exp(Bbits, ctxB->minfo);
-    fmpz_mpoly_t U, V, W;
-    fmpz_mpoly_geobucket_t T;
-    fmpz * e;
+    gr_ctx_t cB, cAC;
+    gr_mpoly_ctx_t gB, gAC;
+    slong i, n = ctxB->minfo->nvars;
+    gr_mpoly_t a, b;
+    gr_mpoly_struct * Cs, ** Cp;
+    int status;
 
-    fmpz_mpoly_init(U, ctxAC);
-    fmpz_mpoly_init(V, ctxAC);
-    fmpz_mpoly_init(W, ctxAC);
-    fmpz_mpoly_geobucket_init(T, ctxAC);
-    e = _fmpz_vec_init(ctxB->minfo->nvars);
+    _gr_mpoly_ctx_view_fmpz_mpoly(gB, cB, ctxB);
+    _gr_mpoly_ctx_view_fmpz_mpoly(gAC, cAC, ctxAC);
 
-    for (i = 0; success && i < Blen; i++)
+    /* read-only views of the inputs; the result into a new polynomial,
+       as A may be one of the C[i] */
+    Cs = FLINT_ARRAY_ALLOC(n, gr_mpoly_struct);
+    Cp = FLINT_ARRAY_ALLOC(n, gr_mpoly_struct *);
+    for (i = 0; i < n; i++)
     {
-        fmpz_mpoly_set_fmpz(U, Bcoeff + i, ctxAC);
-        mpoly_get_monomial_ffmpz(e, Bexp + BN*i, Bbits, ctxB->minfo);
-        for (j = 0; j < ctxB->minfo->nvars; j++)
-        {
-            success = success && fmpz_mpoly_pow_fmpz(V, C[j], e + j, ctxAC);
-            fmpz_mpoly_mul(W, U, V, ctxAC);
-            fmpz_mpoly_swap(U, W, ctxAC);
-        }
-        fmpz_mpoly_geobucket_add(T, U, ctxAC);
+        _gr_mpoly_shallow_from_fmpz_mpoly(Cs + i, C[i], gAC);
+        Cp[i] = Cs + i;
     }
+    _gr_mpoly_shallow_from_fmpz_mpoly(b, B, gB);
 
-    if (success)
-        fmpz_mpoly_geobucket_empty(A, T, ctxAC);
+    gr_mpoly_init(a, gAC);
+    status = gr_mpoly_compose_gr_mpoly_geobucket(a, b, Cp, gB, gAC);
+    if (status == GR_SUCCESS)
+        _gr_mpoly_swap_fmpz_mpoly(a, A, gAC);
+    gr_mpoly_clear(a, gAC);
 
-    fmpz_mpoly_clear(U, ctxAC);
-    fmpz_mpoly_clear(V, ctxAC);
-    fmpz_mpoly_clear(W, ctxAC);
-    fmpz_mpoly_geobucket_clear(T, ctxAC);
-    _fmpz_vec_clear(e, ctxB->minfo->nvars);
+    flint_free(Cs);
+    flint_free(Cp);
 
-    return success;
+    return status == GR_SUCCESS;
 }

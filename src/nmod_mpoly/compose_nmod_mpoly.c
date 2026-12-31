@@ -10,65 +10,22 @@
 */
 
 #include "fmpz_mat.h"
+#include "nmod_poly.h"
 #include "mpoly.h"
 #include "nmod_mpoly.h"
+#include "gr_mpoly.h"
 
-/* evaluate B(xbar) at xbar = C */
 int nmod_mpoly_compose_nmod_mpoly(nmod_mpoly_t A,
                      const nmod_mpoly_t B, nmod_mpoly_struct * const * C,
                      const nmod_mpoly_ctx_t ctxB, const nmod_mpoly_ctx_t ctxAC)
 {
-    slong i;
-    fmpz_mat_t M;
+    gr_ctx_t cB, cAC;
+    gr_mpoly_ctx_t gB, gAC;
 
-    FLINT_ASSERT(A != B);
+    _gr_mpoly_ctx_view_nmod_mpoly(gB, cB, ctxB);
+    _gr_mpoly_ctx_view_nmod_mpoly(gAC, cAC, ctxAC);
 
-    if (B->length == 0)
-    {
-        nmod_mpoly_zero(A, ctxAC);
-        return 1;
-    }
-
-    fmpz_mat_init(M, ctxAC->minfo->nfields + 1, ctxB->minfo->nfields);
-    fmpz_mat_zero(M);
-
-    for (i = 0; i < ctxB->minfo->nvars; i++)
-    {
-        if (C[i]->length > 1)
-            goto matrix_no_good;
-
-        if (C[i]->length == 0)
-        {
-            mpoly_compose_mat_fill_column(M, NULL, 0, i,
-                                                    ctxB->minfo, ctxAC->minfo);
-        }
-        else
-        {
-            if (C[i]->coeffs[0] != 1)
-                goto matrix_no_good;
-
-            mpoly_compose_mat_fill_column(M, C[i]->exps, C[i]->bits, i,
-                                                    ctxB->minfo, ctxAC->minfo);
-        }
-    }
-
-    _nmod_mpoly_compose_mat(A, B, M, ctxB, ctxAC);
-
-    fmpz_mat_clear(M);
-
-    return 1;
-
-matrix_no_good:
-
-    fmpz_mat_clear(M);
-
-    for (i = 0; i < ctxB->minfo->nvars; i++)
-    {
-        if (C[i]->length > 1)
-        {
-            return nmod_mpoly_compose_nmod_mpoly_horner(A, B, C, ctxB, ctxAC);
-        }
-    }
-
-    return nmod_mpoly_compose_nmod_mpoly_geobucket(A, B, C, ctxB, ctxAC);
+    return gr_mpoly_compose_gr_mpoly((gr_mpoly_struct *) A,
+                (const gr_mpoly_struct *) B, (gr_mpoly_struct * const *) C,
+                                                    gB, gAC) == GR_SUCCESS;
 }

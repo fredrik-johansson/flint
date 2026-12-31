@@ -149,6 +149,14 @@ _gr_mpoly_to_fq_nmod_mpoly_inplace(void * A, slong n, slong d)
         ((gr_mpoly_struct *) A)[i].coeffs_alloc *= d;
 }
 
+/* a read-only gr_mpoly_struct view of an fq_nmod_mpoly_struct */
+GR_MPOLY_INLINE void
+_gr_mpoly_shallow_from_fq_nmod_mpoly(gr_mpoly_t res, const void * A, slong d)
+{
+    *res = *((const gr_mpoly_struct *) A);
+    res->coeffs_alloc /= d;
+}
+
 
 /* Memory management */
 
@@ -587,6 +595,15 @@ gr_mpoly_pow_ui(gr_mpoly_t A, const gr_mpoly_t B, ulong k, gr_mpoly_ctx_t ctx)
 
 WARN_UNUSED_RESULT int gr_mpoly_sqrt(gr_mpoly_t Q, const gr_mpoly_t A, gr_mpoly_ctx_t ctx);
 WARN_UNUSED_RESULT int gr_mpoly_quadratic_root(gr_mpoly_t Q, const gr_mpoly_t A, const gr_mpoly_t B, gr_mpoly_ctx_t ctx);
+
+/* Composition */
+
+WARN_UNUSED_RESULT int _gr_mpoly_compose_mat(gr_mpoly_t A, const gr_mpoly_t B, const fmpz_mat_struct * M, gr_mpoly_ctx_t ctxB, gr_mpoly_ctx_t ctxAC);
+WARN_UNUSED_RESULT int gr_mpoly_compose_gr_mpoly_gen(gr_mpoly_t A, const gr_mpoly_t B, const slong * c, gr_mpoly_ctx_t ctxB, gr_mpoly_ctx_t ctxAC);
+WARN_UNUSED_RESULT int gr_mpoly_compose_gr_mpoly_geobucket(gr_mpoly_t A, const gr_mpoly_t B, gr_mpoly_struct * const * C, gr_mpoly_ctx_t ctxB, gr_mpoly_ctx_t ctxAC);
+WARN_UNUSED_RESULT int gr_mpoly_compose_gr_mpoly_horner(gr_mpoly_t A, const gr_mpoly_t B, gr_mpoly_struct * const * C, gr_mpoly_ctx_t ctxB, gr_mpoly_ctx_t ctxAC);
+WARN_UNUSED_RESULT int gr_mpoly_compose_gr_mpoly(gr_mpoly_t A, const gr_mpoly_t B, gr_mpoly_struct * const * C, gr_mpoly_ctx_t ctxB, gr_mpoly_ctx_t ctxAC);
+WARN_UNUSED_RESULT int gr_mpoly_compose_gr_poly(gr_poly_t A, const gr_mpoly_t B, gr_poly_struct * const * C, gr_mpoly_ctx_t ctx);
 WARN_UNUSED_RESULT int gr_mpoly_pow_fmpz(gr_mpoly_t A, const gr_mpoly_t B, const fmpz_t k, gr_mpoly_ctx_t ctx);
 WARN_UNUSED_RESULT int gr_mpoly_pow_rmul(gr_mpoly_t A, const gr_mpoly_t B, ulong k, gr_mpoly_ctx_t ctx);
 

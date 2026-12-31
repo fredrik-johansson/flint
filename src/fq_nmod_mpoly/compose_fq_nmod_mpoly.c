@@ -9,68 +9,43 @@
     (at your option) any later version.  See <https://www.gnu.org/licenses/>.
 */
 
-#include "fq_nmod.h"
 #include "fmpz_mat.h"
-#include "n_poly.h"
+#include "fq_nmod.h"
 #include "mpoly.h"
 #include "fq_nmod_mpoly.h"
+#include "gr_mpoly.h"
 
-/* evaluate B(xbar) at xbar = C */
 int fq_nmod_mpoly_compose_fq_nmod_mpoly(fq_nmod_mpoly_t A,
-               const fq_nmod_mpoly_t B, fq_nmod_mpoly_struct * const * C,
-               const fq_nmod_mpoly_ctx_t ctxB, const fq_nmod_mpoly_ctx_t ctxAC)
+            const fq_nmod_mpoly_t B, fq_nmod_mpoly_struct * const * C,
+          const fq_nmod_mpoly_ctx_t ctxB, const fq_nmod_mpoly_ctx_t ctxAC)
 {
-    slong i;
-    fmpz_mat_t M;
+    gr_ctx_t cB, cAC;
+    gr_mpoly_ctx_t gB, gAC;
+    slong d = fq_nmod_ctx_degree(ctxB->fqctx);
+    slong i, n = ctxB->minfo->nvars;
+    gr_mpoly_t b;
+    gr_mpoly_struct * Cs, ** Cp;
+    int status;
 
-    FLINT_ASSERT(A != B);
+    _gr_mpoly_ctx_view_fq_nmod_mpoly(gB, cB, ctxB);
+    _gr_mpoly_ctx_view_fq_nmod_mpoly(gAC, cAC, ctxAC);
 
-    if (B->length == 0)
+    /* read-only views of the inputs, then A converted in place */
+    Cs = FLINT_ARRAY_ALLOC(n, gr_mpoly_struct);
+    Cp = FLINT_ARRAY_ALLOC(n, gr_mpoly_struct *);
+    for (i = 0; i < n; i++)
     {
-        fq_nmod_mpoly_zero(A, ctxAC);
-        return 1;
+        _gr_mpoly_shallow_from_fq_nmod_mpoly(Cs + i, C[i], d);
+        Cp[i] = Cs + i;
     }
+    _gr_mpoly_shallow_from_fq_nmod_mpoly(b, B, d);
 
-    fmpz_mat_init(M, ctxAC->minfo->nfields + 1, ctxB->minfo->nfields);
-    fmpz_mat_zero(M);
+    _gr_mpoly_from_fq_nmod_mpoly_inplace(A, 1, d);
+    status = gr_mpoly_compose_gr_mpoly((gr_mpoly_struct *) A, b, Cp, gB, gAC);
+    _gr_mpoly_to_fq_nmod_mpoly_inplace(A, 1, d);
 
-    for (i = 0; i < ctxB->minfo->nvars; i++)
-    {
-        if (C[i]->length > 1)
-            goto matrix_no_good;
+    flint_free(Cs);
+    flint_free(Cp);
 
-        if (C[i]->length == 0)
-        {
-            mpoly_compose_mat_fill_column(M, NULL, 0, i,
-                                                    ctxB->minfo, ctxAC->minfo);
-        }
-        else
-        {
-            if (!_n_fq_is_one(C[i]->coeffs, fq_nmod_ctx_degree(ctxAC->fqctx)))
-                goto matrix_no_good;
-
-            mpoly_compose_mat_fill_column(M, C[i]->exps, C[i]->bits, i,
-                                                    ctxB->minfo, ctxAC->minfo);
-        }
-    }
-
-    _fq_nmod_mpoly_compose_mat(A, B, M, ctxB, ctxAC);
-
-    fmpz_mat_clear(M);
-
-    return 1;
-
-matrix_no_good:
-
-    fmpz_mat_clear(M);
-
-    for (i = 0; i < ctxB->minfo->nvars; i++)
-    {
-        if (C[i]->length > 1)
-        {
-            return fq_nmod_mpoly_compose_fq_nmod_mpoly_horner(A, B, C, ctxB, ctxAC);
-        }
-    }
-
-    return fq_nmod_mpoly_compose_fq_nmod_mpoly_geobucket(A, B, C, ctxB, ctxAC);
+    return status == GR_SUCCESS;
 }

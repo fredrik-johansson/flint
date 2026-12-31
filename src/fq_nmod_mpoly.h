@@ -578,10 +578,6 @@ int fq_nmod_mpoly_compose_fq_nmod_poly(fq_nmod_poly_t A,
                      const fq_nmod_mpoly_t B, fq_nmod_poly_struct * const * C,
                                                 const fq_nmod_mpoly_ctx_t ctx);
 
-void _fq_nmod_mpoly_compose_mat(fq_nmod_mpoly_t A,
-                            const fq_nmod_mpoly_t B, const fmpz_mat_t M,
-              const fq_nmod_mpoly_ctx_t ctxB, const fq_nmod_mpoly_ctx_t ctxAC);
-
 int fq_nmod_mpoly_compose_fq_nmod_mpoly_geobucket(fq_nmod_mpoly_t A,
               const fq_nmod_mpoly_t B, fq_nmod_mpoly_struct * const * C,
               const fq_nmod_mpoly_ctx_t ctxB, const fq_nmod_mpoly_ctx_t ctxAC);
@@ -922,34 +918,6 @@ int n_fq_polyu2n_add_zip_must_match(n_fq_polyun_t Z,
 
 int n_fq_polyun_zip_solve(fq_nmod_mpoly_t A, n_fq_polyun_t Z,
               n_fq_polyun_t H, n_fq_polyun_t M, const fq_nmod_mpoly_ctx_t ctx);
-
-/* gcd_helper_eval_interp ****************************************************/
-
-/* geobuckets ****************************************************************/
-
-typedef struct fq_nmod_mpoly_geobucket
-{
-    fq_nmod_mpoly_struct polys[FLINT_BITS/2];
-    fq_nmod_mpoly_struct temps[FLINT_BITS/2];
-    slong length;
-} fq_nmod_mpoly_geobucket_struct;
-
-typedef fq_nmod_mpoly_geobucket_struct fq_nmod_mpoly_geobucket_t[1];
-
-void fq_nmod_mpoly_geobucket_init(fq_nmod_mpoly_geobucket_t B,
-                                                const fq_nmod_mpoly_ctx_t ctx);
-
-void fq_nmod_mpoly_geobucket_clear(fq_nmod_mpoly_geobucket_t B,
-                                                const fq_nmod_mpoly_ctx_t ctx);
-
-void fq_nmod_mpoly_geobucket_empty(fq_nmod_mpoly_t p,
-                   fq_nmod_mpoly_geobucket_t B, const fq_nmod_mpoly_ctx_t ctx);
-
-void fq_nmod_mpoly_geobucket_fit_length(fq_nmod_mpoly_geobucket_t B,
-                                       slong i, const fq_nmod_mpoly_ctx_t ctx);
-
-void fq_nmod_mpoly_geobucket_add(fq_nmod_mpoly_geobucket_t B,
-                             fq_nmod_mpoly_t p, const fq_nmod_mpoly_ctx_t ctx);
 
 /******************************************************************************
 

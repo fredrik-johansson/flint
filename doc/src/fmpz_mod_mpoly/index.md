@@ -506,9 +506,9 @@ int fmpz_mod_mpoly_compose_fmpz_mod_mpoly_geobucket(fmpz_mod_mpoly_t A, const fm
 Set `A` to `B` evaluated at the polynomials `C[i]` of the context
 `ctxAC`, one per variable of `ctxB`. `A` must not alias `B` or any
 `C[i]`. Return 1 for success and 0 if the computation would be too large.
-The main function transforms exponents by a matrix when every `C[i]` is
-zero or a monomial with coefficient 1, and otherwise uses a Horner scheme
-or a geobucket sum.
+These are `gr_mpoly_compose_gr_mpoly` and its variants: exponents are
+transformed by a matrix when every `C[i]` is zero or a monomial times a
+scalar, and otherwise a Horner scheme or a geobucket sum is used.
 :::
 
 ::: function
@@ -911,7 +911,6 @@ setting a coefficient given an array of `fmpz` exponents.
 
 ::: function
 void _fmpz_mod_mpoly_eval_all_fmpz_mod(fmpz_t eval, const fmpz * Acoeffs, const ulong * Aexps, slong Alen, flint_bitcnt_t Abits, const fmpz * alphas, const mpoly_ctx_t mctx, const fmpz_mod_ctx_t fctx)
-void _fmpz_mod_mpoly_compose_mat(fmpz_mod_mpoly_t A, const fmpz_mod_mpoly_t B, const fmpz_mat_t M, const fmpz_mod_mpoly_ctx_t ctxB, const fmpz_mod_mpoly_ctx_t ctxAC)
 
 Evaluation of term arrays at a point, and substitution of monomials by a
 matrix acting on the exponent vectors.
@@ -970,23 +969,4 @@ subresultant code.
 void fmpz_mod_mpoly_remainder_strongtest(const fmpz_mod_mpoly_t r, const fmpz_mod_mpoly_t g, const fmpz_mod_mpoly_ctx_t ctx)
 
 Throws if some term of `r` is divisible by the leading monomial of `g`.
-:::
-
-::: type
-fmpz_mod_mpoly_geobucket_struct
-fmpz_mod_mpoly_geobucket_t
-
-A geobucket [@Yan1998], as for `nmod_mpoly_geobucket_t`.
-:::
-
-::: function
-void fmpz_mod_mpoly_geobucket_init(fmpz_mod_mpoly_geobucket_t B, const fmpz_mod_mpoly_ctx_t ctx)
-void fmpz_mod_mpoly_geobucket_clear(fmpz_mod_mpoly_geobucket_t B, const fmpz_mod_mpoly_ctx_t ctx)
-void fmpz_mod_mpoly_geobucket_fit_length(fmpz_mod_mpoly_geobucket_t B, slong i, const fmpz_mod_mpoly_ctx_t ctx)
-void fmpz_mod_mpoly_geobucket_add(fmpz_mod_mpoly_geobucket_t B, fmpz_mod_mpoly_t p, const fmpz_mod_mpoly_ctx_t ctx)
-void fmpz_mod_mpoly_geobucket_empty(fmpz_mod_mpoly_t p, fmpz_mod_mpoly_geobucket_t B, const fmpz_mod_mpoly_ctx_t ctx)
-
-As the `nmod_mpoly_geobucket` functions: `set` swaps `p` into the
-geobucket, `add` and `sub` add or subtract `p`, `empty` returns the sum in
-`p`.
 :::

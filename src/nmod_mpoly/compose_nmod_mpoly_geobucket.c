@@ -9,53 +9,23 @@
     (at your option) any later version.  See <https://www.gnu.org/licenses/>.
 */
 
-#include "fmpz_vec.h"
+#include "fmpz_mat.h"
+#include "nmod_poly.h"
 #include "mpoly.h"
 #include "nmod_mpoly.h"
+#include "gr_mpoly.h"
 
-/* evaluate B(xbar) at xbar = C */
 int nmod_mpoly_compose_nmod_mpoly_geobucket(nmod_mpoly_t A,
-                  const nmod_mpoly_t B, nmod_mpoly_struct * const * C,
+                     const nmod_mpoly_t B, nmod_mpoly_struct * const * C,
                      const nmod_mpoly_ctx_t ctxB, const nmod_mpoly_ctx_t ctxAC)
 {
-    int success = 1;
-    slong i, j;
-    slong Blen = B->length;
-    const ulong * Bcoeff = B->coeffs;
-    const ulong * Bexp = B->exps;
-    flint_bitcnt_t Bbits = B->bits;
-    slong BN = mpoly_words_per_exp(Bbits, ctxB->minfo);
-    nmod_mpoly_t U, V, W;
-    nmod_mpoly_geobucket_t T;
-    fmpz * e;
+    gr_ctx_t cB, cAC;
+    gr_mpoly_ctx_t gB, gAC;
 
-    nmod_mpoly_init(U, ctxAC);
-    nmod_mpoly_init(V, ctxAC);
-    nmod_mpoly_init(W, ctxAC);
-    nmod_mpoly_geobucket_init(T, ctxAC);
-    e = _fmpz_vec_init(ctxB->minfo->nvars);
+    _gr_mpoly_ctx_view_nmod_mpoly(gB, cB, ctxB);
+    _gr_mpoly_ctx_view_nmod_mpoly(gAC, cAC, ctxAC);
 
-    for (i = 0; success && i < Blen; i++)
-    {
-        nmod_mpoly_set_ui(U, Bcoeff[i], ctxAC);
-        mpoly_get_monomial_ffmpz(e, Bexp + BN*i, Bbits, ctxB->minfo);
-        for (j = 0; j < ctxB->minfo->nvars; j++)
-        {
-            success = success && nmod_mpoly_pow_fmpz(V, C[j], e + j, ctxAC);
-            nmod_mpoly_mul(W, U, V, ctxAC);
-            nmod_mpoly_swap(U, W, ctxAC);
-        }
-        nmod_mpoly_geobucket_add(T, U, ctxAC);
-    }
-
-    if (success)
-        nmod_mpoly_geobucket_empty(A, T, ctxAC);
-
-    nmod_mpoly_clear(U, ctxAC);
-    nmod_mpoly_clear(V, ctxAC);
-    nmod_mpoly_clear(W, ctxAC);
-    nmod_mpoly_geobucket_clear(T, ctxAC);
-    _fmpz_vec_clear(e, ctxB->minfo->nvars);
-
-    return success;
+    return gr_mpoly_compose_gr_mpoly_geobucket((gr_mpoly_struct *) A,
+                (const gr_mpoly_struct *) B, (gr_mpoly_struct * const *) C,
+                                                    gB, gAC) == GR_SUCCESS;
 }
