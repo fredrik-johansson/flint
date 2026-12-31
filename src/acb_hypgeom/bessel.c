@@ -2025,8 +2025,12 @@ series_term_cost(const bessel_model * B, double wp)
        splitting dominate, about 4e-5 wp us per term: Y_nu(z), nu ~
        1.5 10^9, z ~ nu / 17 of full length, by the series with -nu of
        1.4 10^6 terms at 10^5 and 2 10^5 bits, 2.6 and 17 s, which were
-       estimated as 1.2 s and taken over the integration) */
-    c = fmax(c, 4e-5 * wp);
+       estimated as 1.2 s and taken over the integration; for complex
+       arguments the scalar operations are on complex numbers, some four
+       times as much: J_nu(z), nu ~ 1.4 10^9 of full length, |z| ~ nu/22,
+       arg z ~ 1.07, at 332193 bits, 2.1 10^6 terms at 1.36 10^6 bits,
+       estimated at 50 s and over 600 s, against 157 s by the integration) */
+    c = fmax(c, (B->real ? 4e-5 : 1.6e-4) * wp);
 
     /* (not the limit formulas of Y and K at integer orders) */
     if (B->shortin && B->hp && !B->intorder)
@@ -2073,12 +2077,19 @@ series_cost(int kind, const bessel_model * B, slong wp)
            by its cancellation; the terms of the second start decreasing
            at about (|nu| + sqrt(|nu|^2 + |z|^2)) / 2 if |z| is not
            small compared to |nu| */
-        double tneg;
+        /* (the terms of each series until they are below its own
+           working precision: Y_nu(z), nu ~ 1.55 10^6 of full length, z ~
+           0.4 nu e^(-1.33i), at 33220 bits, 223000 terms at 158000 bits
+           for J_nu alone, estimated with the terms for 33220 bits as 2 s,
+           over 120 s, against 3.4 s by the integration) */
+        double tpos, tneg;
 
-        tneg = (terms - B->nser) + ((B->zn > 0.5 * B->num)
+        tpos = series_terms(B, wp + (slong) fmin(B->cancel_pos, 1e9));
+        tneg = (series_terms(B, wp + (slong) fmin(B->cancel_neg, 1e9)) - B->nser)
+            + ((B->zn > 0.5 * B->num)
                 ? 0.5 * (B->num + sqrt(B->num * B->num + B->zn * B->zn)) : 0.0);
         return 4.0 + 0.02 * (double) wp * fmin(log2(2.0 + B->num), 40.0)
-            + terms * series_term_cost(B, (double) wp + B->cancel_pos)
+            + tpos * series_term_cost(B, (double) wp + B->cancel_pos)
             + tneg * series_term_cost(B, (double) wp + B->cancel_neg);
     }
 
