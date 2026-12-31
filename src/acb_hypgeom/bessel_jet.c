@@ -58,6 +58,42 @@
 #include "acb_hypgeom.h"
 #include "acb_hypgeom/impl.h"
 
+/* whether the jet is accepted: each coefficient to prec - 20 bits
+   relative to itself, or in absolute terms relative to the largest
+   coefficient (a coefficient which is small by a near symmetry, as the
+   odd ones of K near the order 0, gets no more from the DFT, whose error
+   is absolute: K_(2^-40 + e)(3), len 3, at 4096 bits went to the DFT,
+   149 ms against 1.3 ms at the order 0) */
+static int
+bessel_jet_accepted(acb_srcptr res, slong len, slong prec)
+{
+    mag_t scale, t;
+    slong k;
+    int ok = 1;
+
+    if (!_acb_vec_is_finite(res, len))
+        return 0;
+
+    mag_init(scale); mag_init(t);
+    for (k = 0; k < len; k++)
+    {
+        acb_get_mag_lower(t, res + k);
+        mag_max(scale, scale, t);
+    }
+    mag_mul_2exp_si(scale, scale, -(prec - 20));
+
+    for (k = 0; k < len && ok; k++)
+    {
+        if (acb_rel_accuracy_bits(res + k) >= prec - 20)
+            continue;
+        mag_hypot(t, arb_radref(acb_realref(res + k)), arb_radref(acb_imagref(res + k)));
+        ok = (mag_cmp(t, scale) <= 0);
+    }
+
+    mag_clear(scale); mag_clear(t);
+    return ok;
+}
+
 typedef struct
 {
     int kind;
@@ -1068,6 +1104,26 @@ bessel_yk_0f1_jet(acb_ptr res, int kind, const acb_t nu, const acb_t z, slong le
                           arf_get_d(arb_midref(acb_imagref(nu)), ARF_RND_NEAR));
         if (an > 1.0 && an < 1e300)
             wp += (slong) log2(an * 3.2);
+    }
+    /* (near an integer order n, at a distance d: the divisions by the
+       series sin(pi (nu + e)) and pi (nu - e), whose constant terms are
+       about pi d, lose about log2(1/d) bits per coefficient, and the
+       numerators cancel as much: K_(2^-40 + e)(3), len 3, at 4096 bits
+       fell short and went to the DFT, 125 ms against 1.3 ms at the order
+       0) */
+    if (!integer)
+    {
+        double nr = arf_get_d(arb_midref(acb_realref(nu)), ARF_RND_NEAR);
+        double ni = arf_get_d(arb_midref(acb_imagref(nu)), ARF_RND_NEAR);
+        double d = hypot(nr - floor(nr + 0.5), ni);
+
+        if (d < 0.25)
+        {
+            double e = (L + 1) * log2(0.25 / fmax(d, 1e-300)) + 10.0;
+            if (!(e <= 4.0 * (double) prec))
+                return 0;
+            wp += (slong) e;
+        }
     }
     /* (for K, the cancellation between I_(-+nu) ~ e^|Re z| and
        K ~ e^(-Re z): about 2 |Re z| / log 2 bits) */
@@ -2334,9 +2390,7 @@ bessel_jet_nu(acb_ptr res, int kind, const acb_t nu, const acb_t z, slong len, s
             /* d = -e */
             for (j2 = 1; j2 < len; j2 += 2)
                 acb_neg(T + j2, T + j2);
-            ok2 = _acb_vec_is_finite(T, len);
-            for (j2 = 0; j2 < len && ok2; j2++)
-                ok2 = acb_rel_accuracy_bits(T + j2) >= prec - 20;
+            ok2 = bessel_jet_accepted(T, len, prec);
             if (ok2)
             {
                 _acb_vec_set_round(res, T, len, prec);
@@ -2375,9 +2429,7 @@ bessel_jet_nu(acb_ptr res, int kind, const acb_t nu, const acb_t z, slong len, s
         if (kind == ACB_HYPGEOM_KIND_BESSEL_K && acb_is_zero(m))
             for (k2 = 1; k2 < len; k2 += 2)
                 acb_zero(res + k2);
-        ok = 1;
-        for (k2 = 0; k2 < len && ok; k2++)
-            ok = acb_rel_accuracy_bits(res + k2) >= prec - 20;
+        ok = bessel_jet_accepted(res, len, prec);
         /* (where the route taken fell short, the 0F1 series of the
            orders +-nu next if they were not tried, before the DFT: Y of
            order ~ 1.44 10^6 at 0.81 nu, 10^5 bits, len 2, where the
@@ -2396,13 +2448,10 @@ bessel_jet_nu(acb_ptr res, int kind, const acb_t nu, const acb_t z, slong len, s
             if (bessel_ji_0f1_jet(r2, kind, m, mz, len, prec)
                 || bessel_yk_0f1_jet(r2, kind, m, mz, len, prec))
             {
-                ok = 1;
                 for (k2 = 0; k2 < len; k2++)
-                {
                     if (acb_rel_accuracy_bits(r2 + k2) > acb_rel_accuracy_bits(res + k2))
                         acb_swap(res + k2, r2 + k2);
-                    ok = ok && acb_rel_accuracy_bits(res + k2) >= prec - 20;
-                }
+                ok = bessel_jet_accepted(res, len, prec);
             }
             _acb_vec_clear(r2, len);
         }

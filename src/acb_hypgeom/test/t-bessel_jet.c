@@ -256,6 +256,15 @@ TEST_FUNCTION_START(acb_hypgeom_bessel_jet, state)
         acb_mul_2exp_si(nu, nu, (slong) n_randint(state, 8) - 3);
         if (n_randint(state, 8) == 0)
             acb_mul_2exp_si(nu, nu, 100 + n_randint(state, 200));
+        /* (sometimes near an integer: n +- 2^-e) */
+        if (n_randint(state, 8) == 0)
+        {
+            arb_set_si(acb_realref(t), n_randint(state, 2) ? 1 : -1);
+            arb_mul_2exp_si(acb_realref(t), acb_realref(t), -5 - (slong) n_randint(state, 76));
+            arb_set_si(acb_realref(nu), (slong) n_randint(state, 41) - 20);
+            arb_add(acb_realref(nu), acb_realref(nu), acb_realref(t), ARF_PREC_EXACT);
+            arb_zero(acb_realref(t));
+        }
         acb_get_mag(arb_radref(acb_realref(t)), nu);
         arb_set_ui(acb_realref(z), 1 + n_randint(state, 400));
         arb_set_si(acb_imagref(z), n_randint(state, 2) ? 0 : (slong) n_randint(state, 400) - 200);
