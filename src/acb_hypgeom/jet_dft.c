@@ -198,3 +198,37 @@ cleanup:
     _acb_vec_clear(w, N);
     return ok;
 }
+
+/* See impl.h. */
+int
+_acb_hypgeom_jet_accepted(acb_srcptr res, slong len, slong prec)
+{
+    mag_t scale, t;
+    slong k, need;
+    int ok = 1;
+
+    if (len <= 0)
+        return 1;
+    if (!_acb_vec_is_finite(res, len) || acb_rel_accuracy_bits(res) < prec - 20)
+        return 0;
+
+    mag_init(scale); mag_init(t);
+    for (k = 0; k < len; k++)
+    {
+        acb_get_mag_lower(t, res + k);
+        mag_max(scale, scale, t);
+    }
+    need = FLINT_MIN(prec - 20, prec / 2);
+    mag_mul_2exp_si(scale, scale, -need);
+
+    for (k = 1; k < len && ok; k++)
+    {
+        if (acb_rel_accuracy_bits(res + k) >= need)
+            continue;
+        mag_hypot(t, arb_radref(acb_realref(res + k)), arb_radref(acb_imagref(res + k)));
+        ok = (mag_cmp(t, scale) <= 0);
+    }
+
+    mag_clear(scale); mag_clear(t);
+    return ok;
+}

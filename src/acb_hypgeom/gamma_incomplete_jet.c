@@ -1158,30 +1158,21 @@ gjet_from_upper(acb_ptr res, int upper, int regularized, const acb_t s, const ac
             || (hypot(zr, zi) >= 0.5 * sa
                 && hypot(zr, zi) >= prec / 8.0 * fmin(1.0, pow(30000.0 / prec, 0.6))))
         {
-            ok = _acb_hypgeom_gamma_upper_bb_jet(U, s, z, len, wp);
-            for (k = 0; ok && k < len; k++)
-                ok = acb_rel_accuracy_bits(U + k) >= wp - 20;
+            ok = _acb_hypgeom_gamma_upper_bb_jet(U, s, z, len, wp)
+                && _acb_hypgeom_jet_accepted(U, len, wp);
         }
     }
 
     /* by the expansion at the end point where it applies (far from the
        saddle point), else by the DFT */
     if (!ok)
-        ok = _acb_hypgeom_gamma_incomplete_endpoint_jet(U, s, z, len, wp);
-    for (k = 0; ok && k < len; k++)
-        ok = acb_rel_accuracy_bits(U + k) >= wp - 20;
+        ok = _acb_hypgeom_gamma_incomplete_endpoint_jet(U, s, z, len, wp)
+            && _acb_hypgeom_jet_accepted(U, len, wp);
     if (!ok)
-    {
-        ok = gjet_asymp(U, s, z, len, wp);
-        for (k = 0; ok && k < len; k++)
-            ok = acb_rel_accuracy_bits(U + k) >= wp - 20;
-    }
+        ok = gjet_asymp(U, s, z, len, wp) && _acb_hypgeom_jet_accepted(U, len, wp);
     if (!ok)
-    {
-        ok = _acb_hypgeom_gamma_incomplete_integration_jet(U, s, z, len, wp);
-        for (k = 0; ok && k < len; k++)
-            ok = acb_rel_accuracy_bits(U + k) >= wp - 20;
-    }
+        ok = _acb_hypgeom_gamma_incomplete_integration_jet(U, s, z, len, wp)
+            && _acb_hypgeom_jet_accepted(U, len, wp);
     if (!ok)
         ok = _acb_hypgeom_jet_dft(U, gjet_eval, gjet_bound, &p, s, R, len, wp);
 
@@ -1732,9 +1723,7 @@ gjet_s_impl(acb_ptr res, int upper, int regularized, const acb_t s, const acb_t 
         have_series = gjet_series(res, upper, regularized, m, mz, len, prec);
     if (have_series)
     {
-        ok = 1;
-        for (k = 0; k < len && ok; k++)
-            ok = acb_rel_accuracy_bits(res + k) >= prec - 20;
+        ok = _acb_hypgeom_jet_accepted(res, len, prec);
     }
     /* (for rational s and short z, where the series by itself does not
        apply or falls short) */
@@ -1743,10 +1732,7 @@ gjet_s_impl(acb_ptr res, int upper, int regularized, const acb_t s, const acb_t 
         acb_ptr r2 = _acb_vec_init(len);
         if (gjet_fmpq(r2, upper, regularized, m, mz, len, prec))
         {
-            int ok2 = 1;
-            for (k = 0; k < len && ok2; k++)
-                ok2 = acb_rel_accuracy_bits(r2 + k) >= prec - 20;
-            if (ok2)
+            if (_acb_hypgeom_jet_accepted(r2, len, prec))
             {
                 _acb_vec_swap(res, r2, len);
                 have_series = ok = 1;

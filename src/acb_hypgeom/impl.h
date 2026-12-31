@@ -619,6 +619,15 @@ int _acb_hypgeom_bessel_int_limit_P_d2(acb_t P0, acb_t P1, acb_t T, const acb_t 
    reference for parameter jets.  Returns 0 on failure. */
 typedef int (*_acb_hypgeom_jet_func)(acb_t res, const acb_t x, void * param, slong prec);
 typedef int (*_acb_hypgeom_jet_bound)(mag_t M, const acb_t x, void * param);
+/* Whether a jet from a route other than the DFT is accepted: the
+   constant coefficient to prec - 20 bits, the others to half the
+   precision (relative to themselves, or in absolute terms relative to
+   the largest coefficient: a coefficient small by a near symmetry gets
+   no more from the DFT, whose error is absolute).  A jet extension of a
+   scalar algorithm keeps a fraction of the accuracy of the value in the
+   higher coefficients as a rule, and the DFT costs many evaluations at
+   high precision. */
+int _acb_hypgeom_jet_accepted(acb_srcptr res, slong len, slong prec);
 int _acb_hypgeom_jet_dft(acb_ptr res, _acb_hypgeom_jet_func f, _acb_hypgeom_jet_bound bound,
     void * param, const acb_t x0, const mag_t R, slong len, slong prec);
 

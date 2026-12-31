@@ -58,41 +58,8 @@
 #include "acb_hypgeom.h"
 #include "acb_hypgeom/impl.h"
 
-/* whether the jet is accepted: each coefficient to prec - 20 bits
-   relative to itself, or in absolute terms relative to the largest
-   coefficient (a coefficient which is small by a near symmetry, as the
-   odd ones of K near the order 0, gets no more from the DFT, whose error
-   is absolute: K_(2^-40 + e)(3), len 3, at 4096 bits went to the DFT,
-   149 ms against 1.3 ms at the order 0) */
-static int
-bessel_jet_accepted(acb_srcptr res, slong len, slong prec)
-{
-    mag_t scale, t;
-    slong k;
-    int ok = 1;
-
-    if (!_acb_vec_is_finite(res, len))
-        return 0;
-
-    mag_init(scale); mag_init(t);
-    for (k = 0; k < len; k++)
-    {
-        acb_get_mag_lower(t, res + k);
-        mag_max(scale, scale, t);
-    }
-    mag_mul_2exp_si(scale, scale, -(prec - 20));
-
-    for (k = 0; k < len && ok; k++)
-    {
-        if (acb_rel_accuracy_bits(res + k) >= prec - 20)
-            continue;
-        mag_hypot(t, arb_radref(acb_realref(res + k)), arb_radref(acb_imagref(res + k)));
-        ok = (mag_cmp(t, scale) <= 0);
-    }
-
-    mag_clear(scale); mag_clear(t);
-    return ok;
-}
+/* (see _acb_hypgeom_jet_accepted) */
+#define bessel_jet_accepted _acb_hypgeom_jet_accepted
 
 typedef struct
 {
@@ -257,9 +224,12 @@ bessel_2f0_bs(acb_ptr P, acb_ptr T, acb_t Q, const acb_t a0, const acb_t c0, con
     }
 }
 
-/* the series in e of U*(nu + 1/2 + e, 2 nu + 1 + 2e, zz), exact nu, zz */
+/* the series in e of U*(nu + 1/2 + e, 2 nu + 1 + 2e, zz), exact nu, zz;
+   lsize: an estimate of log2 |U*| (to which the truncation error is
+   relative), or -HUGE_VAL if none (then that of the smallest result
+   the largest term allows: all of it cancelled) */
 static int
-bessel_u_asymp_jet(acb_ptr res, const acb_t nu, const acb_t zz, slong len, slong prec)
+bessel_u_asymp_jet(acb_ptr res, const acb_t nu, const acb_t zz, slong len, slong prec, double lsize)
 {
     acb_struct aa[3];
     acb_t w, winv, ab, bb, t, u, Q;
@@ -331,7 +301,8 @@ bessel_u_asymp_jet(acb_ptr res, const acb_t nu, const acb_t zz, slong len, slong
                 break;
             sl += r;
             smax = FLINT_MAX(smax, sl);
-            target = -(double) (prec + moreprec + 2 * len + 40) - smax - extra;
+            target = -(double) (prec + moreprec + 2 * len + 40) - extra
+                + ((lsize > -HUGE_VAL) ? FLINT_MIN(lsize, smax) - smax : -smax);
             if (sl < target)
             {
                 n = j + 1;
@@ -419,7 +390,7 @@ bessel_asymp_jet(acb_ptr res, int kind, const acb_t nu, const acb_t z, slong len
     acb_ptr U1, U2, E;
     acb_t A1, A2, C, t, u;
     mag_t m;
-    slong wp, k, ez, en;
+    slong wp, k, ez, en, prec0;
     int ok = 0;
 
     if (!arb_is_positive(acb_realref(z)) || !acb_is_exact(nu) || !acb_is_exact(z))
@@ -434,12 +405,27 @@ bessel_asymp_jet(acb_ptr res, int kind, const acb_t nu, const acb_t z, slong len
     acb_init(A1); acb_init(A2); acb_init(C); acb_init(t); acb_init(u);
     mag_init(m);
 
+    prec0 = prec;
     prec += len + 10;
 
     if (kind == ACB_HYPGEOM_KIND_BESSEL_K)
     {
+        /* (|U*| = |K| (2z/pi)^(1/2) |e^z| at 64 bits: for large orders
+           the terms grow first, and U* is about the largest; K_nu(1.05
+           nu), nu = 5632.25, len 2, at 4096 bits was refused, 0.18 s by
+           the DFT) */
+        double ls = -HUGE_VAL;
+        acb_hypgeom_bessel_k(u, nu, z, 64);
+        if (acb_is_finite(u) && !acb_contains_zero(u))
+        {
+            acb_get_mag_lower(m, u);
+            ls = mag_get_d_log2_approx(m)
+                + 0.5 * log2(2.0 * hypot(arf_get_d(arb_midref(acb_realref(z)), ARF_RND_NEAR),
+                    arf_get_d(arb_midref(acb_imagref(z)), ARF_RND_NEAR)) / 3.14159265358979)
+                + arf_get_d(arb_midref(acb_realref(z)), ARF_RND_NEAR) * 1.4426950408889634 - 2.0;
+        }
         acb_mul_2exp_si(t, z, 1);
-        if (!bessel_u_asymp_jet(res, nu, t, len, prec))
+        if (!bessel_u_asymp_jet(res, nu, t, len, prec, ls))
             goto cleanup;
         /* (pi / (2z))^(1/2) e^(-z) */
         acb_const_pi(C, prec);
@@ -462,10 +448,10 @@ bessel_asymp_jet(acb_ptr res, int kind, const acb_t nu, const acb_t z, slong len
 
         /* U1 = U*(.., -2z), U2 = U*(.., 2z) */
         acb_mul_2exp_si(t, z, 1);
-        if (!bessel_u_asymp_jet(U2, nu, t, len, prec))
+        if (!bessel_u_asymp_jet(U2, nu, t, len, prec, -HUGE_VAL))
             goto cleanup;
         acb_neg(t, t);
-        if (!bessel_u_asymp_jet(U1, nu, t, len, prec))
+        if (!bessel_u_asymp_jet(U1, nu, t, len, prec, -HUGE_VAL))
             goto cleanup;
 
         /* +- i e^(+-nu pi i) e^(-2z) as a series: the constant c and the
@@ -540,10 +526,10 @@ bessel_asymp_jet(acb_ptr res, int kind, const acb_t nu, const acb_t z, slong len
     /* U1 = U*(.., -2iz), U2 = U*(.., 2iz) */
     acb_mul_onei(t, z);
     acb_mul_2exp_si(t, t, 1);
-    if (!bessel_u_asymp_jet(U2, nu, t, len, prec))
+    if (!bessel_u_asymp_jet(U2, nu, t, len, prec, -HUGE_VAL))
         goto cleanup;
     acb_neg(t, t);
-    if (!bessel_u_asymp_jet(U1, nu, t, len, prec))
+    if (!bessel_u_asymp_jet(U1, nu, t, len, prec, -HUGE_VAL))
         goto cleanup;
 
     /* A1 exp(-i pi e / 2) U1 + A2 exp(i pi e / 2) U2 */
@@ -582,6 +568,8 @@ bessel_asymp_jet(acb_ptr res, int kind, const acb_t nu, const acb_t z, slong len
     ok = _acb_vec_is_finite(res, len);
 
 cleanup:
+    if (ok)
+        _acb_vec_set_round(res, res, len, prec0);
     _acb_vec_clear(U1, len);
     _acb_vec_clear(U2, len);
     _acb_vec_clear(E, len);
@@ -679,6 +667,19 @@ bessel_jet_quad_first(int kind, const acb_t nu, slong prec)
     if (kind == ACB_HYPGEOM_KIND_BESSEL_K)
         return prec >= 192 && prec <= 1200 && (prec < 384 || !acb_is_int(nu));
     return 0;
+}
+
+/* whether the expansion is worth a last try for the jet: where it
+   converges by the estimate for J, or where the values take it */
+static int
+bessel_jet_asymp_last(int kind, const acb_t m, const acb_t mz, slong prec)
+{
+    double cf, ci;
+    int af = 0;
+
+    if (_acb_hypgeom_bessel_asymp_converges(m, mz, prec))
+        return 1;
+    return _acb_hypgeom_bessel_costs(&cf, &af, &ci, kind, m, mz, prec) && af;
 }
 
 /* (the reflection for the jets of J and I also at a real negative
@@ -2419,7 +2420,15 @@ bessel_jet_nu(acb_ptr res, int kind, const acb_t nu, const acb_t z, slong len, s
         || bessel_ji_0f1_jet(res, kind, m, mz, len, prec)
         || bessel_yk_0f1_jet(res, kind, m, mz, len, prec)
         || (!bessel_jet_quad_first(kind, m, prec) && !bessel_y_quad_first(kind, m, mz, prec)
-            && _acb_hypgeom_bessel_integration_jet_quad(res, kind, m, mz, len, prec, 1))))
+            && _acb_hypgeom_bessel_integration_jet_quad(res, kind, m, mz, len, prec, 1))
+        /* (last, before the DFT: the expansion where it converges, also
+           for I and K, whose jets by it can fall short for complex
+           orders (above), which the check below then sees; K_nu(1.05
+           nu), nu = 5632.25, len 2, at 4096 bits, where the value takes
+           the expansion and the integration does not apply, 0.18 s by
+           the DFT) */
+        || (vroute != 2 && bessel_jet_asymp_last(kind, m, mz, prec)
+            && bessel_asymp_jet(res, kind, m, mz, len, prec))))
     {
         slong k2;
         /* (K is even in the order: at the order 0 the odd coefficients
