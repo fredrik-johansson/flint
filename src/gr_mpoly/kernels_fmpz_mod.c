@@ -24,9 +24,9 @@
 int
 _gr_fmpz_mod_mpoly_mul(gr_mpoly_t A, const gr_mpoly_t B, const gr_mpoly_t C, gr_mpoly_ctx_t ctx)
 {
-    /* squares (whose dense algorithm does not pay off) and small products:
-       the generic code, without the typed dispatch */
-    if (B == C || B->length * C->length < 100)
+    /* small squares and products: the generic code, without the typed
+       dispatch */
+    if (B == C ? B->length < 50 : B->length * C->length < 100)
         return gr_mpoly_mul_generic(A, B, C, ctx);
 
     fmpz_mod_mpoly_mul(NPOLY(A), NSRC(B), NSRC(C), NCTX(ctx));

@@ -1370,7 +1370,7 @@ Sets $R$ to the resultant of $A$ and $B$ with respect to the variable of
 index `var`, and returns 1, or returns 0 on failure. If the inputs are
 dense enough and of large enough degree, the resultant is computed by
 `fmpz_mpoly_resultant_kronecker`; otherwise by Ducos' subresultant
-algorithm on the univariate forms [@Duc2000].
+algorithm on the univariate forms [@Duc2000]. This is a wrapper of `gr_mpoly_resultant`.
 :::
 
 ::: function

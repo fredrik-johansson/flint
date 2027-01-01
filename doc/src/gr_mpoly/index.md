@@ -1002,11 +1002,36 @@ int gr_mpoly_resultant(gr_mpoly_t R, const gr_mpoly_t A, const gr_mpoly_t B, slo
 Sets `r` to the resultant of the univariate polynomials `A` and `B` (with
 coefficients in the ring of `ctx`), by the subresultant algorithm of
 Ducos; respectively `R` to the resultant of `A` and `B` with respect to
-the variable `var`, which does not occur in `R`. Over $\mathbb{Z}$ and
-$\mathbb{Q}$ (with the denominators cleared), `gr_mpoly_resultant` calls
-`fmpz_mpoly_resultant`; otherwise it uses `gr_mpoly_univar_resultant`,
-which needs exact division in the coefficient ring. The resultant of a
-zero polynomial is zero.
+the variable `var`, which does not occur in `R`. Over $\mathbb{Q}$,
+`gr_mpoly_resultant` clears the denominators and works over
+$\mathbb{Z}$. When the inputs are large enough it uses
+`gr_mpoly_resultant_kronecker`, with a cutoff that depends on the ring;
+otherwise, and over the rings where that does not apply, it uses
+`gr_mpoly_univar_resultant`, which needs exact division in the
+coefficient ring. The resultant of a zero polynomial is zero.
+:::
+
+::: function
+int gr_mpoly_resultant_kronecker(gr_mpoly_t R, const gr_mpoly_t A, const gr_mpoly_t B, slong var, gr_mpoly_ctx_t ctx)
+int _gr_mpoly_resultant_kronecker(gr_mpoly_t R, const gr_mpoly_t A, const gr_mpoly_t B, slong var, int check_cutoff, gr_mpoly_ctx_t ctx)
+
+Tries to set `R` to the resultant of `A` and `B` with respect to the
+variable `var` by packing the other variables into one by Kronecker
+substitution, after removing monomial factors and deflating, and
+computing the resultant of the resulting dense bivariate polynomials.
+Over a word-size prime field this is the algorithm of
+`nmod_mpoly_resultant_kronecker`, and over $\mathbb{Z}$ the multimodular
+algorithm of `fmpz_mpoly_resultant_kronecker`. Over the other finite
+fields the packed variable is evaluated at distinct points where neither
+leading coefficient vanishes, the univariate resultants are computed
+there, and the result is interpolated, the evaluation and interpolation
+going through product trees. Returns `GR_UNABLE`, leaving `R` unchanged,
+if the ring is none of these (a field must be known to be one), if an
+input is zero, has exponents of more than one word or degree 0 in `var`,
+if the dense box of the resultant is too large, or if the field has too
+few elements for the evaluation points. The underscore version also
+returns `GR_UNABLE` when `check_cutoff` is set and the algorithm is not
+expected to be faster than `gr_mpoly_univar_resultant`.
 :::
 
 ::: function
