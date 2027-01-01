@@ -13,6 +13,8 @@
 #include <string.h>
 #include "fexpr.h"
 #include "fmpz.h"
+#include "fmpq_poly.h"
+#include "fmpz_mpoly.h"
 #include "nf.h"
 #include "nf_elem.h"
 #include "ca/impl.h"
@@ -615,6 +617,218 @@ _gr_nf_mpoly_factor(gr_ptr c, gr_mpoly_vec_t fac, fmpz_vec_t exp,
     return status;
 }
 
+/*
+    Gcds over the number field: modular (_gr_mpoly_gcd_flat) over its flat
+    field Q[a]/(m), m the defining polynomial with its denominators
+    cleared; otherwise (small inputs) the generic algorithms.
+*/
+
+/* P = D A over Z (in x_1, ..., x_n, a), D the lcm of the denominators */
+static int
+_nf_ff_flat(fmpz_mpoly_struct * P, const gr_mpoly_t A, gr_mpoly_ctx_t ctx, gr_mpoly_flat_field_struct * FF)
+{
+    gr_ctx_struct * K = GR_MPOLY_CCTX(ctx);
+    nf_struct * nf = NF_CTX(K);
+    slong i, l, n = FF->n, sz = K->sizeof_elem;
+    fmpq_poly_t q;
+    fmpz_t D, c, v;
+    ulong * e;
+
+    if (A->bits > FLINT_BITS)
+        return GR_UNABLE;
+
+    fmpq_poly_init(q);
+    fmpz_init(D);
+    fmpz_init(c);
+    fmpz_init(v);
+    e = flint_calloc(n + 1, sizeof(ulong));
+
+    fmpz_one(D);
+    for (i = 0; i < A->length; i++)
+    {
+        nf_elem_get_fmpq_poly(q, GR_ENTRY(A->coeffs, i, sz), nf);
+        fmpz_lcm(D, D, fmpq_poly_denref(q));
+    }
+
+    fmpz_mpoly_zero(P, FF->Z);
+    for (i = 0; i < A->length; i++)
+    {
+        nf_elem_get_fmpq_poly(q, GR_ENTRY(A->coeffs, i, sz), nf);
+        gr_mpoly_get_term_exp_ui(e, A, i, ctx);
+        fmpz_divexact(c, D, fmpq_poly_denref(q));
+        for (l = q->length - 1; l >= 0; l--)
+        {
+            if (fmpz_is_zero(q->coeffs + l))
+                continue;
+            e[n] = l;
+            fmpz_mul(v, c, q->coeffs + l);
+            fmpz_mpoly_push_term_fmpz_ui(P, v, e, FF->Z);
+        }
+    }
+    fmpz_mpoly_sort_terms(P, FF->Z);
+    fmpz_mpoly_combine_like_terms(P, FF->Z);
+
+    flint_free(e);
+    fmpz_clear(c);
+    fmpz_clear(D);
+    fmpz_clear(v);
+    fmpq_poly_clear(q);
+    return GR_SUCCESS;
+}
+
+/* A = P (not made canonical) */
+static int
+_nf_ff_unflat(gr_mpoly_t A, gr_mpoly_ctx_t ctx, const fmpz_mpoly_struct * P, gr_mpoly_flat_field_struct * FF)
+{
+    gr_ctx_struct * K = GR_MPOLY_CCTX(ctx);
+    nf_struct * nf = NF_CTX(K);
+    slong i, i0, l, n = FF->n;
+    ulong * f, * e;
+    fmpq_poly_t q;
+    gr_ptr u;
+    int status = GR_SUCCESS;
+
+    f = flint_malloc((n + 1) * sizeof(ulong));
+    e = flint_malloc(FLINT_MAX(n, 1) * sizeof(ulong));
+    fmpq_poly_init(q);
+    u = gr_heap_init(K);
+
+    status |= gr_mpoly_zero(A, ctx);
+
+    /* (lex with the x first: the terms of one monomial in x are consecutive) */
+    for (i0 = 0; i0 < P->length && status == GR_SUCCESS; )
+    {
+        fmpz_mpoly_get_term_exp_ui(f, P, i0, FF->Z);
+        memcpy(e, f, n * sizeof(ulong));
+        fmpq_poly_zero(q);
+        for (i = i0; i < P->length; i++)
+        {
+            fmpz_mpoly_get_term_exp_ui(f, P, i, FF->Z);
+            for (l = 0; l < n; l++)
+                if (f[l] != e[l])
+                    break;
+            if (l < n)
+                break;
+            fmpq_poly_set_coeff_fmpz(q, f[n], P->coeffs + i);
+        }
+        i0 = i;
+
+        if (q->length >= nf->pol->length)
+            fmpq_poly_rem(q, q, nf->pol);
+        nf_elem_set_fmpq_poly(u, q, nf);
+        if (!nf_elem_is_zero(u, nf))
+            status |= gr_mpoly_push_term_scalar_ui(A, u, e, ctx);
+    }
+
+    gr_mpoly_sort_terms(A, ctx);
+    status |= gr_mpoly_combine_like_terms(A, ctx);
+
+    gr_heap_clear(u, K);
+    fmpq_poly_clear(q);
+    flint_free(f);
+    flint_free(e);
+    return status;
+}
+
+static void
+_nf_ff_init(gr_mpoly_flat_field_struct * FF, gr_ctx_t ctx, slong n)
+{
+    nf_struct * nf = NF_CTX(ctx);
+    slong l;
+    fmpz_poly_t m;
+
+    FF->n = n;
+    FF->k = 1;
+    FF->r = 0;
+    FF->Z = flint_malloc(sizeof(fmpz_mpoly_ctx_struct));
+    fmpz_mpoly_ctx_init(FF->Z, n + 1, ORD_LEX);
+    FF->M = flint_malloc(sizeof(fmpz_mpoly_struct));
+    FF->K = flint_malloc(sizeof(gr_ctx_struct *));
+    FF->K[0] = ctx;
+    FF->tmap = flint_malloc(sizeof(slong));
+    FF->tback = flint_malloc((n + 1) * sizeof(slong));
+    for (l = 0; l <= n; l++)
+        FF->tback[l] = -1;
+    FF->flat = _nf_ff_flat;
+    FF->unflat = _nf_ff_unflat;
+    FF->data = NULL;
+
+    /* the defining polynomial with its denominator cleared, in a */
+    fmpz_mpoly_init(FF->M, FF->Z);
+    fmpz_poly_init(m);
+    fmpq_poly_get_numerator(m, nf->pol);
+    {
+        ulong * f = flint_calloc(n + 1, sizeof(ulong));
+        for (l = m->length - 1; l >= 0; l--)
+        {
+            if (fmpz_is_zero(m->coeffs + l))
+                continue;
+            f[n] = l;
+            fmpz_mpoly_push_term_fmpz_ui(FF->M, m->coeffs + l, f, FF->Z);
+        }
+        flint_free(f);
+    }
+    fmpz_poly_clear(m);
+}
+
+static int
+_gr_nf_gcd_core(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
+            const gr_mpoly_t A, const gr_mpoly_t B,
+            const gr_mpoly_gcd_limits_struct * L, gr_mpoly_ctx_t ctx, void * data)
+{
+    gr_mpoly_flat_field_struct FF;
+    int status;
+
+    _nf_ff_init(&FF, GR_MPOLY_CCTX(ctx), GR_MPOLY_NVARS(ctx));
+    status = _gr_mpoly_gcd_flat(G, Abar, Bbar, A, B, ctx, &FF);
+    _gr_mpoly_flat_field_clear(&FF);
+
+    if (status == GR_UNABLE)
+        status = _gr_mpoly_gcd_core_default(G, Abar, Bbar, A, B, L, ctx, data);
+
+    return status;
+}
+
+static int
+_gr_nf_mpoly_gcd(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
+        const gr_mpoly_t A, const gr_mpoly_t B, gr_mpoly_ctx_t ctx)
+{
+    return _gr_mpoly_gcd_cofactors_reduce(G, Abar, Bbar, A, B, ctx, _gr_nf_gcd_core, NULL);
+}
+
+static int
+_gr_nf_poly_gcd(gr_ptr G, slong * lenG, gr_srcptr A, slong lenA,
+        gr_srcptr B, slong lenB, gr_ctx_t ctx)
+{
+    int status = GR_UNABLE;
+
+    if (lenB >= 2 && fmpq_poly_degree(NF_CTX(ctx)->pol) >= 2)
+    {
+        gr_mpoly_flat_field_struct FF;
+        gr_poly_t a, b, g;
+
+        _nf_ff_init(&FF, ctx, 1);
+        a->coeffs = (gr_ptr) A;
+        a->length = a->alloc = lenA;
+        b->coeffs = (gr_ptr) B;
+        b->length = b->alloc = lenB;
+        gr_poly_init(g, ctx);
+        status = _gr_poly_gcd_flat(g, a, b, ctx, &FF);
+        if (status == GR_SUCCESS)
+        {
+            _gr_vec_swap(G, g->coeffs, g->length, ctx);
+            *lenG = g->length;
+        }
+        gr_poly_clear(g, ctx);
+        _gr_mpoly_flat_field_clear(&FF);
+    }
+
+    if (status == GR_UNABLE)
+        status = _gr_poly_gcd_generic(G, lenG, A, lenA, B, lenB, ctx);
+
+    return status;
+}
+
 int _nf_methods_initialized = 0;
 
 gr_static_method_table _nf_methods;
@@ -704,6 +918,8 @@ gr_method_tab_input _nf_methods_input[] =
 
     {GR_METHOD_NUMERATOR,       (gr_funcptr) _gr_nf_numerator},
     {GR_METHOD_DENOMINATOR,     (gr_funcptr) _gr_nf_denominator},
+    {GR_METHOD_POLY_GCD,        (gr_funcptr) _gr_nf_poly_gcd},
+    {GR_METHOD_MPOLY_GCD,       (gr_funcptr) _gr_nf_mpoly_gcd},
     {GR_METHOD_POLY_FACTOR,     (gr_funcptr) _gr_nf_poly_factor},
     {GR_METHOD_MPOLY_FACTOR,    (gr_funcptr) _gr_nf_mpoly_factor},
 
