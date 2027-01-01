@@ -171,12 +171,13 @@ _tower_contains_prefix(gr_tower_flat_struct * F, gr_tower_flat_struct * S, slong
     representation in U, substituting the images of the definitions.
     res must be initialized in U->mctx.
 */
-int
-_tca_map_element(fmpz_mpoly_q_t res, const fmpz_mpoly_q_t x, const fmpz_mpoly_ctx_t x_mctx, gr_tower_flat_struct * S, slong p, gr_tower_flat_struct * U, gr_ctx_t ctx)
+static int
+_tca_map_element_impl(fmpz_mpoly_q_t res, const fmpz_mpoly_q_t x, const fmpz_mpoly_ctx_t x_mctx, gr_tower_flat_struct * S, slong p, gr_tower_flat_struct * U, int used_only, gr_ctx_t ctx)
 {
     slong nvars, d;
     fmpz_mpoly_q_struct ** imgs;
     fmpz_mpoly_q_t xs;
+    int * used = NULL;
     int status = GR_SUCCESS;
 
     gr_tower_flat_ensure(U);
@@ -188,9 +189,23 @@ _tca_map_element(fmpz_mpoly_q_t res, const fmpz_mpoly_q_t x, const fmpz_mpoly_ct
     nvars = S->cap;
     imgs = flint_calloc(nvars, sizeof(fmpz_mpoly_q_struct *));
 
+    if (used_only)
+    {
+        int * u2 = flint_malloc(FLINT_MAX(nvars, 1) * sizeof(int));
+        used = flint_calloc(FLINT_MAX(nvars, 1), sizeof(int));
+        fmpz_mpoly_used_vars(used, fmpz_mpoly_q_numref(xs), S->mctx);
+        fmpz_mpoly_used_vars(u2, fmpz_mpoly_q_denref(xs), S->mctx);
+        for (d = 0; d < nvars; d++)
+            used[d] |= u2[d];
+        flint_free(u2);
+    }
+
     for (d = 0; d < p && status == GR_SUCCESS; d++)
     {
         slong var = GR_TOWER_FLAT_VAR_D(S, d);
+
+        if (used != NULL && !used[var])
+            continue;
 
         imgs[var] = flint_malloc(sizeof(fmpz_mpoly_q_struct));
         fmpz_mpoly_q_init(imgs[var], U->mctx);
@@ -212,9 +227,24 @@ _tca_map_element(fmpz_mpoly_q_t res, const fmpz_mpoly_q_t x, const fmpz_mpoly_ct
         }
     }
     flint_free(imgs);
+    flint_free(used);
     fmpz_mpoly_q_clear(xs, S->mctx);
 
     return status;
+}
+
+int
+_tca_map_element(fmpz_mpoly_q_t res, const fmpz_mpoly_q_t x, const fmpz_mpoly_ctx_t x_mctx, gr_tower_flat_struct * S, slong p, gr_tower_flat_struct * U, gr_ctx_t ctx)
+{
+    return _tca_map_element_impl(res, x, x_mctx, S, p, U, 0, ctx);
+}
+
+/* the same, with images only for the generators occurring in x (the
+   others need not be in U) */
+int
+_tca_map_element_used(fmpz_mpoly_q_t res, const fmpz_mpoly_q_t x, const fmpz_mpoly_ctx_t x_mctx, gr_tower_flat_struct * S, slong p, gr_tower_flat_struct * U, gr_ctx_t ctx)
+{
+    return _tca_map_element_impl(res, x, x_mctx, S, p, U, 1, ctx);
 }
 
 /* Whether the first p generators of S include a conjugate (same origin

@@ -1049,7 +1049,10 @@ The generic version uses the reductions with the core
 fields it returns `GR_UNABLE` when a factor in two or more variables is
 left. Over $\mathbb{Z}$ and $\mathbb{Q}$ the kernel methods call
 `fmpz_mpoly_factor` (see [](#kernels)), and over polynomial rings the
-factorization is that of the flat ring (see [](#nested)). The factorizations of `nmod_mpoly`, `fmpz_mod_mpoly`,
+factorization is that of the flat ring (see [](#nested)). The rational
+function fields `fmpz_mpoly_q` and the towers of `gr_poly_quotient`
+fields over them or over $\mathbb{Q}$ factor by `gr_mpoly_factor_tower`,
+and the `tca` fields absolutely (`tca_mpoly_factor`). The factorizations of `nmod_mpoly`, `fmpz_mod_mpoly`,
 `fq_nmod_mpoly` and (through `fq_nmod_mpoly`) `fq_zech_mpoly`, with their
 variants once restricted to one method (`nmod_mpoly_factor_wang` and so
 on), are the reductions (see `_gr_mpoly_factor_reduce`) with this
@@ -1239,13 +1242,15 @@ polynomial in $a_k, \ldots, a_1$ over $K_0$, and a polynomial $A$ over
 $K$ becomes, with its denominators cleared, a polynomial over
 $\mathbb{Z}$ in $x, a, t$ (the flat polynomial). For a variable $x_v$ of
 least positive degree and shifts $\theta = \sum_j s_j a_j$ (zero, then
-small combinations), the norm of $A(x_v - \theta)$ down to $K_0$ is the
+$\pm a_k$ and $2 a_k$, then small combinations), the norm of $A(x_v - \theta)$ down to $K_0$ is the
 iterated resultant with the flat moduli $M_k, \ldots, M_1$
 (`fmpz_mpoly_resultant`); once it is squarefree in $x$ (prime to its
 derivative in $x_v$ up to factors in $t$ alone), its irreducible factors
 $N_i$ over $\mathbb{Z}$ involving $x$ give the irreducible factors
 $\gcd(A(x_v - \theta), N_i)(x_v + \theta)$ of $A$ over $K$, the gcds
-being those of `gr_mpoly_gcd` over $K$. `GR_UNABLE` is returned when
+being those of `gr_mpoly_gcd` over $K$ (with $N_i$ reduced by
+`gr_mpoly_divrem` modulo $A(x_v - \theta)$ first; each factor found is
+divided out, and the last one is the cofactor). `GR_UNABLE` is returned when
 none of the first 16 shifts gives a squarefree norm. The norm has total
 degree $[K : K_0]$ times that of $A$; the gcds over nested quotient
 fields of rational function fields are slow (the generic algorithms, with

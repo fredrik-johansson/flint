@@ -15,6 +15,7 @@
 #define _GNU_SOURCE
 
 #include "fmpq_vec.h"
+#include "gr_mpoly.h"
 #include "tca/impl.h"
 
 PUSH_OPTIONS
@@ -2661,6 +2662,12 @@ tca_poly_factor(gr_poly_t c, gr_vec_t fac, fmpz_vec_t mult, const gr_poly_t poly
     gr_ctx_clear(pctx);
     CA_RETRY_END(status == GR_UNABLE)
     _tca_unlock(ctx);
+
+    /* when the root finding fails: the factorization over the field of
+       the coefficients (Trager's method) and its extensions by roots */
+    if (status == GR_UNABLE && poly->length >= 3)
+        status = _tca_poly_factor_absolute(c, fac, mult, poly, ctx);
+
     return status;
 }
 
@@ -3122,6 +3129,7 @@ gr_method_tab_input _tca_methods_input[] =
     {GR_METHOD_MAT_DET,         (gr_funcptr) tca_mat_det},
     {GR_METHOD_POLY_ROOTS,      (gr_funcptr) tca_poly_roots},
     {GR_METHOD_POLY_FACTOR,     (gr_funcptr) tca_poly_factor},
+    {GR_METHOD_MPOLY_FACTOR,    (gr_funcptr) tca_mpoly_factor},
     {GR_METHOD_GENS,            (gr_funcptr) tca_gens},
     /* polynomial gcds, xgcds and resultants by the subresultant PRS: the
        Euclidean remainder sequence over a function field with algebraic

@@ -264,7 +264,7 @@ _flat_elem(fmpz_mpoly_t num, fmpz_mpoly_t den, gr_srcptr x, slong j, _tower_stru
 {
     if (j == 0)
     {
-        if (T->r == 0)
+        if (T->K[0]->which_ring == GR_CTX_FMPQ)
         {
             fmpz_mpoly_set_fmpz(num, fmpq_numref((const fmpq *) x), T->Z);
             fmpz_mpoly_set_fmpz(den, fmpq_denref((const fmpq *) x), T->Z);
@@ -301,7 +301,7 @@ _gr_mpoly_flat_field_unflat_elem(gr_ptr res, const fmpz_mpoly_struct * p, slong 
 {
     if (j == 0)
     {
-        if (T->r == 0)
+        if (T->K[0]->which_ring == GR_CTX_FMPQ)
         {
             if (!fmpz_mpoly_is_fmpz(p, T->Z))
                 return GR_UNABLE;
@@ -536,6 +536,17 @@ _shift_vec(slong * s, slong k, slong attempt)
         return;
     }
 
+    /* first multiples of the top generator alone (A_s stays sparse, and
+       this suffices when the coefficients generate the field over the
+       field below the top step) */
+    if (attempt <= 3)
+    {
+        for (j = 0; j < k - 1; j++)
+            s[j] = 0;
+        s[k - 1] = (attempt == 1) ? 1 : ((attempt == 2) ? -1 : 2);
+        return;
+    }
+
     c = 1 + attempt / 4;
     for (j = 0; j < k; j++)
     {
@@ -717,6 +728,15 @@ _gr_mpoly_factor_irred_flat(gr_mpoly_vec_t Af, const gr_mpoly_t A, gr_mpoly_ctx_
             else
             {
                 status = T->unflat(H, ctx, f->poly + j, T);
+                /* (H reduced modulo A_s first: the norm factor has [K : K_0]
+                   times the degree of the factor) */
+                if (status == GR_SUCCESS)
+                {
+                    gr_mpoly_t Q;
+                    gr_mpoly_init(Q, ctx);
+                    status = gr_mpoly_divrem(Q, H, H, As, ctx);
+                    gr_mpoly_clear(Q, ctx);
+                }
                 if (status == GR_SUCCESS)
                     status = gr_mpoly_gcd(G, As, H, ctx);
                 if (status == GR_SUCCESS && gr_mpoly_degree_si(G, v, ctx) >= 1)
