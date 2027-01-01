@@ -596,6 +596,8 @@ void fq_nmod_mpoly_divrem_monagan_pearce(fq_nmod_mpoly_t q, fq_nmod_mpoly_t r, c
 void fq_nmod_mpoly_divrem_ideal_monagan_pearce(fq_nmod_mpoly_struct ** q, fq_nmod_mpoly_t r, const fq_nmod_mpoly_t poly2, fq_nmod_mpoly_struct * const * poly3, slong len, const fq_nmod_mpoly_ctx_t ctx)
 
 The heap implementations [@MonPea2011] behind the division functions.
+`fq_nmod_mpoly_div` and `fq_nmod_mpoly_divrem_ideal`, and their variants
+here, are wrappers of `gr_mpoly_div` and `gr_mpoly_divrem_ideal`.
 :::
 
 ## Square roots {#sqrt}
