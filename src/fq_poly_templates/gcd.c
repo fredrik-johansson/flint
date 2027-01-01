@@ -35,6 +35,13 @@ _TEMPLATE(T, poly_gcd) (TEMPLATE(T, struct)*G,
     else
         cutoff = TEMPLATE(CAP_T, POLY_GCD_CUTOFF);
 
+#if defined(FQ_ZECH_POLY_H)
+    /* multiplication is slow over Zech logarithms (schoolbook in extensions
+       of degree d > 1): Euclid beats the half-gcd up to length about
+       700 d (Dec 2026, degrees 1 to 12 over small primes) */
+    cutoff = FLINT_MAX(cutoff, 700 * fq_zech_ctx_degree(ctx));
+#endif
+
     TEMPLATE3(_gr_ctx_init, T, from_ref)(gr_ctx, ctx);
 
     if (FLINT_MIN(lenA, lenB) < cutoff)
