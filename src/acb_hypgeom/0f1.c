@@ -297,6 +297,84 @@ re_debye(cd_t nu, cd_t s)
     return s.re + (nu.re * l.re - nu.im * l.im) - 0.5 * log(6.283185307179586 * sm);
 }
 
+/* The largest term of sum_k w^k / ((a)_k k!) (log, the first term 1),
+   from the ratios |w| / ((k + 1) |a + k|) of its terms in doubles (their
+   squares multiplied, the exponent kept apart, and the logarithm only
+   at the local maxima, where a ratio below 1 follows one above), up to
+   kmax terms; past the largest term once a ratio is below 1 from k >=
+   -Re(a) (where |a + k| increases) or where (k + 1) dmin >= |w| (dmin a lower bound for |a + j|
+   over the integers j: from there the ratios stay below 1).  With tol
+   >= 0, also the number of terms *n until a term is below the largest
+   by tol bits and the ratio below 1/2.  Returns 1; 0 if kmax terms do
+   not get there; -1 if |a + k| < 10^-6 (near a pole) and poles = 0.
+   Shared by the direct series of 0F1 and the jets of J and I
+   (bessel_jet.c). */
+int
+_acb_hypgeom_0f1_log_max_term(double * lmax, slong * n, double ar, double ai,
+    double wn, double tol, double kmax, int poles)
+{
+    double P = 1.0, w2 = wn * wn, q, qprev = 0.0, dmin, lt, lm = 0.0, target;
+    slong E = 0, k;
+    int ex, past = 0;
+
+    dmin = fmax(fabs(ai), (fabs(ar) < 1e15) ? fabs(ar - floor(ar + 0.5)) : 0.0);
+    target = tol * 0.6931471805599453;
+
+    for (k = 0; k < kmax; k++)
+    {
+        /* the ratio of the terms k + 1 and k, squared */
+        double d2 = (ar + k) * (ar + k) + ai * ai;
+
+        if (d2 < 1e-12 && !poles)
+            return -1;
+
+        q = w2 / ((double) (k + 1) * (double) (k + 1) * fmax(d2, 1e-300));
+
+        if (q < 1.0 && qprev >= 1.0)
+        {
+            /* the local maximum at the term k */
+            lt = 0.5 * (log(P) + E * 0.6931471805599453);
+            lm = fmax(lm, lt);
+        }
+
+        if (!past && q < 1.0 && ((double) k >= -ar || (k + 1) * dmin >= wn))
+            past = 1;
+
+        if (past)
+        {
+            if (tol < 0.0)
+                break;
+            lt = 0.5 * (log(P) + E * 0.6931471805599453);
+            if (4.0 * q < 1.0 && lt < lm - target)
+                break;
+        }
+
+        P *= q;
+        if (P > 1e200 || P < 1e-200)
+        {
+            P = frexp(P, &ex);
+            E += ex;
+        }
+        qprev = q;
+    }
+
+    if (k >= kmax)
+    {
+        /* (the last term, if the terms still grow) */
+        if (qprev >= 1.0)
+            lm = fmax(lm, 0.5 * (log(P) + E * 0.6931471805599453));
+        *lmax = lm;
+        if (n != NULL)
+            *n = k;
+        return 0;
+    }
+
+    *lmax = lm;
+    if (n != NULL)
+        *n = k;
+    return 1;
+}
+
 /* The cancellation (in bits) of the direct series, from the largest
    term against the magnitude of the sum, and the number of terms *n for
    prec + loss bits; -1 if the series is too long (more than nmax terms),
@@ -305,8 +383,7 @@ static double
 acb_hypgeom_0f1_direct_loss(slong * n, double ar, double ai, double zr, double zi, slong prec, double nmax)
 {
     cd_t a = cd(ar, ai), z = cd(zr, zi), nu = cd(ar - 1.0, ai), s;
-    double an = cd_abs(a), zn = cd_abs(z), lz = log(zn), lt, lmax, lsum, l2, kk, m;
-    slong k;
+    double an = cd_abs(a), zn = cd_abs(z), lmax, lsum, l2, kk;
 
     /* (the largest term is near k with k |a + k| = |z|; beyond nmax for
        certain if that k is) */
@@ -314,20 +391,7 @@ acb_hypgeom_0f1_direct_loss(slong * n, double ar, double ai, double zr, double z
     if (!(kk < nmax))
         return -1.0;
 
-    lt = lmax = 0.0;
-    for (k = 0; k < nmax; k++)
-    {
-        m = hypot(ar + k, ai);
-        if (m < 1e-6)
-            return -1.0;
-        lt += lz - log(m) - log(k + 1.0);
-        lmax = FLINT_MAX(lmax, lt);
-        /* (lmax - lt grows by at least log(2) per term from here on) */
-        if (2.0 * zn < m * (k + 1.0) && lt < lmax - 0.6931471805599453 * prec - 2.0)
-            break;
-    }
-
-    if (k == nmax)
+    if (_acb_hypgeom_0f1_log_max_term(&lmax, n, ar, ai, zn, (double) prec + 3.0, nmax, 0) != 1)
         return -1.0;
 
     /* the 0F1 solution (s ~ nu at z = 0), and for |z| > |nu|^2 / 4 the
@@ -345,7 +409,6 @@ acb_hypgeom_0f1_direct_loss(slong * n, double ar, double ai, double zr, double z
     }
     lsum += _acb_hypgeom_d_lgamma_re(a.re, a.im, 0);
 
-    *n = k;
     return FLINT_MAX(0.0, (lmax - lsum) * 1.4426950408889634);
 }
 

@@ -778,8 +778,8 @@ static double
 bessel_0f1_loss_eval(int kind, const acb_t nu, const acb_t z, double fallback)
 {
     acb_t f, g, l;
-    double lF, w, lt, lmax, nr, ni, an;
-    slong k, kmax;
+    double lF, w, lmax, nr, ni, an;
+    slong kmax;
     mag_t m;
 
     acb_init(f); acb_init(g); acb_init(l);
@@ -828,50 +828,8 @@ bessel_0f1_loss_eval(int kind, const acb_t nu, const acb_t z, double fallback)
         return fallback;
     an = ACB_HYPGEOM_ABS_D(z);
     w = 0.25 * an * an;
-    lmax = 0.0;
     kmax = (slong) fmin(1e8, 4.0 * an + 2.0 * hypot(nr, ni) + 100.0);
-    /* (the squares of the ratios multiplied in doubles, with the exponent
-       kept apart, and the logarithm only at the local maxima, where a
-       ratio below 1 follows one above: with a logarithm per step, Y and K
-       of order 2^20 (11 + 3i) / 8 at z ~ 2^-40 nu took 3 ms here) */
-    {
-        double P = 1.0, w2 = w * w, q, qprev = 0.0, dmin;
-        slong E = 0;
-        int ex;
-
-        /* (a lower bound for |nu + j| over the integers j: once k dmin
-           >= w, the ratios w / (j |nu + j|) stay below 1 for j >= k) */
-        dmin = fmax(fabs(ni), (fabs(nr) < 1e15) ? fabs(nr - floor(nr + 0.5)) : 0.0);
-
-        for (k = 1; k <= kmax; k++)
-        {
-            double d2 = (nr + k) * (nr + k) + ni * ni;
-            q = w2 / ((double) k * (double) k * fmax(d2, 1e-300));
-            if (q < 1.0 && qprev >= 1.0)
-            {
-                /* the local maximum at k - 1 */
-                lt = 0.5 * (log(P) + E * 0.6931471805599453);
-                if (lt > lmax)
-                    lmax = lt;
-            }
-            P *= q;
-            if (P > 1e200 || P < 1e-200)
-            {
-                P = frexp(P, &ex);
-                E += ex;
-            }
-            qprev = q;
-            /* (beyond -Re nu the ratios decrease: past the largest term) */
-            if (q < 1.0 && (k >= -nr || k * dmin >= w))
-                break;
-        }
-        if (k > kmax && qprev >= 1.0)
-        {
-            lt = 0.5 * (log(P) + E * 0.6931471805599453);
-            if (lt > lmax)
-                lmax = lt;
-        }
-    }
+    _acb_hypgeom_0f1_log_max_term(&lmax, NULL, nr + 1.0, ni, w, -1.0, (double) kmax, 1);
 
     return fmax((lmax - lF) * 1.4426950408889634, 0.0) + 4.0;
 }
