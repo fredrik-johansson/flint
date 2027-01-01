@@ -919,7 +919,8 @@ _gcd_missing_var(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
 */
 static int
 _gcd_core_gcd(gr_mpoly_t G, const gr_mpoly_t A, const gr_mpoly_t B,
-                const slong * Alead, const slong * Blead, gr_mpoly_ctx_t ctx)
+                const slong * Alead, const slong * Blead,
+                const slong * Atail, const slong * Btail, gr_mpoly_ctx_t ctx)
 {
     slong nvars = GR_MPOLY_NVARS(ctx);
     gr_ctx_struct * cctx = GR_MPOLY_CCTX(ctx);
@@ -981,6 +982,7 @@ _gcd_core_gcd(gr_mpoly_t G, const gr_mpoly_t A, const gr_mpoly_t B,
     }
 
     v = -1;
+    if (Atail == NULL)
     {
         double m, best = 0;
 
@@ -989,6 +991,27 @@ _gcd_core_gcd(gr_mpoly_t G, const gr_mpoly_t A, const gr_mpoly_t B,
             if (Adeg[i] <= 0)
                 continue;
             m = (double) FLINT_MAX(Adeg[i], Bdeg[i]) * (Alead[i] + Blead[i]);
+            if (v < 0 || m < best)
+            {
+                v = i;
+                best = m;
+            }
+        }
+    }
+    else
+    {
+        /* the score of the former typed subresultant GCDs: the sizes of
+           the leading and trailing coefficients (bit counts of the term
+           counts) times the degrees */
+        double m, best = 0;
+
+        for (i = 0; i < nvars; i++)
+        {
+            if (Adeg[i] <= 0)
+                continue;
+            m = FLINT_MAX(1, FLINT_BIT_COUNT(Alead[i] - 1) * FLINT_BIT_COUNT(Blead[i] - 1) *
+                             FLINT_BIT_COUNT(Atail[i] - 1) * FLINT_BIT_COUNT(Btail[i] - 1));
+            m *= (double) Adeg[i] * (double) Bdeg[i];
             if (v < 0 || m < best)
             {
                 v = i;
@@ -7826,7 +7849,7 @@ _gcd_core_generic(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
             return status;
     }
 
-    status = _gcd_core_gcd(G, A, B, L->Alead, L->Blead, ctx);
+    status = _gcd_core_gcd(G, A, B, L->Alead, L->Blead, NULL, NULL, ctx);
     if (status == GR_SUCCESS)
         status = _cofactors_by_division(Abar, Bbar, A, B, G, ctx);
 
@@ -8439,7 +8462,8 @@ _gcd_core_prs(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
 
     (void) data;
 
-    status = _gcd_core_gcd(G, A, B, L->Alead, L->Blead, ctx);
+    /* the variable as in the former typed subresultant GCDs */
+    status = _gcd_core_gcd(G, A, B, L->Alead, L->Blead, L->Atail, L->Btail, ctx);
     if (status == GR_SUCCESS)
         status = _cofactors_by_division(Abar, Bbar, A, B, G, ctx);
     if (status == GR_SUCCESS)
