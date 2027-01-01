@@ -883,10 +883,8 @@ _acb_hypgeom_bessel_asymp_converges(const acb_t nu, const acb_t z, slong prec)
     if (!acb_is_finite(nu) || !acb_is_finite(z))
         return 0;
 
-    zn = hypot(arf_get_d(arb_midref(acb_realref(z)), ARF_RND_NEAR),
-               arf_get_d(arb_midref(acb_imagref(z)), ARF_RND_NEAR));
-    num = hypot(arf_get_d(arb_midref(acb_realref(nu)), ARF_RND_NEAR),
-                arf_get_d(arb_midref(acb_imagref(nu)), ARF_RND_NEAR));
+    zn = ACB_HYPGEOM_ABS_D(z);
+    num = ACB_HYPGEOM_ABS_D(nu);
 
     /* (|z| >= 2^64: the series of the expansion converges at once,
        unless |nu| is as large) */

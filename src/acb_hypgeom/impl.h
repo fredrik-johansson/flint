@@ -15,6 +15,12 @@
 #include "acb_types.h"
 #include "fmpz_types.h"
 
+/* |x| in doubles from the midpoints (for estimates; needs math.h and
+   arf.h, x an identifier) */
+#define ACB_HYPGEOM_ABS_D(x) \
+    hypot(arf_get_d(arb_midref(acb_realref(x)), ARF_RND_NEAR), \
+          arf_get_d(arb_midref(acb_imagref(x)), ARF_RND_NEAR))
+
 int _mag_gt_norm_ui(const mag_t a, const mag_t b, const mag_t c, ulong n);
 
 void acb_hypgeom_gamma_stirling_choose_param(int * reflect, slong * r, slong * n, const acb_t z, int use_reflect, int digamma, slong prec);
@@ -625,6 +631,11 @@ int _acb_hypgeom_bessel_bb(acb_t res, int kind, int scaled, const acb_t nu, cons
    Y, I, K at exact nu and exact z of many bits, with the estimated costs
    of the other methods multiplied by fother (bessel.c) */
 int _acb_hypgeom_bessel_bb_better(int kind, const acb_t nu, const acb_t z, slong prec, double fother);
+/* exact input, an order of at most prec / 256 bits, z of at least 256
+   (bessel.c) */
+int _acb_hypgeom_bessel_bb_candidate(const acb_t nu, const acb_t z, slong prec);
+/* the series is worth considering (bessel.c) */
+int _acb_hypgeom_bessel_series_plausible(double nser, double nlim, slong goal);
 int _acb_hypgeom_bessel_yk_int_rec(acb_t res, int kind, const acb_t nu, const acb_t z, slong prec);
 int _acb_hypgeom_bessel_yk_int_rec_jet(acb_ptr res, int kind, const acb_t nu, const acb_t z,
     slong len, slong prec);

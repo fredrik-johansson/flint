@@ -284,8 +284,7 @@ bessel_u_asymp_jet(acb_ptr res, const acb_t nu, const acb_t zz, slong len, slong
         ai = arf_get_d(arb_midref(acb_imagref(aa)), ARF_RND_NEAR);
         cr = arf_get_d(arb_midref(acb_realref(aa + 1)), ARF_RND_NEAR);
         ci = arf_get_d(arb_midref(acb_imagref(aa + 1)), ARF_RND_NEAR);
-        az = hypot(arf_get_d(arb_midref(acb_realref(zz)), ARF_RND_NEAR),
-                   arf_get_d(arb_midref(acb_imagref(zz)), ARF_RND_NEAR));
+        az = ACB_HYPGEOM_ABS_D(zz);
         extra = (az > 2.0) ? ((len - 1 + 1) / 2) * log2(az) : 0.0;
         sl = smax = 0.0;
         n = -1;
@@ -402,8 +401,7 @@ bessel_u_lsize(const acb_t nu, const acb_t z, int sign)
        than a few bits: else the default costs nothing more, and the
        functions at 64 bits cost some 10 percent of a jet at 128 bits) */
     {
-        double an = hypot(arf_get_d(arb_midref(acb_realref(nu)), ARF_RND_NEAR),
-                          arf_get_d(arb_midref(acb_imagref(nu)), ARF_RND_NEAR));
+        double an = ACB_HYPGEOM_ABS_D(nu);
         if (!(an * an > 16.0 * az))
             return ls;
     }
@@ -625,10 +623,8 @@ static int
 bessel_bb_jet_pays(const acb_t nu, const acb_t z, slong prec)
 {
     double az, an;
-    az = hypot(arf_get_d(arb_midref(acb_realref(z)), ARF_RND_NEAR),
-               arf_get_d(arb_midref(acb_imagref(z)), ARF_RND_NEAR));
-    an = hypot(arf_get_d(arb_midref(acb_realref(nu)), ARF_RND_NEAR),
-               arf_get_d(arb_midref(acb_imagref(nu)), ARF_RND_NEAR));
+    az = ACB_HYPGEOM_ABS_D(z);
+    an = ACB_HYPGEOM_ABS_D(nu);
     return az >= 0.25 * an
         && az >= 0.5 * prec * fmin(1.0, pow(30000.0 / prec, 0.6));
 }
@@ -735,8 +731,7 @@ bessel_jet_reflect_noninteger(const acb_t m, const acb_t z)
 {
     double x, az;
     x = fabs(arf_get_d(arb_midref(acb_realref(m)), ARF_RND_NEAR));
-    az = hypot(arf_get_d(arb_midref(acb_realref(z)), ARF_RND_NEAR),
-               arf_get_d(arb_midref(acb_imagref(z)), ARF_RND_NEAR));
+    az = ACB_HYPGEOM_ABS_D(z);
     return acb_is_exact(m) && x >= 64.0 && x < 1e300 && az <= 0.75 * x;
 }
 
@@ -831,8 +826,7 @@ bessel_0f1_loss_eval(int kind, const acb_t nu, const acb_t z, double fallback)
     ni = arf_get_d(arb_midref(acb_imagref(nu)), ARF_RND_NEAR);
     if (nr < -1e7)
         return fallback;
-    an = hypot(arf_get_d(arb_midref(acb_realref(z)), ARF_RND_NEAR),
-               arf_get_d(arb_midref(acb_imagref(z)), ARF_RND_NEAR));
+    an = ACB_HYPGEOM_ABS_D(z);
     w = 0.25 * an * an;
     lmax = 0.0;
     kmax = (slong) fmin(1e8, 4.0 * an + 2.0 * hypot(nr, ni) + 100.0);
@@ -931,10 +925,8 @@ _bessel_ji_0f1_jet(acb_ptr res, int kind, const acb_t nu, const acb_t z, acb_src
        after the point: J_nu(1.1), nu ~ 1.5 10^12, len 3, fell 15 bits
        short at 128 to 8192 bits) */
     {
-        double an = hypot(arf_get_d(arb_midref(acb_realref(nu)), ARF_RND_NEAR),
-                          arf_get_d(arb_midref(acb_imagref(nu)), ARF_RND_NEAR));
-        double az = hypot(arf_get_d(arb_midref(acb_realref(z)), ARF_RND_NEAR),
-                          arf_get_d(arb_midref(acb_imagref(z)), ARF_RND_NEAR));
+        double an = ACB_HYPGEOM_ABS_D(nu);
+        double az = ACB_HYPGEOM_ABS_D(z);
         double x = an * (fabs(log(fmax(az, 1e-300) * 0.5)) + log(an + 1.0) + 4.0);
         if (x > 1.0 && x < 1e300)
             wp += (slong) log2(x);
@@ -1097,8 +1089,7 @@ static double
 bessel_k_0f1_cancel(const acb_t nu, const acb_t z, slong prec)
 {
     double zr = fabs(arf_get_d(arb_midref(acb_realref(z)), ARF_RND_NEAR)), c = 2.8853900817779268 * zr;
-    double an = hypot(arf_get_d(arb_midref(acb_realref(nu)), ARF_RND_NEAR),
-                      arf_get_d(arb_midref(acb_imagref(nu)), ARF_RND_NEAR));
+    double an = ACB_HYPGEOM_ABS_D(nu);
 
     /* (also from |nu| >= 1000 where the default exceeds 4 prec, the limit
        of the caller: K_nu(1.05 nu), nu = 5632.25 + 1536i, len 3, at 4096
@@ -1149,8 +1140,7 @@ bessel_yk_0f1_jet(acb_ptr res, int kind, const acb_t nu, const acb_t z, slong le
     /* (and the bits of nu pi, the argument of sin and cos: Y of order nu ~
        2^40 (11/8 + 3i/8) at z ~ 1.2 fell 17 bits short at 33220 bits) */
     {
-        double an = hypot(arf_get_d(arb_midref(acb_realref(nu)), ARF_RND_NEAR),
-                          arf_get_d(arb_midref(acb_imagref(nu)), ARF_RND_NEAR));
+        double an = ACB_HYPGEOM_ABS_D(nu);
         if (an > 1.0 && an < 1e300)
             wp += (slong) log2(an * 3.2);
     }
@@ -1208,8 +1198,7 @@ bessel_yk_0f1_jet(acb_ptr res, int kind, const acb_t nu, const acb_t z, slong le
         U = _acb_vec_init(2 * L);
         V = U + L;
         {
-            double an = hypot(arf_get_d(arb_midref(acb_realref(nu)), ARF_RND_NEAR),
-                              arf_get_d(arb_midref(acb_imagref(nu)), ARF_RND_NEAR));
+            double an = ACB_HYPGEOM_ABS_D(nu);
             if (an > 1.0 && an < 1e300)
                 gwp += (slong) log2(an * (log(an) + 4.0));
         }
@@ -2223,15 +2212,13 @@ bessel_jet_nu(acb_ptr res, int kind, const acb_t nu, const acb_t z, slong len, s
            1.55 s, and at low precision the integration, I_1024(2048) at
            128 bits 0.7 against 2.4 ms) */
         hp = prec >= 4096 && acb_bits(m) <= 64
-            && az <= 2.0 * hypot(arf_get_d(arb_midref(acb_realref(m)), ARF_RND_NEAR),
-                                 arf_get_d(arb_midref(acb_imagref(m)), ARF_RND_NEAR));
+            && az <= 2.0 * ACB_HYPGEOM_ABS_D(m);
         if (!small_z && (kind == ACB_HYPGEOM_KIND_BESSEL_J || kind == ACB_HYPGEOM_KIND_BESSEL_I)
             && bessel_0f1_loss(kind, m, mz) <= (hp ? 2.0 : 0.5) * prec)
         {
             /* the number of terms: until |w|^k / (k! |nu + 1|_k) falls
                2^-prec below the largest term (in doubles) */
-            double w = 0.25 * az * az, an = hypot(arf_get_d(arb_midref(acb_realref(m)), ARF_RND_NEAR),
-                arf_get_d(arb_midref(acb_imagref(m)), ARF_RND_NEAR));
+            double w = 0.25 * az * az, an = ACB_HYPGEOM_ABS_D(m);
             double lt = 0.0, lmax = 0.0;
             slong kk, kmax = hp ? 8 * prec + 64 : prec + 64;
             for (kk = 1; kk <= kmax; kk++)
@@ -2255,8 +2242,7 @@ bessel_jet_nu(acb_ptr res, int kind, const acb_t nu, const acb_t z, slong len, s
         if (!small_z && (kind == ACB_HYPGEOM_KIND_BESSEL_Y || kind == ACB_HYPGEOM_KIND_BESSEL_K)
             && az > 0.5 * prec && prec >= FEWTERMS_PREC && acb_is_exact(m) && acb_is_exact(mz))
         {
-            double w = 0.25 * az * az, an = hypot(arf_get_d(arb_midref(acb_realref(m)), ARF_RND_NEAR),
-                arf_get_d(arb_midref(acb_imagref(m)), ARF_RND_NEAR));
+            double w = 0.25 * az * az, an = ACB_HYPGEOM_ABS_D(m);
             double lt = 0.0, lmax = 0.0;
             slong kk, kmax = 2 * prec + 64;
             for (kk = 1; kk <= kmax; kk++)
@@ -2340,8 +2326,7 @@ bessel_jet_nu(acb_ptr res, int kind, const acb_t nu, const acb_t z, slong len, s
        len 2, 33220 bits, over 120 s against 0.5 s) */
     {
         double an = fabs(arf_get_d(arb_midref(acb_realref(m)), ARF_RND_NEAR));
-        double az = hypot(arf_get_d(arb_midref(acb_realref(mz)), ARF_RND_NEAR),
-                          arf_get_d(arb_midref(acb_imagref(mz)), ARF_RND_NEAR));
+        double az = ACB_HYPGEOM_ABS_D(mz);
         intrec = (kind == ACB_HYPGEOM_KIND_BESSEL_Y || kind == ACB_HYPGEOM_KIND_BESSEL_K)
             && prec >= 256 && acb_is_real(m) && acb_is_int(m) && acb_bits(mz) <= 256
             && an >= FLINT_MIN(0.5 * prec, (kind == ACB_HYPGEOM_KIND_BESSEL_Y) ? 4000.0 : 2000.0)
@@ -2452,7 +2437,7 @@ bessel_jet_nu(acb_ptr res, int kind, const acb_t nu, const acb_t z, slong len, s
     }
 
     if (!ok && ((intrec && _acb_hypgeom_bessel_yk_int_rec_jet(res, kind, m, mz, len, prec))
-        || (prec >= 20000 && acb_bits(m) <= FLINT_MAX(64, prec / 256) && acb_bits(mz) >= 256
+        || (prec >= 20000 && _acb_hypgeom_bessel_bb_candidate(m, mz, prec)
             && (bessel_bb_jet_pays(m, mz, prec)
                 || _acb_hypgeom_bessel_bb_better(kind, m, mz, prec, 1.5))
             && _acb_hypgeom_bessel_bb_jet(res, kind, m, mz, len, prec))
@@ -2496,10 +2481,8 @@ bessel_jet_nu(acb_ptr res, int kind, const acb_t nu, const acb_t z, slong len, s
            I_nu(13 2^8 nu / 16), nu ~ 2^20 (11 + 3i) / 8, at 4096 bits
            0.08 by the DFT against 0.53 s) */
         if (!ok && !small_z
-            && hypot(arf_get_d(arb_midref(acb_realref(mz)), ARF_RND_NEAR),
-                     arf_get_d(arb_midref(acb_imagref(mz)), ARF_RND_NEAR))
-                <= 2.0 * hypot(arf_get_d(arb_midref(acb_realref(m)), ARF_RND_NEAR),
-                               arf_get_d(arb_midref(acb_imagref(m)), ARF_RND_NEAR)))
+            && ACB_HYPGEOM_ABS_D(mz)
+                <= 2.0 * ACB_HYPGEOM_ABS_D(m))
         {
             acb_ptr r2 = _acb_vec_init(len);
             if (bessel_ji_0f1_jet(r2, kind, m, mz, len, prec)

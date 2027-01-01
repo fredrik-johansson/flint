@@ -117,10 +117,8 @@ hankel(acb_t res, const acb_t nu, const acb_t z, int which, slong prec)
     goal = exact ? prec : FLINT_MIN(prec, FLINT_MIN(acb_rel_one_accuracy_bits(nu), acb_rel_accuracy_bits(z)));
     goal = FLINT_MAX(goal, 2);
 
-    nn = hypot(arf_get_d(arb_midref(acb_realref(nu)), ARF_RND_NEAR),
-               arf_get_d(arb_midref(acb_imagref(nu)), ARF_RND_NEAR));
-    zn = hypot(arf_get_d(arb_midref(acb_realref(z)), ARF_RND_NEAR),
-               arf_get_d(arb_midref(acb_imagref(z)), ARF_RND_NEAR));
+    nn = ACB_HYPGEOM_ABS_D(nu);
+    zn = ACB_HYPGEOM_ABS_D(z);
 
     /* (and by the conditioning, as estimated for J and Y: otherwise the
        attempts which cannot reach the goal on the balls all run, the
@@ -192,7 +190,7 @@ hankel(acb_t res, const acb_t nu, const acb_t z, int which, slong prec)
        cancel much: J +- i Y one by one; the expansion and the
        integration of H do not see it: H_nu(15 nu), nu ~ 5.2 10^6, at
        50000 bits, 18 s by the expansion) */
-    if (exact && prec >= 20000 && acb_bits(nu) <= prec / 256 && acb_bits(z) >= 256)
+    if (exact && prec >= 20000 && _acb_hypgeom_bessel_bb_candidate(nu, z, prec))
     {
         double zi = arf_get_d(arb_midref(acb_imagref(z)), ARF_RND_NEAR);
         double ls = 2.885 * ((which == 1) ? zi : -zi);

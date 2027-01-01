@@ -210,11 +210,30 @@ _acb_hypgeom_bessel_bb_transition(int kind, const acb_t nu, const acb_t z, slong
     double an, az;
     if (kind == KIND_I || prec < 20000)
         return 0;
-    an = hypot(arf_get_d(arb_midref(acb_realref(nu)), ARF_RND_NEAR),
-               arf_get_d(arb_midref(acb_imagref(nu)), ARF_RND_NEAR));
-    az = hypot(arf_get_d(arb_midref(acb_realref(z)), ARF_RND_NEAR),
-               arf_get_d(arb_midref(acb_imagref(z)), ARF_RND_NEAR));
+    an = ACB_HYPGEOM_ABS_D(nu);
+    az = ACB_HYPGEOM_ABS_D(z);
     return an >= prec && az >= 0.5 * an && az <= 2.0 * an;
+}
+
+/* The candidates of the bit-burst algorithm (bessel_bb.c): exact input,
+   an order of few bits (at most prec / 256) and z of many (the gates of
+   the value, JY, Hankel and jet paths, with their precision thresholds:
+   BESSEL_BB_PREC for the estimates of _acb_hypgeom_bessel_bb_better,
+   20000 for the transition region) */
+int
+_acb_hypgeom_bessel_bb_candidate(const acb_t nu, const acb_t z, slong prec)
+{
+    return acb_is_exact(nu) && acb_is_exact(z)
+        && acb_bits(nu) <= prec / 256 && acb_bits(z) >= 256;
+}
+
+/* whether the series is worth considering: few terms, and for an
+   integer order not too large an order (the recurrence) */
+int
+_acb_hypgeom_bessel_series_plausible(double nser, double nlim, slong goal)
+{
+    return (nser <= 10.0 * (16.0 * (double) goal + 480.0))
+        && (nlim <= 20.0 * (double) goal + 20000.0);
 }
 
 /* (in the main loop of _acb_hypgeom_bessel_disp(): an attempt at the working precision wp
@@ -380,8 +399,7 @@ _acb_hypgeom_bessel_extreme_bits(const acb_t nu, const acb_t z, slong prec)
     if (arf_is_zero(arb_midref(acb_realref(z))) || (!arf_is_zero(arb_midref(acb_imagref(z))) && fmpz_cmp(F, E) > 0))
         fmpz_swap(E, F);
 
-    num = hypot(arf_get_d(arb_midref(acb_realref(nu)), ARF_RND_NEAR),
-                arf_get_d(arb_midref(acb_imagref(nu)), ARF_RND_NEAR));
+    num = ACB_HYPGEOM_ABS_D(nu);
 
     /* e^(+-z): only if z is accurate to an absolute 1 */
     if (fmpz_sgn(E) > 0 && fmpz_cmp_si(E, 2 * prec) >= 0 && fmpz_cmp_si(E, lim) <= 0)
@@ -736,8 +754,8 @@ bessel_stage_easy(bessel_state * S)
        K with |z| far beyond |nu|^2 and beyond the precision: its
        expansion, whose terms decrease from the first one to less than
        the precision. */
-    if (S->slack == 0 && !(!S->inexact && S->prec >= BESSEL_BB_PREC && acb_bits(S->nu) <= S->prec / 256
-                && acb_bits(S->z) >= 256))
+    if (S->slack == 0 && !(!S->inexact && S->prec >= BESSEL_BB_PREC
+                && _acb_hypgeom_bessel_bb_candidate(S->nu, S->z, S->prec)))
     {
         /* (not for the candidates of the bit-burst algorithm, which at
            high precision costs less unless very close to 0 or infinity
@@ -826,8 +844,7 @@ bessel_stage_plan(bessel_state * S)
     _acb_hypgeom_bessel_model_init(&S->B, S->kind, S->nu, S->z, S->real_case, S->intorder, S->goal);
     S->nser = S->B.nser;
 
-    S->series_plausible = (S->nser <= 10.0 * (16.0 * (double) S->goal + 480.0))
-                        && (S->nlim <= 20.0 * (double) S->goal + 20000.0);
+    S->series_plausible = _acb_hypgeom_bessel_series_plausible(S->nser, S->nlim, S->goal);
 
     /* precision for the midpoint evaluation */
     S->mprec = (S->acc_in < S->prec - 30) ? S->acc_in + 30 : S->prec;
@@ -950,7 +967,7 @@ bessel_stage_plan(bessel_state * S)
     /* (not at small half-integer orders, where the terminating
        expansions below are exact and short: K_(1/2)(z) at 2 10^5 bits
        took 0.49 s that way against 3.6 ms at 10^5 bits) */
-    if (!S->inexact && acb_bits(S->nu) <= S->prec / 256 && acb_bits(S->z) >= 256
+    if (!S->inexact && _acb_hypgeom_bessel_bb_candidate(S->nu, S->z, S->prec)
         && !(_acb_hypgeom_bessel_model_half_order(S->nu) && S->num < 1000.0 && _acb_hypgeom_bessel_model_half_order_loss(&S->B, S->kind) <= (double) S->goal)
         && ((S->prec >= BESSEL_BB_PREC
                 && _acb_hypgeom_bessel_bb_better_est(S->prec, S->c_first, S->asymp_first, S->int_ok ? S->c_int : INFINITY,
@@ -1592,10 +1609,8 @@ acb_hypgeom_bessel_jy(acb_t res1, acb_t res2, const acb_t nu, const acb_t z,
     acb_t t, u;
     int classic, hopeless, done = 0;
 
-    zn = hypot(arf_get_d(arb_midref(acb_realref(z)), ARF_RND_NEAR),
-               arf_get_d(arb_midref(acb_imagref(z)), ARF_RND_NEAR));
-    num = hypot(arf_get_d(arb_midref(acb_realref(nu)), ARF_RND_NEAR),
-                arf_get_d(arb_midref(acb_imagref(nu)), ARF_RND_NEAR));
+    zn = ACB_HYPGEOM_ABS_D(z);
+    num = ACB_HYPGEOM_ABS_D(nu);
 
     acb_init(t);
     acb_init(u);
@@ -1654,8 +1669,7 @@ acb_hypgeom_bessel_jy(acb_t res1, acb_t res2, const acb_t nu, const acb_t z,
        one: the joint methods below do not see it; H_nu(15 nu), nu ~ 5.2
        10^6, z of full length, at 50000 bits went to the expansion with
        its 3 10^5 terms) */
-    if (!hopeless && acb_is_exact(nu) && acb_is_exact(z) && prec >= 20000
-        && acb_bits(nu) <= prec / 256 && acb_bits(z) >= 256
+    if (!hopeless && prec >= 20000 && _acb_hypgeom_bessel_bb_candidate(nu, z, prec)
         && _acb_hypgeom_bessel_bb_better(KIND_Y, nu, z, prec, 1.0))
     {
         if (res1 != NULL)
@@ -1752,14 +1766,13 @@ acb_hypgeom_bessel_jy(acb_t res1, acb_t res2, const acb_t nu, const acb_t z,
        nu ~ 5.2 10^6, z of full length, at 50000 bits: the integral fell
        back to the quadrature, minutes) */
     if (!done && _acb_hypgeom_bessel_model_integration_applicable(nu, z)
-        && !(acb_is_exact(nu) && acb_is_exact(z) && acb_bits(nu) <= prec / 256 && acb_bits(z) >= 256
+        && !(_acb_hypgeom_bessel_bb_candidate(nu, z, prec)
             && (_acb_hypgeom_bessel_bb_transition(KIND_Y, nu, z, prec)
                 || _acb_hypgeom_bessel_bb_better(KIND_Y, nu, z, prec, 1.0))))
     {
         double nser = 0.5 * zn * zn / ((num + 1.0) + sqrt((num + 1.0) * (num + 1.0) + zn * zn));
         int intorder = acb_contains_int(nu);
-        int series_plausible = (nser <= 10.0 * (16.0 * (double) goal + 480.0))
-                                && (!intorder || num <= 20.0 * (double) goal + 20000.0);
+        int series_plausible = _acb_hypgeom_bessel_series_plausible(nser, intorder ? num : 0.0, goal);
 
         bessel_model B;
         int asymp_first;

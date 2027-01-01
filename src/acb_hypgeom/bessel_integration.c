@@ -100,8 +100,7 @@ crosses_cut(const acb_t z)
 static double
 bessel_abs_d(const acb_t x)
 {
-    return hypot(arf_get_d(arb_midref(acb_realref(x)), ARF_RND_NEAR),
-                 arf_get_d(arb_midref(acb_imagref(x)), ARF_RND_NEAR));
+    return ACB_HYPGEOM_ABS_D(x);
 }
 
 /* (the planning problem is set up when first needed) */

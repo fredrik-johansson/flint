@@ -37,7 +37,7 @@ gamma_bb(acb_t res, int upper, const acb_t s, const acb_t z, slong prec)
 
     acb_init(z0);
     r = _acb_hypgeom_bb_start(z0, z, !(acb_is_int(s) && arb_is_positive(acb_realref(s))),
-        hypot(arf_get_d(arb_midref(acb_realref(s)), ARF_RND_NEAR), arf_get_d(arb_midref(acb_imagref(s)), ARF_RND_NEAR)));
+        ACB_HYPGEOM_ABS_D(s));
     if (r == 0)
     {
         acb_clear(z0);
@@ -114,7 +114,7 @@ gamma_bb_jet(acb_ptr res, int upper, const acb_t s, const acb_t z, slong len, sl
 
     acb_init(z0);
     r = _acb_hypgeom_bb_start(z0, z, 1,
-        hypot(arf_get_d(arb_midref(acb_realref(s)), ARF_RND_NEAR), arf_get_d(arb_midref(acb_imagref(s)), ARF_RND_NEAR)));
+        ACB_HYPGEOM_ABS_D(s));
     if (r == 0)
     {
         acb_clear(z0);

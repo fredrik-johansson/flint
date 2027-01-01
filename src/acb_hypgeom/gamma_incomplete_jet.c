@@ -297,8 +297,7 @@ gjet_series_loss_eval(const acb_t s, const acb_t z, int kummer, double fallback)
     si = arf_get_d(arb_midref(acb_imagref(s)), ARF_RND_NEAR);
     if (sr < -1e5)
         return fallback;
-    az = hypot(arf_get_d(arb_midref(acb_realref(z)), ARF_RND_NEAR),
-               arf_get_d(arb_midref(acb_imagref(z)), ARF_RND_NEAR));
+    az = ACB_HYPGEOM_ABS_D(z);
     lt = lmax = 0.0;
     kmax = (slong) fmin(1e8, 4.0 * az + 2.0 * hypot(sr, si) + 100.0);
     for (k = 0; k < kmax; k++)
@@ -385,8 +384,7 @@ gjet_series(acb_ptr res, int upper, int regularized, const acb_t s, const acb_t 
     zr = arf_get_d(arb_midref(acb_realref(z)), ARF_RND_NEAR);
     zi = arf_get_d(arb_midref(acb_imagref(z)), ARF_RND_NEAR);
     zabs = hypot(zr, zi);
-    sabs = hypot(arf_get_d(arb_midref(acb_realref(s)), ARF_RND_NEAR),
-                 arf_get_d(arb_midref(acb_imagref(s)), ARF_RND_NEAR));
+    sabs = ACB_HYPGEOM_ABS_D(s);
 
     /* the cancellation in the sum, about (|z| - Re z) / log 2 bits for
        sum_k z^k / Gamma(s + 1 + k) (the terms grow like |z|^k / k!, the
@@ -923,8 +921,7 @@ gjet_asymp_terms(double * smaxp, const acb_t a0, const acb_t z, slong len, slong
 
     ar = arf_get_d(arb_midref(acb_realref(a0)), ARF_RND_NEAR);
     ai = arf_get_d(arb_midref(acb_imagref(a0)), ARF_RND_NEAR);
-    az = hypot(arf_get_d(arb_midref(acb_realref(z)), ARF_RND_NEAR),
-               arf_get_d(arb_midref(acb_imagref(z)), ARF_RND_NEAR));
+    az = ACB_HYPGEOM_ABS_D(z);
     sl = smax = 0.0;
     for (j = 0; j < 10 * prec + 1000; j++)
     {
@@ -1151,8 +1148,7 @@ gjet_from_upper(acb_ptr res, int upper, int regularized, const acb_t s, const ac
     {
         double zr = arf_get_d(arb_midref(acb_realref(z)), ARF_RND_NEAR);
         double zi = arf_get_d(arb_midref(acb_imagref(z)), ARF_RND_NEAR);
-        double sa = hypot(arf_get_d(arb_midref(acb_realref(s)), ARF_RND_NEAR),
-                          arf_get_d(arb_midref(acb_imagref(s)), ARF_RND_NEAR));
+        double sa = ACB_HYPGEOM_ABS_D(s);
 
         if (_acb_hypgeom_gamma_upper_bb_better(s, z, prec, 1.5)
             || (hypot(zr, zi) >= 0.5 * sa
@@ -1521,8 +1517,7 @@ gjet_s_impl(acb_ptr res, int upper, int regularized, const acb_t s, const acb_t 
     {
         double zr = arf_get_d(arb_midref(acb_realref(mz)), ARF_RND_NEAR);
         double zi = arf_get_d(arb_midref(acb_imagref(mz)), ARF_RND_NEAR);
-        double sa = hypot(arf_get_d(arb_midref(acb_realref(m)), ARF_RND_NEAR),
-                          arf_get_d(arb_midref(acb_imagref(m)), ARF_RND_NEAR));
+        double sa = ACB_HYPGEOM_ABS_D(m);
         int bb_ok, bb_first;
 
         bb_ok = prec >= 20000 && acb_bits(m) <= FLINT_MAX(64, prec / 256) && acb_bits(mz) >= 256;
@@ -1681,8 +1676,7 @@ gjet_s_impl(acb_ptr res, int upper, int regularized, const acb_t s, const acb_t 
     {
         double zr = arf_get_d(arb_midref(acb_realref(mz)), ARF_RND_NEAR);
         double zi = arf_get_d(arb_midref(acb_imagref(mz)), ARF_RND_NEAR);
-        double sa = hypot(arf_get_d(arb_midref(acb_realref(m)), ARF_RND_NEAR),
-                          arf_get_d(arb_midref(acb_imagref(m)), ARF_RND_NEAR));
+        double sa = ACB_HYPGEOM_ABS_D(m);
 
         /* (for |z| <= 1.25 |s|: beyond, gamma(s, z_0) costs more than
            Gamma(s, z_0), and Gamma(s) - Gamma(s, z) does not cancel (see

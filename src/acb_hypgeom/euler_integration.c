@@ -1099,8 +1099,7 @@ loop_cutoff(acb_t res, const acb_t lam, const acb_t a1, const acb_t m1,
         /* |p2 - 1| = |al2 + be2| / |be2| */
         acb_add(t, al2, be2, 53);
         acb_div(t, t, be2, 53);
-        p2d = hypot(arf_get_d(arb_midref(acb_realref(t)), ARF_RND_NEAR),
-            arf_get_d(arb_midref(acb_imagref(t)), ARF_RND_NEAR));
+        p2d = ACB_HYPGEOM_ABS_D(t);
     }
 
     /* the candidates */

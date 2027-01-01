@@ -330,10 +330,8 @@ bbb_src_eval(acb_t r, int src, const acb_t mu, const acb_t z, slong wp)
         /* the Hankel functions: by their asymptotic expansion where it
            converges with a moderate loss, |mu|^2 / (2 |z|) / log 2 bits
            for the growth of its terms (Re z > 0), else by the integration */
-        double am = hypot(arf_get_d(arb_midref(acb_realref(mu)), ARF_RND_NEAR),
-                          arf_get_d(arb_midref(acb_imagref(mu)), ARF_RND_NEAR));
-        double az = hypot(arf_get_d(arb_midref(acb_realref(z)), ARF_RND_NEAR),
-                          arf_get_d(arb_midref(acb_imagref(z)), ARF_RND_NEAR));
+        double am = ACB_HYPGEOM_ABS_D(mu);
+        double az = ACB_HYPGEOM_ABS_D(z);
         double loss = 1.45 * am * am / (2.0 * az) + 64.0;
 
         if (arb_is_positive(acb_realref(z)) && loss <= (double) wp
@@ -561,8 +559,7 @@ bbb_y_band_c(acb_t f, acb_t g, const acb_t nu, const acb_t z, slong wp, int base
         double r0 = arf_get_d(arb_midref(acb_realref(nu)), ARF_RND_FLOOR) - 1.0;
         double ii = arf_get_d(arb_midref(acb_imagref(nu)), ARF_RND_NEAR);
         double fr = arf_get_d(arb_midref(acb_realref(nu)), ARF_RND_NEAR) - r0;
-        double az = hypot(arf_get_d(arb_midref(acb_realref(z)), ARF_RND_NEAR),
-                          arf_get_d(arb_midref(acb_imagref(z)), ARF_RND_NEAR));
+        double az = ACB_HYPGEOM_ABS_D(z);
         double loss = 1.45 * (fr * fr + ii * ii) / (2.0 * az) + 64.0;
         if (r0 > (double) m2 && r0 < 1e15 && loss <= (double) wp
             && 2.885 * az >= (double) wp + 2.0 * loss && arb_is_positive(acb_realref(z)))
@@ -1161,8 +1158,7 @@ _acb_hypgeom_bessel_bb(acb_t res, int kind, int scaled, const acb_t nu,
         && acb_is_int(nu));
 
     acb_init(z0);
-    r = _acb_hypgeom_bb_start(z0, z, cut, 3.0 * hypot(arf_get_d(arb_midref(acb_realref(nu)), ARF_RND_NEAR),
-        arf_get_d(arb_midref(acb_imagref(nu)), ARF_RND_NEAR)));
+    r = _acb_hypgeom_bb_start(z0, z, cut, 3.0 * ACB_HYPGEOM_ABS_D(nu));
     if (r == 0)
     {
         acb_clear(z0);
@@ -1248,8 +1244,7 @@ _acb_hypgeom_bessel_bb_jet(acb_ptr res, int kind, const acb_t nu,
     osc = (kind == ACB_HYPGEOM_KIND_BESSEL_J || kind == ACB_HYPGEOM_KIND_BESSEL_Y);
 
     acb_init(z0);
-    r = _acb_hypgeom_bb_start(z0, z, 1, 3.0 * hypot(arf_get_d(arb_midref(acb_realref(nu)), ARF_RND_NEAR),
-        arf_get_d(arb_midref(acb_imagref(nu)), ARF_RND_NEAR)));
+    r = _acb_hypgeom_bb_start(z0, z, 1, 3.0 * ACB_HYPGEOM_ABS_D(nu));
     if (r == 0)
     {
         acb_clear(z0);

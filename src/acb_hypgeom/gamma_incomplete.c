@@ -186,10 +186,8 @@ slong
 _acb_hypgeom_exp_bits(const acb_t s, const acb_t z)
 {
     double sn, zn, x;
-    sn = hypot(arf_get_d(arb_midref(acb_realref(s)), ARF_RND_NEAR),
-               arf_get_d(arb_midref(acb_imagref(s)), ARF_RND_NEAR));
-    zn = hypot(arf_get_d(arb_midref(acb_realref(z)), ARF_RND_NEAR),
-               arf_get_d(arb_midref(acb_imagref(z)), ARF_RND_NEAR));
+    sn = ACB_HYPGEOM_ABS_D(s);
+    zn = ACB_HYPGEOM_ABS_D(z);
     if (!(sn < 1e300 && zn < 1e300))
         return 1000;
     x = (sn + 1.0) * (fabs(log(fmax(zn, 1e-300))) + 4.0) + zn;
@@ -255,8 +253,7 @@ lower_series(acb_t res, const acb_t s, const acb_t z, slong wp)
     zre = arf_get_d(arb_midref(acb_realref(z)), ARF_RND_NEAR);
     zim = arf_get_d(arb_midref(acb_imagref(z)), ARF_RND_NEAR);
     zn = hypot(zre, zim);
-    sn = hypot(arf_get_d(arb_midref(acb_realref(s)), ARF_RND_NEAR),
-               arf_get_d(arb_midref(acb_imagref(s)), ARF_RND_NEAR));
+    sn = ACB_HYPGEOM_ABS_D(s);
     kummer = (zre > 0.0 || zn < sn);
 
     /* (the prefactors z^s and e^-z with the bits of their exponents:
@@ -1603,10 +1600,8 @@ gamma_upper_other_cost(const acb_t s, const acb_t z, slong prec)
         || (acb_is_int(s) && arf_sgn(arb_midref(acb_realref(s))) > 0))
         return INFINITY;
 
-    zn = hypot(arf_get_d(arb_midref(acb_realref(z)), ARF_RND_NEAR),
-               arf_get_d(arb_midref(acb_imagref(z)), ARF_RND_NEAR));
-    num = hypot(arf_get_d(arb_midref(acb_realref(s)), ARF_RND_NEAR),
-                arf_get_d(arb_midref(acb_imagref(s)), ARF_RND_NEAR));
+    zn = ACB_HYPGEOM_ABS_D(z);
+    num = ACB_HYPGEOM_ABS_D(s);
     if (!isfinite(zn) || !isfinite(num) || zn > 1e300 || num > 1e300 || zn < 1e-270)
         return INFINITY;
     sre = arf_get_d(arb_midref(acb_realref(s)), ARF_RND_NEAR);

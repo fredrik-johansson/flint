@@ -263,8 +263,7 @@ acb_hypgeom_0f1_use_direct(const acb_t a, const acb_t z, slong prec)
         return r;
     }
 
-    zn = hypot(arf_get_d(arb_midref(acb_realref(z)), ARF_RND_NEAR),
-               arf_get_d(arb_midref(acb_imagref(z)), ARF_RND_NEAR));
+    zn = ACB_HYPGEOM_ABS_D(z);
     ar = arf_get_d(arb_midref(acb_realref(a)), ARF_RND_NEAR);
     ai = arf_get_d(arb_midref(acb_imagref(a)), ARF_RND_NEAR);
     an = hypot(ar, ai);

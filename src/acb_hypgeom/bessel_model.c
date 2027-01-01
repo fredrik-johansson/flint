@@ -1422,10 +1422,8 @@ _acb_hypgeom_bessel_bb_better(int kind, const acb_t nu, const acb_t z, slong pre
     if (_acb_hypgeom_bessel_bb_transition(kind, nu, z, prec))
         return 1;
 
-    zn = hypot(arf_get_d(arb_midref(acb_realref(z)), ARF_RND_NEAR),
-               arf_get_d(arb_midref(acb_imagref(z)), ARF_RND_NEAR));
-    num = hypot(arf_get_d(arb_midref(acb_realref(nu)), ARF_RND_NEAR),
-                arf_get_d(arb_midref(acb_imagref(nu)), ARF_RND_NEAR));
+    zn = ACB_HYPGEOM_ABS_D(z);
+    num = ACB_HYPGEOM_ABS_D(nu);
     if (!isfinite(zn) || !isfinite(num) || zn > 1e300 || num > 1e300 || zn < 1e-300)
         return 0;
 
@@ -1459,10 +1457,8 @@ _acb_hypgeom_bessel_costs(double * c_first, int * asymp_first, double * c_int,
         || acb_contains_zero(z) || !acb_is_finite(nu) || !acb_is_finite(z))
         return 0;
 
-    zn = hypot(arf_get_d(arb_midref(acb_realref(z)), ARF_RND_NEAR),
-               arf_get_d(arb_midref(acb_imagref(z)), ARF_RND_NEAR));
-    num = hypot(arf_get_d(arb_midref(acb_realref(nu)), ARF_RND_NEAR),
-                arf_get_d(arb_midref(acb_imagref(nu)), ARF_RND_NEAR));
+    zn = ACB_HYPGEOM_ABS_D(z);
+    num = ACB_HYPGEOM_ABS_D(nu);
     if (!isfinite(zn) || !isfinite(num) || zn > 1e300 || num > 1e300 || zn < 1e-300)
         return 0;
 
