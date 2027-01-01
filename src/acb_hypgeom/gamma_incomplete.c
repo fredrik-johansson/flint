@@ -1357,6 +1357,30 @@ asymp_cost(double sr, double si, double zn, slong wp, double nterm)
 
 static double integration_cost_0(double num, double zn, int real, int upper, double bits);
 
+/* The cost of the integration by the saddle-point series with the start
+   expanded at the saddle (sd_series.c), where the contour from Log z
+   passes the saddle Log s: from |s_0| = |tanh(u / 2)|, u = log(z / s)
+   (principal), with a margin (times 1.5, + 50); infinity if none */
+static double
+sd_start_cost(const acb_t s, const acb_t z, double num, double zn, slong prec)
+{
+    double sr = arf_get_d(arb_midref(acb_realref(s)), ARF_RND_NEAR);
+    double si = arf_get_d(arb_midref(acb_imagref(s)), ARF_RND_NEAR);
+    double zr = arf_get_d(arb_midref(acb_realref(z)), ARF_RND_NEAR);
+    double zi = arf_get_d(arb_midref(acb_imagref(z)), ARF_RND_NEAR);
+    double ur, ui, ch, sh, as0, c;
+
+    ur = log(zn / num);
+    ui = atan2(zi, zr) - atan2(si, sr);
+    ui = remainder(ui, 2.0 * 3.141592653589793);
+    /* |tanh(x + iy)|^2 = (cosh 2x - cos 2y) / (cosh 2x + cos 2y) */
+    ch = cosh(ur);
+    sh = cos(ui);
+    as0 = (ch + sh > 0.0) ? sqrt((ch - sh) / (ch + sh)) : 1.0;
+    c = _acb_hypgeom_sd_series_cost_start(num, as0, prec);
+    return (c < INFINITY) ? 1.5 * c + 50.0 : INFINITY;
+}
+
 static double
 integration_cost(double num, double zn, int real, int upper, slong prec, double zarg)
 {
@@ -1700,21 +1724,7 @@ gamma_upper_other_cost(const acb_t s, const acb_t z, slong prec)
 
     /* (the saddle-point series, as below) */
     if (int_ok && num >= SD_START_NUM_MIN && fmin(c_int, c_first) > SD_START_COST_MIN)
-    {
-        double si = arf_get_d(arb_midref(acb_imagref(s)), ARF_RND_NEAR);
-        double zi = arf_get_d(arb_midref(acb_imagref(z)), ARF_RND_NEAR);
-        double ur, ui, ch, sh, as0, c;
-
-        ur = log(zn / num);
-        ui = atan2(zi, zre) - atan2(si, sre);
-        ui = remainder(ui, 2.0 * 3.141592653589793);
-        ch = cosh(ur);
-        sh = cos(ui);
-        as0 = (ch + sh > 0.0) ? sqrt((ch - sh) / (ch + sh)) : 1.0;
-        c = _acb_hypgeom_sd_series_cost_start(num, as0, prec);
-        if (c < INFINITY)
-            c_int = fmin(c_int, 1.5 * c + 50.0);
-    }
+        c_int = fmin(c_int, sd_start_cost(s, z, num, zn, prec));
 
     /* (the expansion at the end point, as below, for |s| >= 64) */
     if (num >= 64.0)
@@ -2425,27 +2435,8 @@ gamma_core_u_plan(gamma_state * S)
        50 with sds_cost0 >= 40), and for |s| < SD_START_NUM_MIN */
     if (S->int_ok && acb_is_exact(S->s) && S->prec >= 128 && S->num >= SD_START_NUM_MIN && S->zn > 0.0
         && fmin(S->c_int, S->c_first) > SD_START_COST_MIN)
-    {
-        double sr = arf_get_d(arb_midref(acb_realref(S->s)), ARF_RND_NEAR);
-        double si = arf_get_d(arb_midref(acb_imagref(S->s)), ARF_RND_NEAR);
-        double zr = arf_get_d(arb_midref(acb_realref(S->z)), ARF_RND_NEAR);
-        double zi = arf_get_d(arb_midref(acb_imagref(S->z)), ARF_RND_NEAR);
-        double ur, ui, ch, sh, cs, ss, as0, c;
-
-        /* |s_0| = |tanh(u / 2)|, u = log(z / s) (principal) */
-        ur = log(S->zn / S->num);
-        ui = atan2(zi, zr) - atan2(si, sr);
-        ui = remainder(ui, 2.0 * 3.141592653589793);
-        /* |tanh(x + iy)|^2 = (cosh 2x - cos 2y) / (cosh 2x + cos 2y) */
-        ch = cosh(ur);
-        sh = cos(ui);
-        cs = ch - sh;
-        ss = ch + sh;
-        as0 = (ss > 0.0) ? sqrt(cs / ss) : 1.0;
-        c = _acb_hypgeom_sd_series_cost_start(S->num, as0, (S->acc_in < S->prec - 30) ? S->acc_in + 30 : S->prec);
-        if (c < INFINITY)
-            S->c_int = fmin(S->c_int, 1.5 * c + 50.0);
-    }
+        S->c_int = fmin(S->c_int, sd_start_cost(S->s, S->z, S->num, S->zn,
+            (S->acc_in < S->prec - 30) ? S->acc_in + 30 : S->prec));
     S->int_first = S->int_ok && (S->c_int < S->c_first);
 
     /* The expansion at the end point z (Watson's lemma, in
