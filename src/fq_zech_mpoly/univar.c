@@ -14,6 +14,7 @@
 #include "fq_zech.h"
 #include "mpoly.h"
 #include "fq_zech_mpoly.h"
+#include "gr_view.h"
 
 void fq_zech_mpoly_univar_init(fq_zech_mpoly_univar_t A,
                                                  const fq_zech_mpoly_ctx_t FLINT_UNUSED(ctx))
@@ -121,386 +122,58 @@ void fq_zech_mpoly_univar_print_pretty(const fq_zech_mpoly_univar_t A,
     }
 }
 
-static void _tree_data_clear_sp(
-    fq_zech_mpoly_univar_t A,
-    mpoly_rbtree_ui_t tree,
-    slong idx,
-    const fq_zech_mpoly_ctx_t ctx)
-{
-    mpoly_rbnode_ui_struct * nodes = tree->nodes + 2;
-    fq_zech_mpoly_struct * data = (fq_zech_mpoly_struct *) tree->data;
+/* conversions through the gr_mpoly ones: the polynomials and univariates
+   have the single-alloc layout */
 
-    if (idx < 0)
-        return;
-
-    _tree_data_clear_sp(A, tree, nodes[idx].right, ctx);
-
-    FLINT_ASSERT(A->length < A->alloc);
-
-    fmpz_set_ui(A->exps + A->length, nodes[idx].key);
-    fq_zech_mpoly_swap(A->coeffs + A->length, data + idx, ctx);
-    A->length++;
-
-    fq_zech_mpoly_clear(data + idx, ctx);
-
-    _tree_data_clear_sp(A, tree, nodes[idx].left, ctx);
-}
-
-static void _tree_data_clear_mp(
-    fq_zech_mpoly_univar_t A,
-    mpoly_rbtree_fmpz_t tree,
-    slong idx,
-    const fq_zech_mpoly_ctx_t ctx)
-{
-    mpoly_rbnode_fmpz_struct * nodes = tree->nodes + 2;
-    fq_zech_mpoly_struct * data = (fq_zech_mpoly_struct *) tree->data;
-
-    if (idx < 0)
-        return;
-
-    _tree_data_clear_mp(A, tree, nodes[idx].right, ctx);
-
-    FLINT_ASSERT(A->length < A->alloc);
-
-    fmpz_set(A->exps + A->length, nodes[idx].key);
-    fq_zech_mpoly_swap(A->coeffs + A->length, data + idx, ctx);
-    A->length++;
-
-    fq_zech_mpoly_clear(data + idx, ctx);
-
-    _tree_data_clear_mp(A, tree, nodes[idx].left, ctx);
-}
-
-
-/* the coefficients of A should be constructed with the same bits as B */
 void fq_zech_mpoly_to_univar(fq_zech_mpoly_univar_t A, const fq_zech_mpoly_t B,
-                                         slong var, const fq_zech_mpoly_ctx_t ctx)
+                                      slong var, const fq_zech_mpoly_ctx_t ctx)
 {
-    flint_bitcnt_t bits = B->bits;
-    slong N = mpoly_words_per_exp(bits, ctx->minfo);
-    slong shift, off;
-    slong Blen = B->length;
-    const fq_zech_struct * Bcoeff = B->coeffs;
-    const ulong * Bexp = B->exps;
-    slong i;
-    int its_new;
-    ulong * one;
-#define LUT_limit (48)
-    fq_zech_mpoly_struct LUT[LUT_limit];
+    gr_ctx_t cctx;
+    gr_mpoly_ctx_t gctx;
+    gr_mpoly_univar_t U;
+    gr_mpoly_t Bv;
 
-    if (B->length == 0)
-    {
-        A->length = 0;
-        return;
-    }
-
-    one = FLINT_ARRAY_ALLOC(N, ulong);
-
-    if (bits <= FLINT_BITS)
-    {
-        slong Alen;
-        mpoly_rbtree_ui_t tree;
-        fq_zech_mpoly_struct * d;
-        ulong mask = (-UWORD(1)) >> (FLINT_BITS - bits);
-
-        mpoly_rbtree_ui_init(tree, sizeof(fq_zech_mpoly_struct));
-
-        mpoly_gen_monomial_offset_shift_sp(one, &off, &shift,
-                                                        var, bits, ctx->minfo);
-        for (i = 0; i < LUT_limit; i++)
-            fq_zech_mpoly_init3(LUT + i, 4, bits, ctx);
-
-        /* fill in tree/LUT from B */
-        for (i = 0; i < Blen; i++)
-        {
-            ulong k = (Bexp[N*i + off] >> shift) & mask;
-            if (k < LUT_limit)
-            {
-                d = LUT + k;
-            }
-            else
-            {
-                d = mpoly_rbtree_ui_lookup(tree, &its_new, k);
-                if (its_new)
-                    fq_zech_mpoly_init3(d, 4, bits, ctx);
-            }
-            fq_zech_mpoly_fit_length(d, d->length + 1, ctx);
-            fq_zech_set(d->coeffs + d->length, Bcoeff + i, ctx->fqctx);
-            mpoly_monomial_msub(d->exps + N*d->length, Bexp + N*i, k, one, N);
-            d->length++;
-        }
-
-        /* clear out tree to A */
-
-        Alen = tree->length;
-        for (i = LUT_limit - 1; i >= 0; i--)
-            Alen += (LUT[i].length > 0);
-
-        fq_zech_mpoly_univar_fit_length(A, Alen, ctx);
-        A->length = 0;
-
-        _tree_data_clear_sp(A, tree, mpoly_rbtree_ui_head(tree), ctx);
-
-        for (i = LUT_limit - 1; i >= 0; i--)
-        {
-            d = LUT + i;
-            if (d->length > 0)
-            {
-                FLINT_ASSERT(A->length < A->alloc);
-                fmpz_set_si(A->exps + A->length, i);
-                fq_zech_mpoly_swap(A->coeffs + A->length, d, ctx);
-                A->length++;
-            }
-            fq_zech_mpoly_clear(d, ctx);
-        }
-
-        mpoly_rbtree_ui_clear(tree);
-    }
-    else
-    {
-        mpoly_rbtree_fmpz_t tree;
-        fq_zech_mpoly_struct * d;
-        fmpz_t k;
-
-        fmpz_init(k);
-        mpoly_rbtree_fmpz_init(tree, sizeof(fq_zech_mpoly_struct));
-
-        off = mpoly_gen_monomial_offset_mp(one, var, bits, ctx->minfo);
-
-        /* fill in tree from B */
-        for (i = 0; i < Blen; i++)
-        {
-            fmpz_set_ui_array(k, Bexp + N*i + off, bits/FLINT_BITS);
-
-            d = mpoly_rbtree_fmpz_lookup(tree, &its_new, k);
-            if (its_new)
-                fq_zech_mpoly_init3(d, 4, bits, ctx);
-
-            fq_zech_mpoly_fit_length(d, d->length + 1, ctx);
-            fq_zech_set(d->coeffs + d->length, Bcoeff + i, ctx->fqctx);
-            mpoly_monomial_msub_ui_array(d->exps + N*d->length, Bexp + N*i,
-                                    Bexp + N*i + off, bits/FLINT_BITS, one, N);
-            d->length++;
-        }
-
-        /* clear out tree to A */
-        fq_zech_mpoly_univar_fit_length(A, tree->length, ctx);
-        A->length = 0;
-
-        _tree_data_clear_mp(A, tree, mpoly_rbtree_fmpz_head(tree), ctx);
-
-        fmpz_clear(k);
-        mpoly_rbtree_fmpz_clear(tree);
-    }
-
-    flint_free(one);
+    _fq_zech_mpoly_gr_view(gctx, cctx, ctx);
+    _gr_mpoly_shallow_from_single_alloc(Bv, B, gctx);
+    gr_mpoly_univar_init(U, gctx);
+    _gr_mpoly_univar_swap_single_alloc(U, A, gctx);
+    GR_MUST_SUCCEED(gr_mpoly_to_univar(U, Bv, var, gctx));
+    _gr_mpoly_univar_swap_single_alloc(U, A, gctx);
+    gr_mpoly_univar_clear(U, gctx);
 }
 
-
-/*
-    Currently this function does not work if the coefficients depend on "var".
-    The assertion x->next == NULL would need to be replaced by a loop.
-    Other asserts would need to be removed as well.
-*/
 void fq_zech_mpoly_from_univar_bits(fq_zech_mpoly_t A, flint_bitcnt_t Abits,
       const fq_zech_mpoly_univar_t B, slong var, const fq_zech_mpoly_ctx_t ctx)
 {
-    slong N = mpoly_words_per_exp(Abits, ctx->minfo);
-    slong i;
-    slong next_loc, heap_len = 1;
-    ulong * cmpmask;
-    slong total_len;
-    mpoly_heap_s * heap;
-    slong Alen;
-    ulong ** Btexp;
-    ulong * exp;
-    ulong * one;
-    mpoly_heap_t * chain, * x;
-    TMP_INIT;
+    gr_ctx_t cctx;
+    gr_mpoly_ctx_t gctx;
+    gr_mpoly_univar_t Bv;
+    gr_mpoly_t a;
 
-    if (B->length == 0)
-    {
-        fq_zech_mpoly_fit_bits(A, Abits, ctx);
-        A->bits = Abits;
-        A->length = 0;
-        return;
-    }
-
-    TMP_START;
-
-    /* pack everything into Abits */
-
-    one = (ulong*) TMP_ALLOC(N*sizeof(ulong));
-    cmpmask = (ulong*) TMP_ALLOC(N*sizeof(ulong));
-    Btexp = (ulong **) TMP_ALLOC(B->length*sizeof(ulong*));
-
-    total_len = 0;
-    for (i = 0; i < B->length; i++)
-    {
-        fq_zech_mpoly_struct * Bi = B->coeffs + i;
-        total_len += Bi->length;
-        Btexp[i] = Bi->exps;
-        if (Abits != Bi->bits)
-        {
-            Btexp[i] = (ulong *) flint_malloc(N*Bi->length*sizeof(ulong));
-            if (!mpoly_repack_monomials(Btexp[i], Abits,
-                                   Bi->exps, Bi->bits, Bi->length, ctx->minfo))
-            {
-                FLINT_ASSERT(0 && "repack does not fit");
-            }
-        }
-    }
-
-    fq_zech_mpoly_fit_length(A, total_len, ctx);
-    fq_zech_mpoly_fit_bits(A, Abits, ctx);
-    A->bits = Abits;
-
-    next_loc = B->length + 2;
-    heap = (mpoly_heap_s *) TMP_ALLOC((B->length + 1)*sizeof(mpoly_heap_s));
-    exp = (ulong *) TMP_ALLOC(B->length*N*sizeof(ulong));
-    chain = (mpoly_heap_t *) TMP_ALLOC(B->length*sizeof(mpoly_heap_t));
-
-    mpoly_get_cmpmask(cmpmask, N, Abits, ctx->minfo);
-
-    Alen = 0;
-    if (Abits <= FLINT_BITS)
-    {
-        mpoly_gen_monomial_sp(one, var, Abits, ctx->minfo);
-
-        for (i = 0; i < B->length; i++)
-        {
-            FLINT_ASSERT(fmpz_fits_si(B->exps + i));
-            x = chain + i;
-            x->i = i;
-            x->j = 0;
-            x->next = NULL;
-            mpoly_monomial_madd(exp + N*x->i, Btexp[x->i] + N*x->j,
-                                             fmpz_get_si(B->exps + i), one, N);
-            _mpoly_heap_insert(heap, exp + N*i, x, &next_loc, &heap_len,
-                                                                   N, cmpmask);
-        }
-
-        while (heap_len > 1)
-        {
-            FLINT_ASSERT(Alen < A->alloc);
-            mpoly_monomial_set(A->exps + N*Alen, heap[1].exp, N);
-            x = _mpoly_heap_pop(heap, &heap_len, N, cmpmask);
-            fq_zech_set(A->coeffs + Alen, (B->coeffs + x->i)->coeffs + x->j,
-                                                                   ctx->fqctx);
-            Alen++;
-
-            FLINT_ASSERT(x->next == NULL);
-
-            if (x->j + 1 < (ulong) (B->coeffs + x->i)->length)
-            {
-                FLINT_ASSERT(fmpz_fits_si(B->exps + x->i));
-                x->j = x->j + 1;
-                x->next = NULL;
-                mpoly_monomial_madd(exp + N*x->i, Btexp[x->i] + N*x->j,
-                                          fmpz_get_si(B->exps + x->i), one, N);
-                _mpoly_heap_insert(heap, exp + N*x->i, x, &next_loc, &heap_len,
-                                                                   N, cmpmask);
-            }
-        }
-    }
-    else
-    {
-        mpoly_gen_monomial_offset_mp(one, var, Abits, ctx->minfo);
-
-        for (i = 0; i < B->length; i++)
-        {
-            x = chain + i;
-            x->i = i;
-            x->j = 0;
-            x->next = NULL;
-            mpoly_monomial_madd_fmpz(exp + N*x->i, Btexp[x->i] + N*x->j,
-                                                          B->exps + i, one, N);
-            _mpoly_heap_insert(heap, exp + N*i, x, &next_loc, &heap_len,
-                                                                   N, cmpmask);
-        }
-
-        while (heap_len > 1)
-        {
-            FLINT_ASSERT(Alen < A->alloc);
-            mpoly_monomial_set(A->exps + N*Alen, heap[1].exp, N);
-            x = _mpoly_heap_pop(heap, &heap_len, N, cmpmask);
-            fq_zech_set(A->coeffs + Alen, (B->coeffs + x->i)->coeffs + x->j,
-                                                                   ctx->fqctx);
-            Alen++;
-
-            FLINT_ASSERT(x->next == NULL);
-
-            if (x->j + 1 < (ulong) (B->coeffs + x->i)->length)
-            {
-                x->j = x->j + 1;
-                x->next = NULL;
-                mpoly_monomial_madd_fmpz(exp + N*x->i, Btexp[x->i] + N*x->j,
-                                                       B->exps + x->i, one, N);
-                _mpoly_heap_insert(heap, exp + N*x->i, x, &next_loc, &heap_len,
-                                                                   N, cmpmask);
-            }
-        }
-    }
-
-    A->length = Alen;
-
-    for (i = 0; i < B->length; i++)
-    {
-        if (Btexp[i] != (B->coeffs + i)->exps)
-            flint_free(Btexp[i]);
-    }
-
-    TMP_END;
+    _fq_zech_mpoly_gr_view(gctx, cctx, ctx);
+    _gr_mpoly_univar_shallow_from_single_alloc(Bv, B, gctx);
+    gr_mpoly_init(a, gctx);
+    _gr_mpoly_swap_single_alloc(a, A, gctx);
+    GR_MUST_SUCCEED(_gr_mpoly_from_univar(a, Abits, Bv, var, gctx));
+    _gr_mpoly_swap_single_alloc(a, A, gctx);
+    gr_mpoly_clear(a, gctx);
+    _gr_mpoly_univar_shallow_clear(Bv, gctx);
 }
 
 void fq_zech_mpoly_from_univar(fq_zech_mpoly_t A, const fq_zech_mpoly_univar_t B,
                                       slong var, const fq_zech_mpoly_ctx_t ctx)
 {
-    slong n = ctx->minfo->nfields;
-    flint_bitcnt_t bits;
-    slong i;
-    fmpz * gen_fields, * tmp_fields, * max_fields;
-    TMP_INIT;
+    gr_ctx_t cctx;
+    gr_mpoly_ctx_t gctx;
+    gr_mpoly_univar_t Bv;
+    gr_mpoly_t a;
 
-    if (B->length == 0)
-    {
-        fq_zech_mpoly_zero(A, ctx);
-        return;
-    }
-
-    TMP_START;
-
-    /* find bits required to represent result */
-    gen_fields = (fmpz *) TMP_ALLOC(ctx->minfo->nfields*sizeof(fmpz));
-    tmp_fields = (fmpz *) TMP_ALLOC(ctx->minfo->nfields*sizeof(fmpz));
-    max_fields = (fmpz *) TMP_ALLOC(ctx->minfo->nfields*sizeof(fmpz));
-    for (i = 0; i < ctx->minfo->nfields; i++)
-    {
-        fmpz_init(gen_fields + i);
-        fmpz_init(tmp_fields + i);
-        fmpz_init(max_fields + i);
-    }
-
-    mpoly_gen_fields_fmpz(gen_fields, var, ctx->minfo);
-
-    for (i = 0; i < B->length; i++)
-    {
-        fq_zech_mpoly_struct * Bi = B->coeffs + i;
-        mpoly_max_fields_fmpz(tmp_fields, Bi->exps, Bi->length, Bi->bits, ctx->minfo);
-        _fmpz_vec_scalar_addmul_fmpz(tmp_fields, gen_fields, n, B->exps + i);
-        _fmpz_vec_max_inplace(max_fields, tmp_fields, n);
-    }
-    bits = _fmpz_vec_max_bits(max_fields, n);
-    bits = FLINT_MAX(MPOLY_MIN_BITS, bits + 1);
-    bits = mpoly_fix_bits(bits, ctx->minfo);
-
-    for (i = 0; i < ctx->minfo->nfields; i++)
-    {
-        fmpz_clear(gen_fields + i);
-        fmpz_clear(tmp_fields + i);
-        fmpz_clear(max_fields + i);
-    }
-    TMP_END;
-
-    fq_zech_mpoly_from_univar_bits(A, bits, B, var, ctx);
+    _fq_zech_mpoly_gr_view(gctx, cctx, ctx);
+    _gr_mpoly_univar_shallow_from_single_alloc(Bv, B, gctx);
+    gr_mpoly_init(a, gctx);
+    _gr_mpoly_swap_single_alloc(a, A, gctx);
+    GR_MUST_SUCCEED(gr_mpoly_from_univar(a, Bv, var, gctx));
+    _gr_mpoly_swap_single_alloc(a, A, gctx);
+    gr_mpoly_clear(a, gctx);
+    _gr_mpoly_univar_shallow_clear(Bv, gctx);
 }

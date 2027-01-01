@@ -9,36 +9,20 @@
     (at your option) any later version.  See <https://www.gnu.org/licenses/>.
 */
 
-#include "fq_zech.h"
-#include "mpoly.h"
-#include "fq_zech_mpoly.h"
-
-static void _fq_zech_mpoly_neg(fq_zech_struct * Acoeff, ulong * Aexp,
-                  const fq_zech_struct * Bcoeff, const ulong * Bexp, slong Blen,
-                                            slong N, const fq_zech_ctx_t fqctx)
-{
-    slong i;
-
-    for (i = 0; i < Blen; i++)
-        fq_zech_neg(Acoeff + i, Bcoeff + i, fqctx);
-
-    if (Aexp != Bexp)
-    {
-        mpoly_copy_monomials(Aexp, Bexp, Blen, N);
-    }
-}
+#include "gr_view.h"
 
 void fq_zech_mpoly_neg(fq_zech_mpoly_t A, const fq_zech_mpoly_t B,
-                                                 const fq_zech_mpoly_ctx_t ctx)
+                                                const fq_zech_mpoly_ctx_t ctx)
 {
-    slong N;
+    gr_ctx_t cctx;
+    gr_mpoly_ctx_t gctx;
+    gr_mpoly_t a, b;
+    int alias = (A == B);
+    slong oldlen;
 
-    fq_zech_mpoly_fit_length(A, B->length, ctx);
-    fq_zech_mpoly_fit_bits(A, B->bits, ctx);
-    A->bits = B->bits;
-
-    N = mpoly_words_per_exp(B->bits, ctx->minfo);
-    _fq_zech_mpoly_neg(A->coeffs, A->exps, B->coeffs, B->exps, B->length,
-                                                                N, ctx->fqctx);
-    _fq_zech_mpoly_set_length(A, B->length, ctx);
+    _fq_zech_mpoly_gr_view(gctx, cctx, ctx);
+    _fq_zech_mpoly_gr_in(b, B, gctx);
+    oldlen = _fq_zech_mpoly_gr_out_start(a, A, alias, gctx);
+    GR_MUST_SUCCEED(gr_mpoly_neg(a, b, gctx));
+    _fq_zech_mpoly_gr_out_finish(a, A, alias, oldlen, gctx);
 }

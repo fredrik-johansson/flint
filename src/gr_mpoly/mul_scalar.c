@@ -11,6 +11,7 @@
 
 #include "fmpq.h"
 #include "mpoly.h"
+#include "gr_vec.h"
 #include "gr_mpoly.h"
 
 int gr_mpoly_mul_scalar(
@@ -36,17 +37,20 @@ int gr_mpoly_mul_scalar(
         return gr_mpoly_zero(A, ctx);
     }
 
-/*
-    todo: integral domains
-
-    todo
-    if (gr_is_one(c) == T_TRUE || (Blen > 10 && gr_is_invertible(c, cctx) == T_TRUE))
-    {
-        return gr_mpoly_scalar_mul_gr_invertible(A, B, c, ctx);
-    }
-*/
-
     N = mpoly_words_per_exp(B->bits, mctx);
+
+    /* over an integral domain no product is zero: one vector operation */
+    if (gr_ctx_is_integral_domain(cctx) == T_TRUE)
+    {
+        if (A != B)
+        {
+            gr_mpoly_fit_length_reset_bits(A, Blen, B->bits, ctx);
+            mpoly_copy_monomials(A->exps, B->exps, Blen, N);
+        }
+        status = _gr_vec_mul_scalar(A->coeffs, B->coeffs, Blen, c, cctx);
+        _gr_mpoly_set_length(A, Blen, ctx);
+        return status;
+    }
 
     gr_mpoly_fit_length_reset_bits(A, B->length, B->bits, ctx);
 

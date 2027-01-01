@@ -9,73 +9,21 @@
     (at your option) any later version.  See <https://www.gnu.org/licenses/>.
 */
 
-#include "fmpz.h"
-#include "fmpz_vec.h"
-#include "fq_zech.h"
-#include "mpoly.h"
-#include "fq_zech_mpoly.h"
+#include "gr_view.h"
 
 int fq_zech_mpoly_pow_ui(fq_zech_mpoly_t A, const fq_zech_mpoly_t B,
                                         ulong k, const fq_zech_mpoly_ctx_t ctx)
 {
-    slong i;
-    ulong exp_bits;
-    fmpz * maxBfields;
-    TMP_INIT;
+    gr_ctx_t cctx;
+    gr_mpoly_ctx_t gctx;
+    gr_mpoly_t a, b;
+    int alias = (A == B), status;
+    slong oldlen;
 
-    if (k == 0)
-    {
-        fq_zech_mpoly_one(A, ctx);
-        return 1;
-    }
-
-    if (B->length == 0)
-    {
-        fq_zech_mpoly_zero(A, ctx);
-        return 1;
-    }
-
-    if (k == 1)
-    {
-        fq_zech_mpoly_set(A, B, ctx);
-        return 1;
-    }
-
-    if (k == 2)
-    {
-        fq_zech_mpoly_mul(A, B, B, ctx);
-        return 1;
-    }
-
-    if (B->length != 1)
-    {
-        fq_zech_mpoly_pow_rmul(A, B, k, ctx);
-        return 1;
-    }
-
-    TMP_START;
-
-    maxBfields = (fmpz *) TMP_ALLOC(ctx->minfo->nfields*sizeof(fmpz));
-    for (i = 0; i < ctx->minfo->nfields; i++)
-        fmpz_init(maxBfields + i);
-
-    mpoly_max_fields_fmpz(maxBfields, B->exps, B->length, B->bits, ctx->minfo);
-    _fmpz_vec_scalar_mul_ui(maxBfields, maxBfields, ctx->minfo->nfields, k);
-
-    exp_bits = _fmpz_vec_max_bits(maxBfields, ctx->minfo->nfields);
-    exp_bits = FLINT_MAX(MPOLY_MIN_BITS, exp_bits + 1);
-    exp_bits = mpoly_fix_bits(exp_bits, ctx->minfo);
-
-    fq_zech_mpoly_fit_length_reset_bits(A, 1, exp_bits, ctx);
-
-    fq_zech_pow_ui(A->coeffs + 0, B->coeffs + 0, k, ctx->fqctx);
-    mpoly_pack_vec_fmpz(A->exps + 0, maxBfields, exp_bits, ctx->minfo->nfields, 1);
-    A->length = !fq_zech_is_zero(A->coeffs + 0, ctx->fqctx);
-
-    for (i = 0; i < ctx->minfo->nfields; i++)
-        fmpz_clear(maxBfields + i);
-
-    TMP_END;
-
-    return 1;
+    _fq_zech_mpoly_gr_view(gctx, cctx, ctx);
+    _fq_zech_mpoly_gr_in(b, B, gctx);
+    oldlen = _fq_zech_mpoly_gr_out_start(a, A, alias, gctx);
+    status = gr_mpoly_pow_ui(a, b, k, gctx);
+    _fq_zech_mpoly_gr_out_finish(a, A, alias, oldlen, gctx);
+    return status == GR_SUCCESS;
 }

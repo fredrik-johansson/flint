@@ -364,19 +364,20 @@ TEST_FUNCTION_START(tca_gcd_modular, state)
             }
         }
 
-        /* with Gamma(1/3), whose independence from pi is conjectural: the
-           generic algorithms (zero tests decided numerically), not the
-           modular one, which would assume the independence */
+        /* with Gamma(1/5), which is not known to be transcendental, let
+           alone independent of pi: the generic algorithms (zero tests
+           decided numerically), not the modular one, which would assume
+           the independence */
         {
             GR_MUST_SUCCEED(gr_set_ui(t, 1, C));
-            GR_MUST_SUCCEED(gr_div_ui(t, t, 3, C));
+            GR_MUST_SUCCEED(gr_div_ui(t, t, 5, C));
             GR_MUST_SUCCEED(gr_gamma(t, t, C));
             GR_MUST_SUCCEED(gr_mul(t, t, pi, C));
             GR_MUST_SUCCEED(gr_mpoly_set_scalar(T, t, ctx));
             GR_MUST_SUCCEED(gr_mpoly_gen(Y, 1, ctx));
             GR_MUST_SUCCEED(gr_mpoly_gen(X, 0, ctx));
-            GR_MUST_SUCCEED(gr_mpoly_sub(E, Y, T, ctx));        /* y - Gamma(1/3) pi */
-            GR_MUST_SUCCEED(gr_mpoly_add(E, E, X, ctx));        /* x + y - Gamma(1/3) pi */
+            GR_MUST_SUCCEED(gr_mpoly_sub(E, Y, T, ctx));        /* y - Gamma(1/5) pi */
+            GR_MUST_SUCCEED(gr_mpoly_add(E, E, X, ctx));        /* x + y - Gamma(1/5) pi */
             GR_MUST_SUCCEED(gr_mpoly_one(A, ctx));
             GR_MUST_SUCCEED(gr_mpoly_add(A, A, Y, ctx));
             GR_MUST_SUCCEED(gr_mpoly_mul(A, A, E, ctx));
@@ -385,7 +386,7 @@ TEST_FUNCTION_START(tca_gcd_modular, state)
             GR_MUST_SUCCEED(gr_mpoly_gcd(G, A, B, ctx));
             if (gr_mpoly_equal(G, E, ctx) != T_TRUE)
             {
-                flint_printf("FAIL: gcd with Gamma(1/3)\n");
+                flint_printf("FAIL: gcd with Gamma(1/5)\n");
                 flint_printf("G = "); gr_mpoly_print_pretty(G, ctx); flint_printf("\n");
                 flint_abort();
             }

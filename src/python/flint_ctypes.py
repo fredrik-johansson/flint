@@ -6341,21 +6341,21 @@ class gr_tower:
     generators of their coefficients to be proven algebraically
     independent (as pi, e and logarithms of algebraic numbers are, by
     Schanuel's theorem), unless a factor is irreducible whatever the
-    values of its coefficients. The independence of Gamma(1/3) and pi is
-    conjectural, so a factorization which depends on it is declined,
+    values of its coefficients. Gamma(1/5) is not known to be
+    transcendental, so a factorization which depends on it is declined,
     unless ``partial=True`` accepts factors not proven irreducible:
 
-        >>> G = C.gamma(C(1)/3)
+        >>> G = C.gamma(C(1)/5)
         >>> (x**2 - G*y**2).factor()      # linear factors
-        (1, [x + (-a2 {t1 = gamma(1/3); a2 = sqrt(t1)})*y, x + (a2 {t1 = gamma(1/3); a2 = sqrt(t1)})*y], [1, 1])
+        (1, [x + (-a2 {t1 = gamma(1/5); a2 = sqrt(t1)})*y, x + (a2 {t1 = gamma(1/5); a2 = sqrt(t1)})*y], [1, 1])
         >>> (x**2 + G*y**3 + 1).factor()  # by its Newton polygon
-        (1, [x^2 + (t1 {t1 = gamma(1/3)})*y^3 + 1], [1])
+        (1, [x^2 + (t1 {t1 = gamma(1/5)})*y^3 + 1], [1])
         >>> (x**2 + G*y**2 + 1).factor()
         Traceback (most recent call last):
           ...
         NotImplementedError: unable to factor x = ... (with proven irreducible factors)
         >>> (x**2 + G*y**2 + 1).factor(partial=True)
-        (1, [x^2 + (t1 {t1 = gamma(1/3)})*y^2 + 1], [1])
+        (1, [x^2 + (t1 {t1 = gamma(1/5)})*y^2 + 1], [1])
 
     With ``partial=True``, a polynomial whose absolute splitting exceeds
     the effort limits is also returned as it factors over the field of

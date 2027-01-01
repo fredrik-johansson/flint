@@ -881,11 +881,6 @@ void nmod_mpolyu_fit_length(nmod_mpolyu_t A, slong length,
 
 nmod_mpoly_struct * _nmod_mpolyu_get_coeff(nmod_mpolyu_t A,
                                        ulong pow, const nmod_mpoly_ctx_t uctx);
-
-int nmod_mpolyu_gcdm_zippel(nmod_mpolyu_t G, nmod_mpolyu_t Abar,
-                       nmod_mpolyu_t Bbar, nmod_mpolyu_t A, nmod_mpolyu_t B,
-                                 nmod_mpoly_ctx_t ctx, flint_rand_t randstate);
-
 /* mpolyn ********************************************************************/
 
 /* mpolyun *******************************************************************/
@@ -895,63 +890,6 @@ int nmod_mpolyu_gcdm_zippel(nmod_mpolyu_t G, nmod_mpolyu_t Abar,
 #endif
 
 /* GCD ***********************************************************************/
-
-int mpoly_gcd_get_use_first(slong rGdeg, slong Adeg, slong Bdeg,
-                                                               slong gammadeg);
-
-int nmod_mpoly_gcd_get_use_new(slong rGdeg, slong Adeg, slong Bdeg,
-        slong gammadeg, slong degxAB, slong degyAB, slong numABgamma,
-        const n_polyun_t G, const n_polyun_t Abar, const n_polyun_t Bbar);
-
-int nmod_mpolyn_gcd_brown_smprime_threaded_pool(nmod_mpolyn_t G,
-        nmod_mpolyn_t Abar, nmod_mpolyn_t Bbar,
-        nmod_mpolyn_t A, nmod_mpolyn_t B, slong var,
-        const nmod_mpoly_ctx_t ctx, const mpoly_gcd_info_t Iv,
-        const thread_pool_handle * handles, slong num_workers);
-
-int nmod_mpolyl_gcd_zippel_smprime(
-    nmod_mpoly_t rG, const slong * rGdegs, /* guess at rG degrees, could be NULL */
-    nmod_mpoly_t rAbar,
-    nmod_mpoly_t rBbar,
-    const nmod_mpoly_t A, const slong * Adegs,
-    const nmod_mpoly_t B, const slong * Bdegs,
-    const nmod_mpoly_t gamma, const slong * gammadegs,
-    const nmod_mpoly_ctx_t ctx);
-
-int nmod_mpolyl_gcd_zippel_lgprime(
-    nmod_mpoly_t rG, const slong * rGdegs, /* guess at rG degrees, could be NULL */
-    nmod_mpoly_t rAbar,
-    nmod_mpoly_t rBbar,
-    const nmod_mpoly_t A, const slong * Adegs,
-    const nmod_mpoly_t B, const slong * Bdegs,
-    const nmod_mpoly_t gamma, const slong * gammadegs,
-    const nmod_mpoly_ctx_t ctx);
-
-int nmod_mpolyl_gcd_hensel_smprime(
-    nmod_mpoly_t G, slong Gdeg,
-    nmod_mpoly_t Abar,
-    nmod_mpoly_t Bbar,
-    const nmod_mpoly_t A,
-    const nmod_mpoly_t B,
-    const nmod_mpoly_ctx_t ctx);
-
-int nmod_mpolyl_gcd_hensel_medprime(
-    nmod_mpoly_t G, slong Gdeg,
-    nmod_mpoly_t Abar,
-    nmod_mpoly_t Bbar,
-    const nmod_mpoly_t smA,
-    const nmod_mpoly_t smB,
-    const nmod_mpoly_ctx_t smctx);
-
-void _nmod_mpoly_monomial_evals_cache(n_poly_t E,
-        const ulong * Aexps, flint_bitcnt_t Abits, slong Alen,
-        const ulong * betas, slong start, slong stop,
-        const mpoly_ctx_t mctx, nmod_t mod);
-
-void _nmod_mpoly_monomial_evals2_cache(n_polyun_t E,
-        const ulong * Aexps, flint_bitcnt_t Abits, slong Alen,
-        const ulong * betas, slong m, const mpoly_ctx_t ctx, nmod_t mod);
-
 /* interp ********************************************************************/
 
 /* geobuckets ****************************************************************/

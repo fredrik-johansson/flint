@@ -691,10 +691,11 @@ variable whose coefficient is a number, or with an indecomposable
 Newton polytope), or if the transcendental generators of its
 coefficients are proven independent: by their status, or together by
 Schanuel's theorem with the conditions of `_gr_tower_schanuel_independent`
-(as for $\pi$, $e$ and logarithms of algebraic numbers). Values of
-special functions such as $\Gamma(1/3)$, whose independence is
-conjectural, otherwise lead to `GR_UNABLE`: $x^2 + \Gamma(1/3) y^2 + 1$ is
-not factored, while $x^2 - \Gamma(1/3) y^2$ is, into linear factors. With
+(as for $\pi$, $e$ and logarithms of algebraic numbers). Other values of
+special functions, whose independence is not recognized (it is not even
+known whether $\Gamma(1/5)$ is transcendental), otherwise lead to
+`GR_UNABLE`: $x^2 + \Gamma(1/5) y^2 + 1$ is not factored, while
+$x^2 - \Gamma(1/5) y^2$ is, into linear factors. With
 the flag `GR_FACTOR_PARTIAL`, such factors are returned unproven, and a
 factor which cannot be split within the effort limits is returned as it
 is (the irreducible factors over the field of the coefficients, when
@@ -734,7 +735,7 @@ must be proven independent of the other generators (by its status, or
 together by `_gr_tower_schanuel_independent`, as for factoring): a
 relation would make the gcd of the numbers larger than that of the
 formal field, which the images bound. Otherwise, as for conjectural
-values such as $\Gamma(1/3)$, the generic algorithms are used, whose
+values such as $\Gamma(1/5)$, the generic algorithms are used, whose
 zero tests are decided or fail. Where this does not apply (more
 than one transcendental generator in the tower, a failure, rational
 coefficients, or small inputs), the generic algorithms are used:

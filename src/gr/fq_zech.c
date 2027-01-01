@@ -511,6 +511,36 @@ _gr_fq_zech_vec_normalise_weak(const fq_zech_struct * vec, slong len, gr_ctx_t c
 }
 
 static int
+_gr_fq_zech_vec_neg(fq_zech_struct * res, const fq_zech_struct * vec, slong len, gr_ctx_t ctx)
+{
+    const fq_zech_ctx_struct * fctx = FQ_CTX(ctx);
+    slong i;
+
+    /* -1 has the logarithm (q - 1)/2 in odd characteristic */
+    if (fctx->p == 2)
+    {
+        if (res != vec)
+            for (i = 0; i < len; i++)
+                res[i] = vec[i];
+    }
+    else
+    {
+        for (i = 0; i < len; i++)
+        {
+            ulong v = vec[i].value;
+            if (v != fctx->qm1)
+            {
+                v += fctx->qm1o2;
+                if (v >= fctx->qm1)
+                    v -= fctx->qm1;
+            }
+            res[i].value = v;
+        }
+    }
+    return GR_SUCCESS;
+}
+
+static int
 _gr_fq_zech_vec_mul_scalar(fq_zech_struct * res, const fq_zech_struct * vec, slong len, const fq_zech_t x, gr_ctx_t ctx)
 {
     _fq_zech_vec_scalar_mul_fq_zech(res, vec, len, x, FQ_CTX(ctx));
@@ -1180,6 +1210,7 @@ gr_method_tab_input _fq_zech_methods_input[] =
     {GR_METHOD_VEC_SWAP,            (gr_funcptr) _gr_fq_zech_vec_swap},
     {GR_METHOD_VEC_NORMALISE,       (gr_funcptr) _gr_fq_zech_vec_normalise},
     {GR_METHOD_VEC_NORMALISE_WEAK,  (gr_funcptr) _gr_fq_zech_vec_normalise_weak},
+    {GR_METHOD_VEC_NEG,                   (gr_funcptr) _gr_fq_zech_vec_neg},
     {GR_METHOD_VEC_MUL_SCALAR,            (gr_funcptr) _gr_fq_zech_vec_mul_scalar},
     {GR_METHOD_VEC_ADDMUL_SCALAR,            (gr_funcptr) _gr_fq_zech_vec_addmul_scalar},
     {GR_METHOD_VEC_SUBMUL_SCALAR,            (gr_funcptr) _gr_fq_zech_vec_submul_scalar},

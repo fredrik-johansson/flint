@@ -747,33 +747,6 @@ void fq_nmod_mpoly_inflate(fq_nmod_mpoly_t A, const fq_nmod_mpoly_t B,
 
 void mpoly_void_ring_init_fq_nmod_mpoly_ctx(mpoly_void_ring_t R,
                                                 const fq_nmod_mpoly_ctx_t ctx);
-
-int fq_nmod_mpolyl_gcd_zippel_smprime(
-    fq_nmod_mpoly_t rG, const slong * rGdegs,
-    fq_nmod_mpoly_t rAbar,
-    fq_nmod_mpoly_t rBbar,
-    const fq_nmod_mpoly_t A, const slong * Adegs,
-    const fq_nmod_mpoly_t B, const slong * Bdegs,
-    const fq_nmod_mpoly_t gamma, const slong * gammadegs,
-    const fq_nmod_mpoly_ctx_t ctx);
-
-int fq_nmod_mpolyl_gcd_zippel_lgprime(
-    fq_nmod_mpoly_t rG, const slong * rGdegs,
-    fq_nmod_mpoly_t rAbar,
-    fq_nmod_mpoly_t rBbar,
-    const fq_nmod_mpoly_t A, const slong * Adegs,
-    const fq_nmod_mpoly_t B, const slong * Bdegs,
-    const fq_nmod_mpoly_t gamma, const slong * gammadegs,
-    const fq_nmod_mpoly_ctx_t ctx);
-
-int fq_nmod_mpolyl_gcd_hensel_smprime(
-    fq_nmod_mpoly_t G, slong Gdeg,
-    fq_nmod_mpoly_t Abar,
-    fq_nmod_mpoly_t Bbar,
-    const fq_nmod_mpoly_t A,
-    const fq_nmod_mpoly_t B,
-    const fq_nmod_mpoly_ctx_t ctx);
-
 void fq_nmod_mpoly_pow_rmul(fq_nmod_mpoly_t A, const fq_nmod_mpoly_t B,
                                        ulong k, const fq_nmod_mpoly_ctx_t ctx);
 
@@ -875,11 +848,6 @@ int fq_nmod_mpoly_discriminant(fq_nmod_mpoly_t R,
           const fq_nmod_mpoly_t A, slong var, const fq_nmod_mpoly_ctx_t ctx);
 
 /* mpolyu ********************************************************************/
-
-int fq_nmod_mpolyu_gcdm_zippel(fq_nmod_mpolyu_t G,
-             fq_nmod_mpolyu_t Abar, fq_nmod_mpolyu_t Bbar,  fq_nmod_mpolyu_t A,
-          fq_nmod_mpolyu_t B, fq_nmod_mpoly_ctx_t ctx, flint_rand_t randstate);
-
 /* mpolyn ********************************************************************/
 
 /* mpolyun *******************************************************************/
@@ -887,29 +855,6 @@ int fq_nmod_mpolyu_gcdm_zippel(fq_nmod_mpolyu_t G,
 /*** gcd *********************************************************************/
 
 int fq_nmod_next(fq_nmod_t alpha, const fq_nmod_ctx_t fqctx);
-
-void _fq_nmod_mpoly_monomial_evals2_cache(n_fq_polyun_t E,
-        const ulong * Aexps, flint_bitcnt_t Abits, slong Alen,
-        const fq_nmod_struct * betas, slong m, const fq_nmod_mpoly_ctx_t ctx);
-
-void _fq_nmod_mpoly_monomial_evals_cache(n_fq_poly_t E,
-                    const ulong * Aexps, flint_bitcnt_t Abits, slong Alen,
-                    const fq_nmod_struct * betas, slong start, slong stop,
-                                                const fq_nmod_mpoly_ctx_t ctx);
-
-void n_fq_bpoly_eval_step_sep(n_fq_bpoly_t E, n_fq_polyun_t cur,
-                            const n_fq_polyun_t inc, const fq_nmod_mpoly_t A,
-                                                      const fq_nmod_ctx_t ctx);
-
-void n_fq_polyun_zip_start(n_fq_polyun_t Z, n_fq_polyun_t H,
-                                    slong req_images, const fq_nmod_ctx_t ctx);
-
-int n_fq_polyu2n_add_zip_must_match(n_fq_polyun_t Z,
-              const n_fq_bpoly_t A, slong cur_length, const fq_nmod_ctx_t ctx);
-
-int n_fq_polyun_zip_solve(fq_nmod_mpoly_t A, n_fq_polyun_t Z,
-              n_fq_polyun_t H, n_fq_polyun_t M, const fq_nmod_mpoly_ctx_t ctx);
-
 /******************************************************************************
 
    Internal consistency checks

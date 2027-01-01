@@ -394,12 +394,6 @@ void fq_zech_mpoly_mul_johnson(fq_zech_mpoly_t poly1,
                     const fq_zech_mpoly_t poly2, const fq_zech_mpoly_t poly3,
                                                 const fq_zech_mpoly_ctx_t ctx);
 
-slong _fq_zech_mpoly_mul_johnson(
-                    fq_zech_struct ** coeff1, ulong ** exp1, slong * alloc,
-             const fq_zech_struct * coeff2, const ulong * exp2, slong len2,
-             const fq_zech_struct * coeff3, const ulong * exp3, slong len3,
-  flint_bitcnt_t bits, slong N, const ulong * cmpmask, const fq_zech_ctx_t fqctx);
-
 /* Powering ******************************************************************/
 
 int fq_zech_mpoly_pow_ui(fq_zech_mpoly_t A, const fq_zech_mpoly_t B,

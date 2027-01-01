@@ -67,8 +67,8 @@ _tm_rand(gr_mpoly_t A, flint_rand_t state, slong len, ulong deg, int alg, gr_mpo
 
 /* parses s as a polynomial in x, y, z (the first variables of ctx) with
    the constants S = sqrt(pi), R = sqrt(e), P = pi, E = e, W = sqrt(2),
-   I = i (0 in the real field), G = Gamma(1/3) (whose algebraic
-   independence from pi is conjectural) */
+   I = i (0 in the real field), G = Gamma(1/5) (not known to be
+   transcendental, let alone independent of pi) */
 static void
 _tm_parse(gr_mpoly_t A, const char * str, gr_mpoly_ctx_t ctx)
 {
@@ -117,7 +117,7 @@ _tm_parse(gr_mpoly_t A, const char * str, gr_mpoly_ctx_t ctx)
         GR_MUST_SUCCEED(gr_zero(t, K));
     GR_MUST_SUCCEED(gr_mpoly_set_scalar(V + n + 5, t, ctx));
     GR_MUST_SUCCEED(gr_set_ui(t, 1, K));
-    GR_MUST_SUCCEED(gr_div_ui(t, t, 3, K));
+    GR_MUST_SUCCEED(gr_div_ui(t, t, 5, K));
     GR_MUST_SUCCEED(gr_gamma(t, t, K));
     GR_MUST_SUCCEED(gr_mpoly_set_scalar(V + n + 6, t, ctx));
     GR_MUST_SUCCEED(gr_mpoly_compose_gr_mpoly(A, B, C, c6, ctx));
@@ -370,8 +370,8 @@ TEST_FUNCTION_START(tca_mpoly, state)
         gr_ctx_clear(R);
     }
 
-    /* factorizations not proven irreducible: the independence of
-       Gamma(1/3) and pi is conjectural. By default GR_UNABLE unless every
+    /* factorizations not proven irreducible: Gamma(1/5) is not known to
+       be transcendental. By default GR_UNABLE unless every
        factor is irreducible whatever the relations between the constants
        (in one variable, of total degree 1, of degree 1 in a variable with
        a number as its coefficient, or with an indecomposable Newton
