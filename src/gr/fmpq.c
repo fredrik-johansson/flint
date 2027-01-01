@@ -1233,6 +1233,14 @@ _gr_fmpq_mat_det(fmpq_t res, const fmpq_mat_t x, gr_ctx_t ctx)
     return GR_SUCCESS;
 }
 
+static int
+_gr_fmpq_mat_nonsingular_solve(fmpq_mat_t X, const fmpq_mat_t A, const fmpq_mat_t B, gr_ctx_t FLINT_UNUSED(ctx))
+{
+    if (A->r != A->c || B->r != A->r || X->r != A->r || X->c != B->c)
+        return GR_DOMAIN;
+    return fmpq_mat_solve(X, A, B) ? GR_SUCCESS : GR_DOMAIN;
+}
+
 /* _fmpq_mat_charpoly returns fmpq_poly */
 static int
 _gr_fmpq_mat_charpoly(fmpq * res, const fmpq_mat_t mat, gr_ctx_t ctx)
@@ -1417,6 +1425,7 @@ gr_method_tab_input _fmpq_methods_input[] =
     {GR_METHOD_POLY_ROOTS_OTHER,(gr_funcptr) _gr_fmpq_poly_roots_other},
     {GR_METHOD_MAT_MUL,         (gr_funcptr) _gr_fmpq_mat_mul},
     {GR_METHOD_MAT_DET,         (gr_funcptr) _gr_fmpq_mat_det},
+    {GR_METHOD_MAT_NONSINGULAR_SOLVE, (gr_funcptr) _gr_fmpq_mat_nonsingular_solve},
     {GR_METHOD_MAT_CHARPOLY,    (gr_funcptr) _gr_fmpq_mat_charpoly},
     {GR_METHOD_MAT_PERMANENT,   (gr_funcptr) _gr_fmpq_mat_permanent},
     {GR_METHOD_MPOLY_GCD,       (gr_funcptr) _gr_fmpq_mpoly_gcd},

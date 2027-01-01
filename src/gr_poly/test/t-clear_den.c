@@ -68,6 +68,30 @@ TEST_FUNCTION_START(gr_poly_clear_den, state)
                 flint_abort();
             }
 
+            /* xgcd: G = S A + T B with G the monic gcd */
+            {
+                gr_poly_t S, T, U;
+                gr_poly_init(S, K);
+                gr_poly_init(T, K);
+                gr_poly_init(U, K);
+                s1 = gr_poly_xgcd_wrapper((gr_method_poly_xgcd_op) _gr_poly_xgcd_clear_den, G1, S, T, A, B, K);
+                s2 = gr_poly_gcd_wrapper((gr_method_poly_gcd_op) _gr_poly_gcd_euclidean, 1, G2, A, B, K);
+                if (s1 == GR_SUCCESS && s2 == GR_SUCCESS)
+                {
+                    GR_MUST_SUCCEED(gr_poly_mul(U, S, A, K));
+                    GR_MUST_SUCCEED(gr_poly_mul(S, T, B, K));
+                    GR_MUST_SUCCEED(gr_poly_add(U, U, S, K));
+                    if (gr_poly_equal(G1, G2, K) == T_FALSE || gr_poly_equal(U, G1, K) == T_FALSE)
+                    {
+                        flint_printf("FAIL: xgcd (ring %d)\n", which);
+                        flint_abort();
+                    }
+                }
+                gr_poly_clear(S, K);
+                gr_poly_clear(T, K);
+                gr_poly_clear(U, K);
+            }
+
             s1 = gr_poly_gcd_wrapper((gr_method_poly_gcd_op) _gr_poly_gcd_clear_den, 1, G1, A, B, K);
             s2 = gr_poly_gcd_wrapper((gr_method_poly_gcd_op) _gr_poly_gcd_euclidean, 1, G2, A, B, K);
             if (s1 == GR_SUCCESS && s2 == GR_SUCCESS && gr_poly_equal(G1, G2, K) == T_FALSE)

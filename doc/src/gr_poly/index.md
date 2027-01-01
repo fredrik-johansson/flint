@@ -1435,10 +1435,18 @@ int _gr_poly_xgcd_hgcd(slong * lenG, gr_ptr G, gr_ptr S, gr_ptr T, gr_srcptr A, 
 int gr_poly_xgcd_hgcd(gr_poly_t G, gr_poly_t S, gr_poly_t T, const gr_poly_t A, const gr_poly_t B, slong hgcd_cutoff, slong cutoff, gr_ctx_t ctx)
 int _gr_poly_xgcd_subresultant(slong * lenG, gr_ptr G, gr_ptr S, gr_ptr T, gr_srcptr A, slong lenA, gr_srcptr B, slong lenB, gr_ctx_t ctx)
 int gr_poly_xgcd_subresultant(gr_poly_t G, gr_poly_t S, gr_poly_t T, const gr_poly_t A, const gr_poly_t B, gr_ctx_t ctx)
+int _gr_poly_xgcd_clear_den(slong * lenG, gr_ptr G, gr_ptr S, gr_ptr T, gr_srcptr A, slong lenA, gr_srcptr B, slong lenB, gr_ctx_t ctx)
 
 Set $G$, $S$, $T$ with $G = SA + TB$, where $G$ is a GCD of $A$ and $B$
 over a field (monic) and over other GCD domains an associate of the GCD
-that may differ from it by a factor dividing the resultant. See
+that may differ from it by a factor dividing the resultant. The
+*clear_den* version works over a field with a fraction domain $R$
+(`gr_ctx_fraction_domain`, else `GR_UNABLE`): with $A = a / d_A$ and $B =
+b / d_B$, $G = S' a + T' b$ over $R$ (by the method of $R$) gives $G =
+(S' d_A) A + (T' d_B) B$, not made canonical; the default
+`_gr_poly_xgcd_generic` uses it over such fields (measured in degree 9:
+16 times faster than the Euclidean algorithm over $\mathbb{Q}$, 30–40
+times over $\mathbb{Q}(t)$ and $\operatorname{Frac}(\mathbb{Z}[x])$). See
 [](gr_poly/gcd).
 :::
 

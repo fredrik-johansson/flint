@@ -20,6 +20,59 @@
 #define GR_POLY_GCD_HGCD_CUTOFF 200
 #define GR_POLY_GCD_HGCD_INNER_CUTOFF 100
 
+#ifndef XGCD_CLEAR_DEN_CUTOFF
+#define XGCD_CLEAR_DEN_CUTOFF 2
+#endif
+
+/* over K = Frac(R), A = a / dA, B = b / dB: G = S' a + T' b over R gives
+   G = (S' dA) A + (T' dB) B (the caller makes G canonical); assumes
+   lenA >= lenB >= 1 */
+int
+_gr_poly_xgcd_clear_den(slong * lenG, gr_ptr G, gr_ptr S, gr_ptr T, gr_srcptr A, slong lenA, gr_srcptr B, slong lenB, gr_ctx_t ctx)
+{
+    gr_ctx_struct * R = gr_ctx_fraction_domain(ctx);
+    gr_ptr a, b, g, s, t, dA, dB, one;
+    slong i, len, sz = ctx->sizeof_elem, szR;
+    int status;
+
+    if (R == NULL)
+        return GR_UNABLE;
+
+    szR = R->sizeof_elem;
+    a = gr_heap_init_vec(lenA, R);
+    b = gr_heap_init_vec(lenB, R);
+    g = gr_heap_init_vec(lenB, R);
+    s = gr_heap_init_vec(FLINT_MAX(lenB - 1, 1), R);
+    t = gr_heap_init_vec(FLINT_MAX(lenA - 1, 1), R);
+    GR_TMP_INIT3(dA, dB, one, R);
+
+    status = _gr_vec_get_fraction_common(a, dA, A, lenA, ctx);
+    status |= _gr_vec_get_fraction_common(b, dB, B, lenB, ctx);
+    status |= gr_one(one, R);
+    if (status == GR_SUCCESS)
+        status = _gr_poly_xgcd(&len, g, s, t, a, lenA, b, lenB, R);
+    if (status == GR_SUCCESS)
+    {
+        status |= _gr_vec_mul_scalar(s, s, lenB - 1, dA, R);
+        status |= _gr_vec_mul_scalar(t, t, lenA - 1, dB, R);
+        for (i = 0; i < len && status == GR_SUCCESS; i++)
+            status |= gr_set_fraction(GR_ENTRY(G, i, sz), GR_ENTRY(g, i, szR), one, ctx);
+        for (i = 0; i < lenB - 1 && status == GR_SUCCESS; i++)
+            status |= gr_set_fraction(GR_ENTRY(S, i, sz), GR_ENTRY(s, i, szR), one, ctx);
+        for (i = 0; i < lenA - 1 && status == GR_SUCCESS; i++)
+            status |= gr_set_fraction(GR_ENTRY(T, i, sz), GR_ENTRY(t, i, szR), one, ctx);
+        *lenG = len;
+    }
+
+    GR_TMP_CLEAR3(dA, dB, one, R);
+    gr_heap_clear_vec(a, lenA, R);
+    gr_heap_clear_vec(b, lenB, R);
+    gr_heap_clear_vec(g, lenB, R);
+    gr_heap_clear_vec(s, FLINT_MAX(lenB - 1, 1), R);
+    gr_heap_clear_vec(t, FLINT_MAX(lenA - 1, 1), R);
+    return status;
+}
+
 int
 _gr_poly_xgcd_generic(slong * lenG, gr_ptr G, gr_ptr S, gr_ptr T, gr_srcptr A, slong lenA, gr_srcptr B, slong lenB, gr_ctx_t ctx)
 {
@@ -29,7 +82,11 @@ _gr_poly_xgcd_generic(slong * lenG, gr_ptr G, gr_ptr S, gr_ptr T, gr_srcptr A, s
     if (gr_ctx_is_pretend_field(ctx) == T_TRUE)
     {
         /* see _gr_poly_gcd_generic for the selection */
-        /* todo: clear denominators + subresultant over fraction fields */
+
+        /* over a fraction field, through the domain */
+        if (gr_ctx_fraction_domain(ctx) != NULL && lenB >= XGCD_CLEAR_DEN_CUTOFF &&
+            _gr_poly_xgcd_clear_den(lenG, G, S, T, A, lenA, B, lenB, ctx) == GR_SUCCESS)
+            return GR_SUCCESS;
 
         if (FLINT_MIN(lenA, lenB) >= GR_POLY_GCD_HGCD_CUTOFF && gr_ctx_is_finite(ctx) == T_TRUE)
             return _gr_poly_xgcd_hgcd(lenG, G, S, T, A, lenA, B, lenB, GR_POLY_GCD_HGCD_INNER_CUTOFF, GR_POLY_GCD_HGCD_CUTOFF, ctx);
