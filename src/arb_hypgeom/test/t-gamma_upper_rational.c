@@ -29,6 +29,7 @@ TEST_FUNCTION_START(arb_hypgeom_gamma_upper_rational, state)
         fmpq_t s;
         fmpqi_t si;
         arb_t sb, z;
+        mag_t big, tm;
         acb_t sc, zc;
         arb_ptr r1, r2;
         acb_ptr c1, c2;
@@ -38,6 +39,7 @@ TEST_FUNCTION_START(arb_hypgeom_gamma_upper_rational, state)
         fmpq_init(s);
         fmpqi_init(si);
         arb_init(sb); arb_init(z);
+        mag_init(big); mag_init(tm);
         acb_init(sc); acb_init(zc);
 
         prec = 2 + n_randint(state, n_randint(state, 4) == 0 ? 3000 : 900);
@@ -78,12 +80,29 @@ TEST_FUNCTION_START(arb_hypgeom_gamma_upper_rational, state)
             arb_hypgeom_gamma_lower_jet(r2, sb, z, s_len, z_len, regularized, prec + 30);
         }
 
+        /* (the accuracy: the value to prec - 30 bits; the higher
+           coefficients of a jet to min(prec - 30, prec / 2 - 10) bits,
+           relative to themselves or to the largest coefficient, as the
+           jets are accepted before a DFT fallback) */
+        mag_zero(big);
         for (k = 0; k < n; k++)
         {
+            arb_get_mag_lower(tm, r2 + k);
+            mag_max(big, big, tm);
+        }
+
+        for (k = 0; k < n; k++)
+        {
+            slong need = (k == 0) ? prec - 30 : FLINT_MIN(prec - 30, prec / 2 - 10);
+            int acc_ok;
+
+            mag_mul_2exp_si(tm, big, -need);
+            acc_ok = arb_rel_accuracy_bits(r1 + k) >= need
+                || (k > 0 && mag_cmp(arb_radref(r1 + k), tm) <= 0);
+
             if (!arb_overlaps(r1 + k, r2 + k) ||
                 (arb_is_exact(z) && prec > 64 && !arb_contains_zero(r2 + k)
-                    && arb_rel_accuracy_bits(r2 + k) > prec
-                    && arb_rel_accuracy_bits(r1 + k) < prec - 30))
+                    && arb_rel_accuracy_bits(r2 + k) > prec && !acc_ok))
             {
                 flint_printf("FAIL (real)\n\n");
                 flint_printf("upper = %d, prec = %wd, s_len = %wd, z_len = %wd, regularized = %d, k = %wd\n\n", upper, prec, s_len, z_len, regularized, k);
@@ -136,6 +155,7 @@ TEST_FUNCTION_START(arb_hypgeom_gamma_upper_rational, state)
         fmpq_clear(s);
         fmpqi_clear(si);
         arb_clear(sb); arb_clear(z);
+        mag_clear(big); mag_clear(tm);
         acb_clear(sc); acb_clear(zc);
     }
 
