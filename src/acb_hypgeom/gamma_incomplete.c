@@ -1262,8 +1262,35 @@ series_terms(double sre, double sim, double zn, slong wp)
     return k1 + m + 5.0;
 }
 
+/* The form of the series for its cost (series_cost): */
+#define SERIES_INT_S      1   /* s is an integer */
+#define SERIES_1F1        2   /* the sum 1F1(s, s + 1, -z) of lower_series */
+#define SERIES_COMPLEX_Z  4   /* z is complex, of full length */
+#define SERIES_COMPLEX_S 16   /* s is complex */
+#define SERIES_BITS_SHIFT 8   /* the bits of exact s and z, if few */
+
+/* the form of the series for the function at s, z (exact s and z if
+   exact): the bits of series_cost */
+static int
+series_form(const acb_t s, const acb_t z, int upper, double num, double zn, int exact, slong prec)
+{
+    int f = (acb_is_exact(s) && acb_is_int(s)) ? SERIES_INT_S : 0;
+
+    if ((!upper || upper_by_lower_series(s))
+        && !(arf_sgn(arb_midref(acb_realref(z))) > 0 || zn < num))
+        f |= SERIES_1F1;
+    if (!acb_is_real(z) && acb_bits(z) > 64)
+        f |= SERIES_COMPLEX_Z;
+    if (!acb_is_real(s))
+        f |= SERIES_COMPLEX_S;
+    if (exact && FLINT_MAX(acb_bits(s), acb_bits(z)) <= FLINT_MIN(prec / 32, 4096))
+        f |= FLINT_MAX(acb_bits(s), acb_bits(z)) << SERIES_BITS_SHIFT;
+
+    return f;
+}
+
 static double
-series_cost(double sre, double sim, double zn, slong wp, int intpar)
+series_cost(double sre, double sim, double zn, slong wp, int sform)
 {
     double terms = series_terms(sre, sim, zn, wp), p = (double) wp, c;
 
@@ -1273,20 +1300,20 @@ series_cost(double sre, double sim, double zn, slong wp, int intpar)
     if (wp <= 128)
         return 5.0 + terms * (0.12 + 0.0005 * p);
 
-    c = (0.05 + 0.00012 * p) * ((intpar & 1) ? 0.4 : 1.0);
+    c = (0.05 + 0.00012 * p) * ((sform & SERIES_INT_S) ? 0.4 : 1.0);
 
     /* (the series 1F1(s, s+1, -z), which lower_series sums for z in the
        left half-plane with |z| >= |s|: 0.35 to 0.45 microseconds per
        term with a short s, for 100 to 4000 terms from 350 to 3400
        bits; taken into account for an integer s, where the terminating
        expansion is the alternative) */
-    if ((intpar & 7) == 3)
+    if ((sform & (SERIES_INT_S | SERIES_1F1 | SERIES_COMPLEX_Z)) == (SERIES_INT_S | SERIES_1F1))
         c = fmax(c, 0.44);
 
     /* (a complex z of full length is multiplied in at every term: with
        s = 10^5, z = s (1 + i) / sqrt(2) rounded, 0.54, 1.9 and 12.7
        microseconds per term at 333, 3333 and 33333 bits) */
-    if (intpar & 4)
+    if (sform & SERIES_COMPLEX_Z)
     {
         c = fmax(c, 0.4 + 3.5e-4 * p);
 
@@ -1295,17 +1322,17 @@ series_cost(double sre, double sim, double zn, slong wp, int intpar)
            e^(1.5i)) at 1024 bits, 2775 terms at about 2000 bits, 2.2 ms
            against the 3430 units estimated, and the integration, 5.2 ms
            against 5100 units, was taken) */
-        if ((intpar & 16) && terms >= 150.0 && (wp <= 2048 || !(intpar & 2)))
+        if ((sform & SERIES_COMPLEX_S) && terms >= 150.0 && (wp <= 2048 || !(sform & SERIES_1F1)))
             c *= 0.65;
     }
 
-    /* (exact s and z of h = intpar >> 8 bits, at high precision: the
+    /* (exact s and z of h = sform >> SERIES_BITS_SHIFT bits, at high precision: the
        series is summed by binary splitting, some 0.15 to 0.4 per term
        for h of 23 to 43 at 10^5 and 2 10^5 bits; Gamma(1.5 10^9, 0.97
        s) at 2 10^5 bits by the series 1.1 s, which was estimated as
        100 s, by the integration 3.8 s) */
-    if ((intpar >> 8) > 0 && terms >= 1000.0 && wp >= 2000)
-        c = fmin(c, 0.3 + 0.005 * (double) (intpar >> 8));
+    if ((sform >> SERIES_BITS_SHIFT) > 0 && terms >= 1000.0 && wp >= 2000)
+        c = fmin(c, 0.3 + 0.005 * (double) (sform >> SERIES_BITS_SHIFT));
 
     return 5.0 + 0.2 * (p - 128.0) + terms * c;
 }
@@ -1752,7 +1779,7 @@ static double
 gamma_upper_other_cost(const acb_t s, const acb_t z, slong prec)
 {
     double num, zn, sre, sim, ssim, zre, c_first, c_int, cancel;
-    int intpar, int_ok;
+    int sform, int_ok;
 
     if (!acb_is_exact(s) || !acb_is_exact(z)
         || !acb_is_finite(s) || !acb_is_finite(z) || acb_contains_zero(z)
@@ -1776,20 +1803,12 @@ gamma_upper_other_cost(const acb_t s, const acb_t z, slong prec)
     c_int = int_ok ? integration_cost(num, zn, acb_is_real(s) && acb_is_real(z), 1, prec,
         fabs(atan2(arf_get_d(arb_midref(acb_imagref(z)), ARF_RND_NEAR), zre))) : INFINITY;
 
-    intpar = acb_is_int(s);
-    if (upper_by_lower_series(s) && !(zre > 0.0 || zn < num))
-        intpar |= 2;
-    if (!acb_is_real(z) && acb_bits(z) > 64)
-        intpar |= 4;
-    if (!acb_is_real(s))
-        intpar |= 16;
-    if (FLINT_MAX(acb_bits(s), acb_bits(z)) <= FLINT_MIN(prec / 32, 4096))
-        intpar |= FLINT_MAX(acb_bits(s), acb_bits(z)) << 8;
+    sform = series_form(s, z, 1, num, zn, 1, prec);
 
     cancel = series_cancellation(1, upper_by_lower_series(s), sre, sim, num, zn, zre,
         arf_get_d(arb_midref(acb_imagref(z)), ARF_RND_NEAR), prec);
     cancel = FLINT_MIN(cancel, 4.0 * (double) prec);
-    c_first = 1.5 * series_cost(sre, ssim, zn, prec + 30 + (slong) cancel, intpar);
+    c_first = 1.5 * series_cost(sre, ssim, zn, prec + 30 + (slong) cancel, sform);
     if (isfinite(asymp_terms(sre, sim, zn, prec + 8, 0.0)))
         c_first = fmin(c_first, GAMMA_BB_ASYMP * asymp_cost(sre, sim, zn, prec + 8, 0.0));
 
@@ -1882,7 +1901,7 @@ typedef struct
     int upper;
     slong prec, uprec;
     double num, zn, sre, sim, ssim, c_int, c_first, cancel, nterm, aloss, afac;
-    int asymp_ok, asymp_first, intpar;
+    int asymp_ok, asymp_first, sform;
     slong wp_next, need_wp, awpl, aterms_wp, lsm, amin;
     double aterms;
     slong wp, acc_in, goal, target, accept, best_acc;
@@ -2419,17 +2438,7 @@ gamma_core_u_plan(gamma_state * S)
         fabs(atan2(arf_get_d(arb_midref(acb_imagref(S->z)), ARF_RND_NEAR),
                    arf_get_d(arb_midref(acb_realref(S->z)), ARF_RND_NEAR))));
 
-    S->intpar = acb_is_exact(S->s) && acb_is_int(S->s);
-    /* (and the form of the series, see series_cost) */
-    if ((!S->upper || upper_by_lower_series(S->s))
-        && !(arf_sgn(arb_midref(acb_realref(S->z))) > 0 || S->zn < S->num))
-        S->intpar |= 2;
-    if (!acb_is_real(S->z) && acb_bits(S->z) > 64)
-        S->intpar |= 4;
-    if (!acb_is_real(S->s))
-        S->intpar |= 16;
-    if (!S->inexact && FLINT_MAX(acb_bits(S->s), acb_bits(S->z)) <= FLINT_MIN(S->prec / 32, 4096))
-        S->intpar |= FLINT_MAX(acb_bits(S->s), acb_bits(S->z)) << 8;
+    S->sform = series_form(S->s, S->z, S->upper, S->num, S->zn, !S->inexact, S->prec);
 
     /* A positive integer s: the expansion of the upper function
        terminates, Gamma(s, z) = (s-1)! e^(-z) sum_{j<s} z^j / j!.  The
@@ -2554,7 +2563,7 @@ gamma_core_u_plan(gamma_state * S)
                 arf_get_d(arb_midref(acb_imagref(S->z)), ARF_RND_NEAR), S->goal);
     S->cancel = FLINT_MIN(S->cancel, 4.0 * (double) S->goal);
     /* the cheaper of the expansion, where it converges, and the series */
-    S->c_first = 1.5 * series_cost(S->sre, S->ssim, S->zn, S->goal + 30 + (slong) S->cancel, S->intpar);
+    S->c_first = 1.5 * series_cost(S->sre, S->ssim, S->zn, S->goal + 30 + (slong) S->cancel, S->sform);
     S->asymp_first = 0;
     if (S->asymp_ok)
     {
@@ -2900,8 +2909,8 @@ gamma_core_u_ladder(gamma_state * S)
            the series comes next; the integration with the quadrature at
            high precision costs minutes) */
         if (S->int_ok && !S->int_tried
-            && (S->int_first || S->c_int <= (series_first ? series_cost(S->sre, S->ssim, S->zn, swp, S->intpar)
-                    : fmin(ACOSTR(awp), series_cost(S->sre, S->ssim, S->zn, swp, S->intpar)))))
+            && (S->int_first || S->c_int <= (series_first ? series_cost(S->sre, S->ssim, S->zn, swp, S->sform)
+                    : fmin(ACOSTR(awp), series_cost(S->sre, S->ssim, S->zn, swp, S->sform)))))
         {
             S->int_tried = 1;
             if (_acb_hypgeom_gamma_incomplete_integration_ctx(S->t, S->s, S->z, S->upper, S->prec, S->ctx))
@@ -2928,7 +2937,7 @@ gamma_core_u_ladder(gamma_state * S)
                 {
                     /* (the integration first if the series has become
                        the more expensive of the two) */
-                    TRY_INTEGRATION_IF(series_cost(S->sre, S->ssim, S->zn, swp, S->intpar));
+                    TRY_INTEGRATION_IF(series_cost(S->sre, S->ssim, S->zn, swp, S->sform));
                     method_series(S->t, S->s, S->z, S->upper, swp, S->ctx);
                     keep_best(S->best, &S->best_acc, S->t);
                     NOTE_ATTEMPT();
