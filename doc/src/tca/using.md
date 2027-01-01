@@ -193,6 +193,13 @@ fields: the gcd and the resultant use subresultant sequences, and
 
 - a quadratic is solved by the formula, a binomial $a x^n + b$ by a
   principal root and the roots of unity;
+- a binomial after a Möbius transformation, $\alpha (x - r)^n + \beta
+  (x - s)^n$ or $\alpha (x - r)^n + \beta$ (of degree $n \le 32$; in
+  degree 3, with $r$ and $s$ rational), in the same way: its roots are
+  $(r - s u) / (1 - u)$ (or $r + u$) for the $n$-th roots $u$ of
+  $-\beta/\alpha$, the form being recognized from the Hessian
+  $n f f'' - (n - 1) f'^2 = c ((x - r)(x - s))^{n - 2}$ and verified; for
+  example the roots of $\pi x^4 - (x + 2)^4$ are $2 / (i^k \pi^{1/4} - 1)$;
 - roots which are algebraic numbers of small degree and height are
   recognized numerically and verified exactly;
 - otherwise the polynomial is factored exactly over the tower of its

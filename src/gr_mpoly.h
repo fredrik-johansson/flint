@@ -720,6 +720,43 @@ WARN_UNUSED_RESULT int _gr_poly_factor_alg(gr_ptr c, gr_vec_t fac, fmpz_vec_t mu
 WARN_UNUSED_RESULT int _gr_mpoly_factor_irred_qqbar(gr_mpoly_vec_t Af, gr_mpoly_t A, gr_mpoly_ctx_t ctx, int real_only);
 WARN_UNUSED_RESULT int _gr_mpoly_factor_core_qqbar(gr_mpoly_vec_t Af, gr_mpoly_t A, gr_mpoly_ctx_t ctx, void * data);
 
+/* Factorization over Q(t_1, ..., t_r) (fmpz_mpoly_q) and over towers of
+   gr_poly_quotient fields over Q or Q(t_1, ..., t_r), with the norms and
+   the factorizations over the base computed over Z (internal). A field
+   K = K_0(a_1, ..., a_k), K_0 = Q(t_1, ..., t_r), is described for
+   polynomials in n variables by the flat ring Z[x_1, ..., x_n, a_k, ...,
+   a_1, t_1, ..., t_r] (lex, the context Z), the moduli M[j - 1] of the
+   a_j (polynomials in a_j, ..., a_1, t with the denominators cleared),
+   and the conversions: flat sets P to u A for a unit u of K (P a
+   polynomial over Z), unflat sets A to the image of P in K[x]. */
+typedef struct gr_mpoly_flat_field_struct_tag
+{
+    slong n;
+    slong k;
+    slong r;
+    fmpz_mpoly_ctx_struct * Z;
+    fmpz_mpoly_struct * M;
+    gr_ctx_struct ** K;         /* (the gr_poly_quotient tower K[0], ..., K[k]) */
+    slong * tmap;
+    slong * tback;
+    int (*flat)(fmpz_mpoly_struct * P, const gr_mpoly_t A, gr_mpoly_ctx_t ctx, struct gr_mpoly_flat_field_struct_tag * FF);
+    int (*unflat)(gr_mpoly_t A, gr_mpoly_ctx_t ctx, const fmpz_mpoly_struct * P, struct gr_mpoly_flat_field_struct_tag * FF);
+    void * data;
+}
+gr_mpoly_flat_field_struct;
+
+slong _gr_mpoly_tower_depth(gr_ctx_t K);
+WARN_UNUSED_RESULT int _gr_mpoly_flat_field_init(gr_mpoly_flat_field_struct * FF, gr_ctx_t K, slong n);
+void _gr_mpoly_flat_field_clear(gr_mpoly_flat_field_struct * FF);
+WARN_UNUSED_RESULT int _gr_mpoly_flat_field_unflat_elem(gr_ptr res, const fmpz_mpoly_struct * p, slong j, gr_mpoly_flat_field_struct * FF);
+WARN_UNUSED_RESULT int _gr_mpoly_factor_irred_flat(gr_mpoly_vec_t Af, const gr_mpoly_t A, gr_mpoly_ctx_t ctx, gr_mpoly_flat_field_struct * FF);
+WARN_UNUSED_RESULT int _gr_mpoly_factor_irred_tower(gr_mpoly_vec_t Af, const gr_mpoly_t A, gr_mpoly_ctx_t ctx);
+WARN_UNUSED_RESULT int _gr_mpoly_factor_core_tower(gr_mpoly_vec_t Af, gr_mpoly_t A, gr_mpoly_ctx_t ctx, void * data);
+WARN_UNUSED_RESULT int gr_mpoly_factor_tower(gr_ptr c, gr_mpoly_vec_t fac, fmpz_vec_t exp, const gr_mpoly_t A, int flags, gr_mpoly_ctx_t ctx);
+WARN_UNUSED_RESULT int gr_poly_factor_tower(gr_ptr c, gr_vec_t fac, fmpz_vec_t mult, const gr_poly_t F, int flags, gr_ctx_t K);
+WARN_UNUSED_RESULT int _gr_poly_quotient_mpoly_factor(gr_ptr c, gr_mpoly_vec_t fac, fmpz_vec_t exp, const gr_mpoly_t A, int flags, gr_mpoly_ctx_t ctx);
+WARN_UNUSED_RESULT int _gr_poly_quotient_poly_factor(gr_ptr c, gr_vec_t fac, fmpz_vec_t mult, const gr_poly_t F, int flags, gr_ctx_t K);
+
 /* Nested polynomial rings (gr_poly and gr_mpoly over polynomial rings),
    through the flat polynomials over the ground ring */
 slong _gr_ctx_nested_poly_nvars(gr_ctx_struct ** ground, gr_ctx_t R);

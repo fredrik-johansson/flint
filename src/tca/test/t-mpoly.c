@@ -16,10 +16,13 @@
 #include "gr_poly.h"
 #include "gr_mpoly.h"
 #include "tca.h"
+#include <string.h>
 
 /*
     Multivariate polynomials over the tca fields: gcds, also over nested
-    polynomial rings.
+    polynomial rings, and factorizations (absolute: over the field, which
+    contains the roots of its polynomials), over the complex and the real
+    fields.
 */
 
 /* a random constant: small integer combination of 1, sqrt(2), i, pi */
@@ -60,6 +63,199 @@ _tm_rand(gr_mpoly_t A, flint_rand_t state, slong len, ulong deg, int alg, gr_mpo
     }
     GR_TMP_CLEAR(c, K);
     flint_free(e);
+}
+
+/* parses s as a polynomial in x, y, z (the first variables of ctx) with
+   the constants S = sqrt(pi), R = sqrt(e), P = pi, E = e, W = sqrt(2),
+   I = i (0 in the real field), G = Gamma(1/3) (whose algebraic
+   independence from pi is conjectural) */
+static void
+_tm_parse(gr_mpoly_t A, const char * str, gr_mpoly_ctx_t ctx)
+{
+    gr_ctx_struct * K = GR_MPOLY_CCTX(ctx);
+    slong n = GR_MPOLY_NVARS(ctx), i;
+    const char * names[] = {"x", "y", "z", "S", "R", "P", "E", "W", "I", "G"};
+    const char * vn[10];
+    gr_mpoly_ctx_t c6;
+    gr_mpoly_t B;
+    gr_mpoly_struct * C[10];
+    gr_mpoly_struct V[10];
+    gr_ptr t;
+
+    GR_TMP_INIT(t, K);
+    for (i = 0; i < n; i++)
+        vn[i] = names[i];
+    for (i = 0; i < 7; i++)
+        vn[n + i] = names[3 + i];
+    gr_mpoly_ctx_init(c6, K, n + 7, ORD_LEX);
+    GR_MUST_SUCCEED(gr_ctx_set_gen_names(c6, vn));
+    gr_mpoly_init(B, c6);
+    GR_MUST_SUCCEED(gr_set_str(B, str, c6));
+    for (i = 0; i < n + 7; i++)
+    {
+        gr_mpoly_init(V + i, ctx);
+        C[i] = V + i;
+    }
+    for (i = 0; i < n; i++)
+        GR_MUST_SUCCEED(gr_mpoly_gen(V + i, i, ctx));
+    GR_MUST_SUCCEED(gr_pi(t, K));
+    GR_MUST_SUCCEED(gr_sqrt(t, t, K));
+    GR_MUST_SUCCEED(gr_mpoly_set_scalar(V + n, t, ctx));
+    GR_MUST_SUCCEED(gr_one(t, K));
+    GR_MUST_SUCCEED(gr_exp(t, t, K));
+    GR_MUST_SUCCEED(gr_sqrt(t, t, K));
+    GR_MUST_SUCCEED(gr_mpoly_set_scalar(V + n + 1, t, ctx));
+    GR_MUST_SUCCEED(gr_pi(t, K));
+    GR_MUST_SUCCEED(gr_mpoly_set_scalar(V + n + 2, t, ctx));
+    GR_MUST_SUCCEED(gr_one(t, K));
+    GR_MUST_SUCCEED(gr_exp(t, t, K));
+    GR_MUST_SUCCEED(gr_mpoly_set_scalar(V + n + 3, t, ctx));
+    GR_MUST_SUCCEED(gr_set_ui(t, 2, K));
+    GR_MUST_SUCCEED(gr_sqrt(t, t, K));
+    GR_MUST_SUCCEED(gr_mpoly_set_scalar(V + n + 4, t, ctx));
+    if (gr_i(t, K) != GR_SUCCESS)
+        GR_MUST_SUCCEED(gr_zero(t, K));
+    GR_MUST_SUCCEED(gr_mpoly_set_scalar(V + n + 5, t, ctx));
+    GR_MUST_SUCCEED(gr_set_ui(t, 1, K));
+    GR_MUST_SUCCEED(gr_div_ui(t, t, 3, K));
+    GR_MUST_SUCCEED(gr_gamma(t, t, K));
+    GR_MUST_SUCCEED(gr_mpoly_set_scalar(V + n + 6, t, ctx));
+    GR_MUST_SUCCEED(gr_mpoly_compose_gr_mpoly(A, B, C, c6, ctx));
+    for (i = 0; i < n + 7; i++)
+        gr_mpoly_clear(V + i, ctx);
+    gr_mpoly_clear(B, c6);
+    gr_mpoly_ctx_clear(c6);
+    GR_TMP_CLEAR(t, K);
+}
+
+/* the factorization of A: its product is A, the factors are canonical
+   and not constant; returns the number of factors with multiplicities */
+static slong
+_tm_count_flags(const gr_mpoly_t A, int flags, int allow_unable, gr_mpoly_ctx_t ctx)
+{
+    gr_ctx_struct * K = GR_MPOLY_CCTX(ctx);
+    gr_mpoly_vec_t fac;
+    fmpz_vec_t exp;
+    gr_mpoly_t P, T;
+    gr_ptr c;
+    slong i, total = 0;
+    int status, ok;
+
+    gr_mpoly_vec_init(fac, 0, ctx);
+    fmpz_vec_init(exp, 0);
+    gr_mpoly_init(P, ctx);
+    gr_mpoly_init(T, ctx);
+    GR_TMP_INIT(c, K);
+
+    status = gr_mpoly_factor(c, fac, exp, A, flags, ctx);
+    if (status == GR_UNABLE && allow_unable)
+    {
+        total = -1;
+        goto cleanup;
+    }
+    ok = (status == GR_SUCCESS);
+    if (ok)
+    {
+        GR_MUST_SUCCEED(gr_mpoly_set_scalar(P, c, ctx));
+        for (i = 0; i < fac->length && ok; i++)
+        {
+            GR_MUST_SUCCEED(gr_mpoly_canonical_associate(T, NULL, fac->entries + i, ctx));
+            ok = (gr_mpoly_equal(T, fac->entries + i, ctx) == T_TRUE) &&
+                 gr_mpoly_total_degree_si(T, ctx) > 0 && fmpz_sgn(exp->entries + i) > 0;
+            GR_MUST_SUCCEED(gr_mpoly_pow_fmpz(T, fac->entries + i, exp->entries + i, ctx));
+            GR_MUST_SUCCEED(gr_mpoly_mul(P, P, T, ctx));
+            total += fmpz_get_si(exp->entries + i);
+        }
+        ok = ok && (gr_mpoly_equal(P, A, ctx) == T_TRUE);
+    }
+
+    if (!ok)
+    {
+        flint_printf("FAIL: factorization (status %d)\n", status);
+        flint_printf("A = "); gr_mpoly_print_pretty(A, ctx); flint_printf("\n");
+        for (i = 0; i < fac->length; i++)
+        {
+            flint_printf("  "); gr_mpoly_print_pretty(fac->entries + i, ctx); flint_printf("\n");
+        }
+        flint_abort();
+    }
+
+cleanup:
+    GR_TMP_CLEAR(c, K);
+    gr_mpoly_clear(P, ctx);
+    gr_mpoly_clear(T, ctx);
+    gr_mpoly_vec_clear(fac, ctx);
+    fmpz_vec_clear(exp);
+    return total;
+}
+
+static slong
+_tm_count(const gr_mpoly_t A, gr_mpoly_ctx_t ctx)
+{
+    return _tm_count_flags(A, 0, 0, ctx);
+}
+
+/* the number of factors of s with the given flags, or -1 for GR_UNABLE */
+static slong
+_tm_count_str_flags(const char * s, slong nvars, int flags, gr_ctx_t K)
+{
+    gr_mpoly_ctx_t ctx;
+    gr_mpoly_t A;
+    slong n;
+
+    gr_mpoly_ctx_init(ctx, K, nvars, ORD_LEX);
+    gr_mpoly_init(A, ctx);
+    _tm_parse(A, s, ctx);
+    n = _tm_count_flags(A, flags, 1, ctx);
+    gr_mpoly_clear(A, ctx);
+    gr_mpoly_ctx_clear(ctx);
+    return n;
+}
+
+/* the numbers of factors of s by default (-1 for GR_UNABLE) and with
+   GR_FACTOR_PARTIAL, over the complex field C */
+static void
+_tm_expect_proof(const char * s, slong nvars, slong ndefault, slong npartial, gr_ctx_t C)
+{
+    slong n0 = _tm_count_str_flags(s, nvars, 0, C);
+    slong n1 = _tm_count_str_flags(s, nvars, GR_FACTOR_PARTIAL, C);
+
+    if (n0 != ndefault || n1 != npartial)
+    {
+        flint_printf("FAIL: proven factorization of %s: %wd factors (expected %wd), "
+                     "partial %wd (expected %wd)\n", s, n0, ndefault, n1, npartial);
+        flint_abort();
+    }
+}
+
+static slong
+_tm_count_str(const char * s, slong nvars, gr_ctx_t K)
+{
+    gr_mpoly_ctx_t ctx;
+    gr_mpoly_t A;
+    slong n;
+
+    gr_mpoly_ctx_init(ctx, K, nvars, ORD_LEX);
+    gr_mpoly_init(A, ctx);
+    _tm_parse(A, s, ctx);
+    n = _tm_count(A, ctx);
+    gr_mpoly_clear(A, ctx);
+    gr_mpoly_ctx_clear(ctx);
+    return n;
+}
+
+/* the factorization of s has the expected number of factors over the
+   complex (nc) and the real (nr) fields */
+static void
+_tm_expect(const char * s, slong nvars, slong nc, slong nr, gr_ctx_t C, gr_ctx_t R)
+{
+    slong a = _tm_count_str(s, nvars, C);
+    slong b = (nr >= 0) ? _tm_count_str(s, nvars, R) : -1;
+    if (a != nc || b != nr)
+    {
+        flint_printf("FAIL: %s: %wd factors over C (expected %wd), %wd over R (expected %wd)\n", s, a, nc, b, nr);
+        flint_abort();
+    }
 }
 
 TEST_FUNCTION_START(tca_mpoly, state)
@@ -142,6 +338,327 @@ TEST_FUNCTION_START(tca_mpoly, state)
         gr_heap_clear(h, R);
         gr_ctx_clear(R);
         gr_ctx_clear(C);
+        gr_ctx_clear(K);
+    }
+
+    /* known factorizations over C and R: transcendental and algebraic
+       coefficients, several algebraic steps */
+    {
+        gr_ctx_t C, R;
+
+        gr_ctx_init_tca(C, QQ, 0);
+        gr_ctx_init_tca(R, QQ, TCA_REAL);
+
+        _tm_expect("x^2 - P*y^2", 2, 2, 2, C, R);
+        _tm_expect("x^2 + y^2", 2, 2, 1, C, R);
+        _tm_expect("x^2 + P*y^2 + E", 2, 1, 1, C, R);
+        _tm_expect("x^2 - 2*y^2", 2, 2, 2, C, R);
+        _tm_expect("(x^2 - P*E*y^2)*(x + y + S)", 2, 3, 3, C, R);
+        _tm_expect("x^2 - (P + E + 2*S*R)*y^2", 2, 2, 2, C, R);
+        _tm_expect("x^3 - P*y^3 + 1", 2, 1, 1, C, R);
+        _tm_expect("x^3*y - P", 2, 1, 1, C, R);
+        _tm_expect("(x^2 + y^2 + 1)^2 - P*y^4", 2, 2, 2, C, R);
+        _tm_expect("(x^2 + y^2 + 1)^2 + P*y^4", 2, 2, 1, C, R);
+        _tm_expect("(x^2 + y + W)^2 - P*y^2", 2, 2, 2, C, R);
+        _tm_expect("x*z + P*y^2 + 1", 3, 1, 1, C, R);
+        _tm_expect("x^2*z^2 - P*y^4", 3, 2, 2, C, R);
+        _tm_expect("(x^2 - P*y^2*z^2)*(x^2 - E*z)", 3, 3, 3, C, R);
+        _tm_expect("(x^2 - P*y*z^2)*(x^2 - E*z)", 3, 2, 2, C, R);
+        _tm_expect("(x + S*y)^2*(x - y*z + P)^3", 3, 5, 5, C, R);
+
+        gr_ctx_clear(C);
+        gr_ctx_clear(R);
+    }
+
+    /* factorizations not proven irreducible: the independence of
+       Gamma(1/3) and pi is conjectural. By default GR_UNABLE unless every
+       factor is irreducible whatever the relations between the constants
+       (in one variable, of total degree 1, of degree 1 in a variable with
+       a number as its coefficient, or with an indecomposable Newton
+       polytope); with GR_FACTOR_PARTIAL, the factors found */
+    {
+        gr_ctx_t C;
+
+        gr_ctx_init_tca(C, QQ, 0);
+
+        _tm_expect_proof("x^2 + G*y^2 + 1", 2, -1, 1, C);
+        _tm_expect_proof("x^2 + G*P*y^2 + P", 2, -1, 1, C);
+        _tm_expect_proof("x^2 - G*y^2", 2, 2, 2, C);
+        _tm_expect_proof("(x + G*y + 1)*(x + y^2 + P)", 2, 2, 2, C);
+        _tm_expect_proof("(x^2 + G*y^2 + 1)*(x^2 - P*y^2)", 2, -1, 3, C);
+        _tm_expect_proof("(x^2 + G*y^2 + 1)*(x - P)^2*(y + G)", 2, -1, 4, C);
+        _tm_expect_proof("x^2 + P*y^2 + E", 2, 1, 1, C);
+        _tm_expect_proof("x^2 - (G + P)*y^2 + 2*G*P", 2, -1, 1, C);
+        /* beyond the effort limits of the absolute splitting (extensions of
+           degree 4): with GR_FACTOR_PARTIAL, a factorization whose factors
+           need not be split (checked by its product) */
+        if (_tm_count_str_flags("(x^2 + y + 1)^4 - P*y^4", 2, GR_FACTOR_PARTIAL, C) < 1 ||
+            _tm_count_str_flags("(x^2 + y^2 + W)^4 - E*y^8", 2, GR_FACTOR_PARTIAL, C) < 1)
+        {
+            flint_printf("FAIL: partial factorization\n");
+            flint_abort();
+        }
+
+        /* irreducible by the Newton polytope, whatever the coefficients */
+        _tm_expect_proof("x^2 + G*y^3 + 1", 2, 1, 1, C);
+        _tm_expect_proof("x^2*z + y^2 + G", 3, 1, 1, C);
+
+        gr_ctx_clear(C);
+    }
+
+    /* x^2 - pi y^2 = (x - sqrt(pi) y)(x + sqrt(pi) y), with the readable
+       generator sqrt(pi) */
+    {
+        gr_ctx_t C;
+        gr_mpoly_ctx_t ctx;
+        gr_mpoly_t A, B;
+        gr_mpoly_vec_t fac;
+        fmpz_vec_t exp;
+        gr_ptr c;
+        slong i;
+
+        gr_ctx_init_tca(C, QQ, 0);
+        gr_mpoly_ctx_init(ctx, C, 2, ORD_LEX);
+        gr_mpoly_init(A, ctx);
+        gr_mpoly_init(B, ctx);
+        gr_mpoly_vec_init(fac, 0, ctx);
+        fmpz_vec_init(exp, 0);
+        GR_TMP_INIT(c, C);
+
+        _tm_parse(A, "x^2 - P*y^2", ctx);
+        GR_MUST_SUCCEED(gr_mpoly_factor(c, fac, exp, A, 0, ctx));
+        for (i = 0; i < fac->length; i++)
+        {
+            char * str;
+            _tm_parse(B, "x - S*y", ctx);
+            if (gr_mpoly_equal(B, fac->entries + i, ctx) == T_TRUE)
+                continue;
+            _tm_parse(B, "x + S*y", ctx);
+            if (gr_mpoly_equal(B, fac->entries + i, ctx) != T_TRUE)
+            {
+                flint_printf("FAIL: x^2 - pi y^2\n");
+                flint_abort();
+            }
+            GR_MUST_SUCCEED(gr_get_str(&str, fac->entries + i, (gr_ctx_struct *) ctx));
+            if (strstr(str, "sqrt(pi)") == NULL)
+            {
+                flint_printf("FAIL: x^2 - pi y^2, generator: %s\n", str);
+                flint_abort();
+            }
+            flint_free(str);
+        }
+        if (fac->length != 2)
+        {
+            flint_printf("FAIL: x^2 - pi y^2, %wd factors\n", fac->length);
+            flint_abort();
+        }
+
+        GR_TMP_CLEAR(c, C);
+        gr_mpoly_vec_clear(fac, ctx);
+        fmpz_vec_clear(exp);
+        gr_mpoly_clear(A, ctx);
+        gr_mpoly_clear(B, ctx);
+        gr_mpoly_ctx_clear(ctx);
+        gr_ctx_clear(C);
+    }
+
+    /* products of random polynomials with transcendental and algebraic
+       coefficients: the factorization of the product is that of the
+       factors */
+    for (iter = 0; iter < 4 * flint_test_multiplier(); iter++)
+    {
+        gr_ctx_t K;
+        gr_mpoly_ctx_t ctx;
+        gr_mpoly_t A, f;
+        slong i, n, count = 0;
+
+        gr_ctx_init_tca(K, QQ, n_randint(state, 3) == 0 ? TCA_REAL : 0);
+        gr_mpoly_ctx_init(ctx, K, 2 + n_randint(state, 2), mpoly_ordering_randtest(state));
+        gr_mpoly_init(A, ctx);
+        gr_mpoly_init(f, ctx);
+
+        GR_MUST_SUCCEED(gr_mpoly_one(A, ctx));
+        n = 1 + n_randint(state, 2);
+        for (i = 0; i < n; i++)
+        {
+            _tm_rand(f, state, 2 + n_randint(state, 2), 2, 0, ctx);
+            if (gr_mpoly_total_degree_si(f, ctx) <= 0)
+                continue;
+            count += _tm_count(f, ctx);
+            GR_MUST_SUCCEED(gr_mpoly_mul(A, A, f, ctx));
+        }
+
+        if (_tm_count(A, ctx) != count)
+        {
+            flint_printf("FAIL: product\n");
+            flint_printf("A = "); gr_mpoly_print_pretty(A, ctx); flint_printf("\n");
+            flint_abort();
+        }
+
+        gr_mpoly_clear(A, ctx);
+        gr_mpoly_clear(f, ctx);
+        gr_mpoly_ctx_clear(ctx);
+        gr_ctx_clear(K);
+    }
+
+    /* products of conjugates over Q(pi): f(sqrt(pi)) f(-sqrt(pi)), f with
+       coefficients in Z[sqrt(pi), pi, i] (or a conjugate under sqrt(2)), which
+       is over Q(pi) and splits absolutely */
+    for (iter = 0; iter < 4 * flint_test_multiplier(); iter++)
+    {
+        gr_ctx_t K;
+        gr_mpoly_ctx_t ctx;
+        gr_mpoly_t A, f, g;
+        char s1[256], s2[256];
+        const char * gen = (iter % 3 == 2) ? "W" : "S";
+        const char * other = (iter % 2) ? "P" : "I";
+        slong i, len = 2 + n_randint(state, 2), nvars = 2 + (iter % 4 == 3);
+        int real = (n_randint(state, 3) == 0);
+
+        gr_ctx_init_tca(K, QQ, real ? TCA_REAL : 0);
+        if (real)
+            other = "P";
+        gr_mpoly_ctx_init(ctx, K, nvars, mpoly_ordering_randtest(state));
+        gr_mpoly_init(A, ctx);
+        gr_mpoly_init(f, ctx);
+        gr_mpoly_init(g, ctx);
+
+        /* the leading term x^2, then random terms of degree at most 1 in
+           each variable (keeping the extensions of the absolute splitting
+           small) */
+        flint_sprintf(s1, "x^2");
+        flint_sprintf(s2, "x^2");
+        for (i = 0; i < len; i++)
+        {
+            slong a = n_randint(state, 2), b = n_randint(state, 2), c = (slong) n_randint(state, 5) - 2;
+            slong d = n_randint(state, 2) ? (slong) n_randint(state, 3) - 1 : 0;
+            char t[64];
+            flint_sprintf(t, " + (%wd + %wd*%s + %s)*x^%wd*y^%wd%s", c, d, gen,
+                    (i == 0) ? other : "0", a, b, (nvars == 3 && i == 1) ? "*z" : "");
+            strcat(s1, t);
+            flint_sprintf(t, " + (%wd - %wd*%s + %s)*x^%wd*y^%wd%s", c, d, gen,
+                    (i == 0) ? other : "0", a, b, (nvars == 3 && i == 1) ? "*z" : "");
+            strcat(s2, t);
+        }
+
+        _tm_parse(f, s1, ctx);
+        _tm_parse(g, s2, ctx);
+        GR_MUST_SUCCEED(gr_mpoly_mul(A, f, g, ctx));
+        if (gr_mpoly_total_degree_si(f, ctx) > 0 &&
+            _tm_count(A, ctx) != _tm_count(f, ctx) + _tm_count(g, ctx))
+        {
+            flint_printf("FAIL: conjugates\n");
+            flint_printf("f = %s\n", s1);
+            flint_abort();
+        }
+
+        gr_mpoly_clear(A, ctx);
+        gr_mpoly_clear(f, ctx);
+        gr_mpoly_clear(g, ctx);
+        gr_mpoly_ctx_clear(ctx);
+        gr_ctx_clear(K);
+    }
+
+    /* a coefficient whose step is refined: a root of x^4 + 4 pi^4
+       (reducible over Q(pi)) adjoined as a dynamic step, the factoring
+       degree limit of the root finding being low */
+    {
+        gr_ctx_t C;
+        gr_ctx_t Pol;
+        gr_mpoly_ctx_t ctx;
+        gr_mpoly_t A, T;
+        gr_ptr f, r, t;
+        gr_vec_t roots;
+        fmpz_vec_t mult;
+
+        gr_ctx_init_tca(C, QQ, 0);
+        GR_MUST_SUCCEED(tca_ctx_set_option(C, GR_TOWER_OPT_ROOTS_FACTOR_DEGREE_LIMIT, 1));
+        gr_ctx_init_gr_poly(Pol, C);
+        GR_TMP_INIT3(f, r, t, C);
+        gr_vec_init(roots, 0, C);
+        fmpz_vec_init(mult, 0);
+
+        {
+            gr_ptr p = gr_heap_init(Pol);
+            GR_MUST_SUCCEED(gr_pi(t, C));
+            GR_MUST_SUCCEED(gr_pow_ui(t, t, 4, C));
+            GR_MUST_SUCCEED(gr_mul_ui(t, t, 4, C));
+            GR_MUST_SUCCEED(gr_poly_set_coeff_si(p, 4, 1, C));
+            GR_MUST_SUCCEED(gr_poly_set_coeff_scalar(p, 0, t, C));
+            GR_MUST_SUCCEED(gr_poly_roots(roots, mult, p, 0, C));
+            gr_heap_clear(p, Pol);
+        }
+        if (roots->length != 4)
+        {
+            flint_printf("FAIL: roots of x^4 + 4 pi^4\n");
+            flint_abort();
+        }
+        GR_MUST_SUCCEED(gr_set(r, gr_vec_entry_ptr(roots, 0, C), C));
+        GR_MUST_SUCCEED(tca_ctx_set_option(C, GR_TOWER_OPT_ROOTS_FACTOR_DEGREE_LIMIT,
+            gr_tower_option_default(GR_TOWER_OPT_ROOTS_FACTOR_DEGREE_LIMIT)));
+
+        /* x^2 - r y^2, (x + r y)(x^2 - r y z) */
+        gr_mpoly_ctx_init(ctx, C, 3, ORD_LEX);
+        gr_mpoly_init(A, ctx);
+        gr_mpoly_init(T, ctx);
+        _tm_parse(A, "x^2", ctx);
+        _tm_parse(T, "y^2", ctx);
+        GR_MUST_SUCCEED(gr_mpoly_mul_scalar(T, T, r, ctx));
+        GR_MUST_SUCCEED(gr_mpoly_sub(A, A, T, ctx));
+        if (_tm_count(A, ctx) != 2)
+        {
+            flint_printf("FAIL: x^2 - r y^2\n");
+            flint_abort();
+        }
+        _tm_parse(A, "x^2 - y*z", ctx);
+        _tm_parse(T, "x + y", ctx);
+        GR_MUST_SUCCEED(gr_mpoly_mul(A, A, T, ctx));
+        GR_MUST_SUCCEED(gr_mpoly_mul_scalar(A, A, r, ctx));
+        if (_tm_count(A, ctx) != 2)
+        {
+            flint_printf("FAIL: r (x^2 - y z)(x + y)\n");
+            flint_abort();
+        }
+
+        gr_mpoly_clear(A, ctx);
+        gr_mpoly_clear(T, ctx);
+        gr_mpoly_ctx_clear(ctx);
+        gr_vec_clear(roots, C);
+        fmpz_vec_clear(mult);
+        GR_TMP_CLEAR3(f, r, t, C);
+        gr_ctx_clear(Pol);
+        gr_ctx_clear(C);
+    }
+
+    /* factoring over a nested polynomial ring over tca */
+    {
+        gr_ctx_t K, Cz, R;
+        gr_ptr a, c;
+        gr_vec_t fac;
+        fmpz_vec_t exp;
+        const char * v[] = {"x", "y"};
+
+        gr_ctx_init_tca(K, QQ, 0);
+        gr_ctx_init_gr_poly(Cz, K);
+        GR_MUST_SUCCEED(gr_ctx_set_gen_name(Cz, "z"));
+        gr_ctx_init_gr_mpoly(R, Cz, 2, ORD_LEX);
+        GR_MUST_SUCCEED(gr_ctx_set_gen_names(R, v));
+        a = gr_heap_init(R);
+        c = gr_heap_init(R);
+        gr_vec_init(fac, 0, R);
+        fmpz_vec_init(exp, 0);
+        GR_MUST_SUCCEED(gr_set_str(a, "(x^2 + z^2*y^2) * (x + y + z)", R));
+        if (gr_factor(c, fac, exp, a, 0, R) != GR_SUCCESS || fac->length != 3)
+        {
+            flint_printf("FAIL: nested factorization\n");
+            flint_abort();
+        }
+        gr_vec_clear(fac, R);
+        fmpz_vec_clear(exp);
+        gr_heap_clear(a, R);
+        gr_heap_clear(c, R);
+        gr_ctx_clear(R);
+        gr_ctx_clear(Cz);
         gr_ctx_clear(K);
     }
 

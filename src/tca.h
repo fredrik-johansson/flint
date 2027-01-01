@@ -207,6 +207,11 @@ int tca_mat_nonsingular_solve(gr_mat_t X, const gr_mat_t A, const gr_mat_t B, gr
 
 int tca_get_qqbar(qqbar_t res, const tca_t x, gr_ctx_t ctx);
 
+#ifdef GR_MPOLY_H
+/* factorization of multivariate polynomials (absolute: over the field) */
+int tca_mpoly_factor(gr_ptr c, gr_mpoly_vec_t fac, fmpz_vec_t exp, const gr_mpoly_t A, int flags, gr_mpoly_ctx_t ctx);
+#endif
+
 /* Elementary functions of the tca field, through exp, log and sqrt;
    inverse functions are checked against the principal branch
    numerically (GR_UNABLE on the branch cuts). Rounding and comparisons

@@ -600,6 +600,98 @@ generic functions.
   the context's lock.
 :::
 
+## Factorization of polynomials {#factorization}
+
+::: function
+int tca_mpoly_factor(gr_ptr c, gr_mpoly_vec_t fac, fmpz_vec_t exp, const gr_mpoly_t A, int flags, gr_mpoly_ctx_t ctx)
+
+The factorization of a multivariate polynomial over the `tca` field
+(the method `GR_METHOD_MPOLY_FACTOR` of the `tca` fields, called by
+`gr_mpoly_factor`, and through the nested rings by `gr_factor` on
+polynomials over polynomial rings over `tca`), with the conventions of
+`gr_mpoly_factor`: `c` is the leading coefficient of `A` and the factors
+are monic. It is declared in `tca.h` when `gr_mpoly.h` is included
+before it. The field contains the roots of its polynomials, so the
+factors are the absolutely irreducible ones, over the algebraic closure
+of $\mathbb{Q}(t_1, \ldots, t_r)$, the $t_j$ being the transcendental
+generators of the towers (as independent as the `tca` field treats
+them); in the real fields (`TCA_REAL`), the absolute factors which are
+not real are multiplied by their complex conjugates (identified by the
+enclosures of their coefficients). For example $x^2 - \pi y^2 = (x -
+\sqrt{\pi} y)(x + \sqrt{\pi} y)$, and $x^2 + y^2$ splits over the
+complex field only.
+
+After the reductions of `_gr_mpoly_factor_reduce` (contents, separable
+factors, compression; factors in one variable by `tca_poly_factor`),
+each factor is factored as follows. Its coefficients are brought to one
+tower, restricted to the generators they involve, whose algebraic steps
+are proven irreducible; its field $L = \mathbb{Q}(t)(a_1, \ldots, a_k)$
+is described by the flat polynomials over $\mathbb{Z}$ of the elements
+and the moduli of the steps (see `_gr_mpoly_factor_irred_flat`). The
+factor is factored over $L$ by Trager's method, with the norms computed
+over $\mathbb{Z}$ and the gcds over the `tca` field. Each factor $P$
+irreducible over $L$ is then split absolutely, unless a cheap
+certificate shows that it is absolutely irreducible: degree 1 in some
+variable; the degrees of $P$ in its variables and its total degree
+having gcd 1; or a reduction of $P$ at a place of the flat ring to a
+finite field $\mathbb{F}_l$ (random values of the $t_j$, simple roots of
+the reduced moduli) keeping its degrees and irreducible over
+$\mathbb{F}_{l^g}$, $g$ that gcd. Otherwise, for a variable $x_v$ of
+least degree and a point $c$ of the other variables at which the fiber
+$P(x_v, c)$ is squarefree of full degree, an irreducible factor $q$ over
+$L$ of the fiber of least degree is taken (if it is linear, $P$ is
+absolutely irreducible); a root $b$ of $q$ is adjoined as a proven step
+to a copy of the tower, $P$ is factored over $L(b)$ by Trager's method,
+and the factor $G$ through $(b, c)$ is absolutely irreducible. The
+absolute factors of $P$ are the images of $G$ under $b \mapsto \beta$
+for the roots $\beta$ of $q$, found by the root finding of the field
+(as $d$-th roots of the roots of $q(x^{1/d})$ when $q$ is a polynomial in
+$x^d$), so that the factors are written with structured generators
+such as $\sqrt{\pi}$ where these apply; when only some of the roots are
+found, the other factors are found by factoring the cofactor in turn
+(over the extended field, with a generic algebraic generator in the
+results).
+
+The towers may change while the factorization runs (a relation found
+by a zero test): the layout of the tower is recorded and the
+factorization repeated (up to 3 times) when it changed. `GR_UNABLE` is
+returned when the steps cannot be proven irreducible, when no suitable
+point is found among 32, when the norms would exceed the effort limits
+on their total degrees (the options
+`GR_TOWER_OPT_MPOLY_FACTOR_DEGREE_LIMIT`, 48 by default, over $L$, and
+`GR_TOWER_OPT_MPOLY_SPLIT_DEGREE_LIMIT`, 24, over the extensions
+$L(b)$; doubled with each round of the unlimited mode), or when the
+factorizations and gcds return it. The cost is dominated by the gcds
+over the extensions, those of the Trager steps and those of the root
+finding of the fibers over the towers, which limits the absolute
+splitting to polynomials and extensions of small degree.
+
+The factorization is proven. The formal arithmetic of a tower computes
+over the field of its generators as formal symbols, which is the field
+of the numbers they represent when the algebraic steps are proven
+irreducible (they are made so) and the transcendental generators are
+algebraically independent. A factor is therefore returned as
+irreducible only if it is so whatever the relations between the
+generators (in one variable, of total degree 1, of degree 1 in a
+variable whose coefficient is a number, or with an indecomposable
+Newton polytope), or if the transcendental generators of its
+coefficients are proven independent: by their status, or together by
+Schanuel's theorem with the conditions of `_gr_tower_schanuel_independent`
+(as for $\pi$, $e$ and logarithms of algebraic numbers). Values of
+special functions such as $\Gamma(1/3)$, whose independence is
+conjectural, otherwise lead to `GR_UNABLE`: $x^2 + \Gamma(1/3) y^2 + 1$ is
+not factored, while $x^2 - \Gamma(1/3) y^2$ is, into linear factors. With
+the flag `GR_FACTOR_PARTIAL`, such factors are returned unproven, and a
+factor which cannot be split within the effort limits is returned as it
+is (the irreducible factors over the field of the coefficients, when
+the absolute splitting fails), the product of the factors still being
+exactly `A`.
+
+When the root finding of `tca_poly_factor` fails, the univariate
+factorization is done in the same way, the polynomial being viewed as
+a polynomial in one variable.
+:::
+
 ## Elementary functions, parts and rounding {#elementary}
 
 ::: function

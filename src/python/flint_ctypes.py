@@ -20,6 +20,9 @@ GR_SUCCESS = 0
 GR_DOMAIN = 1
 GR_UNABLE = 2
 
+# flags of gr_factor
+GR_FACTOR_PARTIAL = 1
+
 HUGE_LENGTH = 2**40
 
 c_slong = ctypes.c_long
@@ -4645,12 +4648,19 @@ class gr_elem:
         """
         return self._binary_op(self, other, libgr.gr_lcm, "lcm")
 
-    def factor(self):
+    def factor(self, partial=False):
         """
         Returns a factorization of self as a tuple (prefactor, factors, exponents).
 
             >>> ZZ(-120).factor()
             (-1, [2, 3, 5], [3, 1, 1])
+
+        The factors are proven irreducible; a factorization which cannot
+        be proven raises ``NotImplementedError``. With ``partial=True``,
+        factors which could not be split further or not be proven
+        irreducible are returned as they are (their product is still
+        exact): see the factorizations over the tca fields in
+        :class:`gr_tower`.
 
         """
         elem_type = type(self)
@@ -4660,10 +4670,11 @@ class gr_elem:
         # print("c", c)
         # print("factors", factors)
         # print("c", exponents)
-        status = libgr.gr_factor(c._ref, factors._ref, exponents._ref, self._ref, 0, self._ctx)
+        flags = GR_FACTOR_PARTIAL if partial else 0
+        status = libgr.gr_factor(c._ref, factors._ref, exponents._ref, self._ref, flags, self._ctx)
         if status:
-            if status & GR_UNABLE: raise NotImplementedError
-            if status & GR_DOMAIN: raise ValueError
+            if status & GR_UNABLE: raise NotImplementedError(f"unable to factor x = {self} in {self.parent()}" + ("" if partial else " (with proven irreducible factors)"))
+            if status & GR_DOMAIN: raise ValueError(f"x = {self} cannot be factored in {self.parent()}")
         return (c, factors, exponents)
 
     def is_square(self):
@@ -6309,6 +6320,65 @@ class gr_tower:
         >>> x = PolynomialRing(RR_tca, "x").gen()
         >>> ((x**2 - 2) * (x**2 + 1)).factor()
         (1, [(-a1 {a1 = sqrt(2)}) + x, (a1 {a1 = sqrt(2)}) + x, 1 + x^2], [1, 1, 1])
+
+    Multivariate polynomials over the tca fields factor absolutely, over
+    the algebraic closure of the field of the transcendental generators
+    (and into the products of complex conjugate factors over the real
+    fields):
+
+        >>> C = ComplexField_tca()
+        >>> x, y = PolynomialRing_gr_mpoly(C, 2, ["x", "y"]).gens()
+        >>> pi = C.pi()
+        >>> (x**2 - pi*y**2).factor()
+        (1, [x + (-a1 {a1 = sqrt(pi)})*y, x + (a1 {a1 = sqrt(pi)})*y], [1, 1])
+        >>> (x**2 + y**2).factor()
+        (1, [x + i*y, x - i*y], [1, 1])
+        >>> X, Y = PolynomialRing_gr_mpoly(RealField_tca(), 2, ["x", "y"]).gens()
+        >>> (X**2 + Y**2).factor()
+        (1, [x^2 + y^2], [1])
+
+    The factors are proven irreducible. This needs the transcendental
+    generators of their coefficients to be proven algebraically
+    independent (as pi, e and logarithms of algebraic numbers are, by
+    Schanuel's theorem), unless a factor is irreducible whatever the
+    values of its coefficients. The independence of Gamma(1/3) and pi is
+    conjectural, so a factorization which depends on it is declined,
+    unless ``partial=True`` accepts factors not proven irreducible:
+
+        >>> G = C.gamma(C(1)/3)
+        >>> (x**2 - G*y**2).factor()      # linear factors
+        (1, [x + (-a2 {t1 = gamma(1/3); a2 = sqrt(t1)})*y, x + (a2 {t1 = gamma(1/3); a2 = sqrt(t1)})*y], [1, 1])
+        >>> (x**2 + G*y**3 + 1).factor()  # by its Newton polygon
+        (1, [x^2 + (t1 {t1 = gamma(1/3)})*y^3 + 1], [1])
+        >>> (x**2 + G*y**2 + 1).factor()
+        Traceback (most recent call last):
+          ...
+        NotImplementedError: unable to factor x = ... (with proven irreducible factors)
+        >>> (x**2 + G*y**2 + 1).factor(partial=True)
+        (1, [x^2 + (t1 {t1 = gamma(1/3)})*y^2 + 1], [1])
+
+    With ``partial=True``, a polynomial whose absolute splitting exceeds
+    the effort limits is also returned as it factors over the field of
+    its coefficients:
+
+        >>> f = (x**2 + y + 1)**4 - pi*y**4
+        >>> f.factor()
+        Traceback (most recent call last):
+          ...
+        NotImplementedError: unable to factor x = ... (with proven irreducible factors)
+        >>> c, fac, exp = f.factor(partial=True)
+        >>> len(fac), c * fac[0]**exp[0] == f
+        (1, True)
+
+    The effort limits of the splitting are the options
+    ``mpoly_factor_degree_limit`` and ``mpoly_split_degree_limit``, which
+    grow in the unlimited mode:
+
+        >>> for K in [ComplexField_tca(mpoly_split_degree_limit=32), ComplexField_tca(unlimited=1)]:
+        ...     X, Y = PolynomialRing_gr_mpoly(K, 2, ["x", "y"]).gens()
+        ...     print(len(((X**2 + Y + 1)**4 - K.pi()*Y**4).factor()[1]))
+        4
+        4
 
     The tower of an element of a tca field can be inspected the same way:
 

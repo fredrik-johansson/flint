@@ -1029,7 +1029,12 @@ The unit or content $c$ is an element of the same ring as the input: the
 sign $-1$, $0$ or $1$ in $\Z$, the sign times the content (as a constant
 polynomial) in $\Z[x]$, the leading coefficient in $F[x]$. The factors
 are not sorted in any particular order. `flags` selects options of the
-ring's algorithm; 0 gives the default. Implemented for $\Z$, $\mathbb{Q}$,
+ring's algorithm; 0 gives the default, in which the factors are proven
+irreducible (rings which cannot prove this return `GR_UNABLE`). With
+`GR_FACTOR_PARTIAL`, a factor which could not be split further, or not be
+proven irreducible, is returned as it is: the product is still exactly
+$x$, but the factors need not be irreducible. The rings whose
+factorizations are always proven ignore this flag. Implemented for $\Z$, $\mathbb{Q}$,
 multivariate polynomials and rational functions over $\Z$ and $\mathbb{Q}$,
 univariate polynomials (`gr_ctx_init_gr_poly`, `gr_ctx_init_fmpz_poly`)
 over $\Z$, $\Z/p\Z$, finite fields, algebraic numbers (`qqbar`, `ca`)

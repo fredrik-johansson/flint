@@ -559,6 +559,7 @@ _tca_gens(gr_vec_t vec, gr_ctx_t ctx);
 /* merge.c */
 int
 _tca_map_element(fmpz_mpoly_q_t res, const fmpz_mpoly_q_t x, const fmpz_mpoly_ctx_t x_mctx, gr_tower_flat_struct * S, slong p, gr_tower_flat_struct * U, gr_ctx_t ctx);
+int _tca_map_element_used(fmpz_mpoly_q_t res, const fmpz_mpoly_q_t x, const fmpz_mpoly_ctx_t x_mctx, gr_tower_flat_struct * S, slong p, gr_tower_flat_struct * U, gr_ctx_t ctx);
 void
 _tca_assign_def_ids(gr_tower_flat_struct * F, gr_ctx_t ctx);
 gr_tower_flat_struct *
@@ -670,6 +671,10 @@ _tca_poly_roots(gr_vec_t roots, fmpz_vec_t mult, const gr_poly_t poly, int flags
 #define CA_ROOTS_REAL_ONLY (1 << 30)
 int
 _tca_poly_root_near(tca_t res, const gr_poly_t f, const acb_t ref, int pm, gr_ctx_t ctx);
+
+/* mpoly.c: the univariate factorization by the multivariate method
+   (Trager over the field of the coefficients, extensions by roots) */
+int _tca_poly_factor_absolute(gr_ptr c, gr_vec_t fac, fmpz_vec_t mult, const gr_poly_t poly, gr_ctx_t ctx);
 
 /* dense.c */
 int

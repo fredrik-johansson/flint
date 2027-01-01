@@ -237,6 +237,226 @@ _tca_roots_binomial(gr_vec_t roots, const gr_poly_t f, gr_ctx_t ctx)
     return status;
 }
 
+/* degree limit for the recognition of sums of two n-th powers */
+#define TCA_ROOTS_TWO_POWERS_DEGREE_LIMIT 32
+
+/*
+    The roots of f = alpha (x - r)^n + beta (x - s)^n (r != s), or of
+    f = alpha (x - r)^n + beta, a binomial after a Moebius transformation
+    of x, from the n-th roots u of gamma = -beta/alpha: x = (r - s u)/(1 - u),
+    or x = r + u. Such an f has the Hessian
+        n f f'' - (n - 1) f'^2 = c ((x - r)(x - s))^(n - 2)
+    (c (x - r)^(n - 2) in the second case), from whose leading coefficients
+    r and s are read; the form is then verified by expanding it. *found is
+    set when f has this form. In degree 3 every f with distinct roots is
+    such a sum (and the method would be Cardano's formula), so r and s are
+    required to be rational there, to keep the roots of the cubics which
+    need a square root in their generic form.
+*/
+static int
+_tca_roots_two_powers(gr_vec_t roots, const gr_poly_t f, int * found, gr_ctx_t ctx)
+{
+    slong n = f->length - 1, k = n - 2, dh, i;
+    gr_poly_t f1, f2, h, t, P;
+    tca_struct c, p, q, r, s, al, be, ga, w, z, u, y, v;
+    int status = GR_SUCCESS, linear = 0, inverse;
+
+    *found = 0;
+    if (n < 3 || n > TCA_ROOTS_TWO_POWERS_DEGREE_LIMIT)
+        return GR_SUCCESS;
+
+    gr_poly_init(f1, ctx);
+    gr_poly_init(f2, ctx);
+    gr_poly_init(h, ctx);
+    gr_poly_init(t, ctx);
+    gr_poly_init(P, ctx);
+    _tca_init(&c, ctx); _tca_init(&p, ctx); _tca_init(&q, ctx);
+    _tca_init(&r, ctx); _tca_init(&s, ctx); _tca_init(&al, ctx);
+    _tca_init(&be, ctx); _tca_init(&ga, ctx); _tca_init(&w, ctx);
+    _tca_init(&z, ctx); _tca_init(&u, ctx); _tca_init(&y, ctx);
+    _tca_init(&v, ctx);
+
+    /* h = n f f'' - (n - 1) f'^2 */
+    status |= gr_poly_derivative(f1, f, ctx);
+    status |= gr_poly_derivative(f2, f1, ctx);
+    status |= gr_poly_mul(h, f, f2, ctx);
+    status |= gr_poly_mul_si(h, h, n, ctx);
+    status |= gr_poly_mul(t, f1, f1, ctx);
+    status |= gr_poly_mul_si(t, t, n - 1, ctx);
+    status |= gr_poly_sub(h, h, t, ctx);
+    if (status != GR_SUCCESS)
+        goto cleanup;
+
+    dh = h->length - 1;
+    if (dh == 2 * k)
+        linear = 0;
+    else if (dh == k)
+        linear = 1;
+    else
+        goto cleanup;
+
+    /* c = lc(h); h / c = (x^2 + p x + q)^k or (x + p)^k */
+    status |= _tca_set(&c, gr_poly_coeff_srcptr(h, dh, ctx), ctx);
+    status |= _tca_div(&p, gr_poly_coeff_srcptr(h, dh - 1, ctx), &c, ctx);
+    status |= _tca_set_si(&v, k, ctx);
+    status |= _tca_div(&p, &p, &v, ctx);
+    if (status != GR_SUCCESS)
+        goto cleanup;
+
+    if (linear)
+    {
+        status |= _tca_neg(&r, &p, ctx);
+    }
+    else
+    {
+        /* h_(2k-2) / c = k q + binomial(k, 2) p^2 */
+        status |= _tca_div(&q, gr_poly_coeff_srcptr(h, dh - 2, ctx), &c, ctx);
+        status |= _tca_mul(&y, &p, &p, ctx);
+        status |= _tca_mul_si(&y, &y, k * (k - 1) / 2, ctx);
+        status |= _tca_sub(&q, &q, &y, ctx);
+        status |= _tca_div(&q, &q, &v, ctx);
+
+        /* the discriminant p^2 - 4 q */
+        status |= _tca_mul(&z, &p, &p, ctx);
+        status |= _tca_mul_si(&y, &q, 4, ctx);
+        status |= _tca_sub(&z, &z, &y, ctx);
+        if (status != GR_SUCCESS || _tca_is_zero(&z, ctx) != T_FALSE)
+            goto cleanup;
+
+        if (n == 3)
+        {
+            fmpq_t dq;
+            fmpz_t a, b;
+            int rat;
+
+            fmpq_init(dq);
+            fmpz_init(a);
+            fmpz_init(b);
+            rat = (_tca_get_fmpq(dq, &p, ctx) == GR_SUCCESS &&
+                   _tca_get_fmpq(dq, &z, ctx) == GR_SUCCESS &&
+                   fmpz_root(a, fmpq_numref(dq), 2) && fmpz_root(b, fmpq_denref(dq), 2));
+            fmpq_clear(dq);
+            fmpz_clear(a);
+            fmpz_clear(b);
+            if (!rat)
+                goto cleanup;
+        }
+
+        /* r, s = (-p +- sqrt(z)) / 2 */
+        status |= _tca_root_ui(&w, &z, 2, ctx);
+        status |= _tca_sub(&r, &w, &p, ctx);
+        status |= _tca_add(&s, &w, &p, ctx);
+        status |= _tca_neg(&s, &s, ctx);
+        status |= _tca_set_si(&v, 2, ctx);
+        status |= _tca_div(&r, &r, &v, ctx);
+        status |= _tca_div(&s, &s, &v, ctx);
+    }
+    if (status != GR_SUCCESS)
+        goto cleanup;
+
+    /* alpha, beta: f(s) = alpha (s - r)^n, f(r) = beta (r - s)^n; or
+       alpha = lc(f), beta = f(r) */
+    if (linear)
+    {
+        status |= _tca_set(&al, gr_poly_coeff_srcptr(f, n, ctx), ctx);
+        status |= gr_poly_evaluate(&be, f, &r, ctx);
+    }
+    else
+    {
+        status |= _tca_sub(&z, &s, &r, ctx);
+        status |= gr_pow_ui(&z, &z, n, ctx);
+        status |= gr_poly_evaluate(&al, f, &s, ctx);
+        status |= _tca_div(&al, &al, &z, ctx);
+        if (n % 2)
+            status |= _tca_neg(&z, &z, ctx);
+        status |= gr_poly_evaluate(&be, f, &r, ctx);
+        status |= _tca_div(&be, &be, &z, ctx);
+    }
+    if (status != GR_SUCCESS || _tca_is_zero(&al, ctx) != T_FALSE || _tca_is_zero(&be, ctx) != T_FALSE)
+        goto cleanup;
+
+    /* the verification: f = alpha (x - r)^n + beta (x - s)^n */
+    status |= _tca_neg(&y, &r, ctx);
+    status |= gr_poly_set_scalar(t, &y, ctx);
+    status |= gr_poly_set_coeff_si(t, 1, 1, ctx);
+    status |= gr_poly_pow_ui(P, t, n, ctx);
+    status |= gr_poly_mul_scalar(P, P, &al, ctx);
+    if (linear)
+    {
+        status |= gr_poly_set_scalar(t, &be, ctx);
+    }
+    else
+    {
+        status |= _tca_neg(&y, &s, ctx);
+        status |= gr_poly_set_scalar(t, &y, ctx);
+        status |= gr_poly_set_coeff_si(t, 1, 1, ctx);
+        status |= gr_poly_pow_ui(t, t, n, ctx);
+        status |= gr_poly_mul_scalar(t, t, &be, ctx);
+    }
+    status |= gr_poly_add(P, P, t, ctx);
+    if (status != GR_SUCCESS || gr_poly_equal(P, f, ctx) != T_TRUE)
+        goto cleanup;
+
+    /* the roots: u = w zeta^i, w a root of gamma = -beta/alpha; or, when
+       1/gamma has the simpler denominator (pi rather than 1/pi), u =
+       zeta^i / w with w a root of 1/gamma, so that the generator is the
+       root of pi */
+    status |= _tca_div(&ga, &be, &al, ctx);
+    status |= _tca_neg(&ga, &ga, ctx);
+    status |= _tca_inv(&z, &ga, ctx);
+    if (status != GR_SUCCESS)
+        goto cleanup;
+    {
+        tca_struct * g1 = _tca_flat_view(&ga);
+        tca_struct * g2 = _tca_flat_view(&z);
+        slong d1 = fmpz_mpoly_total_degree_si(fmpz_mpoly_q_denref(&g1->elem.flat.data), g1->elem.flat.mctx);
+        slong d2 = fmpz_mpoly_total_degree_si(fmpz_mpoly_q_denref(&g2->elem.flat.data), g2->elem.flat.mctx);
+        inverse = (d2 < d1);
+    }
+    status |= _tca_root_ui(&w, inverse ? &z : &ga, n, ctx);
+    for (i = 0; i < n && status == GR_SUCCESS; i++)
+    {
+        if (i == 0)
+            status = inverse ? _tca_inv(&u, &w, ctx) : _tca_set(&u, &w, ctx);
+        else
+        {
+            status = _tca_root_of_unity(&z, i, n, ctx);
+            status |= inverse ? _tca_div(&u, &z, &w, ctx) : _tca_mul(&u, &w, &z, ctx);
+        }
+
+        if (linear)
+        {
+            status |= _tca_add(&y, &r, &u, ctx);
+        }
+        else
+        {
+            /* (r - s u) / (1 - u) */
+            status |= _tca_mul(&y, &s, &u, ctx);
+            status |= _tca_sub(&y, &r, &y, ctx);
+            status |= _tca_set_si(&v, 1, ctx);
+            status |= _tca_sub(&v, &v, &u, ctx);
+            status |= _tca_div(&y, &y, &v, ctx);
+        }
+        if (status == GR_SUCCESS)
+            status = gr_vec_append(roots, &y, ctx);
+    }
+    if (status == GR_SUCCESS)
+        *found = 1;
+
+cleanup:
+    gr_poly_clear(f1, ctx);
+    gr_poly_clear(f2, ctx);
+    gr_poly_clear(h, ctx);
+    gr_poly_clear(t, ctx);
+    gr_poly_clear(P, ctx);
+    _tca_clear(&c, ctx); _tca_clear(&p, ctx); _tca_clear(&q, ctx);
+    _tca_clear(&r, ctx); _tca_clear(&s, ctx); _tca_clear(&al, ctx);
+    _tca_clear(&be, ctx); _tca_clear(&ga, ctx); _tca_clear(&w, ctx);
+    _tca_clear(&z, ctx); _tca_clear(&u, ctx); _tca_clear(&y, ctx);
+    _tca_clear(&v, ctx);
+    return status;
+}
+
 static int
 _tca_roots_squarefree(gr_vec_t roots, const gr_poly_t f_in, gr_ctx_t ctx)
 {
@@ -253,6 +473,18 @@ _tca_roots_squarefree(gr_vec_t roots, const gr_poly_t f_in, gr_ctx_t ctx)
        extending the tower */
     if (status == GR_SUCCESS && f->length - 1 >= 3)
         status = _tca_roots_guess_algebraic(roots, f, ctx);
+
+    /* a binomial after a Moebius transformation */
+    if (status == GR_SUCCESS && f->length - 1 >= 3 && !_tca_poly_is_binomial(f, ctx))
+    {
+        int found;
+        status = _tca_roots_two_powers(roots, f, &found, ctx);
+        if (status == GR_SUCCESS && found)
+        {
+            gr_poly_clear(f, ctx);
+            return GR_SUCCESS;
+        }
+    }
 
     /* exact factorization over the field of the coefficients, when it
        applies, splits f into factors whose roots are found by the

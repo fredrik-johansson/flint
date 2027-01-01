@@ -93,6 +93,8 @@ static const option_info_struct option_info[GR_TOWER_OPT_NUM_OPTIONS] =
     {"radical_factor", GR_TOWER_FACTOR_PARTIAL, 0, 3},
     {"exp_split", 0, 0, 1},
     {"unlimited", 0, 0, 1},
+    {"mpoly_factor_degree_limit", 48, 0, OPT_ANY},
+    {"mpoly_split_degree_limit", 24, 0, OPT_ANY},
 };
 
 FLINT_TLS_PREFIX slong _gr_tower_effort = 0;
@@ -104,7 +106,7 @@ const slong gr_tower_default_options[GR_TOWER_OPT_NUM_OPTIONS] =
     256, 4096, 65536, 3512, 64, 256, 48, 128, 64, 6, 50000, 24, 2000, 16, 200000, 2000, 10000,
     100000, 512, 64, 12, 6, 360, 100000, 480, 240, 1000, GR_TOWER_TRIG_EXPONENTIAL, 0, 0, 0,
     120, 1024, 36, 12, 240, 64, 240, 30, 1048576, 8, 0, 4096, 512, 0, 64, 2, 0, 1,
-    GR_TOWER_FACTOR_PARTIAL, GR_TOWER_FACTOR_PARTIAL, 0, 0,
+    GR_TOWER_FACTOR_PARTIAL, GR_TOWER_FACTOR_PARTIAL, 0, 0, 48, 24,
 };
 
 const char *
