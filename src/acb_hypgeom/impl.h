@@ -310,6 +310,10 @@ int _acb_hypgeom_bessel_integration_jet_quad(acb_ptr res, int kind, const acb_t 
 int _acb_hypgeom_bessel_log2_envelope(arb_t res, int kind, const acb_t nu, const acb_t z);
 int _acb_hypgeom_gamma_incomplete_integration_bounds(mag_t M, mag_t Ds, const acb_t s, const acb_t z, int upper);
 
+/* whether the ball z crosses the branch cut (-inf, 0) (z an identifier) */
+#define ACB_HYPGEOM_CROSSES_CUT(z) (arb_contains_zero(acb_imagref(z)) \
+    && !arb_is_exact(acb_imagref(z)) && !arb_is_positive(acb_realref(z)))
+
 /* res (and res2 unless NULL) = the union of f over the parts Im >= 0 and
    Im <= 0 (side = 1, -1) of a ball z crossing the branch cut (-inf, 0) */
 int _acb_hypgeom_split_at_cut(acb_t res, acb_t res2, const acb_t nu, const acb_t z, slong prec,

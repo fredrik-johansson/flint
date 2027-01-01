@@ -89,13 +89,6 @@ bessel_alpha(acb_t alpha, const acb_t z, int rot)
     acb_mul_2exp_si(alpha, alpha, -1);
 }
 
-/* whether the ball z crosses the branch cut */
-static int
-crosses_cut(const acb_t z)
-{
-    return arb_contains_zero(acb_imagref(z)) && !arb_is_exact(acb_imagref(z))
-        && !arb_is_positive(acb_realref(z));
-}
 
 static double
 bessel_abs_d(const acb_t x)
@@ -593,7 +586,7 @@ bessel_integration_contour(acb_t res, acb_t res2, int kind, const acb_t nu, cons
         return ok;
     }
 
-    if (crosses_cut(z))
+    if (ACB_HYPGEOM_CROSSES_CUT(z))
     {
         bessel_param param;
         param.kind = kind;
@@ -760,7 +753,7 @@ _acb_hypgeom_bessel_integration_bounds(mag_t M, mag_t Dz, mag_t Dnu,
     mag_inf(Dz);
     mag_inf(Dnu);
 
-    if (!acb_is_finite(nu) || !acb_is_finite(z) || acb_contains_zero(z) || crosses_cut(z))
+    if (!acb_is_finite(nu) || !acb_is_finite(z) || acb_contains_zero(z) || ACB_HYPGEOM_CROSSES_CUT(z))
         return 0;
 
     acb_init(alpha);

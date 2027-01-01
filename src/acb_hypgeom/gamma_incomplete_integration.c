@@ -58,11 +58,18 @@
    retried on a deeper contour before the quadrature */
 #define GAMMA_REPLAN_PREC 2048
 
-static int
-crosses_cut(const acb_t z)
+
+/* the extra bits for the starting point Log z for large s and z: the
+   integrand varies at the rate |z - s| there (and Log z has up to 10
+   bits before the point); for an exact z the rounding of Log z would
+   otherwise dominate the bound */
+static slong acb_bits_size(const acb_t x);
+
+static slong
+gamma_start_bits(const acb_t s, const acb_t z)
 {
-    return arb_contains_zero(acb_imagref(z)) && !arb_is_exact(acb_imagref(z))
-        && !arb_is_positive(acb_realref(z));
+    slong e = FLINT_MAX(acb_bits_size(s), acb_bits_size(z));
+    return (e > 30) ? e - 18 : 0;
 }
 
 /* an upper bound for the exponents of the midpoints of the parts of x */
@@ -182,16 +189,7 @@ gamma_nosplit(acb_t res, acb_t FLINT_UNUSED(res2), const acb_t s, const acb_t z,
     gamma_ctx G;
     double tol = prec * SD_LN2 + 12.0;
     int ok, upper = *(int *) param;
-    slong wp = prec + 30, e, e2;
-
-    /* The starting point log z is needed to more bits for large s
-       and z: the integrand varies at the rate |z - s| there (and
-       log z has up to 10 bits before the point). */
-    e = acb_bits_size(s);
-    e2 = acb_bits_size(z);
-    e = FLINT_MAX(e, e2);
-    if (e > 30)
-        wp += e - 18;
+    slong wp = prec + 30 + gamma_start_bits(s, z);
 
     if (!gamma_ctx_init(&G, s, z, side, upper, tol, tol, QUAD_MAXDROP, wp))
         return 0;
@@ -238,7 +236,7 @@ _acb_hypgeom_gamma_incomplete_integration(acb_t res, const acb_t s, const acb_t 
 
     acb_init(t);
 
-    if (crosses_cut(z))
+    if (ACB_HYPGEOM_CROSSES_CUT(z))
         ok = _acb_hypgeom_split_at_cut(t, NULL, s, z, prec, gamma_nosplit, &upper);
     else
         ok = gamma_nosplit(t, NULL, s, z, 0, prec, &upper);
@@ -261,23 +259,15 @@ _acb_hypgeom_gamma_incomplete_integration_bounds(mag_t M, mag_t Ds,
 {
     gamma_ctx G;
     int ok = 1;
-    slong wp = 64, e, e2;
+    slong wp = 64;
 
     mag_inf(M);
     mag_inf(Ds);
 
-    /* (Log z to more bits for large s and z, as in gamma_nosplit: for an
-       exact z the rounding of Log z would otherwise dominate the bound) */
     if (acb_is_finite(s) && acb_is_finite(z))
-    {
-        e = acb_bits_size(s);
-        e2 = acb_bits_size(z);
-        e = FLINT_MAX(e, e2);
-        if (e > 30)
-            wp += e - 18;
-    }
+        wp += gamma_start_bits(s, z);
 
-    if (!acb_is_finite(s) || !acb_is_finite(z) || acb_contains_zero(z) || crosses_cut(z)
+    if (!acb_is_finite(s) || !acb_is_finite(z) || acb_contains_zero(z) || ACB_HYPGEOM_CROSSES_CUT(z)
         || !gamma_ctx_init(&G, s, z, 0, upper, BOUND_DROP, BOUND_TAILTOL, 1.0, wp))
         return 0;
 
@@ -347,23 +337,18 @@ _acb_hypgeom_gamma_incomplete_integration_jet(acb_ptr res, const acb_t s, const 
     acb_ptr T, U;
     mag_t re;
     double tol, sr, si, L;
-    slong jprec, wp, e, e2, k;
+    slong jprec, wp, k;
     int ok;
 
     if (len <= 0)
         return 1;
     if (!acb_is_exact(s) || !acb_is_exact(z) || !acb_is_finite(s) || !acb_is_finite(z)
-        || acb_is_zero(z) || crosses_cut(z)
+        || acb_is_zero(z) || ACB_HYPGEOM_CROSSES_CUT(z)
         || (arb_is_zero(acb_imagref(z)) && arb_is_negative(acb_realref(z))))
         return 0;
 
     jprec = prec + 2 * len + 10 + 64 + prec / 256;
-    wp = jprec + 30;
-    e = acb_bits_size(s);
-    e2 = acb_bits_size(z);
-    e = FLINT_MAX(e, e2);
-    if (e > 30)
-        wp += e - 18;
+    wp = jprec + 30 + gamma_start_bits(s, z);
     tol = jprec * SD_LN2 + 12.0;
 
     if (!gamma_ctx_init(&G, s, z, 0, 1, tol, tol, QUAD_MAXDROP, wp))
