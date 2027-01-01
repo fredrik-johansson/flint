@@ -358,17 +358,8 @@ _arb_hypgeom_gamma_incomplete_fmpq_fast(arb_ptr res, const fmpq_t s, const arb_t
            to 1 for z < s by -log2 P(s, z), P close to 1 for z > s by
            -log2 Q(s, z)) */
         if (regularized != 0 && s_len > 1)
-        {
-            double zd = arf_get_d(arb_midref(z), ARF_RND_NEAR);
-            double sd = fmpq_get_d(s), lz = log(zd), lr = 0.0;
-            wp += 10 + (slong) (2 * s_len * (2.0 + log2(1.0 + fabs(lz)) + log2(1.0 + fabs(sd))));
-            if (upper && regularized == 1 && sd > 0 && zd < sd + 1)
-                lr = (sd * lz - zd - lgamma(sd + 1.0)) * 1.4426950408889634;
-            if (!upper && regularized != 0 && sd > 0 && zd > sd)
-                lr = ((sd - 1.0) * lz - zd - lgamma(sd)) * 1.4426950408889634;
-            if (lr < 0)
-                wp += (slong) FLINT_MIN(-lr, 4.0 * prec);
-        }
+            wp += _acb_hypgeom_gamma_jet_regularized_bits(fmpq_get_d(s),
+                arf_get_d(arb_midref(z), ARF_RND_NEAR), s_len, regularized, upper, prec);
 
         arb_init(zm);
         arb_get_mid_arb(zm, z);

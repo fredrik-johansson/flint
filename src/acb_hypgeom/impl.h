@@ -660,6 +660,7 @@ int _acb_hypgeom_gamma_upper_bb(acb_t res, const acb_t s, const acb_t z, slong p
    few bits (gamma_upper_bb_fmpq.c; values and jets in a), and Legendre's
    continued fraction for z of few bits (gamma_upper_cf_fmpq.c); these
    return 0 if not applicable or short of the precision */
+slong _acb_hypgeom_gamma_jet_regularized_bits(double s, double z, slong len, int regularized, int upper, slong prec);
 int _acb_hypgeom_gamma_upper_bb_fmpq(arb_t res, const fmpq_t a, const arb_t z, slong prec);
 double _acb_hypgeom_gamma_upper_bb_fmpq_zmin(const acb_t s, slong prec);
 int _acb_hypgeom_gamma_upper_bb_fmpq_jet(arb_ptr res, const fmpq_t a, const arb_t z,

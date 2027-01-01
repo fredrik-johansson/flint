@@ -1556,17 +1556,8 @@ gjet_s_impl(acb_ptr res, int upper, int regularized, const acb_t s, const acb_t 
            at 490 bits lost 70 bits) */
         slong rwp = prec;
         if (rbb && regularized != 0)
-        {
-            double lz = log(zr);
-            rwp += 10 + (slong) (2 * len * (2.0 + log2(1.0 + fabs(lz)) + log2(1.0 + sa)));
-            if (regularized == 1 && zr < sa + 1)
-            {
-                double sr = arf_get_d(arb_midref(acb_realref(m)), ARF_RND_NEAR);
-                double lp = (sr * lz - zr - lgamma(sr + 1.0)) * 1.4426950408889634;
-                if (sr > 0 && lp < 0)
-                    rwp += (slong) FLINT_MIN(-lp, 4.0 * prec);
-            }
-        }
+            rwp += _acb_hypgeom_gamma_jet_regularized_bits(
+                arf_get_d(arb_midref(acb_realref(m)), ARF_RND_NEAR), zr, len, regularized, 1, prec);
 
         /* (not where the expansion at z applies, for z >= 64 of many
            bits: Gamma(7/2 + e, 30 pi), len 2, at 128 bits, where the start
@@ -1616,20 +1607,7 @@ gjet_s_impl(acb_ptr res, int upper, int regularized, const acb_t s, const acb_t 
         {
             fmpq_t a;
             arb_ptr r = _arb_vec_init(len);
-            slong rwp = prec;
-
-            if (regularized != 0)
-            {
-                double lz = log(zr);
-                rwp += 10 + (slong) (2 * len * (2.0 + log2(1.0 + fabs(lz)) + log2(1.0 + fabs(sr))));
-                if (regularized == 1 && zr > sr && sr > 0)
-                {
-                    /* Q(s, z) ~ z^(s-1) e^-z / Gamma(s) */
-                    double lq = ((sr - 1.0) * lz - zr - lgamma(sr)) * 1.4426950408889634;
-                    if (lq < 0)
-                        rwp += (slong) FLINT_MIN(-lq, 4.0 * prec);
-                }
-            }
+            slong rwp = prec + _acb_hypgeom_gamma_jet_regularized_bits(sr, zr, len, regularized, 0, prec);
 
             fmpq_init(a);
             arf_get_fmpq(a, arb_midref(acb_realref(m)));

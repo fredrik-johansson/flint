@@ -194,6 +194,38 @@ gamma_jet_cached(arb_ptr res, const fmpq_t a, slong len, slong prec)
     _arb_vec_set_round(res, C->v, len, prec);
 }
 
+/* The bits which the regularized jets of Gamma(s + e, z) and gamma(s + e,
+   z) in e (real s, z > 0, len terms) need beyond those of the
+   unregularized jet, which the kernels compute: about the size of
+   log(z)^k and of the jet of 1/Gamma(s + e), and the cancellation of Q
+   close to 1 for z < s by -log2 P(s, z) ~ -log2 (z^s e^-z / Gamma(s +
+   1)), of P close to 1 for z > s by -log2 Q(s, z) ~ -log2 (z^(s-1) e^-z
+   / Gamma(s)) (capped at 4 prec; not for gamma* = z^(-s) P: gamma*(s +
+   e, z) for s = 0.75 to 10.5, z = 150, len 3, at 256 bits was as
+   accurate without, 60 against 360 us) */
+slong
+_acb_hypgeom_gamma_jet_regularized_bits(double s, double z, slong len,
+    int regularized, int upper, slong prec)
+{
+    double lz, lr = 0.0;
+    slong extra;
+
+    if (regularized == 0)
+        return 0;
+
+    lz = log(z);
+    extra = 10 + (slong) (2 * len * (2.0 + log2(1.0 + fabs(lz)) + log2(1.0 + fabs(s))));
+
+    if (upper && regularized == 1 && s > 0 && z < s + 1)
+        lr = (s * lz - z - lgamma(s + 1.0)) * 1.4426950408889634;
+    if (!upper && regularized == 1 && s > 0 && z > s)
+        lr = ((s - 1.0) * lz - z - lgamma(s)) * 1.4426950408889634;
+    if (lr < 0)
+        extra += (slong) FLINT_MIN(-lr, 4.0 * prec);
+
+    return extra;
+}
+
 int
 _acb_hypgeom_gamma_upper_bb_fmpq(arb_t res, const fmpq_t a, const arb_t z, slong prec)
 {
