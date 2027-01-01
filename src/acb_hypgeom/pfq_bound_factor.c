@@ -10,6 +10,7 @@
 */
 
 #include <stdlib.h>
+#include <math.h>
 #include "acb.h"
 #include "ulong_extras.h"
 #include "acb_hypgeom.h"
@@ -745,6 +746,87 @@ _bound_factor_range_ratio(mag_t D, acb_srcptr a, slong p, acb_srcptr b, slong q,
     acb_clear(w);
 }
 
+/* Bounds mlo 2^elo <= prod_{k0 <= k < k1} |c + k| <= mhi 2^ehi in
+   double arithmetic, from double bounds for Re(c) and |Im(c)| widened by
+   the rounding of each operation (a relative 2^-50 for each factor,
+   2^-52 for each product). Returns 0 where it does not apply: huge or
+   non-finite parts, k1 >= 2^52, or a factor whose lower bound is below
+   2^-500 (near a pole; the caller has its own bound there). */
+static int
+_range_abs_product_d(double * mhi, slong * ehi, double * mlo, slong * elo,
+    const acb_t c, ulong k0, ulong k1)
+{
+    arf_t t;
+    double rlo, rhi, ylo, yhi, phi, plo, x0, x1, axl, axh, ml, mh;
+    slong Ehi, Elo;
+    ulong k;
+    int e;
+
+    if (k1 >= (UWORD(1) << 52) || !acb_is_finite(c)
+        || arf_cmpabs_2exp_si(arb_midref(acb_realref(c)), 60) >= 0
+        || arf_cmpabs_2exp_si(arb_midref(acb_imagref(c)), 60) >= 0
+        || mag_cmp_2exp_si(arb_radref(acb_realref(c)), 60) >= 0
+        || mag_cmp_2exp_si(arb_radref(acb_imagref(c)), 60) >= 0)
+        return 0;
+
+    arf_init(t);
+    arb_get_lbound_arf(t, acb_realref(c), 64);
+    rlo = arf_get_d(t, ARF_RND_FLOOR);
+    arb_get_ubound_arf(t, acb_realref(c), 64);
+    rhi = arf_get_d(t, ARF_RND_CEIL);
+    arb_get_abs_lbound_arf(t, acb_imagref(c), 64);
+    ylo = arf_get_d(t, ARF_RND_FLOOR);
+    arb_get_abs_ubound_arf(t, acb_imagref(c), 64);
+    yhi = arf_get_d(t, ARF_RND_CEIL);
+    arf_clear(t);
+
+    phi = plo = 1.0;
+    Ehi = Elo = 0;
+
+    for (k = k0; k < k1; k++)
+    {
+        /* Re(c) + k in [x0, x1], widened by the rounding of the sums */
+        x0 = rlo + (double) k;
+        x1 = rhi + (double) k;
+        x0 -= fabs(x0) * 0x1p-52;
+        x1 += fabs(x1) * 0x1p-52;
+
+        if (x0 > 0.0)
+        {
+            axl = x0;
+            axh = x1;
+        }
+        else if (x1 < 0.0)
+        {
+            axl = -x1;
+            axh = -x0;
+        }
+        else
+        {
+            axl = 0.0;
+            axh = FLINT_MAX(-x0, x1);
+        }
+
+        ml = sqrt(axl * axl + ylo * ylo) * (1.0 - 0x1p-50);
+        mh = sqrt(axh * axh + yhi * yhi) * (1.0 + 0x1p-50);
+
+        if (!(ml >= 0x1p-500))
+            return 0;
+
+        phi = frexp(phi * mh, &e);
+        Ehi += e;
+        plo = frexp(plo * ml, &e);
+        Elo += e;
+    }
+
+    /* the roundings of the products */
+    *mhi = phi * (1.0 + (double) (k1 - k0 + 1) * 0x1p-51);
+    *mlo = plo * (1.0 - (double) (k1 - k0 + 1) * 0x1p-51);
+    *ehi = Ehi;
+    *elo = Elo;
+    return 1;
+}
+
 /* upper bound for |z|^(k1 - k0) prod_i |(a_i)_k1 / (a_i)_k0| /
    prod_i |(b_i)_k1 / (b_i)_k0|, from the logarithms of |z| and of the
    gamma functions (|z| in ball arithmetic: a bound for it would be
@@ -772,6 +854,50 @@ _bound_factor_range_product(mag_t E, acb_srcptr a, slong p, acb_srcptr b, slong 
        of the 2 (p + q) logarithms of the gamma function: the bounds for
        the series of J_(-1000.25)(500) at 128 bits took 46 ranges of 13 to
        60 terms, 92 calls, 180 of the 290 us of Y_1000.25(500)) */
+    /* (the same in double arithmetic where it applies: the short
+       products had been 80 % of the bound for J_(-999.25) near its
+       transition, 72 of 90 us, 23 ranges of 950 terms) */
+    if (k1 - k0 <= 256)
+    {
+        double mh, ml;
+        slong eh, el;
+        mag_t t;
+
+        mag_init(t);
+        acb_get_mag(E, z);
+        mag_pow_ui(E, E, k1 - k0);
+
+        for (i = 0; i < p + q && ok; i++)
+        {
+            const acb_struct * c = (i < p) ? a + i : b + (i - p);
+
+            ok = _range_abs_product_d(&mh, &eh, &ml, &el, c, k0, k1);
+
+            if (ok)
+            {
+                if (i < p)
+                {
+                    mag_set_d(t, mh);
+                    mag_mul_2exp_si(t, t, eh);
+                    mag_mul(E, E, t);
+                }
+                else
+                {
+                    mag_set_d_lower(t, ml);
+                    mag_mul_2exp_si(t, t, el);
+                    mag_div(E, E, t);
+                }
+            }
+        }
+
+        mag_clear(t);
+
+        if (ok)
+            goto cleanup;
+
+        ok = 1;
+    }
+
     if (k1 - k0 <= 256)
     {
         acb_t num, den;
