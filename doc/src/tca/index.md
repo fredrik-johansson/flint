@@ -657,11 +657,14 @@ by a zero test): the layout of the tower is recorded and the
 factorization repeated (up to 3 times) when it changed. `GR_UNABLE` is
 returned when the steps cannot be proven irreducible, when no suitable
 point is found among 32, when the norms would exceed the effort limits
-on their total degrees (48 over $L$, 24 over the extensions $L(b)$,
-doubled with each round of the unlimited mode), or when the factorizations
-and gcds return it. The cost is dominated by the gcds over the `tca`
-field of the factors of the norms over the extensions, which limits the
-absolute splitting to polynomials and extensions of small degree.
+on their total degrees (the options
+`GR_TOWER_OPT_MPOLY_FACTOR_DEGREE_LIMIT`, 48 by default, over $L$, and
+`GR_TOWER_OPT_MPOLY_SPLIT_DEGREE_LIMIT`, 24, over the extensions
+$L(b)$; doubled with each round of the unlimited mode), or when the
+factorizations and gcds return it. The cost is dominated by the gcds
+over the extensions, those of the Trager steps and those of the root
+finding of the fibers over the towers, which limits the absolute
+splitting to polynomials and extensions of small degree.
 
 The factorization is proven. The formal arithmetic of a tower computes
 over the field of its generators as formal symbols, which is the field

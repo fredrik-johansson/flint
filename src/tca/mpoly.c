@@ -80,13 +80,13 @@
 
 #define TCA_MPOLY_POINT_TRIES 32
 #define TCA_MPOLY_ATTEMPTS 3
-/* effort limits (scaled in the unlimited mode) on the total degrees of the
-   norms: those of Trager's method over the field of the coefficients, and
-   over its extensions for the absolute splitting (the gcds over the tca
-   field with the factors of the norms, whose coefficients grow with the
-   degree of the extension, dominate the cost) */
-#define TCA_MPOLY_NORM_DEGREE_LIMIT 48
-#define TCA_MPOLY_EXT_NORM_DEGREE_LIMIT 24
+/* The effort limits on the total degrees of the norms (scaled in the
+   unlimited mode) are the options GR_TOWER_OPT_MPOLY_FACTOR_DEGREE_LIMIT,
+   for Trager's method over the field of the coefficients, and
+   GR_TOWER_OPT_MPOLY_SPLIT_DEGREE_LIMIT, over its extensions for the
+   absolute splitting (the gcds over the tca field with the factors of the
+   norms, whose coefficients grow with the degree of the extension,
+   dominate the cost). */
 
 /* the flat field of a tower U of a tca field */
 typedef struct
@@ -1139,7 +1139,7 @@ _absolute_factors(gr_mpoly_vec_t Af, const gr_mpoly_t P, gr_mpoly_ctx_t Actx,
         slong D = q->length - 1;
         for (i = 1; i <= FF->k; i++)
             D *= fmpz_mpoly_degree_si(FF->M + i - 1, n + FF->k - i, FF->Z);
-        if (!GR_TOWER_WITHIN_N(D * gr_mpoly_total_degree_si(P, Actx), TCA_MPOLY_EXT_NORM_DEGREE_LIMIT))
+        if (!GR_TOWER_WITHIN(U->T, D * gr_mpoly_total_degree_si(P, Actx), GR_TOWER_OPT_MPOLY_SPLIT_DEGREE_LIMIT))
         {
             status = GR_UNABLE;
             goto cleanup;
@@ -1492,7 +1492,7 @@ _absolute_full(gr_mpoly_vec_t Af, const gr_mpoly_t A, gr_mpoly_ctx_t Actx, int *
         slong D = 1;
         for (i = 1; i <= FF.k; i++)
             D *= fmpz_mpoly_degree_si(FF.M + i - 1, FF.n + FF.k - i, FF.Z);
-        if (!GR_TOWER_WITHIN_N(D * gr_mpoly_total_degree_si(A, Actx), TCA_MPOLY_NORM_DEGREE_LIMIT))
+        if (!GR_TOWER_WITHIN(U->T, D * gr_mpoly_total_degree_si(A, Actx), GR_TOWER_OPT_MPOLY_FACTOR_DEGREE_LIMIT))
         {
             _ff_clear(&FF);
             status = GR_UNABLE;
@@ -1640,8 +1640,14 @@ _tca_mpoly_factor_core(gr_mpoly_vec_t Af, gr_mpoly_t A, gr_mpoly_ctx_t Actx, voi
     _tca_lock(ctx);
     flint_rand_init(state);
 
+    /* in the unlimited mode, repeated with larger effort limits while
+       they are hit; the partial results of GR_FACTOR_PARTIAL are then only
+       taken once no limit stops the splitting */
+    CA_RETRY_BEGIN
     gr_mpoly_vec_set_length(Af, 0, Actx);
-    status = _absolute_full(Af, A, Actx, &D->stale, state, 0, D->partial);
+    status = _absolute_full(Af, A, Actx, &D->stale, state, 0,
+                                D->partial && !CA_UNLIMITED(ctx));
+    CA_RETRY_END(status == GR_UNABLE && !D->stale)
 
     if (status == GR_SUCCESS && D->real)
         status = _real_pairs(Af, Actx);

@@ -6370,6 +6370,16 @@ class gr_tower:
         >>> len(fac), c * fac[0]**exp[0] == f
         (1, True)
 
+    The effort limits of the splitting are the options
+    ``mpoly_factor_degree_limit`` and ``mpoly_split_degree_limit``, which
+    grow in the unlimited mode:
+
+        >>> for K in [ComplexField_tca(mpoly_split_degree_limit=32), ComplexField_tca(unlimited=1)]:
+        ...     X, Y = PolynomialRing_gr_mpoly(K, 2, ["x", "y"]).gens()
+        ...     print(len(((X**2 + Y + 1)**4 - K.pi()*Y**4).factor()[1]))
+        4
+        4
+
     The tower of an element of a tca field can be inspected the same way:
 
         >>> x = CC_tca(2).sqrt() + CC_tca(3).sqrt()

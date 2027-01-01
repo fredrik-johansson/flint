@@ -1308,6 +1308,8 @@ GR_TOWER_OPT_LOG_FACTOR
 GR_TOWER_OPT_RADICAL_FACTOR
 GR_TOWER_OPT_EXP_SPLIT
 GR_TOWER_OPT_UNLIMITED
+GR_TOWER_OPT_MPOLY_FACTOR_DEGREE_LIMIT
+GR_TOWER_OPT_MPOLY_SPLIT_DEGREE_LIMIT
 GR_TOWER_OPT_NUM_OPTIONS
 
 The indices of the options; `GR_TOWER_OPT_NUM_OPTIONS` is their number.
@@ -1423,6 +1425,15 @@ parentheses; precisions are in bits.
   coefficients when the degree of the tower times that of the
   polynomial is at most this (3/8 of it with transcendental generators,
   over which factoring is costlier).
+* `GR_TOWER_OPT_MPOLY_FACTOR_DEGREE_LIMIT` (48): in `tca` fields, the
+  multivariate factorization over the field of the coefficients
+  (Trager's method) is attempted when the norm, of total degree the
+  degree of the field over $\mathbb{Q}(t)$ times that of the factor, has
+  total degree at most this.
+* `GR_TOWER_OPT_MPOLY_SPLIT_DEGREE_LIMIT` (24): the same limit for the
+  absolute splitting of the factors, over the extensions of that field
+  by the root of a fiber, where the norms grow with the degree of the
+  extension (see `tca_mpoly_factor`).
 
 **Arithmetic and representation.**
 

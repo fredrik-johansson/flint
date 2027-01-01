@@ -348,6 +348,8 @@ enum
     GR_TOWER_OPT_RADICAL_FACTOR,            /* tca fields: radicals of rationals as products of radicals of primes: GR_TOWER_FACTOR_* */
     GR_TOWER_OPT_EXP_SPLIT,                 /* tca fields: 1: the exponential of a sum of terms is the product of the exponentials of the terms */
     GR_TOWER_OPT_UNLIMITED,                 /* 1: the effort limits grow until an operation succeeds (tca fields: TCA_UNLIMITED) */
+    GR_TOWER_OPT_MPOLY_FACTOR_DEGREE_LIMIT, /* tca fields: multivariate factoring by norms of total degree up to this */
+    GR_TOWER_OPT_MPOLY_SPLIT_DEGREE_LIMIT,  /* tca fields: absolute splitting of multivariate factors by norms of total degree up to this */
     GR_TOWER_OPT_NUM_OPTIONS
 };
 
