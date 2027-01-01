@@ -2221,7 +2221,12 @@ gamma_core_u_kernels(gamma_state * S)
        2.21, -0.28): complex s from |z| >= 20 at 4096 bits 0.6 to 1.07, from
        |z| >= 8 at 16384 bits 0.6 to 0.96; real s from 32768 bits (0.59 to
        0.78 at 65536 for c = 1 to 190, but 1.4 to 2.4 at 4096 and 16384
-       for c <= 30) */
+       for c <= 30).  For 256 < |s| <= max(1024, prec / 2), the upper
+       function at a complex s, and at a real s for |z| >= max(2000, 2 |s|)
+       (s = 500.25 + 100i, 2000.5 + 300i, z = pi c e^(i theta), c = 30 to
+       1000, theta = 0.4 to 2.5, 4096 to 32768 bits: 0.21 to 0.9 against
+       the other methods, twice 1.3; s = 300.25, 1000.25: 0.66 to 0.9 for c
+       = 1000, but 1.15 to 3.2 below; the lower function 0.4 to 1.7) */
     /* (the lower function as Gamma(s) - Gamma(s, z) where these differ in
        size by 8 bits or more, each to the bits it needs, unless Gamma(s, z)
        is below Gamma(s) by more than prec / 4 bits (the other methods then
@@ -2231,7 +2236,9 @@ gamma_core_u_kernels(gamma_state * S)
        1000 pi e^(i theta), 8192 bits, theta = 1.5 to 3: 26 to 133 -> 16 to
        30 ms) */
     if (S->qexact && !acb_is_real(S->z)
-        && gamma_s_bits(S) <= ACB_HYPGEOM_GAMMA_BB_CBITS(S->prec) && S->num <= 256.0 && S->prec >= 4096
+        && gamma_s_bits(S) <= ACB_HYPGEOM_GAMMA_BB_CBITS(S->prec) && S->prec >= 4096
+        && (S->num <= 256.0 || (S->upper && S->num <= FLINT_MAX(1024.0, 0.5 * S->prec)
+            && (!acb_is_real(S->s) || (S->zn >= 2000.0 && S->zn >= 2.0 * S->num))))
         && (S->zn >= (arb_is_positive(acb_realref(S->z)) ? 600.0 : 300.0)
             || (S->upper && S->zn >= (S->prec >= 16384 ? 8.0 : 20.0) && (S->prec >= 32768 || !acb_is_real(S->s))))
         && S->zn < 0.69 * S->prec && S->goal >= S->prec
