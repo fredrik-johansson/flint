@@ -28,13 +28,10 @@
 #include "t-divrem_ideal.c"
 #include "t-equal_is_fmpq.c"
 #include "t-evaluate.c"
-#include "t-gcd_brown.c"
 #include "t-gcd.c"
+#include "t-gcd_algorithms.c"
 #include "t-gcd_cofactors.c"
-#include "t-gcd_hensel.c"
 #include "t-gcd_subresultant.c"
-#include "t-gcd_zippel2.c"
-#include "t-gcd_zippel.c"
 #include "t-gen.c"
 #include "t-get_coeff_vars_ui.c"
 #include "t-get_set_coeff_fmpq_fmpz.c"
@@ -85,13 +82,10 @@ test_struct tests[] =
     TEST_FUNCTION(fmpq_mpoly_divrem_ideal),
     TEST_FUNCTION(fmpq_mpoly_equal_is_fmpq),
     TEST_FUNCTION(fmpq_mpoly_evaluate),
-    TEST_FUNCTION(fmpq_mpoly_gcd_brown),
     TEST_FUNCTION(fmpq_mpoly_gcd),
+    TEST_FUNCTION(fmpq_mpoly_gcd_algorithms),
     TEST_FUNCTION(fmpq_mpoly_gcd_cofactors),
-    TEST_FUNCTION(fmpq_mpoly_gcd_hensel),
     TEST_FUNCTION(fmpq_mpoly_gcd_subresultant),
-    TEST_FUNCTION(fmpq_mpoly_gcd_zippel2),
-    TEST_FUNCTION(fmpq_mpoly_gcd_zippel),
     TEST_FUNCTION(fmpq_mpoly_gen),
     TEST_FUNCTION(fmpq_mpoly_get_coeff_vars_ui),
     TEST_FUNCTION(fmpq_mpoly_get_set_coeff_fmpq_fmpz),

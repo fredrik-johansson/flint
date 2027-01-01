@@ -12,10 +12,8 @@
 /* Include functions *********************************************************/
 
 #include "t-factor.c"
+#include "t-factor_algorithms.c"
 #include "t-factor_squarefree.c"
-#include "t-factor_wang.c"
-#include "t-factor_zassenhaus.c"
-#include "t-factor_zippel.c"
 #include "t-gcd_subresultant.c"
 
 /* Array of test functions ***************************************************/
@@ -23,10 +21,8 @@
 test_struct tests[] =
 {
     TEST_FUNCTION(fmpz_mod_mpoly_factor),
+    TEST_FUNCTION(fmpz_mod_mpoly_factor_algorithms),
     TEST_FUNCTION(fmpz_mod_mpoly_factor_squarefree),
-    TEST_FUNCTION(fmpz_mod_mpoly_factor_wang),
-    TEST_FUNCTION(fmpz_mod_mpoly_factor_zassenhaus),
-    TEST_FUNCTION(fmpz_mod_mpoly_factor_zippel),
     TEST_FUNCTION(fmpz_mod_mpoly_factor_gcd_subresultant),
 };
 

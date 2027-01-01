@@ -23,12 +23,9 @@
 #include "t-divrem_ideal_monagan_pearce.c"
 #include "t-divrem_monagan_pearce.c"
 #include "t-evaluate.c"
-#include "t-gcd_brown.c"
 #include "t-gcd.c"
+#include "t-gcd_algorithms.c"
 #include "t-gcd_cofactors.c"
-#include "t-gcd_hensel.c"
-#include "t-gcd_zippel2.c"
-#include "t-gcd_zippel.c"
 #include "t-gen.c"
 #include "t-get_coeff_vars_ui.c"
 #include "t-get_set_coeff.c"
@@ -75,12 +72,9 @@ test_struct tests[] =
     TEST_FUNCTION(fq_nmod_mpoly_divrem_ideal_monagan_pearce),
     TEST_FUNCTION(fq_nmod_mpoly_divrem_monagan_pearce),
     TEST_FUNCTION(fq_nmod_mpoly_evaluate),
-    TEST_FUNCTION(fq_nmod_mpoly_gcd_brown),
     TEST_FUNCTION(fq_nmod_mpoly_gcd),
+    TEST_FUNCTION(fq_nmod_mpoly_gcd_algorithms),
     TEST_FUNCTION(fq_nmod_mpoly_gcd_cofactors),
-    TEST_FUNCTION(fq_nmod_mpoly_gcd_hensel),
-    TEST_FUNCTION(fq_nmod_mpoly_gcd_zippel2),
-    TEST_FUNCTION(fq_nmod_mpoly_gcd_zippel),
     TEST_FUNCTION(fq_nmod_mpoly_gen),
     TEST_FUNCTION(fq_nmod_mpoly_get_coeff_vars_ui),
     TEST_FUNCTION(fq_nmod_mpoly_get_set_coeff),

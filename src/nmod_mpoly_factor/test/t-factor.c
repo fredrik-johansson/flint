@@ -115,7 +115,7 @@ void check_omega(
 
 TEST_FUNCTION_START(nmod_mpoly_factor, state)
 {
-    slong i, j, tmul = 30;
+    slong i, j, tmul = 60;
 
     {
         nmod_mpoly_ctx_t ctx;

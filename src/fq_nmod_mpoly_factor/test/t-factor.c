@@ -116,7 +116,7 @@ void check_omega(
 
 TEST_FUNCTION_START(fq_nmod_mpoly_factor, state)
 {
-    slong i, j, tmul = 40;
+    slong i, j, tmul = 120;
 
     /* issue 2611: crash in more: branch of n_bpoly_fq_factor_lgprime */
     {
