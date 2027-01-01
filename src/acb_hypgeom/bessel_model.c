@@ -139,6 +139,127 @@ _acb_hypgeom_bessel_debye_eta_re(double nr, double ni, double zr, double zi)
     return sr + nr * (log(hypot(zr, zi)) - log(m)) - ni * (atan2(zi, zr) - atan2(ui, ur));
 }
 
+/* Re log Gamma(x + iy), approximately (to a few units for |x + iy| >= 10
+   by the leading terms of Stirling's formula, after shifting the
+   argument up for small |x + iy|; for estimates only) */
+static double
+_re_lgamma_approx(double x, double y)
+{
+    double r = 0.0;
+
+    if (y == 0.0 && x > 0.0)
+        return lgamma(x);
+
+    while (hypot(x, y) < 10.0)
+    {
+        r -= 0.5 * log(x * x + y * y);
+        x += 1.0;
+    }
+
+    /* Re((w - 1/2) log w - w) + log(2 pi)/2 */
+    return r + (x - 0.5) * 0.5 * log(x * x + y * y) - y * atan2(y, x) - x
+        + 0.9189385332046727;
+}
+
+/* The cancellation (in bits) of the series 0F1(nu + 1; -z^2/4) of J_nu(z)
+   in the implementation of J (acb_hypgeom_bessel_j_nointegration), from
+   nu = nr + ni i, z = a + b i (rounded down): the classical estimate
+   (|z| - |Im z|) / log 2, and for larger orders the growth of the terms
+   to their peak, with the size of J against the first term; shared with
+   the estimates of the dispatcher (series_cancellation) */
+double
+_acb_hypgeom_bessel_j_series_loss(double nr, double ni, double a, double b)
+{
+    slong cancellation, k, kmax;
+    double zz = sqrt(a * a + b * b), nn = hypot(nr, ni);
+    double kp, kmaxd, growth = 0.0, r, sum = 0.0;
+    int pole;
+
+    /* the classical estimate (|z| - |Im z|) / log 2 bits, and for
+       larger orders the growth of the terms (z^2/4)^k / (k! (nu+1)_k)
+       of the 0F1 series up to their peak (a few bits extra for the
+       oscillation) */
+    cancellation = (zz - fabs(b)) * 1.44269504088896;
+
+    /* (kp in a form without cancellation for |nu| >> |z|) */
+    kp = 0.5 * zz * zz / (sqrt(nn * nn + zz * zz) + nn);
+
+    /* the peak: beyond the near-pole of (nu+1)_k for negative Re nu
+       (where the terms grow again, to a size that matters only if
+       |z| is not small compared to |nu|) */
+    pole = (nr < 0.0 && zz > -0.5 * nr);
+    kmaxd = kp + 2.0 + (pole ? 2.0 * (-nr) : 0.0);
+
+    /* (also for |nu| or |z| beyond 10^15, and kp < 1, where the
+       terms decrease from the first: Y_nu(z) by J_-nu for nu ~ 2^100,
+       z ~ 2^40 of full length otherwise ran at 5 prec, 4.2 s at 10^5
+       bits; and from the closed form of the growth for a peak beyond
+       20000 terms: J_nu(z) for nu ~ 2^60, z ~ 2^40 otherwise ran at
+       4 prec + 600 bits, which had taken minutes at 2 10^5 bits) */
+    if (nn < 1e300 && zz < 1e300 && nn >= 2.0
+        && (kmaxd < 20000.0 || (!pole && kmaxd < 1e15)))
+    {
+        double lnu, anu, first;
+
+        if (kmaxd < 20000.0)
+        {
+            kmax = (slong) kmaxd;
+            for (k = 0; k < kmax; k++)
+            {
+                r = log(0.25 * zz * zz) - log((k + 1.0) * hypot(nr + 1.0 + k, ni));
+                sum += r;
+                growth = FLINT_MAX(growth, sum);
+            }
+        }
+        else
+        {
+            /* the terms grow up to about kp: log of the term there
+               relative to the first, sum_(k<K) log(|z|^2/4 /
+               ((k+1) |nu+1+k|)), at the integers around kp */
+            double K, g;
+            for (K = floor(kp); K <= floor(kp) + 1.0; K += 1.0)
+            {
+                g = K * log(0.25 * zz * zz) - lgamma(K + 1.0)
+                    - (_re_lgamma_approx(nr + 1.0 + K, ni) - _re_lgamma_approx(nr + 1.0, ni));
+                growth = FLINT_MAX(growth, g);
+            }
+        }
+
+        /* the peak term relative to the function: the sum of the
+           series is J / [(z/2)^nu / Gamma(nu+1)], where (for
+           Re nu >= 0) |J| is about e^{|Im z|} in the oscillatory
+           region and e^{Re xi} beyond the turning point, with the
+           exponent xi of the Debye approximation (there the
+           alternating series loses twice the growth of its
+           terms); otherwise |J| is about the first term.
+           log |Gamma(nu+1)| by Stirling's formula */
+        lnu = log(nn);
+        anu = atan2(ni, nr);
+        first = nr * log(0.5 * zz) - ni * atan2(b, a)
+            - ((nr + 0.5) * lnu - ni * anu - nr) - 0.9189385332;
+        if (nr >= 0.0)
+        {
+            double lj = fabs(b);
+            if (nn > zz)
+                lj = fmin(lj, _acb_hypgeom_bessel_debye_re(nr, ni, a, b));
+            growth += FLINT_MAX(first - lj, 0.0);
+        }
+        /* (with a margin of one percent: the estimate is of leading order) */
+        growth = growth * 1.457 + 10.0;
+
+        /* (real z and real nu with nu + 1 + k < 0 up to beyond the
+           peak: the terms (-z^2/4)^k / (k! (nu+1)_k) are all
+           positive, nothing cancels; J_-nu for nu ~ 2^60, z ~ 2^40
+           in Y otherwise ran at 3.5 prec) */
+        if (b == 0.0 && ni == 0.0 && nr + 1.0 + kmaxd < 0.0)
+            growth = 10.0;
+
+        cancellation = FLINT_MIN(cancellation, growth);
+    }
+
+    return (double) cancellation;
+}
+
 /* log of the absolute value of the k-th term (z/2)^(2k +- nu) /
    (k! Gamma(k +- nu + 1)) of the series for J and I (sign = 1) or of
    the series with -nu which Y and K also need (sign = -1) */
@@ -220,6 +341,24 @@ series_cancellation(int kind, bessel_model * B)
     if (num <= 2.0 || B->nr < 0.0 || (fabs(B->ni) > 0.05 * num && !B->have_eta)
         || !(num < 1e100 && zn < 1e100 && zn > 1e-100))
     {
+        /* (J where the terms decrease from the first (the peak index
+           nser below 1): the estimate of its implementation, which the
+           series then takes the precision from; J_nu(z) for nu ~ 2^16
+           to 2^40 and z ~ 2^8 with random phases (Re nu < 0 or far off
+           the axis) had been 2 to 3.9 times slower by the classical
+           estimate here.  Not beyond: there the implementation takes
+           the expansion for large z, and its estimate without the size
+           of J for Re nu < 0 took the series where the expansion or
+           the integration cost less, J_nu(z) for nu ~ 16, z ~ 4096 at
+           53 bits 3.5 times slower) */
+        if (kind == KIND_J && B->nser < 1.0)
+        {
+            if ((B->zr == 0.0 && (B->intorder || (B->ni == 0.0 && B->nr > 0.0)))
+                || (B->ni == 0.0 && B->nr > 0.25 * zn * zn))
+                return 0.0;
+            return fmax(_acb_hypgeom_bessel_j_series_loss(B->nr, B->ni, B->zr, B->zi), 0.0);
+        }
+
         /* (Y at noninteger order: from J_nu and J_{-nu}, each series
            with its own cancellation, as below; with the classical
            estimate, Y_nu(13 nu / 16), nu = 2^17 (11 + 3i) / 8 + 1/4, at

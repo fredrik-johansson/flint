@@ -306,6 +306,16 @@ method_series(acb_t res, int kind, int scaled, const acb_t nu, const acb_t z, sl
     }
 }
 
+/* the criterion of acb_hypgeom_bessel_j_nointegration for the
+   expansion (for small orders about 2.44 |z| > prec, here 2 |z| >= prec;
+   for larger orders, where the expansion converges) */
+static int
+j_asymp_by_impl(const acb_t nu, const acb_t z, double zn, slong prec)
+{
+    return zn >= 8.0 && (zn >= 1.8e19 || 2.0 * zn >= (double) prec)
+        && _acb_hypgeom_bessel_asymp_converges(nu, z, prec);
+}
+
 static void
 method_asymp(acb_t res, int kind, int scaled, const acb_t nu, const acb_t z, slong wp)
 {
@@ -1126,7 +1136,7 @@ bessel_stage_ladder(bessel_state * S)
             /* (guard bits for the rounding errors: a few more at high
                precision, where the sums are longer) */
             slong p0 = S->prec + 10 + FLINT_MIN(S->prec / 40, 15);
-            int conv, direct, series0;
+            int conv, direct, series0, jasymp;
 
             /* The expansion directly: for K as soon as it converges
                (its series cancels heavily); where it is the cheaper
@@ -1152,19 +1162,19 @@ bessel_stage_ladder(bessel_state * S)
                 && !(S->kind == KIND_Y && !arb_is_positive(acb_realref(S->z)));
 
             /* With exact input, when the series is the choice: the
-               series itself for I and K (whose implementations only
+               series itself for J, I and K (whose implementations only
                choose between the series and the expansion, by a simpler
-               criterion and without guard bits for the latter), and
-               also for J where its implementation would choose the
-               expansion.  Otherwise the implementation of J raises the
-               precision of the series by its cancellation. */
-            series0 = !S->inexact && !direct && !S->asymp_first
-                && (S->kind == KIND_I || S->kind == KIND_K
-                    || (S->kind == KIND_J && S->zn >= 8.0 && 2.0 * S->zn >= (double) p0
-                        && _acb_hypgeom_bessel_asymp_converges(S->nu, S->z, p0)));
+               criterion and without guard bits for the latter), at the
+               precision raised by the cancellation of the model.  Where
+               the expansion is expected to be the cheaper method but is
+               not taken directly, J takes it by the criterion of its
+               implementation, else the series as well. */
+            series0 = !S->inexact && !direct
+                && ((!S->asymp_first && (S->kind == KIND_J || S->kind == KIND_I || S->kind == KIND_K))
+                    || (S->kind == KIND_J && !j_asymp_by_impl(S->nu, S->z, S->zn, p0)));
+            jasymp = !S->inexact && !direct && !series0 && S->kind == KIND_J;
 
-            if ((S->kind != KIND_J || series0) && !direct
-                && (series0 || !(conv && 2.0 * S->zn >= (double) p0)))
+            if (!direct && !jasymp && (series0 || !(conv && 2.0 * S->zn >= (double) p0)))
                 p0 += (slong) FLINT_MIN(S->cancel, 4.0 * (double) S->goal);
 
             /* (with an inexact z, the cancellation of the series
@@ -1204,6 +1214,11 @@ bessel_stage_ladder(bessel_state * S)
                 {
                     method_series(S->t, S->kind, S->scaled, S->nu, S->z, p0);
                     series_done = 1;
+                }
+                else if (jasymp)
+                {
+                    method_asymp(S->t, S->kind, S->scaled, S->nu, S->z, p0);
+                    asymp_done = 1;
                 }
                 else
                 {

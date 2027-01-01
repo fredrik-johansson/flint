@@ -636,6 +636,8 @@ int _acb_hypgeom_bessel_bb_better(int kind, const acb_t nu, const acb_t z, slong
 int _acb_hypgeom_bessel_bb_candidate(const acb_t nu, const acb_t z, slong prec);
 /* the series is worth considering (bessel.c) */
 int _acb_hypgeom_bessel_series_plausible(double nser, double nlim, slong goal);
+/* the cancellation of the series of J in its implementation (bessel_model.c) */
+double _acb_hypgeom_bessel_j_series_loss(double nr, double ni, double zr, double zi);
 int _acb_hypgeom_bessel_yk_int_rec(acb_t res, int kind, const acb_t nu, const acb_t z, slong prec);
 int _acb_hypgeom_bessel_yk_int_rec_jet(acb_ptr res, int kind, const acb_t nu, const acb_t z,
     slong len, slong prec);
