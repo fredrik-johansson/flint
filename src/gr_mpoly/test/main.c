@@ -15,6 +15,7 @@
 #include "t-compose.c"
 #include "t-content_vars.c"
 #include "t-factor.c"
+#include "t-factor_char0.c"
 #include "t-gcd.c"
 #include "t-gen.c"
 #include "t-get_coeff_vars_ui.c"
@@ -41,6 +42,7 @@
 #include "t-mul_heap.c"
 #include "t-mul_heap_threaded.c"
 #include "t-mul_monomial.c"
+#include "t-nested.c"
 #include "t-quadratic_root.c"
 #include "t-sqr.c"
 #include "t-sqr_commutative_heap.c"
@@ -57,6 +59,7 @@ test_struct tests[] =
     TEST_FUNCTION(gr_mpoly_compose),
     TEST_FUNCTION(gr_mpoly_content_vars),
     TEST_FUNCTION(gr_mpoly_factor),
+    TEST_FUNCTION(gr_mpoly_factor_char0),
     TEST_FUNCTION(gr_mpoly_gcd),
     TEST_FUNCTION(gr_mpoly_gen),
     TEST_FUNCTION(gr_mpoly_get_coeff_vars_ui),
@@ -83,6 +86,7 @@ test_struct tests[] =
     TEST_FUNCTION(gr_mpoly_mul_heap),
     TEST_FUNCTION(gr_mpoly_mul_heap_threaded),
     TEST_FUNCTION(gr_mpoly_mul_monomial),
+    TEST_FUNCTION(gr_mpoly_nested),
     TEST_FUNCTION(gr_mpoly_quadratic_root),
     TEST_FUNCTION(gr_mpoly_ring),
     TEST_FUNCTION(gr_mpoly_sqr),

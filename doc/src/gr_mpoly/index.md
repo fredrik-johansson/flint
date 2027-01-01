@@ -1033,7 +1033,9 @@ is `gr_mpoly_factor_generic`. `flags` is reserved and should be zero.
 The generic version uses the reductions with the core
 `_gr_mpoly_factor_irred_generic`, which handles finite fields: over other
 fields it returns `GR_UNABLE` when a factor in two or more variables is
-left. The factorizations of `nmod_mpoly`, `fmpz_mod_mpoly`,
+left. Over $\mathbb{Z}$ and $\mathbb{Q}$ the kernel methods call
+`fmpz_mpoly_factor` (see [](#kernels)), and over polynomial rings the
+factorization is that of the flat ring (see [](#nested)). The factorizations of `nmod_mpoly`, `fmpz_mod_mpoly`,
 `fq_nmod_mpoly` and (through `fq_nmod_mpoly`) `fq_zech_mpoly`, with their
 variants once restricted to one method (`nmod_mpoly_factor_wang` and so
 on), are the reductions (see `_gr_mpoly_factor_reduce`) with this
@@ -1135,6 +1137,66 @@ variable), primitive in each variable, with exponents of at most one word;
 `ctx` may be a context made by the reductions (in lexicographic order,
 over the same coefficient ring), and the core may clobber `B`. The core
 returns `GR_SUCCESS`, or `GR_UNABLE` to make the factorization fail.
+:::
+
+## Nested polynomial rings {#nested}
+
+A polynomial ring built recursively from `gr_poly` and `gr_mpoly` rings,
+such as $K[y][x]$ (`gr_ctx_init_gr_poly` over `gr_ctx_init_gr_poly`) or
+$K[z, w][x, y]$ (`gr_ctx_init_gr_mpoly` over `gr_ctx_init_gr_mpoly`), is
+isomorphic to the polynomial ring over its ground ring $K$ in all the
+variables. The `gr_poly` and `gr_mpoly` rings, used as coefficient rings,
+have GCD and factorization methods (`GR_METHOD_POLY_GCD`,
+`GR_METHOD_POLY_FACTOR`, `GR_METHOD_MPOLY_GCD`, `GR_METHOD_MPOLY_FACTOR`)
+which convert to this flat ring, with the outer variables first (the most
+significant in lexicographic order, so that the order of the variables is
+the one chosen by the user), compute there by the multivariate algorithms,
+and convert back. The units of a polynomial ring being those of $K$, the
+factorization is the same; the factors and the GCD are then made canonical
+in the nested ring (`gr_canonical_associate`), the units going into the
+constant. So `gr_factor` and `gr_gcd` work in $K[y][x]$, $K[y][x, z]$,
+$K[x, y][z]$ and so on whenever they work over $K$ in several variables
+($\mathbb{Z}$, $\mathbb{Q}$, finite fields, ... ; see
+[](#factorization)); where the flat GCD does not apply, the univariate GCD
+falls back on the generic algorithm.
+
+::: function
+slong _gr_ctx_nested_poly_nvars(gr_ctx_struct ** ground, gr_ctx_t R)
+
+The number of variables of the nested polynomial ring `R` (0 if `R` is
+neither a `gr_poly` nor a `gr_mpoly` ring); sets `ground` (if not
+`NULL`) to its ground ring.
+:::
+
+::: function
+int _gr_nested_get_flat(gr_mpoly_t B, gr_srcptr x, gr_ctx_t R, gr_mpoly_ctx_t fctx)
+int _gr_nested_set_flat(gr_ptr x, gr_ctx_t R, const gr_mpoly_t B, gr_mpoly_ctx_t fctx)
+
+Conversions between an element `x` of the nested polynomial ring `R` and
+the polynomial `B` over its ground ring in the context `fctx`, which must
+have the variables of `R` (outer first) in lexicographic order. They return
+`GR_UNABLE` for exponents of more than one word.
+:::
+
+::: function
+int gr_mpoly_factor_nested(gr_ptr c, gr_mpoly_vec_t fac, fmpz_vec_t exp, const gr_mpoly_t A, int flags, gr_mpoly_ctx_t ctx)
+int gr_mpoly_gcd_cofactors_nested(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar, const gr_mpoly_t A, const gr_mpoly_t B, gr_mpoly_ctx_t ctx)
+int _gr_poly_factor_nested(gr_ptr c, gr_vec_t fac, fmpz_vec_t exp, gr_srcptr pol, int flags, gr_ctx_t cctx)
+int _gr_poly_gcd_nested(gr_ptr G, slong * lenG, gr_srcptr A, slong lenA, gr_srcptr B, slong lenB, gr_ctx_t cctx)
+
+The methods above, with the signatures of `gr_mpoly_factor`,
+`gr_mpoly_gcd_cofactors`, `GR_METHOD_POLY_FACTOR` and `_gr_poly_gcd`.
+`_gr_poly_gcd_nested` falls back on `_gr_poly_gcd_generic` where the flat
+GCD fails. Over a coefficient ring which is not a polynomial ring they call
+the generic functions.
+:::
+
+::: function
+int gr_mpoly_factor_method(gr_mpoly_t c, gr_vec_t fac, fmpz_vec_t exp, const gr_mpoly_t A, int flags, gr_mpoly_ctx_t ctx)
+
+The factorization method (`GR_METHOD_FACTOR`) of the ring of `gr_mpoly`
+polynomials, so that `gr_factor` works there: `gr_mpoly_factor`, with
+the constant `c` as a polynomial.
 :::
 
 ## Division {#division}
@@ -1514,10 +1576,14 @@ int _gr_nmod_mpoly_gcd(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar, const gr_
 int _gr_fmpz_mod_mpoly_gcd(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar, const gr_mpoly_t A, const gr_mpoly_t B, gr_mpoly_ctx_t ctx)
 int _gr_fmpz_mpoly_gcd(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar, const gr_mpoly_t A, const gr_mpoly_t B, gr_mpoly_ctx_t ctx)
 int _gr_fmpq_mpoly_gcd(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar, const gr_mpoly_t A, const gr_mpoly_t B, gr_mpoly_ctx_t ctx)
+int _gr_fmpz_mpoly_factor(fmpz_t c, gr_mpoly_vec_t fac, fmpz_vec_t exp, const gr_mpoly_t A, int flags, gr_mpoly_ctx_t ctx)
+int _gr_fmpq_mpoly_factor(fmpq_t c, gr_mpoly_vec_t fac, fmpz_vec_t exp, const gr_mpoly_t A, int flags, gr_mpoly_ctx_t ctx)
 
 The kernel methods of the `nmod`, `fmpz_mod`, `fmpz` and `fmpq` rings,
-which call the typed modules (`fmpq` only for the GCD, through
-`fmpz_mpoly_gcd` on the polynomials with denominators cleared; `fmpz_mod`
+which call the typed modules (`fmpq` only for the GCD and the
+factorization, through `fmpz_mpoly_gcd` and `fmpz_mpoly_factor` on the
+polynomials with denominators cleared, the factors then made monic and
+`c` the leading coefficient; `fmpz_mod`
 for the GCD only with a word-size modulus, which `fmpz_mod_mpoly`
 computes over `nmod`, while for larger moduli `fmpz_mod_mpoly_gcd` calls
 the generic GCD). They return what the generic function returns and fall

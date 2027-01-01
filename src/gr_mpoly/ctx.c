@@ -392,6 +392,12 @@ gr_method_tab_input _gr_mpoly_methods_input[] =
     {GR_METHOD_GCD,         (gr_funcptr) gr_mpoly_gcd},
     {GR_METHOD_CANONICAL_ASSOCIATE,         (gr_funcptr) gr_mpoly_canonical_associate},
     {GR_METHOD_DERIVATIVE_GEN,              (gr_funcptr) gr_mpoly_derivative},
+    {GR_METHOD_FACTOR,      (gr_funcptr) gr_mpoly_factor_method},
+    /* as a coefficient ring: through the flat polynomials over the ground ring */
+    {GR_METHOD_POLY_GCD,    (gr_funcptr) _gr_poly_gcd_nested},
+    {GR_METHOD_POLY_FACTOR, (gr_funcptr) _gr_poly_factor_nested},
+    {GR_METHOD_MPOLY_GCD,   (gr_funcptr) gr_mpoly_gcd_cofactors_nested},
+    {GR_METHOD_MPOLY_FACTOR, (gr_funcptr) gr_mpoly_factor_nested},
     {0,                     (gr_funcptr) NULL},
 };
 

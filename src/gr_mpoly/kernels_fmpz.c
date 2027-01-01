@@ -13,8 +13,10 @@
    mpoly_ctx_t, so the context casts directly; the polynomials are
    converted to the fmpz_mpoly layout without copying any data. */
 
+#include "fmpz.h"
 #include "fmpz_vec.h"
 #include "fmpz_mpoly.h"
+#include "fmpz_mpoly_factor.h"
 #include "gr_mpoly.h"
 
 #define FCTX(ctx) ((const fmpz_mpoly_ctx_struct *) GR_MPOLY_MCTX(ctx))
@@ -143,4 +145,39 @@ _gr_fmpz_mpoly_gcd(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
     }
 
     return ok ? GR_SUCCESS : GR_UNABLE;
+}
+
+/* the factorization of fmpz_mpoly_factor (which runs the generic reductions
+   with the typed core), so that gr_mpoly_factor works over Z */
+int
+_gr_fmpz_mpoly_factor(fmpz_t c, gr_mpoly_vec_t fac, fmpz_vec_t exp,
+            const gr_mpoly_t A, int FLINT_UNUSED(flags), gr_mpoly_ctx_t ctx)
+{
+    fmpz_mpoly_t Av;
+    fmpz_mpoly_factor_t f;
+    slong i;
+    int status = GR_SUCCESS;
+
+    _gr_mpoly_shallow_to_fmpz_mpoly(Av, A, ctx);
+    fmpz_mpoly_factor_init(f, FCTX(ctx));
+
+    if (!fmpz_mpoly_factor(f, Av, FCTX(ctx)))
+    {
+        status = GR_UNABLE;
+    }
+    else
+    {
+        fmpz_swap(c, f->constant);
+        gr_mpoly_vec_set_length(fac, f->num, ctx);
+        fmpz_vec_set_length(exp, f->num);
+        for (i = 0; i < f->num; i++)
+        {
+            _gr_mpoly_swap_fmpz_mpoly(fac->entries + i, f->poly + i, ctx);
+            fmpz_swap(exp->entries + i, f->exp + i);
+        }
+    }
+
+    fmpz_mpoly_factor_clear(f, FCTX(ctx));
+
+    return status;
 }

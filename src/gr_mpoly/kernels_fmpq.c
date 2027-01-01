@@ -15,7 +15,9 @@
 #include "fmpz.h"
 #include "fmpq.h"
 #include "mpoly.h"
+#include "fmpz_vec.h"
 #include "fmpz_mpoly.h"
+#include "fmpz_mpoly_factor.h"
 #include "gr_mpoly.h"
 
 #define FCTX(ctx) ((const fmpz_mpoly_ctx_struct *) GR_MPOLY_MCTX(ctx))
@@ -123,6 +125,48 @@ _gr_fmpq_mpoly_gcd(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
         gr_mpoly_swap(G, T, ctx);
 
     gr_mpoly_clear(T, ctx);
+
+    return status;
+}
+
+/* through fmpz_mpoly_factor with the denominators cleared: the factors
+   made monic, and c the leading coefficient of A */
+int
+_gr_fmpq_mpoly_factor(fmpq_t c, gr_mpoly_vec_t fac, fmpz_vec_t exp,
+            const gr_mpoly_t A, int FLINT_UNUSED(flags), gr_mpoly_ctx_t ctx)
+{
+    fmpz_mpoly_t Z;
+    fmpz_mpoly_factor_t f;
+    slong i;
+    int status = GR_SUCCESS;
+
+    fmpz_mpoly_init(Z, FCTX(ctx));
+    fmpz_mpoly_factor_init(f, FCTX(ctx));
+
+    _fmpz_mpoly_set_gr_fmpq(Z, A, ctx);
+
+    if (!fmpz_mpoly_factor(f, Z, FCTX(ctx)))
+    {
+        status = GR_UNABLE;
+    }
+    else
+    {
+        if (A->length == 0)
+            fmpq_zero(c);
+        else
+            fmpq_set(c, (const fmpq *) A->coeffs + 0);
+
+        gr_mpoly_vec_set_length(fac, f->num, ctx);
+        fmpz_vec_set_length(exp, f->num);
+        for (i = 0; i < f->num; i++)
+        {
+            status |= _gr_fmpq_mpoly_set_monic_fmpz_mpoly(fac->entries + i, f->poly + i, ctx);
+            fmpz_swap(exp->entries + i, f->exp + i);
+        }
+    }
+
+    fmpz_mpoly_clear(Z, FCTX(ctx));
+    fmpz_mpoly_factor_clear(f, FCTX(ctx));
 
     return status;
 }

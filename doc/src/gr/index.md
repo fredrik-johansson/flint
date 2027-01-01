@@ -1016,10 +1016,13 @@ polynomial) in $\Z[x]$, the leading coefficient in $F[x]$. The factors
 are not sorted in any particular order. `flags` selects options of the
 ring's algorithm; 0 gives the default. Implemented for $\Z$, $\mathbb{Q}$,
 multivariate polynomials and rational functions over $\Z$ and $\mathbb{Q}$,
-and univariate polynomials (`gr_ctx_init_gr_poly`, `gr_ctx_init_fmpz_poly`)
+univariate polynomials (`gr_ctx_init_gr_poly`, `gr_ctx_init_fmpz_poly`)
 over $\Z$, $\Z/p\Z$, finite fields, algebraic numbers (`qqbar`, `ca`)
 and complex balls and floating-point numbers, the last ones by
-root-finding. Other rings return `GR_UNABLE`.
+root-finding, multivariate polynomials (`gr_ctx_init_gr_mpoly`, see
+`gr_mpoly_factor`), and polynomial rings nested from these (through the
+multivariate factorization over the ground ring). Other rings return
+`GR_UNABLE`.
 :::
 :::
 

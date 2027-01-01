@@ -1378,6 +1378,7 @@ gr_method_tab_input _fmpq_methods_input[] =
     {GR_METHOD_MAT_CHARPOLY,    (gr_funcptr) _gr_fmpq_mat_charpoly},
     {GR_METHOD_MAT_PERMANENT,   (gr_funcptr) _gr_fmpq_mat_permanent},
     {GR_METHOD_MPOLY_GCD,       (gr_funcptr) _gr_fmpq_mpoly_gcd},
+    {GR_METHOD_MPOLY_FACTOR,    (gr_funcptr) _gr_fmpq_mpoly_factor},
     {0,                         (gr_funcptr) NULL},
 };
 

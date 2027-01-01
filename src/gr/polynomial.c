@@ -22,6 +22,7 @@
 #include "gr_poly.h"
 #include "gr_generic.h"
 #include "gr_special.h"
+#include "gr_mpoly.h"
 
 static const char * default_var = "x";
 
@@ -989,6 +990,11 @@ gr_method_tab_input _gr_poly_methods_input[] =
     {GR_METHOD_POLY_MULLOW, (gr_funcptr) _polynomial_gr_poly_mullow},
     {GR_METHOD_POLY_MULMID, (gr_funcptr) _polynomial_gr_poly_mulmid},
     {GR_METHOD_POLY_RESULTANT, (gr_funcptr) _polynomial_gr_poly_resultant},
+    /* as a coefficient ring: through the flat polynomials over the ground ring */
+    {GR_METHOD_POLY_GCD,    (gr_funcptr) _gr_poly_gcd_nested},
+    {GR_METHOD_POLY_FACTOR, (gr_funcptr) _gr_poly_factor_nested},
+    {GR_METHOD_MPOLY_GCD,   (gr_funcptr) gr_mpoly_gcd_cofactors_nested},
+    {GR_METHOD_MPOLY_FACTOR, (gr_funcptr) gr_mpoly_factor_nested},
 
     {0,                     (gr_funcptr) NULL},
 };

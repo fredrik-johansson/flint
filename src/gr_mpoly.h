@@ -686,6 +686,17 @@ WARN_UNUSED_RESULT int _gr_mpoly_ext_frobenius_combine(gr_mpoly_vec_t Af, gr_mpo
 WARN_UNUSED_RESULT int _gr_mpoly_zip_master_poly(gr_ptr p, gr_srcptr w, slong n, gr_ctx_t cctx);
 WARN_UNUSED_RESULT int _gr_mpoly_zip_tvand_solve(gr_ptr x, gr_srcptr w, gr_srcptr b, gr_srcptr p, slong n, gr_ctx_t cctx);
 
+/* Nested polynomial rings (gr_poly and gr_mpoly over polynomial rings),
+   through the flat polynomials over the ground ring */
+slong _gr_ctx_nested_poly_nvars(gr_ctx_struct ** ground, gr_ctx_t R);
+WARN_UNUSED_RESULT int _gr_nested_get_flat(gr_mpoly_t B, gr_srcptr x, gr_ctx_t R, gr_mpoly_ctx_t fctx);
+WARN_UNUSED_RESULT int _gr_nested_set_flat(gr_ptr x, gr_ctx_t R, const gr_mpoly_t B, gr_mpoly_ctx_t fctx);
+WARN_UNUSED_RESULT int gr_mpoly_factor_nested(gr_ptr c, gr_mpoly_vec_t fac, fmpz_vec_t exp, const gr_mpoly_t A, int flags, gr_mpoly_ctx_t ctx);
+WARN_UNUSED_RESULT int gr_mpoly_gcd_cofactors_nested(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar, const gr_mpoly_t A, const gr_mpoly_t B, gr_mpoly_ctx_t ctx);
+WARN_UNUSED_RESULT int _gr_poly_factor_nested(gr_ptr c, gr_vec_t fac, fmpz_vec_t exp, gr_srcptr pol, int flags, gr_ctx_t cctx);
+WARN_UNUSED_RESULT int _gr_poly_gcd_nested(gr_ptr G, slong * lenG, gr_srcptr A, slong lenA, gr_srcptr B, slong lenB, gr_ctx_t cctx);
+WARN_UNUSED_RESULT int gr_mpoly_factor_method(gr_mpoly_t c, gr_vec_t fac, fmpz_vec_t exp, const gr_mpoly_t A, int flags, gr_mpoly_ctx_t ctx);
+
 GR_MPOLY_INLINE WARN_UNUSED_RESULT int
 gr_mpoly_factor(gr_ptr c, gr_mpoly_vec_t fac, fmpz_vec_t exp, const gr_mpoly_t A, int flags, gr_mpoly_ctx_t ctx)
 {
@@ -848,6 +859,8 @@ WARN_UNUSED_RESULT int _gr_fmpz_mpoly_gcd(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpol
 WARN_UNUSED_RESULT int _gr_nmod_mpoly_gcd(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar, const gr_mpoly_t A, const gr_mpoly_t B, gr_mpoly_ctx_t ctx);
 WARN_UNUSED_RESULT int _gr_fmpq_mpoly_gcd(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar, const gr_mpoly_t A, const gr_mpoly_t B, gr_mpoly_ctx_t ctx);
 WARN_UNUSED_RESULT int _gr_fmpz_mod_mpoly_gcd(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar, const gr_mpoly_t A, const gr_mpoly_t B, gr_mpoly_ctx_t ctx);
+WARN_UNUSED_RESULT int _gr_fmpz_mpoly_factor(fmpz_t c, gr_mpoly_vec_t fac, fmpz_vec_t exp, const gr_mpoly_t A, int flags, gr_mpoly_ctx_t ctx);
+WARN_UNUSED_RESULT int _gr_fmpq_mpoly_factor(fmpq_t c, gr_mpoly_vec_t fac, fmpz_vec_t exp, const gr_mpoly_t A, int flags, gr_mpoly_ctx_t ctx);
 
 #ifdef __cplusplus
 }
