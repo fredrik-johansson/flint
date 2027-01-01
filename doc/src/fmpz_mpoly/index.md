@@ -420,7 +420,8 @@ in `A` viewed as a polynomial in the variables `vars` with coefficients
 in the other variables: the sum of the terms of `A` whose exponents in
 these variables are exactly `exps`, divided by that monomial. The arrays
 have `length` entries, with $0 < \mathit{length} \le$ `nvars` and
-distinct variables.
+distinct variables. This is a wrapper of `gr_mpoly_get_coeff_vars_ui`;
+it throws if a variable index is out of range.
 :::
 
 ## Comparison {#comparison}

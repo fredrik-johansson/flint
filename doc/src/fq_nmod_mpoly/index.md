@@ -312,7 +312,8 @@ void fq_nmod_mpoly_get_coeff_vars_ui(fq_nmod_mpoly_t C, const fq_nmod_mpoly_t A,
 
 Sets `C` to the coefficient of $\prod_i x_{v_i}^{e_i}$ in `A` viewed as a
 polynomial in the distinct variables $x_{v_i}$, $v_i$ = `vars[i]`, $e_i$ =
-`exps[i]`, with coefficients in the other variables.
+`exps[i]`, with coefficients in the other variables. This is a wrapper of `gr_mpoly_get_coeff_vars_ui`;
+it throws if a variable index is out of range.
 :::
 
 ::: function

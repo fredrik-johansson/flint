@@ -17,6 +17,7 @@
 #include "t-factor.c"
 #include "t-gcd.c"
 #include "t-gen.c"
+#include "t-get_coeff_vars_ui.c"
 #include "t-get_set_coeff.c"
 #include "t-get_term.c"
 #include "t-integral.c"
@@ -57,6 +58,7 @@ test_struct tests[] =
     TEST_FUNCTION(gr_mpoly_factor),
     TEST_FUNCTION(gr_mpoly_gcd),
     TEST_FUNCTION(gr_mpoly_gen),
+    TEST_FUNCTION(gr_mpoly_get_coeff_vars_ui),
     TEST_FUNCTION(gr_mpoly_get_set_coeff),
     TEST_FUNCTION(gr_mpoly_get_term),
     TEST_FUNCTION(gr_mpoly_integral),

@@ -370,7 +370,8 @@ Sets `C` to the coefficient of $\prod_i x_{v_i}^{e_i}$ in `A` viewed as a
 polynomial in the variables $x_{v_i}$ with coefficients in the other
 variables, where $v_i$ = `vars[i]` and $e_i$ = `exps[i]` for $0 \le i <$
 `length`. The variables must be distinct, and $0 <$ `length` $\le m$. The
-result does not involve the variables in `vars`.
+result does not involve the variables in `vars`. This is a wrapper of `gr_mpoly_get_coeff_vars_ui`;
+it throws if a variable index is out of range.
 :::
 
 ::: function

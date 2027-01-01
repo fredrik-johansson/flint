@@ -436,6 +436,18 @@ Set `c` to the coefficient of the monomial with exponent vector `exp`
 :::
 
 ::: function
+int gr_mpoly_get_coeff_vars_ui(gr_mpoly_t C, const gr_mpoly_t A, const slong * vars, const ulong * exps, slong length, gr_mpoly_ctx_t ctx)
+
+Sets `C` to the coefficient of $\prod_i x_{v_i}^{e_i}$ in `A` viewed as a
+polynomial in the variables $x_{v_i}$ with coefficients in the other
+variables, where $v_i$ = `vars[i]` and $e_i$ = `exps[i]` for
+$0 \le i <$ `length`: the terms of `A` with exactly these exponents, the
+exponents set to zero. The variables must be distinct; with
+`length` zero, `C` is `A`. Returns `GR_DOMAIN` if a variable index is out
+of range. `C` and `A` may alias.
+:::
+
+::: function
 int gr_mpoly_set_coeff_scalar_fmpz(gr_mpoly_t A, gr_srcptr c, const fmpz * exp, gr_mpoly_ctx_t ctx)
 int gr_mpoly_set_coeff_ui_fmpz(gr_mpoly_t A, ulong c, const fmpz * exp, gr_mpoly_ctx_t ctx)
 int gr_mpoly_set_coeff_si_fmpz(gr_mpoly_t A, slong c, const fmpz * exp, gr_mpoly_ctx_t ctx)

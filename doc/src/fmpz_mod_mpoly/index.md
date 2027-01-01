@@ -292,7 +292,8 @@ void fmpz_mod_mpoly_get_coeff_vars_ui(fmpz_mod_mpoly_t C, const fmpz_mod_mpoly_t
 
 Sets `C` to the coefficient of $\prod_i x_{v_i}^{e_i}$ in `A` viewed as a
 polynomial in the distinct variables $x_{v_i}$, $v_i$ = `vars[i]`, $e_i$ =
-`exps[i]`, $0 \le i <$ `length`, with coefficients in the other variables.
+`exps[i]`, $0 \le i <$ `length`, with coefficients in the other variables. This is a wrapper of `gr_mpoly_get_coeff_vars_ui`;
+it throws if a variable index is out of range.
 :::
 
 ::: function

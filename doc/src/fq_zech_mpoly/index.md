@@ -184,7 +184,8 @@ the zero polynomial.
 void fq_zech_mpoly_get_coeff_vars_ui(fq_zech_mpoly_t C, const fq_zech_mpoly_t A, const slong * vars, const ulong * exps, slong length, const fq_zech_mpoly_ctx_t ctx)
 
 Sets `C` to the coefficient of $\prod_i x_{v_i}^{e_i}$ in `A` viewed as a
-polynomial in the variables `vars[i]` with coefficients in the others.
+polynomial in the variables `vars[i]` with coefficients in the others. This is a wrapper of `gr_mpoly_get_coeff_vars_ui`;
+it throws if a variable index is out of range.
 :::
 
 ## Container operations {#container}
