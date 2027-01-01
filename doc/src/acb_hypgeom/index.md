@@ -875,7 +875,9 @@ acb_hypgeom_gamma_ctx_t
 A context for evaluating $\Gamma(s,z)$ and $\gamma(s,z)$ at a fixed
 parameter $s$ and many arguments $z$. It holds a copy of $s$ and
 whatever depends on $s$ alone and is kept between evaluations; at
-present these are $\Gamma(s)$ and $1/\Gamma(s)$, computed the first
+present these are $\Gamma(s)$ and $1/\Gamma(s)$ (for an inexact $s$
+also at its midpoint, where the function is evaluated with a bound for
+its variation over the ball), computed the first
 time they are needed and again only when a higher precision is asked
 for (then with some precision to spare, so that a slowly rising
 precision does not recompute them at each call).

@@ -4610,12 +4610,19 @@ _acb_hypgeom_euler_integrate(acb_t best, slong * bestacc, int which,
         && (which != ACB_HYPGEOM_EULER_2F1 || acb_is_real(c))
         && (which != ACB_HYPGEOM_EULER_U || arb_is_positive(acb_realref(z)));
 
-    /* (1F1 from 4096 bits: the paths first, which have chords by binary
-       splitting; the real integral cost 2 to 8.8 times as much for a, b
-       up to 2000 (review of 31 Dec), 0.6 to 2.4 at 1536 to 3072 bits) */
-    if (real && which == ACB_HYPGEOM_EULER_1F1 && prec >= 4096)
+    /* (from 4096 bits: the paths first, which have chords by binary
+       splitting; for 1F1 the real integral cost 2 to 8.8 times as much
+       for a, b up to 2000 (review of 31 Dec), 0.6 to 2.4 at 1536 to 3072
+       bits; U(10.25, -30.5, 7.5) 1977 against 796 ms, 2F1(10.25, 30.5;
+       61.125; -0.75) 1461 against 657 ms at 4096 bits (review of 1 Jan)) */
+    if (real && prec >= 4096)
     {
-        _acb_hypgeom_1f1_integration_paths(t, a, b, z, flags, prec);
+        if (which == ACB_HYPGEOM_EULER_1F1)
+            _acb_hypgeom_1f1_integration_paths(t, a, b, z, flags, prec);
+        else if (which == ACB_HYPGEOM_EULER_U)
+            _acb_hypgeom_u_integration_paths(t, a, b, z, prec);
+        else
+            _acb_hypgeom_2f1_integration_paths(t, a, b, c, z, flags, prec);
         paths_done = 1;
         acc = acb_rel_accuracy_bits(t);
         if (acc > *bestacc || (acb_is_finite(t) && !acb_is_finite(best)))
@@ -4632,19 +4639,18 @@ _acb_hypgeom_euler_integrate(acb_t best, slong * bestacc, int which,
 
     if (real)
     {
-        /* (the real engine alone, unless the paths were taken first: the
-           paths below take the integral for complex parameters, which
-           the real functions fall back to, and which would otherwise run
-           twice where it fails or falls short) */
+        /* (the real engine alone: the paths take the integral for
+           complex parameters, which the real functions fall back to, and
+           which would otherwise run twice where it fails or falls short) */
         if (which == ACB_HYPGEOM_EULER_1F1)
             _arb_hypgeom_1f1_integration(acb_realref(t), acb_realref(a),
-                acb_realref(b), acb_realref(z), flags, prec, !paths_done);
+                acb_realref(b), acb_realref(z), flags, prec, 1);
         else if (which == ACB_HYPGEOM_EULER_U)
             _arb_hypgeom_u_integration_real(acb_realref(t), acb_realref(a),
-                acb_realref(b), acb_realref(z), prec, !paths_done);
+                acb_realref(b), acb_realref(z), prec, 1);
         else
             _arb_hypgeom_2f1_integration_real(acb_realref(t), acb_realref(a),
-                acb_realref(b), acb_realref(c), acb_realref(z), flags, prec, !paths_done);
+                acb_realref(b), acb_realref(c), acb_realref(z), flags, prec, 1);
         arb_zero(acb_imagref(t));
         acc = racc = acb_rel_accuracy_bits(t);
 

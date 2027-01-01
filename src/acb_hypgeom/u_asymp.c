@@ -10,6 +10,7 @@
 */
 
 #include "fmpq.h"
+#include <math.h>
 #include "acb.h"
 #include "arb_hypgeom.h"
 #include "acb_hypgeom.h"
@@ -300,17 +301,25 @@ static void
 u_asymp_sum_fmpq(acb_t s, acb_t t, const acb_t a, const fmpq_t aq, const acb_t z, slong n, slong prec)
 {
     acb_t mz;
+    slong wp;
 
     acb_init(mz);
     acb_neg(mz, z);
 
+    /* (the guard bits of the ball kernels, as in pfq_direct.c) */
+    wp = prec + 4 + (slong) (1.3 * log2((double) n + 1.0));
     if (arb_is_zero(acb_imagref(z)))
     {
-        arb_hypgeom_sum_fmpq_arb_rs(acb_realref(s), aq, 1, NULL, 0, acb_realref(mz), 1, n, prec);
+        arb_hypgeom_sum_fmpq_arb_rs(acb_realref(s), aq, 1, NULL, 0, acb_realref(mz), 1, n, wp);
+        arb_set_round(acb_realref(s), acb_realref(s), prec);
         arb_zero(acb_imagref(s));
     }
     else
-        _acb_hypgeom_sum_fmpq_acb_rs(s, aq, 1, NULL, 0, mz, 1, n, prec);
+    {
+        wp += (slong) log2((double) n + 1.0);
+        _acb_hypgeom_sum_fmpq_acb_rs(s, aq, 1, NULL, 0, mz, 1, n, wp);
+        acb_set_round(s, s, prec);
+    }
 
     /* |(a)_n / z^n|, for the bound of the error */
     acb_rising_ui(t, a, n, MAG_BITS + 30);

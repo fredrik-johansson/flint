@@ -304,6 +304,11 @@ void _acb_hypgeom_gamma_ctx_prepare(acb_hypgeom_gamma_ctx_struct * ctx, slong pr
    parameter (the pointer ctx->s), else computed (gamma_ctx.c) */
 void _acb_hypgeom_gamma_of_s(acb_t res, const acb_t s, slong prec, acb_hypgeom_gamma_ctx_struct * ctx);
 void _acb_hypgeom_rgamma_of_s(acb_t res, const acb_t s, slong prec, acb_hypgeom_gamma_ctx_struct * ctx);
+acb_hypgeom_gamma_ctx_struct * _acb_hypgeom_gamma_ctx_mid(acb_hypgeom_gamma_ctx_struct * ctx);
+/* Gamma(s, z) by the series 1F1(s, s+1, -z) (form_b = 0) or e^(-z)
+   1F1(1, s+1, z), with Gamma(s) from the context (gamma_upper.c) */
+void _acb_hypgeom_gamma_upper_1f1_ctx(acb_t res, const acb_t s, const acb_t z, int form_b,
+    int regularized, slong prec, acb_hypgeom_gamma_ctx_struct * ctx);
 
 /* the same with Gamma(s) from the context (or NULL) */
 int _acb_hypgeom_gamma_incomplete_integration_ctx(acb_t res, const acb_t s, const acb_t z, int upper,

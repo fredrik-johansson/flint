@@ -11,6 +11,7 @@
 
 #include "acb.h"
 #include "arb_hypgeom.h"
+#include "acb_hypgeom.h"
 #include "arb_hypgeom/impl.h"
 #include "acb_hypgeom/impl.h"
 
@@ -141,5 +142,33 @@ _arb_hypgeom_2f1_integration_real(arb_t res, const arb_t a, const arb_t b, const
 void
 arb_hypgeom_2f1_integration(arb_t res, const arb_t a, const arb_t b, const arb_t c, const arb_t z, int regularized, slong prec)
 {
+    /* (from 4096 bits the integral along paths first, as in
+       acb_hypgeom_2f1_integration; for z < 1, where the function is
+       real) */
+    if (prec >= 4096)
+    {
+        arb_t one;
+        int below;
+
+        arb_init(one);
+        arb_one(one);
+        below = arb_lt(z, one);
+        arb_clear(one);
+
+        if (below)
+        {
+            acb_t r, aa, bb, cc, zz;
+            acb_init(r); acb_init(aa); acb_init(bb); acb_init(cc); acb_init(zz);
+            acb_set_arb(aa, a);
+            acb_set_arb(bb, b);
+            acb_set_arb(cc, c);
+            acb_set_arb(zz, z);
+            acb_hypgeom_2f1_integration(r, aa, bb, cc, zz, regularized, prec);
+            arb_swap(res, acb_realref(r));
+            acb_clear(r); acb_clear(aa); acb_clear(bb); acb_clear(cc); acb_clear(zz);
+            return;
+        }
+    }
+
     _arb_hypgeom_2f1_integration_real(res, a, b, c, z, regularized, prec, 0);
 }

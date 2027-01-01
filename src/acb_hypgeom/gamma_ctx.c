@@ -41,6 +41,7 @@ acb_hypgeom_gamma_ctx_init(acb_hypgeom_gamma_ctx_t ctx, const acb_t s)
     fmpqi_init(ctx->q);
     ctx->exact_q = 0;
     ctx->s_prec = 0;
+    ctx->mid = NULL;
 }
 
 /* (the ball s of a non-dyadic q to s_prec bits, set by
@@ -58,6 +59,7 @@ acb_hypgeom_gamma_ctx_init_fmpqi(acb_hypgeom_gamma_ctx_t ctx, const fmpqi_t s)
     fmpqi_canonicalise(ctx->q);
     ctx->exact_q = 1;
     ctx->s_prec = 0;
+    ctx->mid = NULL;
     _acb_hypgeom_gamma_ctx_prepare(ctx, 64);
 }
 
@@ -92,6 +94,33 @@ acb_hypgeom_gamma_ctx_clear(acb_hypgeom_gamma_ctx_t ctx)
     acb_clear(ctx->gamma);
     acb_clear(ctx->rgamma);
     fmpqi_clear(ctx->q);
+    if (ctx->mid != NULL)
+    {
+        acb_hypgeom_gamma_ctx_clear(ctx->mid);
+        flint_free(ctx->mid);
+    }
+}
+
+/* the context for the midpoint of the inexact s of the context (for the
+   evaluation at the midpoint with a bound for the variation), made the
+   first time; NULL for an exact s or a rational one */
+acb_hypgeom_gamma_ctx_struct *
+_acb_hypgeom_gamma_ctx_mid(acb_hypgeom_gamma_ctx_struct * ctx)
+{
+    if (ctx->exact_q || acb_is_exact(ctx->s))
+        return NULL;
+
+    if (ctx->mid == NULL)
+    {
+        acb_t m;
+        acb_init(m);
+        acb_get_mid(m, ctx->s);
+        ctx->mid = flint_malloc(sizeof(acb_hypgeom_gamma_ctx_struct));
+        acb_hypgeom_gamma_ctx_init(ctx->mid, m);
+        acb_clear(m);
+    }
+
+    return ctx->mid;
 }
 
 static slong

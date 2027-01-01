@@ -66,8 +66,11 @@ _pfq_sum_wrap_bits(acb_srcptr a, slong p, acb_srcptr b, slong q, slong n)
    complex numbers), less beyond: up to 192 bits, and up to 640 bits with
    full-precision parameters (against binary splitting: 0.2 to 0.5 of
    its time at 333 and 448 bits, 0.4 to 0.9 at 512 and 576); with short
-   parameters, rectangular splitting is faster from 256 bits. */
-#define PFQ_SUM_NFLOAT(n, prec, shortpar) ((n) >= 6 && (prec) > 96 \
+   parameters, rectangular splitting is faster from 256 bits.  From 65
+   bits where the double-double recurrence does not reach the precision
+   (at 88 to 96 bits with many terms): 0F1 with 200 terms at 96 bits had
+   taken binary splitting, 56 against 21 us.) */
+#define PFQ_SUM_NFLOAT(n, prec, shortpar) ((n) >= 6 && (prec) > 64 \
     && ((prec) <= 192 || ((prec) <= 640 && !(shortpar))))
 
 /* Baby-step giant-step in the value domain (pfq_sum_bgs.c), with
@@ -171,11 +174,54 @@ _pfq_ball_guard(int kernel, acb_srcptr a, slong p, acb_srcptr b, slong q,
    3 bits as a rule, up to about log2(n) - 1 for thousands of terms) */
 #define PFQ_OWN_GUARD(n) FLINT_MAX(0, (slong) log2((double) (n) + 1.0) - 3)
 
+/* The spread log2(max |c + k| / min |c + k|) over 0 <= k < n of the
+   factors of the parameters (doubles; a factor vanishing exactly, where
+   the series terminates, is not counted).  The value-domain extension of
+   bgs carries an error relative to the largest node value, so that a
+   factor which comes close to zero inside the range costs it several
+   times the spread: sum z^k / (b)_k, b = -530.125 + 3.5625i, z = 49.125,
+   n = 624 (spread 7.2 bits) lost 34 bits at 256 to 1024 bits, b = -585.125
+   + 1.4375i, z = 13.26, n = 676 (spread 8.7) 62 bits at 512 to 2048. */
+static double
+_pfq_factor_spread(acb_srcptr a, slong p, acb_srcptr b, slong q, slong n)
+{
+    double sp = 0.0, re, im, lo, hi, k;
+    slong i;
+
+    for (i = 0; i < p + q; i++)
+    {
+        const acb_struct * x = (i < p) ? a + i : b + i - p;
+
+        re = arf_get_d(arb_midref(acb_realref(x)), ARF_RND_NEAR);
+        im = arf_get_d(arb_midref(acb_imagref(x)), ARF_RND_NEAR);
+        if (!(fabs(re) < 1e15) || !(fabs(im) < 1e15))
+            continue;
+
+        k = floor(-re + 0.5);
+        k = FLINT_MAX(k, 0.0);
+        k = FLINT_MIN(k, (double) (n - 1));
+        lo = hypot(re + k, im);
+        hi = FLINT_MAX(hypot(re, im), hypot(re + n - 1, im));
+        if (lo == 0.0)
+            continue;
+        if (hi > lo)
+            sp += log2(hi / lo);
+    }
+
+    return sp;
+}
+
 static int
 _pfq_bgs(acb_t s, acb_t t, acb_srcptr a, slong p, acb_srcptr b, slong q,
     const acb_t z, slong n, slong prec)
 {
     slong g = PFQ_OWN_GUARD(n);
+    double sp = _pfq_factor_spread(a, p, b, q, n);
+
+    /* (see _pfq_factor_spread; declining beyond some spread sent the sum
+       to kernels which lost more: fme 85 bits for a factor within 4e-6
+       of zero) */
+    g += (slong) FLINT_MIN(8.0 * sp, (double) prec);
     if (!_acb_hypgeom_pfq_sum_bgs(s, t, a, p, b, q, z, n, prec + g))
         return 0;
     if (g != 0)
@@ -186,19 +232,12 @@ _pfq_bgs(acb_t s, acb_t t, acb_srcptr a, slong p, acb_srcptr b, slong q,
     return 1;
 }
 
+/* (nfloat takes its guard bits itself: bits(n) + 4, rounded up to a limb) */
 static int
 _pfq_nfloat(acb_t s, acb_t t, acb_srcptr a, slong p, acb_srcptr b, slong q,
     const acb_t z, slong n, slong prec)
 {
-    slong g = PFQ_OWN_GUARD(n);
-    if (!_acb_hypgeom_pfq_sum_nfloat(s, t, a, p, b, q, z, n, prec + g))
-        return 0;
-    if (g != 0)
-    {
-        acb_set_round(s, s, prec);
-        acb_set_round(t, t, prec);
-    }
-    return 1;
+    return _acb_hypgeom_pfq_sum_nfloat(s, t, a, p, b, q, z, n, prec);
 }
 
 static void
@@ -242,7 +281,7 @@ typedef struct
     int invz;           /* the sum in 1/z (acb_hypgeom_pfq_sum_invz) */
     int rsexact_cz;     /* rational parameters for rs, complex z */
     double wrap;        /* _pfq_sum_wrap_bits */
-    int realpar;        /* real parameters */
+    int rsexact;        /* parameters for the rational rectangular splitting */
 }
 pfq_sum_plan;
 
@@ -262,10 +301,9 @@ _pfq_sum_plan_init(pfq_sum_plan * P, acb_srcptr a, slong p, acb_srcptr b,
     P->wrap = 0.0;
     P->b01complex = (p == 0 && q == 1 && !arb_is_zero(acb_imagref(b)));
     P->invz = (zinv != NULL);
-    P->realpar = _acb_vec_is_real(a, p) && _acb_vec_is_real(b, q);
+    P->rsexact = _acb_hypgeom_pfq_sum_rs_exact_params(a, p, b, q, n);
     P->rsexact_cz = (prec > 96 && prec <= 192 && n >= 6
-        && !arb_is_zero(acb_imagref(z))
-        && _acb_hypgeom_pfq_sum_rs_exact_params(a, p, b, q, n));
+        && !arb_is_zero(acb_imagref(z)) && P->rsexact);
 
     if (n > 4 && P->shortpar)
     {
@@ -310,6 +348,14 @@ _pfq_sum_choose(const pfq_sum_plan * P, int declined)
             return PFQ_KERNEL_BS;
         }
 
+        /* (short parameters which rectangular splitting cannot take as
+           rationals, with up to some 300 terms to 384 bits: nfloat before
+           the rules for bgs below, which were measured against
+           rectangular splitting; 0F1 with b = 11.25 + 3.5i, 200 terms, 193
+           bits: 69 against 135 us by bgs) */
+        if (!P->rsexact && !DECLINED(PFQ_KERNEL_NFLOAT) && n >= 6 && n <= 300 && prec <= 384)
+            return PFQ_KERNEL_NFLOAT;
+
         /* (sums of z^k / (b)_k with a complex b and a z of full length,
            as for the incomplete gamma function of complex s: baby-step
            giant-step takes 0.45 to 0.9 of the time of rectangular
@@ -346,11 +392,12 @@ _pfq_sum_choose(const pfq_sum_plan * P, int declined)
             && _pfq_sum_bgs_complex_ok(n, prec) && P->wrap > 0.0)
             return PFQ_KERNEL_BGS;
 
-        /* (short complex parameters, where rectangular splitting has no
-           rational parameters: nfloat up to 512 bits; 0F1 with b = 11.25 +
-           3.5i, 60 terms, 256 to 512 bits 21 to 38 against 42 to 47 us,
-           as accurate; at 768 bits 71 against 50) */
-        if (!P->realpar && !DECLINED(PFQ_KERNEL_NFLOAT) && n >= 6 && prec <= 512)
+        /* (short parameters which rectangular splitting cannot take as
+           rationals (complex, or inexact real: rs up to 2.1 times the time
+           of nfloat): nfloat up to 512 bits; 0F1 with b = 11.25 + 3.5i, 60
+           terms, 256 to 512 bits 21 to 38 against 42 to 47 us, as
+           accurate; at 768 bits 71 against 50) */
+        if (!P->rsexact && !DECLINED(PFQ_KERNEL_NFLOAT) && n >= 6 && prec <= 512)
             return PFQ_KERNEL_NFLOAT;
 
         return PFQ_KERNEL_RS;

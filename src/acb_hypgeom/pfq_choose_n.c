@@ -189,8 +189,12 @@ _acb_hypgeom_pfq_choose_n_bound(mag_t C, int * have_bound, acb_srcptr a, slong p
             n_pole = FLINT_MAX(n_pole, 2 - bre[k]);
 
             /* Also avoid near-integers here (can even allow exact
-               integers when computing regularized hypergeometric functions). */
-            if (bre[k] <= 0.01 && D_ABS(bim[k]) < 0.01)
+               integers when computing regularized hypergeometric
+               functions); only where the ball contains the integer: a
+               parameter near it is left to the truncation before the
+               pole below (J_nu(2) at 256 bits, nu = -1001.005, had
+               taken 274 against 26 us for nu = -1001.02) */
+            if (bre[k] <= 0.01 && D_ABS(bim[k]) < 0.01 && acb_contains_int(b + k))
             {
                 nint = floor(bre[k] + 0.5);
                 if (D_ABS(nint - bre[k]) < 0.01 && 2 - nint < n_max)

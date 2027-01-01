@@ -98,9 +98,12 @@ gamma_upper_asymp(acb_t res, const acb_t s, const fmpq * sq,
     acb_clear(u);
 }
 
+/* Gamma(s, z) = Gamma(s) - gamma(s, z) by 1F1(s, s+1, -z) (form a) or
+   e^(-z) 1F1(1, s+1, z) (form b), with Gamma(s) and 1/Gamma(s) from the
+   context where s is its ball (_acb_hypgeom_gamma_of_s) */
 void
-acb_hypgeom_gamma_upper_1f1a(acb_t res, const acb_t s,
-        const acb_t z, int regularized, slong prec)
+_acb_hypgeom_gamma_upper_1f1_ctx(acb_t res, const acb_t s, const acb_t z, int form_b,
+    int regularized, slong prec, acb_hypgeom_gamma_ctx_struct * ctx)
 {
     acb_t a, t, w;
     acb_struct b[2];
@@ -111,20 +114,31 @@ acb_hypgeom_gamma_upper_1f1a(acb_t res, const acb_t s,
     acb_init(t);
     acb_init(w);
 
-    acb_set(a, s);
     acb_add_ui(b, s, 1, prec);
-    acb_one(b + 1);
-    acb_neg(w, z);
-
-    /* t = 1F1(s, s+1, -z) / s */
-    acb_hypgeom_pfq_direct(t, a, 1, b, 2, w, -1, prec);
-    acb_div(t, t, s, prec);
+    if (!form_b)
+    {
+        /* t = 1F1(s, s+1, -z) / s */
+        acb_set(a, s);
+        acb_one(b + 1);
+        acb_neg(w, z);
+        acb_hypgeom_pfq_direct(t, a, 1, b, 2, w, -1, prec);
+        acb_div(t, t, s, prec);
+    }
+    else
+    {
+        /* t = e^(-z) 1F1(1, s+1, z) / s */
+        acb_hypgeom_pfq_direct(t, NULL, 0, b, 1, z, -1, prec);
+        acb_div(t, t, s, prec);
+        acb_neg(a, z);
+        acb_exp(a, a, prec);
+        acb_mul(t, t, a, prec);
+    }
 
     if (regularized == 2)
     {
         acb_neg(a, s);
         acb_pow(a, z, a, prec);
-        acb_gamma(b, s, prec);
+        _acb_hypgeom_gamma_of_s(b, s, prec, ctx);
         acb_mul(b, b, a, prec);
         acb_sub(res, b, t, prec);
     }
@@ -135,14 +149,14 @@ acb_hypgeom_gamma_upper_1f1a(acb_t res, const acb_t s,
 
         if (regularized == 1)
         {
-            acb_rgamma(a, s, prec);
+            _acb_hypgeom_rgamma_of_s(a, s, prec, ctx);
             acb_mul(t, t, a, prec);
             acb_sub_ui(res, t, 1, prec);
             acb_neg(res, res);
         }
         else
         {
-            acb_gamma(a, s, prec);
+            _acb_hypgeom_gamma_of_s(a, s, prec, ctx);
             acb_sub(res, a, t, prec);
         }
     }
@@ -155,53 +169,17 @@ acb_hypgeom_gamma_upper_1f1a(acb_t res, const acb_t s,
 }
 
 void
+acb_hypgeom_gamma_upper_1f1a(acb_t res, const acb_t s,
+        const acb_t z, int regularized, slong prec)
+{
+    _acb_hypgeom_gamma_upper_1f1_ctx(res, s, z, 0, regularized, prec, NULL);
+}
+
+void
 acb_hypgeom_gamma_upper_1f1b(acb_t res, const acb_t s,
         const acb_t z, int regularized, slong prec)
 {
-    acb_t a, b, t;
-
-    acb_init(a);
-    acb_init(b);
-    acb_init(t);
-
-    acb_add_ui(b, s, 1, prec);
-    acb_hypgeom_pfq_direct(t, NULL, 0, b, 1, z, -1, prec);
-    acb_div(t, t, s, prec);
-
-    acb_neg(a, z);
-    acb_exp(a, a, prec);
-    acb_mul(t, t, a, prec);
-
-    if (regularized == 2)
-    {
-        acb_neg(a, s);
-        acb_pow(a, z, a, prec);
-        acb_gamma(b, s, prec);
-        acb_mul(b, b, a, prec);
-        acb_sub(res, b, t, prec);
-    }
-    else
-    {
-        acb_pow(a, z, s, prec);
-        acb_mul(t, t, a, prec);
-
-        if (regularized == 1)
-        {
-            acb_rgamma(a, s, prec);
-            acb_mul(t, t, a, prec);
-            acb_sub_ui(res, t, 1, prec);
-            acb_neg(res, res);
-        }
-        else
-        {
-            acb_gamma(a, s, prec);
-            acb_sub(res, a, t, prec);
-        }
-    }
-
-    acb_clear(a);
-    acb_clear(b);
-    acb_clear(t);
+    _acb_hypgeom_gamma_upper_1f1_ctx(res, s, z, 1, regularized, prec, NULL);
 }
 
 /* requires n <= 0 */

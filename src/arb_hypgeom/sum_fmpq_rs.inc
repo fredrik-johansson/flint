@@ -26,8 +26,13 @@ d_log2_fac(double n)
     return (n * (log(n) - 1.0)) * 1.4426950408889634;
 }
 
+/* (the terms are about z^k k!^(alen - blen) k^dpow, dpow = sum a - sum b
+   where positive: for alen = blen the power of k decides where the terms
+   peak, and 2F1, 3F2 with parameters 15/4 and 1/2 at |z| ~ 0.35 had lost
+   15 to 115 bits without it) */
 static slong
-tail_precision(slong k, double min_k, slong alen, slong blen, double log2z, double log2max, slong prec)
+tail_precision(slong k, double min_k, slong alen, slong blen, double log2z, double dpow,
+    double log2max, slong prec)
 {
     double term_magnitude;
     slong new_prec;
@@ -35,7 +40,7 @@ tail_precision(slong k, double min_k, slong alen, slong blen, double log2z, doub
     if (prec <= 128 || k <= 5 || k <= min_k)
         return prec;
 
-    term_magnitude = k * log2z;
+    term_magnitude = k * log2z + dpow * log2((double) k);
     if (alen != blen)
         term_magnitude += (alen - blen) * d_log2_fac(k);
 
@@ -52,7 +57,7 @@ void
 RS_FUNC(RS(t) res, const fmpq * a, slong alen, const fmpq * b, slong blen, const RS(t) z, int reciprocal, slong N, slong prec)
 {
     slong m, i, j, k, l, jlen, jbot, jtop, wp;
-    double log2z, log2max, adaptive_min_k;
+    double log2z, log2max, adaptive_min_k, dpow;
     int want_adaptive_precision;
     RS(t) s, t;
     RS(ptr) zpow;
@@ -126,8 +131,15 @@ RS_FUNC(RS(t) res, const fmpq * a, slong alen, const fmpq * b, slong blen, const
     log2max = 0.0;
     log2z = 0.0;
     adaptive_min_k = 0.0;
+    dpow = 0.0;
     if (want_adaptive_precision)
     {
+        for (i = 0; i < alen; i++)
+            dpow += fmpq_get_d(a + i);
+        for (i = 0; i < blen; i++)
+            dpow -= fmpq_get_d(b + i);
+        dpow = FLINT_MAX(dpow, 0.0);
+
         log2z = RS_LOG2_ABS(z);
         if (reciprocal)
             log2z = -log2z;
@@ -141,7 +153,16 @@ RS_FUNC(RS(t) res, const fmpq * a, slong alen, const fmpq * b, slong blen, const
         {
             if (alen >= blen)
             {
+                /* (the largest of z^k k^dpow, at k = dpow / log(1/|z|);
+                   alen = blen here, |z| < 1) */
                 log2max = 0.0;
+                if (alen == blen && dpow > 0.0 && log2z < 0.0)
+                {
+                    double km = dpow / (-log2z * 0.693147180559945);
+                    if (km > 1.0)
+                        log2max = km * log2z + dpow * log2(km);
+                    log2max = FLINT_MAX(log2max, 0.0);
+                }
             }
             else
             {
@@ -281,7 +302,7 @@ RS_FUNC(RS(t) res, const fmpq * a, slong alen, const fmpq * b, slong blen, const
         }
 
         if (want_adaptive_precision)
-            wp = tail_precision(k - jlen, adaptive_min_k, alen, blen, log2z, log2max, prec);
+            wp = tail_precision(k - jlen, adaptive_min_k, alen, blen, log2z, dpow, log2max, prec);
         else
             wp = prec;
 

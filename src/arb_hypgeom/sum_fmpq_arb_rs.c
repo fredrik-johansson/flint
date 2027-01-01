@@ -12,6 +12,7 @@
 #include <math.h>
 #include "ulong_extras.h"
 #include "fmpz_vec.h"
+#include "fmpq.h"
 #include "arb.h"
 #include "arb_hypgeom.h"
 #include "arb_hypgeom/impl.h"

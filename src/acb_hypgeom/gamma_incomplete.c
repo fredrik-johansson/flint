@@ -406,10 +406,7 @@ method_series(acb_t res, const acb_t s, const acb_t z, int upper,
             && !(acb_is_int(s) && arf_cmpabs_2exp_si(arb_midref(acb_realref(s)), 30) < 0
                     && arf_sgn(arb_midref(acb_realref(s))) <= 0))
         {
-            if (arf_sgn(arb_midref(acb_realref(z))) > 0)
-                acb_hypgeom_gamma_upper_1f1b(res, s, z, 0, wp);
-            else
-                acb_hypgeom_gamma_upper_1f1a(res, s, z, 0, wp);
+            _acb_hypgeom_gamma_upper_1f1_ctx(res, s, z, arf_sgn(arb_midref(acb_realref(z))) > 0, 0, wp, ctx);
         }
         else
             acb_hypgeom_gamma_upper_nointegration(res, s, z, 0, wp);
@@ -526,7 +523,7 @@ static void gamma_incomplete_core(acb_t res, const acb_t s, const acb_t z, int u
         { \
             S->cheap_tried = 1; \
             midpoint_route_cauchy(S->t, S->s, S->z, S->upper, S->num, S->zn, \
-                (S->acc_in < S->prec - 30) ? S->acc_in + 30 : S->prec); \
+                (S->acc_in < S->prec - 30) ? S->acc_in + 30 : S->prec, S->ctx); \
             keep_best(S->best, &S->best_acc, S->t); \
         } \
         if (S->best_acc < S->accept - 8 && !S->mid_tried) \
@@ -931,9 +928,12 @@ _gamma_rational_centre(fmpq_t c, const arb_t x)
     return found;
 }
 
+static void gamma_incomplete_core_u(acb_t res, const acb_t s, const acb_t z,
+    int upper, slong prec, slong uprec, acb_hypgeom_gamma_ctx_struct * ctx);
+
 static int
 midpoint_route_cauchy(acb_t res, const acb_t s, const acb_t z, int upper,
-    double num, double zn, slong mprec)
+    double num, double zn, slong mprec, acb_hypgeom_gamma_ctx_struct * ctx)
 {
     mag_t r, R, M, A, t, u, h, hlo, zmax, zmin;
     acb_t sm, sb, w, dd;
@@ -1091,7 +1091,16 @@ midpoint_route_cauchy(acb_t res, const acb_t s, const acb_t z, int upper,
         }
 
         if (!rat)
-            gamma_incomplete_core(res, sm, z, upper, mprec);
+        {
+            /* (at the midpoint of the s of a context: with its own
+               context, which keeps Gamma there) */
+            acb_hypgeom_gamma_ctx_struct * mc = (ctx != NULL && s == ctx->s) ? _acb_hypgeom_gamma_ctx_mid(ctx) : NULL;
+
+            if (mc != NULL && acb_equal(mc->s, sm))
+                gamma_incomplete_core_u(res, mc->s, z, upper, mprec, mprec, mc);
+            else
+                gamma_incomplete_core(res, sm, z, upper, mprec);
+        }
 
         /* the step: see bessel.c */
         if (acb_is_finite(res))
@@ -2055,24 +2064,48 @@ gamma_core_u_setup(gamma_state * S)
     return GAMMA_CONTINUE;
 }
 
+/* The window of U on the real line below (gamma_core_u_kernels), by
+   r = z/s: s >= 1000, 0.95 <= r <= 1.15 up to 160 bits; from s = 10^4
+   wider and to 384 bits (s = 10^4 to 10^5, minima of three alternated
+   runs: 0.32 to 0.9 of the time of the other methods for r = 0.93 to 1.3
+   at 96 to 384 bits, where the transition region is wider; not r = 0.93
+   from 256 bits, 1.3 from 256, r > 1.15 at 64 bits, 1.2 to 1.7 times);
+   s = 3000 to 10^4 for r = 1.05 to 1.15 to 384 bits (s = 3000.25, r =
+   1.1: 0.4 to 0.7 at 192 to 384 bits); below, the other methods
+   (s = 300.25 and 1000.25: U up to 9 times slower outside the window) */
+static int
+gamma_u_real_window(double s, double r, slong prec)
+{
+    if (s < 1000.0 || s >= 1e15)
+        return 0;
+    if (prec <= 160 && r >= 0.95 && r <= 1.15)
+        return 1;
+    if (s >= 10000.0 && prec <= 384)
+        return r >= ((prec <= 192) ? 0.93 : 0.95)
+            && r <= ((prec < 96) ? 1.15 : (prec <= 192) ? 1.3 : 1.25);
+    if (s >= 3000.0 && prec <= 384)
+        return r >= 1.05 && r <= 1.15;
+    return 0;
+}
+
 /* the kernels for exact data ahead of the estimates (U on the real line, the bit-burst kernels) */
 static int
 gamma_core_u_kernels(gamma_state * S)
 {
-    /* Real s >= 1000 and exact real z > 0 near the transition, 0.9 s <=
-       z <= 1.15 s, up to 160 bits: Gamma(s, z) = e^(-z) U(1 - s, 1 - s, z)
+    /* Real s >= 1000 and exact real z > 0 near the transition (see
+       gamma_u_real_window): Gamma(s, z) = e^(-z) U(1 - s, 1 - s, z)
        by the integral on the real line (arb_hypgeom_u_integration, the
        real exp-log engine), which costs less there than the integration
        along the steepest-descent contour in complex arithmetic and the
        other methods (review of 31 Dec): s = 30000.25, z = s + pi/1000 at
        128 bits 9.6 times faster, s = 1000.25 ... 10^6, z/s = 0.97 ... 1.1
        at 53 and 128 bits 1.3 to 4 times; from 256 bits mostly slower. */
-    if (S->upper && !S->inexact && S->prec <= 160 && acb_is_real(S->s) && acb_is_real(S->z)
+    if (S->upper && !S->inexact && S->prec <= 384 && acb_is_real(S->s) && acb_is_real(S->z)
         && arb_is_positive(acb_realref(S->z)) && S->goal >= S->prec)
     {
         double sd = arf_get_d(arb_midref(acb_realref(S->s)), ARF_RND_NEAR);
 
-        if (sd >= 1000.0 && sd < 1e15 && S->zn >= 0.95 * sd && S->zn <= 1.15 * sd)
+        if (gamma_u_real_window(sd, S->zn / sd, S->prec))
         {
             arb_t a, u, e;
             slong uwp = S->prec + 10;
@@ -2915,7 +2948,7 @@ gamma_core_u_ladder(gamma_state * S)
             else if (2.0 * ((acb_is_real(S->s) && acb_is_real(S->z)) ? 1.0 : 3.0) * S->c_first < S->c_int
                 || (acb_is_exact(S->z) && S->acc_in >= S->prec - 64))
             {
-                int status = midpoint_route_cauchy(S->t, S->s, S->z, S->upper, S->num, S->zn, mprec);
+                int status = midpoint_route_cauchy(S->t, S->s, S->z, S->upper, S->num, S->zn, mprec, S->ctx);
 
                 /* (final if the bound is about as good as possible) */
                 keep_best(S->best, &S->best_acc, S->t);

@@ -258,6 +258,7 @@ typedef struct
     fmpqi_t q;
     int exact_q;
     slong s_prec;
+    void * mid;      /* the context at the midpoint of an inexact s, or NULL */
 }
 acb_hypgeom_gamma_ctx_struct;
 

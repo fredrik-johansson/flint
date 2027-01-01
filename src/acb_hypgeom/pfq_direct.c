@@ -10,6 +10,7 @@
 */
 
 #include "fmpq.h"
+#include <math.h>
 #include "acb.h"
 #include "arb_hypgeom.h"
 #include "acb_hypgeom.h"
@@ -22,15 +23,23 @@ _pfq_sum_fmpq(acb_t s, acb_t t, acb_srcptr a, const fmpq * aq, slong p,
     acb_srcptr b, const fmpq * bq, slong q, const acb_t z, slong n, slong prec)
 {
     acb_t u;
-    slong i;
+    slong i, wp;
 
+    /* (the guard bits of the ball kernels, see pfq_sum.c: the rounding of
+       the n terms, and for a complex z that of the products) */
+    wp = prec + 4 + (slong) (1.3 * log2((double) n + 1.0));
     if (arb_is_zero(acb_imagref(z)))
     {
-        arb_hypgeom_sum_fmpq_arb_rs(acb_realref(s), aq, p, bq, q, acb_realref(z), 0, n, prec);
+        arb_hypgeom_sum_fmpq_arb_rs(acb_realref(s), aq, p, bq, q, acb_realref(z), 0, n, wp);
+        arb_set_round(acb_realref(s), acb_realref(s), prec);
         arb_zero(acb_imagref(s));
     }
     else
-        _acb_hypgeom_sum_fmpq_acb_rs(s, aq, p, bq, q, z, 0, n, prec);
+    {
+        wp += (slong) log2((double) n + 1.0);
+        _acb_hypgeom_sum_fmpq_acb_rs(s, aq, p, bq, q, z, 0, n, wp);
+        acb_set_round(s, s, prec);
+    }
 
     acb_init(u);
     acb_pow_ui(t, z, n, MAG_BITS + 30);
