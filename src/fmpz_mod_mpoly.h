@@ -613,10 +613,6 @@ void fmpz_mod_mpoly_mul_johnson(fmpz_mod_mpoly_t A,
                           const fmpz_mod_mpoly_t B, const fmpz_mod_mpoly_t C,
                                                const fmpz_mod_mpoly_ctx_t ctx);
 
-void _fmpz_mod_mpoly_mul_johnson_maxfields(fmpz_mod_mpoly_t A,
-                                const fmpz_mod_mpoly_t B, fmpz * maxBfields,
-                                const fmpz_mod_mpoly_t C, fmpz * maxCfields,
-                                               const fmpz_mod_mpoly_ctx_t ctx);
 
 int fmpz_mod_mpoly_mul_dense(fmpz_mod_mpoly_t A,
                         const fmpz_mod_mpoly_t B, const fmpz_mod_mpoly_t C,
@@ -676,10 +672,6 @@ int fmpz_mod_mpoly_divides_dense(fmpz_mod_mpoly_t Q,
                         const fmpz_mod_mpoly_t A, const fmpz_mod_mpoly_t B,
                                                const fmpz_mod_mpoly_ctx_t ctx);
 
-int _fmpz_mod_mpoly_divides_monagan_pearce_maxfields(
-            fmpz_mod_mpoly_t Q, const fmpz_mod_mpoly_t A, fmpz * maxAfields,
-                                const fmpz_mod_mpoly_t B, fmpz * maxBfields,
-                                               const fmpz_mod_mpoly_ctx_t ctx);
 
 int fmpz_mod_mpoly_divides_monagan_pearce(fmpz_mod_mpoly_t Q,
                         const fmpz_mod_mpoly_t A, const fmpz_mod_mpoly_t B,

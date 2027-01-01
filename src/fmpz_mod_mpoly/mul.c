@@ -73,18 +73,6 @@ cleanup:
     return ret;
 }
 
-/* Squaring by the generic commutative heap algorithm, which computes
-   each cross product once: faster than Johnson's product of B by B. */
-static void
-_fmpz_mod_mpoly_sqr_heap(fmpz_mod_mpoly_t A, const fmpz_mod_mpoly_t B, const fmpz_mod_mpoly_ctx_t ctx)
-{
-    gr_ctx_t cctx;
-    gr_mpoly_ctx_t gctx;
-
-    _gr_mpoly_ctx_view_fmpz_mod_mpoly(gctx, cctx, ctx);
-    GR_MUST_SUCCEED(gr_mpoly_sqr_commutative_heap((gr_mpoly_struct *) A, (const gr_mpoly_struct *) B, gctx));
-}
-
 void fmpz_mod_mpoly_mul(
     fmpz_mod_mpoly_t A,
     const fmpz_mod_mpoly_t B,
@@ -129,10 +117,16 @@ void fmpz_mod_mpoly_mul(
 
 do_heap:
 
-    if (B == C)
-        _fmpz_mod_mpoly_sqr_heap(A, B, ctx);
-    else
-        _fmpz_mod_mpoly_mul_johnson_maxfields(A, B, maxBfields, C, maxCfields, ctx);
+    /* the generic heap algorithms (threaded for large inputs; squares
+       computing each cross product once), faster than the typed ones */
+    {
+        gr_ctx_t cctx;
+        gr_mpoly_ctx_t gctx;
+
+        _gr_mpoly_ctx_view_fmpz_mod_mpoly(gctx, cctx, ctx);
+        GR_MUST_SUCCEED(gr_mpoly_mul_generic((gr_mpoly_struct *) A,
+                    (const gr_mpoly_struct *) B, (const gr_mpoly_struct *) C, gctx));
+    }
 
 cleanup:
 

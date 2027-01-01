@@ -1697,7 +1697,6 @@ int _gr_nmod_mpoly_divides(gr_mpoly_t Q, const gr_mpoly_t A, const gr_mpoly_t B,
 int _gr_nmod_mpoly_divrem(gr_mpoly_t Q, gr_mpoly_t R, const gr_mpoly_t A, const gr_mpoly_t B, gr_mpoly_ctx_t ctx)
 int _gr_fmpz_mod_mpoly_mul(gr_mpoly_t A, const gr_mpoly_t B, const gr_mpoly_t C, gr_mpoly_ctx_t ctx)
 int _gr_fmpz_mod_mpoly_divides(gr_mpoly_t Q, const gr_mpoly_t A, const gr_mpoly_t B, gr_mpoly_ctx_t ctx)
-int _gr_fmpz_mod_mpoly_divrem(gr_mpoly_t Q, gr_mpoly_t R, const gr_mpoly_t A, const gr_mpoly_t B, gr_mpoly_ctx_t ctx)
 int _gr_fmpz_mpoly_mul(gr_mpoly_t A, const gr_mpoly_t B, const gr_mpoly_t C, gr_mpoly_ctx_t ctx)
 int _gr_fmpz_mpoly_divides(gr_mpoly_t Q, const gr_mpoly_t A, const gr_mpoly_t B, gr_mpoly_ctx_t ctx)
 int _gr_fmpz_mpoly_pow_ui(gr_mpoly_t A, const gr_mpoly_t B, ulong k, gr_mpoly_ctx_t ctx)
@@ -1719,7 +1718,10 @@ the generic GCD). They return what the generic function returns and fall
 back on it where the typed code does not apply: a zero divisor, a leading
 coefficient that is not invertible, or the zero ring. They also leave to
 the generic code what it does faster: small squares (and over `fmpz_mod`
-all squares and products of fewer than 100 term pairs), addition and
+squares of fewer than 50 terms and products of fewer than 100 term
+pairs; the typed multiplication and exact division over `fmpz_mod` only
+add their dense algorithms to the generic heap algorithms, and its
+division with remainder is the generic one), addition and
 subtraction over `fmpz` and `fmpz_mod`, which have no kernel, exact
 division over `fmpz` by divisors with coefficients of more than one word,
 and divisions of dividends of fewer than 16 terms over `nmod`. For a modulus not

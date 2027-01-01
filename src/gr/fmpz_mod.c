@@ -824,6 +824,33 @@ _gr_fmpz_mod_ctx_cardinality_fmpz(fmpz_t res, gr_ctx_t ctx)
 
 
 /* todo: len 1 */
+/* A dot product of length 1 (as in the divisions by x - a), the product
+   reduced by fmpz_mod_mul (with the precomputed inverse of a modulus of up
+   to two limbs) directly into res when it aliases no input, rather than by
+   a general reduction of the unreduced sum. 1 if done. */
+static int
+_fmpz_mod_dot_1(fmpz_t res, const fmpz_t initial, int subtract,
+    const fmpz_t x, const fmpz_t y, const fmpz_mod_ctx_t fctx)
+{
+    if (res == initial || res == x || res == y || fmpz_size(fctx->n) > 2)
+        return 0;
+
+    fmpz_mod_mul(res, x, y, fctx);
+    if (initial == NULL)
+    {
+        if (subtract)
+            fmpz_mod_neg(res, res, fctx);
+    }
+    else
+    {
+        if (subtract)
+            fmpz_mod_sub(res, initial, res, fctx);
+        else
+            fmpz_mod_add(res, initial, res, fctx);
+    }
+    return 1;
+}
+
 static int
 _gr_fmpz_mod_vec_dot(fmpz_t res, const fmpz_t initial, int subtract, const fmpz * vec1, const fmpz * vec2, slong len, gr_ctx_t ctx)
 {
@@ -835,6 +862,9 @@ _gr_fmpz_mod_vec_dot(fmpz_t res, const fmpz_t initial, int subtract, const fmpz 
             fmpz_set(res, initial);
         return GR_SUCCESS;
     }
+
+    if (len == 1 && _fmpz_mod_dot_1(res, initial, subtract, vec1, vec2, FMPZ_MOD_CTX(ctx)))
+        return GR_SUCCESS;
 
     _fmpz_vec_dot_general(res, initial, subtract, vec1, vec2, 0, len);
     fmpz_mod_set_fmpz(res, res, FMPZ_MOD_CTX(ctx));
@@ -853,6 +883,9 @@ _gr_fmpz_mod_vec_dot_rev(fmpz_t res, const fmpz_t initial, int subtract, const f
             fmpz_set(res, initial);
         return GR_SUCCESS;
     }
+
+    if (len == 1 && _fmpz_mod_dot_1(res, initial, subtract, vec1, vec2, FMPZ_MOD_CTX(ctx)))
+        return GR_SUCCESS;
 
     _fmpz_vec_dot_general(res, initial, subtract, vec1, vec2, 1, len);
     fmpz_mod_set_fmpz(res, res, FMPZ_MOD_CTX(ctx));
@@ -1240,7 +1273,6 @@ gr_method_tab_input _fmpz_mod_methods_input[] =
     {GR_METHOD_MAT_MUL,         (gr_funcptr) _gr_fmpz_mod_mat_mul},
     {GR_METHOD_MPOLY_MUL,       (gr_funcptr) _gr_fmpz_mod_mpoly_mul},
     {GR_METHOD_MPOLY_DIVIDES,   (gr_funcptr) _gr_fmpz_mod_mpoly_divides},
-    {GR_METHOD_MPOLY_DIVREM,    (gr_funcptr) _gr_fmpz_mod_mpoly_divrem},
     {GR_METHOD_MPOLY_GCD,       (gr_funcptr) _gr_fmpz_mod_mpoly_gcd},
     {GR_METHOD_MAT_LU,          (gr_funcptr) _gr_fmpz_mod_mat_lu},
     {GR_METHOD_MAT_DET,         (gr_funcptr) _gr_fmpz_mod_mat_det},

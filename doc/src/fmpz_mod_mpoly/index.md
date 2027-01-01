@@ -526,15 +526,16 @@ variable of index `c[i]` of `ctxAC`, or by zero if `c[i]` is negative.
 void fmpz_mod_mpoly_mul(fmpz_mod_mpoly_t A, const fmpz_mod_mpoly_t B, const fmpz_mod_mpoly_t C, const fmpz_mod_mpoly_ctx_t ctx)
 
 Sets `A` to $B C$, by Kronecker substitution if the product is dense
-enough and otherwise by Johnson's heap algorithm, or for a square ($B$ and
-$C$ the same object) by the commutative squaring heap of
-`gr_mpoly_sqr_commutative_heap`.
+enough and otherwise by the heap algorithms of `gr_mpoly_mul_generic`
+(Johnson's, threaded for large inputs, or for a square, $B$ and $C$ the
+same object, the commutative squaring heap).
 :::
 
 ::: function
 void fmpz_mod_mpoly_mul_johnson(fmpz_mod_mpoly_t A, const fmpz_mod_mpoly_t B, const fmpz_mod_mpoly_t C, const fmpz_mod_mpoly_ctx_t ctx)
 
-Sets `A` to $B C$ by Johnson's heap algorithm [@Joh1974].
+Sets `A` to $B C$ by Johnson's heap algorithm [@Joh1974] (that of
+`gr_mpoly_mul_heap`).
 :::
 
 ::: function
@@ -588,8 +589,9 @@ int fmpz_mod_mpoly_divides_monagan_pearce(fmpz_mod_mpoly_t Q, const fmpz_mod_mpo
 int fmpz_mod_mpoly_divides_dense(fmpz_mod_mpoly_t Q, const fmpz_mod_mpoly_t A, const fmpz_mod_mpoly_t B, const fmpz_mod_mpoly_ctx_t ctx)
 
 Variants of `fmpz_mod_mpoly_divides`: the heap algorithm of Monagan and
-Pearce [@MonPea2011], and Kronecker substitution, which returns $-1$ if the
-dense representation would be too large.
+Pearce [@MonPea2011] (that of `gr_mpoly_divides_heap`), and Kronecker
+substitution, which returns $-1$ if the dense representation would be too
+large.
 :::
 
 ::: function
@@ -613,7 +615,10 @@ void fmpz_mod_mpoly_div_monagan_pearce(fmpz_mod_mpoly_t Q, const fmpz_mod_mpoly_
 void fmpz_mod_mpoly_divrem_monagan_pearce(fmpz_mod_mpoly_t Q, fmpz_mod_mpoly_t R, const fmpz_mod_mpoly_t A, const fmpz_mod_mpoly_t B, const fmpz_mod_mpoly_ctx_t ctx)
 void fmpz_mod_mpoly_divrem_ideal_monagan_pearce(fmpz_mod_mpoly_struct ** Q, fmpz_mod_mpoly_t R, const fmpz_mod_mpoly_t A, fmpz_mod_mpoly_struct * const * B, slong len, const fmpz_mod_mpoly_ctx_t ctx)
 
-Heap implementations of the division functions.
+Heap implementations of the division functions: the same as the
+functions without the suffix, which are wrappers of `gr_mpoly_div`,
+`gr_mpoly_divrem_generic` and `gr_mpoly_divrem_ideal` (the heap
+algorithms, threaded for large inputs).
 :::
 
 ## Square roots {#sqrt}
@@ -923,13 +928,11 @@ setting a coefficient given an array of `fmpz` exponents.
 :::
 
 ::: function
-void _fmpz_mod_mpoly_mul_johnson_maxfields(fmpz_mod_mpoly_t A, const fmpz_mod_mpoly_t B, fmpz * maxBfields, const fmpz_mod_mpoly_t C, fmpz * maxCfields, const fmpz_mod_mpoly_ctx_t ctx)
 int _fmpz_mod_mpoly_mul_dense_maxfields(fmpz_mod_mpoly_t P, const fmpz_mod_mpoly_t A, fmpz * maxAfields, const fmpz_mod_mpoly_t B, fmpz * maxBfields, const fmpz_mod_mpoly_ctx_t ctx)
 int _fmpz_mod_mpoly_divides_dense_maxfields(fmpz_mod_mpoly_t Q, const fmpz_mod_mpoly_t A, fmpz * maxAfields, const fmpz_mod_mpoly_t B, fmpz * maxBfields, const fmpz_mod_mpoly_ctx_t ctx)
-int _fmpz_mod_mpoly_divides_monagan_pearce_maxfields(fmpz_mod_mpoly_t Q, const fmpz_mod_mpoly_t A, fmpz * maxAfields, const fmpz_mod_mpoly_t B, fmpz * maxBfields, const fmpz_mod_mpoly_ctx_t ctx)
 
-Multiplication and division methods given the maximum exponent fields of
-the inputs.
+The dense multiplication and division given the maximum exponent fields
+of the inputs.
 :::
 
 ::: function

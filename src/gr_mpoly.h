@@ -877,7 +877,6 @@ WARN_UNUSED_RESULT int _gr_nmod_mpoly_divrem(gr_mpoly_t Q, gr_mpoly_t R, const g
 
 WARN_UNUSED_RESULT int _gr_fmpz_mod_mpoly_mul(gr_mpoly_t A, const gr_mpoly_t B, const gr_mpoly_t C, gr_mpoly_ctx_t ctx);
 WARN_UNUSED_RESULT int _gr_fmpz_mod_mpoly_divides(gr_mpoly_t Q, const gr_mpoly_t A, const gr_mpoly_t B, gr_mpoly_ctx_t ctx);
-WARN_UNUSED_RESULT int _gr_fmpz_mod_mpoly_divrem(gr_mpoly_t Q, gr_mpoly_t R, const gr_mpoly_t A, const gr_mpoly_t B, gr_mpoly_ctx_t ctx);
 
 WARN_UNUSED_RESULT int _gr_fmpz_mpoly_mul(gr_mpoly_t A, const gr_mpoly_t B, const gr_mpoly_t C, gr_mpoly_ctx_t ctx);
 WARN_UNUSED_RESULT int _gr_fmpz_mpoly_divides(gr_mpoly_t Q, const gr_mpoly_t A, const gr_mpoly_t B, gr_mpoly_ctx_t ctx);

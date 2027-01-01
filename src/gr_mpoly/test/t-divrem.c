@@ -73,6 +73,10 @@ TEST_FUNCTION_START(gr_mpoly_divrem, state)
             ebits = 2 + n_randint(state, 4);
         }
 
+        /* divisors of two terms (the merge without a heap) */
+        if (n_randint(state, 3) == 0)
+            blen = 2;
+
         status = GR_SUCCESS;
         status |= gr_mpoly_randtest_bits(a, state, len, ebits, ctx);
         status |= gr_mpoly_randtest_bits(b, state, blen, ebits, ctx);

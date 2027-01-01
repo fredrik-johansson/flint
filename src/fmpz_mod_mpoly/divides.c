@@ -13,6 +13,8 @@
 #include "ulong_extras.h"
 #include "mpoly.h"
 #include "fmpz_mod_mpoly.h"
+#include "gr_mpoly.h"
+#include "thread_support.h"
 
 /* Dense division needs the dense size of A to fit in max_bit_size bits. */
 static int _fmpz_mod_mpoly_divides_try_dense(
@@ -115,8 +117,33 @@ int fmpz_mod_mpoly_divides(
 
 do_heap:
 
-    success = _fmpz_mod_mpoly_divides_monagan_pearce_maxfields(Q,
-                                            A, maxAfields, B, maxBfields, ctx);
+    /* the generic heap division (threaded for large inputs), faster than
+       the typed one; it decides divisibility whenever the leading
+       coefficient of B is invertible, in any ring (gr_mpoly_divides_generic
+       would require an integral domain) */
+    {
+        gr_ctx_t cctx;
+        gr_mpoly_ctx_t gctx;
+        int status;
+
+        _gr_mpoly_ctx_view_fmpz_mod_mpoly(gctx, cctx, ctx);
+        if (A->length > 500 && B->length > 2 && flint_get_num_available_threads() > 1)
+            status = gr_mpoly_divides_heap_threaded((gr_mpoly_struct *) Q,
+                    (const gr_mpoly_struct *) A, (const gr_mpoly_struct *) B, gctx);
+        else
+            status = gr_mpoly_divides_heap((gr_mpoly_struct *) Q,
+                    (const gr_mpoly_struct *) A, (const gr_mpoly_struct *) B, gctx);
+        if (status == GR_SUCCESS)
+            success = 1;
+        else
+        {
+            fmpz_mod_mpoly_zero(Q, ctx);
+            if (status != GR_DOMAIN)
+                flint_throw(FLINT_IMPINV, "fmpz_mod_mpoly_divides: leading coefficient is not invertible");
+            success = 0;
+        }
+    }
+
 cleanup:
 
     for (i = 0; i < 2*ctx->minfo->nfields; i++)

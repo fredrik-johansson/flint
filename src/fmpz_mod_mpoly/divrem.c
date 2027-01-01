@@ -1,5 +1,5 @@
 /*
-    Copyright (C) 2020 Daniel Schultz
+    Copyright (C) 2027 Fredrik Johansson
 
     This file is part of FLINT.
 
@@ -8,15 +8,41 @@
     by the Free Software Foundation; either version 3 of the License, or
     (at your option) any later version.  See <https://www.gnu.org/licenses/>.
 */
-
 #include "fmpz_mod_mpoly.h"
+#include "gr_mpoly.h"
 
-void fmpz_mod_mpoly_divrem(
-    fmpz_mod_mpoly_t Q,
-    fmpz_mod_mpoly_t R,
-    const fmpz_mod_mpoly_t A,
-    const fmpz_mod_mpoly_t B,
-    const fmpz_mod_mpoly_ctx_t ctx)
+#define GP(A) ((gr_mpoly_struct *) (A))
+#define GS(A) ((const gr_mpoly_struct *) (A))
+
+static void
+_check(int status, const fmpz_mod_mpoly_t B, const fmpz_mod_mpoly_ctx_t ctx)
 {
-    fmpz_mod_mpoly_divrem_monagan_pearce(Q, R, A, B, ctx);
+    if (status == GR_SUCCESS)
+        return;
+    if (fmpz_mod_mpoly_is_zero(B, ctx))
+        flint_throw(FLINT_DIVZERO, "fmpz_mod_mpoly_divrem: divide by zero");
+    flint_throw(FLINT_IMPINV, "fmpz_mod_mpoly_divrem: leading coefficient is not invertible");
+}
+
+/* The generic heap division (faster than the typed code it replaced). */
+void fmpz_mod_mpoly_divrem(fmpz_mod_mpoly_t Q, fmpz_mod_mpoly_t R,
+                const fmpz_mod_mpoly_t A, const fmpz_mod_mpoly_t B,
+                const fmpz_mod_mpoly_ctx_t ctx)
+{
+    gr_ctx_t cctx;
+    gr_mpoly_ctx_t gctx;
+
+    _gr_mpoly_ctx_view_fmpz_mod_mpoly(gctx, cctx, ctx);
+    _check(gr_mpoly_divrem_generic(GP(Q), GP(R), GS(A), GS(B), gctx), B, ctx);
+}
+
+void fmpz_mod_mpoly_divrem_monagan_pearce(fmpz_mod_mpoly_t Q, fmpz_mod_mpoly_t R,
+                const fmpz_mod_mpoly_t A, const fmpz_mod_mpoly_t B,
+                const fmpz_mod_mpoly_ctx_t ctx)
+{
+    gr_ctx_t cctx;
+    gr_mpoly_ctx_t gctx;
+
+    _gr_mpoly_ctx_view_fmpz_mod_mpoly(gctx, cctx, ctx);
+    _check(gr_mpoly_divrem_heap(GP(Q), GP(R), GS(A), GS(B), gctx), B, ctx);
 }

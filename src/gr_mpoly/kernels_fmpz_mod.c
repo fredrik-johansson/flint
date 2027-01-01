@@ -58,16 +58,6 @@ _gr_fmpz_mod_mpoly_divides(gr_mpoly_t Q, const gr_mpoly_t A, const gr_mpoly_t B,
 }
 
 int
-_gr_fmpz_mod_mpoly_divrem(gr_mpoly_t Q, gr_mpoly_t R, const gr_mpoly_t A, const gr_mpoly_t B, gr_mpoly_ctx_t ctx)
-{
-    if (!_lc_invertible(B, ctx))
-        return gr_mpoly_divrem_generic(Q, R, A, B, ctx);
-
-    fmpz_mod_mpoly_divrem(NPOLY(Q), NPOLY(R), NSRC(A), NSRC(B), NCTX(ctx));
-    return GR_SUCCESS;
-}
-
-int
 _gr_fmpz_mod_mpoly_gcd(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
             const gr_mpoly_t A, const gr_mpoly_t B, gr_mpoly_ctx_t ctx)
 {

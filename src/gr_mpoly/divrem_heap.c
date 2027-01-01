@@ -72,9 +72,11 @@
 
 /* quotient coefficient = acc / lc(B) (field-like: must be exact, unless
    unchecked, in which case we trust the caller and use gr_divexact for
-   the non-unit case -- see gr_mpoly_divexact) */
+   the non-unit case -- see gr_mpoly_divexact). With lc(B) = 1, acc is
+   swapped in rather than copied, as are the remainder terms below: the
+   values are temporaries, which the next step overwrites. */
 #define DIVREM_QCOEFF(dst, acc) \
-    (lc_is_one  ? gr_set(dst, acc, cctx) \
+    (lc_is_one  ? (gr_swap(dst, acc, cctx), GR_SUCCESS) \
      : lc_is_unit ? gr_mul(dst, acc, lc_inv, cctx) \
      : unchecked ? gr_divexact(dst, acc, coeff3, cctx) \
                  : gr_div(dst, acc, coeff3, cctx))
@@ -86,7 +88,7 @@
         if (write_r) \
         { \
             _gr_mpoly_fit_length(&r_coeff, &R->coeffs_alloc, &r_exp, &R->exps_alloc, 1, r_len + 1, ctx); \
-            status |= gr_set(GR_ENTRY(r_coeff, r_len, sz), val, cctx); \
+            gr_swap(GR_ENTRY(r_coeff, r_len, sz), val, cctx); \
             r_exp[r_len] = exp; \
             r_len++; \
         } \
@@ -97,7 +99,7 @@
         if (write_r) \
         { \
             _gr_mpoly_fit_length(&r_coeff, &R->coeffs_alloc, &r_exp, &R->exps_alloc, N, r_len + 1, ctx); \
-            status |= gr_set(GR_ENTRY(r_coeff, r_len, sz), val, cctx); \
+            gr_swap(GR_ENTRY(r_coeff, r_len, sz), val, cctx); \
             mpoly_monomial_set(r_exp + r_len*N, exp, N); \
             r_len++; \
         } \
@@ -138,7 +140,7 @@
         cstatus = DIVREM_QCOEFF(GR_ENTRY(q_coeff, q_len, sz), acc); \
         if (cstatus != GR_SUCCESS) { status |= cstatus; goto cleanup; } \
         if (gr_is_zero(GR_ENTRY(q_coeff, q_len, sz), cctx) == T_TRUE) \
-            ADD_R_TERM(acc); \
+            ADD_R_TERM(lc_is_one ? GR_ENTRY(q_coeff, q_len, sz) : acc); \
         else \
             commit = 1; \
     } \
@@ -168,7 +170,7 @@ static int _gr_mpoly_divrem_heap1(
     ulong * r_exp = write_r ? R->exps : NULL;
     slong * hind;
     ulong mask, exp;
-    int lt_divides, lc_is_unit = 0, lc_is_one = 0, cstatus, commit;
+    int lt_divides, skip, lc_is_unit = 0, lc_is_one = 0, cstatus, commit;
     gr_ptr acc, lc_inv, pp, rem, dot_a, dot_b;
     slong dot_len;
     int have_dividend;
@@ -225,6 +227,14 @@ static int _gr_mpoly_divrem_heap1(
 
         lt_divides = mpoly_monomial_divides1(q_exp + q_len, exp, exp3[0], mask);
 
+        /* without a remainder, no quotient term can follow a monomial below
+           lm(B) (a monomial divisible by lm(B) is at least lm(B)), and the
+           coefficients at monomials which lm(B) does not divide are not
+           needed */
+        skip = (!write_r && !lt_divides);
+        if (skip && mpoly_monomial_gt1(exp3[0], exp, maskhi))
+            break;
+
         dot_len = 0;
         have_dividend = 0;
         store_len = 0;
@@ -245,7 +255,8 @@ static int _gr_mpoly_divrem_heap1(
                 } while ((x = x->next) != NULL);
             } while (heap_len > 1 && heap[1].exp == exp);
 
-            status |= _gr_vec_dot(acc,
+            if (!skip)
+                status |= _gr_vec_dot(acc,
                         have_dividend ? GR_ENTRY(coeff2, dividend_j, sz) : NULL,
                         1, dot_a, dot_b, dot_len, cctx);
         }
@@ -260,12 +271,18 @@ static int _gr_mpoly_divrem_heap1(
                     store[store_len++] = x->i;
                     store[store_len++] = x->j;
                     if (x->i == -UWORD(1))
-                        status |= gr_add(acc, acc, GR_ENTRY(coeff2, x->j, sz), cctx);
+                    {
+                        if (!skip)
+                            status |= gr_add(acc, acc, GR_ENTRY(coeff2, x->j, sz), cctx);
+                    }
                     else
                     {
                         hind[x->i] |= WORD(1);
-                        status |= gr_mul(pp, GR_ENTRY(coeff3, x->i, sz), GR_ENTRY(q_coeff, x->j, sz), cctx);
-                        status |= gr_sub(acc, acc, pp, cctx);
+                        if (!skip)
+                        {
+                            status |= gr_mul(pp, GR_ENTRY(coeff3, x->i, sz), GR_ENTRY(q_coeff, x->j, sz), cctx);
+                            status |= gr_sub(acc, acc, pp, cctx);
+                        }
                     }
                 } while ((x = x->next) != NULL);
             } while (heap_len > 1 && heap[1].exp == exp);
@@ -318,6 +335,9 @@ static int _gr_mpoly_divrem_heap1(
                 }
             }
         }
+
+        if (skip)
+            continue;
 
         /* if accumulated coefficient is zero, this term vanishes */
         /* an unknown zero-status is treated as "not zero" -- see the
@@ -381,6 +401,145 @@ cleanup:
 }
 
 
+/*
+    Division by a divisor of two terms, b0 x^e0 + b1 x^e1 (as x_v - alpha
+    in the Hensel liftings): the products b1 q_j x^(e1 + f_j) of the
+    quotient terms q_j x^f_j come in decreasing order, so that the dividend
+    and this one stream are merged without a heap. Otherwise as
+    _gr_mpoly_divrem_heap (same arguments, len3 = 2).
+*/
+static int _gr_mpoly_divrem_binomial(
+    gr_mpoly_t Q, gr_mpoly_t R, int * overflowed, int nonfield, int unchecked,
+    gr_srcptr coeff2, const ulong * exp2, slong len2,
+    gr_srcptr coeff3, const ulong * exp3, slong len3,
+    flint_bitcnt_t bits, slong N, const ulong * cmpmask,
+    gr_mpoly_ctx_t ctx)
+{
+    gr_ctx_struct * cctx = GR_MPOLY_CCTX(ctx);
+    slong sz = cctx->sizeof_elem;
+    slong i, j, q_len, r_len;
+    int write_r = (R != NULL);
+    gr_ptr q_coeff = Q->coeffs;
+    gr_ptr r_coeff = write_r ? R->coeffs : NULL;
+    ulong * q_exp = Q->exps;
+    ulong * r_exp = write_r ? R->exps : NULL;
+    ulong * exp, * pexp;
+    ulong mask;
+    int lt_divides, lc_is_unit = 0, lc_is_one = 0, cstatus, commit, c;
+    gr_ptr acc, lc_inv, rem;
+    gr_srcptr b1 = GR_ENTRY(coeff3, 1, sz);
+    int status = GR_SUCCESS;
+    TMP_INIT;
+
+    FLINT_ASSERT(len3 == 2);
+
+    *overflowed = 0;
+
+    TMP_START;
+    GR_TMP_INIT3(acc, lc_inv, rem, cctx);
+    exp = (ulong *) TMP_ALLOC(2*N*sizeof(ulong));
+    pexp = exp + N;
+
+    mask = bits <= FLINT_BITS ? mpoly_overflow_mask_sp(bits) : 0;
+
+    if (!nonfield)
+    {
+        lc_is_one = (gr_is_one(coeff3, cctx) == T_TRUE);
+        lc_is_unit = lc_is_one || (gr_inv(lc_inv, coeff3, cctx) == GR_SUCCESS);
+    }
+
+    q_len = r_len = 0;
+    i = j = 0;
+
+    while (i < len2 || j < q_len)
+    {
+        /* the next product monomial e1 + f_j, and the larger of it and the
+           next dividend monomial */
+        if (j < q_len)
+        {
+            mpoly_monomial_add_any_bits(pexp, exp3 + N, q_exp + N*j, N, bits);
+            if (mpoly_monomial_overflows_any_bits(pexp, N, mask, bits))
+            {
+                *overflowed = 1;
+                goto cleanup;
+            }
+            c = (i < len2) ? mpoly_monomial_cmp(exp2 + N*i, pexp, N, cmpmask) : -1;
+        }
+        else
+            c = 1;
+
+        if (c > 0)
+        {
+            mpoly_monomial_set(exp, exp2 + N*i, N);
+            status |= gr_set(acc, GR_ENTRY(coeff2, i, sz), cctx);
+            i++;
+        }
+        else
+        {
+            mpoly_monomial_set(exp, pexp, N);
+            status |= _gr_vec_dot(acc, (c == 0) ? GR_ENTRY(coeff2, i, sz) : NULL,
+                                  1, b1, GR_ENTRY(q_coeff, j, sz), 1, cctx);
+            i += (c == 0);
+            j++;
+        }
+
+        _gr_mpoly_fit_length(&q_coeff, &Q->coeffs_alloc, &q_exp, &Q->exps_alloc, N, q_len + 1, ctx);
+
+        if (N == 1)
+            lt_divides = mpoly_monomial_divides1(q_exp + q_len, exp[0], exp3[0], mask);
+        else
+            lt_divides = mpoly_monomial_divides_any_bits(q_exp + q_len*N, exp, exp3, N, mask, bits);
+
+        /* without a remainder: no quotient term below e0 (as in
+           _gr_mpoly_divrem_heap1), and no coefficient needed where x^e0
+           does not divide */
+        if (!write_r && !lt_divides)
+        {
+            if (mpoly_monomial_lt(exp, exp3, N, cmpmask))
+                break;
+            continue;
+        }
+
+        if (gr_is_zero(acc, cctx) == T_TRUE)
+            continue;
+
+        commit = 0;
+        DIVREM_COEFF_STEP(ADD_R_TERMN);
+
+        if (commit)
+            q_len++;
+    }
+
+cleanup:
+
+    GR_TMP_CLEAR3(acc, lc_inv, rem, cctx);
+
+    Q->coeffs = q_coeff;
+    Q->exps = q_exp;
+    if (write_r)
+    {
+        R->coeffs = r_coeff;
+        R->exps = r_exp;
+    }
+
+    if (*overflowed || (status != GR_SUCCESS))
+    {
+        Q->length = 0;
+        if (write_r)
+            R->length = 0;
+    }
+    else
+    {
+        Q->length = q_len;
+        if (write_r)
+            R->length = r_len;
+    }
+
+    TMP_END;
+
+    return (*overflowed) ? GR_SUCCESS : status;
+}
+
 static int _gr_mpoly_divrem_heap(
     gr_mpoly_t Q, gr_mpoly_t R, int * overflowed, int nonfield, int unchecked,
     gr_srcptr coeff2, const ulong * exp2, slong len2,
@@ -407,7 +566,7 @@ static int _gr_mpoly_divrem_heap(
     slong exp_next;
     ulong mask;
     slong * hind;
-    int lt_divides, lc_is_unit = 0, lc_is_one = 0, cstatus, commit;
+    int lt_divides, skip, lc_is_unit = 0, lc_is_one = 0, cstatus, commit;
     gr_ptr acc, lc_inv, pp, rem, dot_a, dot_b;
     slong dot_len;
     int have_dividend;
@@ -479,6 +638,11 @@ static int _gr_mpoly_divrem_heap(
 
         lt_divides = mpoly_monomial_divides_any_bits(q_exp + q_len*N, exp, exp3, N, mask, bits);
 
+        /* (as in _gr_mpoly_divrem_heap1) */
+        skip = (!write_r && !lt_divides);
+        if (skip && mpoly_monomial_gt(exp3, exp, N, cmpmask))
+            break;
+
         dot_len = 0;
         have_dividend = 0;
         store_len = 0;
@@ -500,7 +664,8 @@ static int _gr_mpoly_divrem_heap(
                 } while ((x = x->next) != NULL);
             } while (heap_len > 1 && mpoly_monomial_equal(heap[1].exp, exp, N));
 
-            status |= _gr_vec_dot(acc,
+            if (!skip)
+                status |= _gr_vec_dot(acc,
                         have_dividend ? GR_ENTRY(coeff2, dividend_j, sz) : NULL,
                         1, dot_a, dot_b, dot_len, cctx);
         }
@@ -516,12 +681,18 @@ static int _gr_mpoly_divrem_heap(
                     store[store_len++] = x->i;
                     store[store_len++] = x->j;
                     if (x->i == -UWORD(1))
-                        status |= gr_add(acc, acc, GR_ENTRY(coeff2, x->j, sz), cctx);
+                    {
+                        if (!skip)
+                            status |= gr_add(acc, acc, GR_ENTRY(coeff2, x->j, sz), cctx);
+                    }
                     else
                     {
                         hind[x->i] |= WORD(1);
-                        status |= gr_mul(pp, GR_ENTRY(coeff3, x->i, sz), GR_ENTRY(q_coeff, x->j, sz), cctx);
-                        status |= gr_sub(acc, acc, pp, cctx);
+                        if (!skip)
+                        {
+                            status |= gr_mul(pp, GR_ENTRY(coeff3, x->i, sz), GR_ENTRY(q_coeff, x->j, sz), cctx);
+                            status |= gr_sub(acc, acc, pp, cctx);
+                        }
                     }
                 } while ((x = x->next) != NULL);
             } while (heap_len > 1 && mpoly_monomial_equal(heap[1].exp, exp, N));
@@ -581,7 +752,7 @@ static int _gr_mpoly_divrem_heap(
            discussion at gr_mpoly_divexact for why this is safe: we only
            need the coefficient division below to succeed, not to know for
            certain that acc is nonzero. */
-        if (gr_is_zero(acc, cctx) == T_TRUE)
+        if (skip || gr_is_zero(acc, cctx) == T_TRUE)
             continue;
 
         commit = 0;
@@ -729,7 +900,8 @@ int _gr_mpoly_divrem_mp(
         if (r != NULL)
             r->bits = exp_bits;
 
-        status = _gr_mpoly_divrem_heap(q, r, &overflowed, nonfield, unchecked,
+        status = ((B->length == 2) ? _gr_mpoly_divrem_binomial : _gr_mpoly_divrem_heap)(
+                            q, r, &overflowed, nonfield, unchecked,
                             A->coeffs, exp2, A->length,
                             B->coeffs, exp3, B->length, exp_bits, N, cmpmask, ctx);
 
