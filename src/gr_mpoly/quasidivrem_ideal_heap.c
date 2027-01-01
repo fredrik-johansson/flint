@@ -13,6 +13,7 @@
 #include "mpoly.h"
 #include "gr_vec.h"
 #include "gr_mpoly.h"
+#include "fmpz_mpoly.h"
 
 /*
     GR port of fmpz_mpoly_quasidivrem_ideal_heap.
@@ -600,6 +601,45 @@ int gr_mpoly_quasidivrem_ideal(
     slong len = B->length;
 
     gr_mpoly_vec_set_length(Q, len, ctx);
+
+    if (GR_MPOLY_CCTX(ctx)->which_ring == GR_CTX_FMPZ && len > 0)
+    {
+        /* the typed heap algorithm (some 4% faster in Buchberger's
+           algorithm over Z) */
+        const fmpz_mpoly_ctx_struct * zctx = (const fmpz_mpoly_ctx_struct *) GR_MPOLY_MCTX(ctx);
+        fmpz_mpoly_struct * ZB, * ZQ, ** PB, ** PQ;
+        fmpz_mpoly_t ZR, ZA;
+        slong i;
+
+        ZB = flint_malloc(sizeof(fmpz_mpoly_struct) * len);
+        ZQ = flint_malloc(sizeof(fmpz_mpoly_struct) * len);
+        PB = flint_malloc(sizeof(fmpz_mpoly_struct *) * len);
+        PQ = flint_malloc(sizeof(fmpz_mpoly_struct *) * len);
+        for (i = 0; i < len; i++)
+        {
+            _gr_mpoly_shallow_to_fmpz_mpoly(ZB + i, B->entries + i, ctx);
+            fmpz_mpoly_init(ZQ + i, zctx);
+            PB[i] = ZB + i;
+            PQ[i] = ZQ + i;
+        }
+        _gr_mpoly_shallow_to_fmpz_mpoly(ZA, A, ctx);
+        fmpz_mpoly_init(ZR, zctx);
+
+        fmpz_mpoly_quasidivrem_ideal_heap(scale, PQ, ZR, ZA, PB, len, zctx);
+
+        _gr_mpoly_swap_fmpz_mpoly(R, ZR, ctx);
+        fmpz_mpoly_clear(ZR, zctx);
+        for (i = 0; i < len; i++)
+        {
+            _gr_mpoly_swap_fmpz_mpoly(Q->entries + i, ZQ + i, ctx);
+            fmpz_mpoly_clear(ZQ + i, zctx);
+        }
+        flint_free(ZB);
+        flint_free(ZQ);
+        flint_free(PB);
+        flint_free(PQ);
+        return GR_SUCCESS;
+    }
 
     return _gr_mpoly_quasidivrem_ideal_arr(scale, Q->entries, R, A, B->entries, len, ctx);
 }

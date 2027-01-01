@@ -829,6 +829,14 @@ _gr_fmpq_poly_gr_poly_resultant(gr_ptr res, gr_srcptr A, slong lenA,
     return GR_SUCCESS;
 }
 
+static int
+_gr_fmpq_poly_height_bits(slong * res, const fmpq_poly_t x, const gr_ctx_t FLINT_UNUSED(ctx))
+{
+    *res = FLINT_MAX(FLINT_ABS(_fmpz_vec_max_bits(x->coeffs, x->length)),
+                                                (slong) fmpz_bits(x->den));
+    return GR_SUCCESS;
+}
+
 gr_method_tab_input _fmpq_poly_methods_input[] =
 {
     {GR_METHOD_POLY_RESULTANT,  (gr_funcptr) _gr_fmpq_poly_gr_poly_resultant},
@@ -925,6 +933,7 @@ gr_method_tab_input _fmpq_poly_methods_input[] =
     {GR_METHOD_SQRT,            (gr_funcptr) _gr_fmpq_poly_sqrt},
     {GR_METHOD_RSQRT,           (gr_funcptr) _gr_fmpq_poly_rsqrt},
 */
+    {GR_METHOD_HEIGHT_BITS,     (gr_funcptr) _gr_fmpq_poly_height_bits},
     {0,                         (gr_funcptr) NULL},
 };
 

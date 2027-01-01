@@ -3141,6 +3141,19 @@ gr_generic_vec_get_interval_mid_rad(gr_ptr m, gr_ptr r, gr_srcptr x, slong len, 
 }
 
 /* Generic method implementations */
+/* the size of x in bits, where the ring defines one: 0 in a finite ring */
+int
+gr_generic_height_bits(slong * res, gr_srcptr FLINT_UNUSED(x), gr_ctx_t ctx)
+{
+    if (gr_ctx_is_finite(ctx) == T_TRUE)
+    {
+        *res = 0;
+        return GR_SUCCESS;
+    }
+
+    return GR_UNABLE;
+}
+
 const gr_method_tab_input _gr_generic_methods[] =
 {
     {GR_METHOD_CTX_CLEAR,               (gr_funcptr) gr_generic_ctx_clear},
@@ -3206,6 +3219,7 @@ const gr_method_tab_input _gr_generic_methods[] =
     {GR_METHOD_SET_FMPQ,                (gr_funcptr) gr_generic_set_fmpq},
 
     {GR_METHOD_SET_OTHER,               (gr_funcptr) gr_generic_set_other},
+    {GR_METHOD_HEIGHT_BITS,             (gr_funcptr) gr_generic_height_bits},
 
     {GR_METHOD_SET_STR,                 (gr_funcptr) gr_generic_set_str},
     {GR_METHOD_SET_INTERVAL_MID_INF,    (gr_funcptr) gr_generic_set_interval_mid_inf},

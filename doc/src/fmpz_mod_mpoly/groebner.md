@@ -92,13 +92,14 @@ int main(void)
 }
 ```
 ```output
-Groebner basis: 1, size 5
+Groebner basis: 1, size 3
 reduced basis (autoreduced: 1):
 x+100*y
 y^2+100*z
 z^2+2*z+97
 ```
 
-The basis says $x = y$, $y^2 = z$ and $z^2 + 2z - 4 = 0$. The
-unreduced basis returned by `fmpz_mod_mpoly_buchberger_naive` has five
-elements, two of which are redundant.
+The basis says $x = y$, $y^2 = z$ and $z^2 + 2z - 4 = 0$. Here the
+basis returned by `fmpz_mod_mpoly_buchberger_naive` has three elements,
+like the reduced basis, but in general it has more and they are not
+inter-reduced.

@@ -774,6 +774,23 @@ WARN_UNUSED_RESULT int gr_mpoly_quasidivrem_heap(gr_ptr scale, gr_mpoly_t Q, gr_
 
 WARN_UNUSED_RESULT int gr_mpoly_quasidivrem_ideal(gr_ptr scale, gr_mpoly_vec_t Q, gr_mpoly_t R, const gr_mpoly_t A, const gr_mpoly_vec_t B, gr_mpoly_ctx_t ctx);
 
+/* Groebner bases */
+WARN_UNUSED_RESULT int gr_mpoly_primitive_part(gr_mpoly_t res, const gr_mpoly_t A, gr_mpoly_ctx_t ctx);
+WARN_UNUSED_RESULT int gr_mpoly_spoly(gr_mpoly_t res, const gr_mpoly_t f, const gr_mpoly_t g, gr_mpoly_ctx_t ctx);
+WARN_UNUSED_RESULT int gr_mpoly_spoly_fraction_free(gr_mpoly_t res, const gr_mpoly_t f, const gr_mpoly_t g, gr_mpoly_ctx_t ctx);
+WARN_UNUSED_RESULT int gr_mpoly_reduction_monic_part(gr_mpoly_t res, const gr_mpoly_t f, const gr_mpoly_vec_t I, gr_mpoly_ctx_t ctx);
+WARN_UNUSED_RESULT int gr_mpoly_reduction_primitive_part(gr_mpoly_t res, const gr_mpoly_t f, const gr_mpoly_vec_t I, gr_mpoly_ctx_t ctx);
+WARN_UNUSED_RESULT int gr_mpoly_vec_set_monic_unique(gr_mpoly_vec_t G, const gr_mpoly_vec_t F, gr_mpoly_ctx_t ctx);
+WARN_UNUSED_RESULT int gr_mpoly_vec_set_primitive_unique(gr_mpoly_vec_t G, const gr_mpoly_vec_t F, gr_mpoly_ctx_t ctx);
+WARN_UNUSED_RESULT int gr_mpoly_buchberger_naive(gr_mpoly_vec_t G, const gr_mpoly_vec_t F, gr_mpoly_ctx_t ctx);
+WARN_UNUSED_RESULT int gr_mpoly_buchberger_naive_with_limits(gr_mpoly_vec_t G, const gr_mpoly_vec_t F, slong ideal_len_limit, slong poly_len_limit, slong poly_bits_limit, gr_mpoly_ctx_t ctx);
+WARN_UNUSED_RESULT int gr_mpoly_buchberger_naive_fraction_free(gr_mpoly_vec_t G, const gr_mpoly_vec_t F, gr_mpoly_ctx_t ctx);
+WARN_UNUSED_RESULT int gr_mpoly_buchberger_naive_fraction_free_with_limits(gr_mpoly_vec_t G, const gr_mpoly_vec_t F, slong ideal_len_limit, slong poly_len_limit, slong poly_bits_limit, gr_mpoly_ctx_t ctx);
+truth_t gr_mpoly_vec_is_groebner(const gr_mpoly_vec_t G, const gr_mpoly_vec_t F, gr_mpoly_ctx_t ctx);
+truth_t gr_mpoly_vec_is_autoreduced(const gr_mpoly_vec_t G, gr_mpoly_ctx_t ctx);
+WARN_UNUSED_RESULT int gr_mpoly_vec_autoreduction(gr_mpoly_vec_t G, const gr_mpoly_vec_t Gin, gr_mpoly_ctx_t ctx);
+WARN_UNUSED_RESULT int gr_mpoly_vec_autoreduction_groebner(gr_mpoly_vec_t G, const gr_mpoly_vec_t Gin, gr_mpoly_ctx_t ctx);
+
 WARN_UNUSED_RESULT int gr_mpoly_inv(gr_mpoly_t res, const gr_mpoly_t poly, gr_mpoly_ctx_t ctx);
 WARN_UNUSED_RESULT int gr_mpoly_canonical_associate(gr_mpoly_t res, gr_mpoly_t u, const gr_mpoly_t poly, gr_mpoly_ctx_t ctx);
 

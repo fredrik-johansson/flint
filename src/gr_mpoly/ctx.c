@@ -338,6 +338,12 @@ int _gr_mpoly_methods_initialized = 0;
 
 gr_static_method_table _gr_mpoly_methods;
 
+static int
+_gr_gr_mpoly_height_bits(slong * res, const gr_mpoly_t x, gr_mpoly_ctx_t ctx)
+{
+    return _gr_vec_height_bits(res, x->coeffs, x->length, GR_MPOLY_CCTX(ctx));
+}
+
 gr_method_tab_input _gr_mpoly_methods_input[] =
 {
     {GR_METHOD_CTX_WRITE,   (gr_funcptr) gr_mpoly_ctx_write},
@@ -398,6 +404,7 @@ gr_method_tab_input _gr_mpoly_methods_input[] =
     {GR_METHOD_POLY_FACTOR, (gr_funcptr) _gr_poly_factor_nested},
     {GR_METHOD_MPOLY_GCD,   (gr_funcptr) gr_mpoly_gcd_cofactors_nested},
     {GR_METHOD_MPOLY_FACTOR, (gr_funcptr) gr_mpoly_factor_nested},
+    {GR_METHOD_HEIGHT_BITS,     (gr_funcptr) _gr_gr_mpoly_height_bits},
     {0,                     (gr_funcptr) NULL},
 };
 

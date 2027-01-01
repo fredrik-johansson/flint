@@ -825,7 +825,8 @@ most `poly_len` terms and exponents below `exp_bound`.
 
 These functions work with ideals of $(\Z/n\Z)[x_0, \ldots, x_{m-1}]$ for
 prime $n$ (leading coefficients are inverted), using monic polynomials as
-normalised generators. They follow [@BW1993] and are meant for small
+normalised generators. They are wrappers of the generic functions
+([](gr_mpoly#groebner)), follow [@BW1993] and are meant for small
 examples.
 
 ::: function

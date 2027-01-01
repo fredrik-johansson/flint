@@ -896,6 +896,12 @@ _polynomial_gr_poly_resultant(gr_ptr res, gr_srcptr A, slong lenA,
     return _gr_poly_resultant_generic(res, A, lenA, B, lenB, ctx);
 }
 
+static int
+polynomial_height_bits(slong * res, const gr_poly_t x, const gr_ctx_t ctx)
+{
+    return _gr_vec_height_bits(res, x->coeffs, x->length, POLYNOMIAL_ELEM_CTX(ctx));
+}
+
 gr_method_tab_input _gr_poly_methods_input[] =
 {
     {GR_METHOD_CTX_WRITE,   (gr_funcptr) polynomial_ctx_write},
@@ -996,6 +1002,7 @@ gr_method_tab_input _gr_poly_methods_input[] =
     {GR_METHOD_MPOLY_GCD,   (gr_funcptr) gr_mpoly_gcd_cofactors_nested},
     {GR_METHOD_MPOLY_FACTOR, (gr_funcptr) gr_mpoly_factor_nested},
 
+    {GR_METHOD_HEIGHT_BITS,     (gr_funcptr) polynomial_height_bits},
     {0,                     (gr_funcptr) NULL},
 };
 

@@ -592,6 +592,17 @@ int _gr_fmpq_mpoly_methods_initialized = 0;
 
 gr_static_method_table _gr_fmpq_mpoly_methods;
 
+/* the bit sizes of the numerators and the denominator, the content
+   multiplied into the integer coefficients */
+static int
+_gr_fmpq_mpoly_height_bits(slong * res, const fmpq_mpoly_t x, const gr_ctx_t FLINT_UNUSED(ctx))
+{
+    slong b = FLINT_ABS(fmpz_mpoly_max_bits(x->zpoly));
+    *res = (b == 0) ? 0 : FLINT_MAX(b + (slong) fmpz_bits(fmpq_numref(x->content)),
+                                    (slong) fmpz_bits(fmpq_denref(x->content)));
+    return GR_SUCCESS;
+}
+
 gr_method_tab_input _gr_fmpq_mpoly_methods_input[] =
 {
     {GR_METHOD_CTX_WRITE,   (gr_funcptr) _gr_fmpq_mpoly_ctx_write},
@@ -660,6 +671,7 @@ gr_method_tab_input _gr_fmpq_mpoly_methods_input[] =
     {GR_METHOD_DENOMINATOR,  (gr_funcptr) _gr_fmpq_mpoly_denominator},
     {GR_METHOD_GCD,         (gr_funcptr) _gr_fmpq_mpoly_gcd},
     {GR_METHOD_FACTOR,      (gr_funcptr) _gr_fmpq_mpoly_factor},
+    {GR_METHOD_HEIGHT_BITS,     (gr_funcptr) _gr_fmpq_mpoly_height_bits},
     {0,                     (gr_funcptr) NULL},
 };
 

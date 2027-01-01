@@ -1289,6 +1289,13 @@ int _fmpz_methods_initialized = 0;
 
 gr_static_method_table _fmpz_methods;
 
+static int
+_gr_fmpz_height_bits(slong * res, const fmpz_t x, const gr_ctx_t FLINT_UNUSED(ctx))
+{
+    *res = fmpz_bits(x);
+    return GR_SUCCESS;
+}
+
 gr_method_tab_input _fmpz_methods_input[] =
 {
     {GR_METHOD_CTX_WRITE,       (gr_funcptr) _gr_fmpz_ctx_write},
@@ -1445,6 +1452,7 @@ gr_method_tab_input _fmpz_methods_input[] =
     {GR_METHOD_MAT_DET,         (gr_funcptr) _gr_fmpz_mat_det},
     {GR_METHOD_MAT_CHARPOLY,    (gr_funcptr) _gr_fmpz_mat_charpoly},
     {GR_METHOD_MAT_PERMANENT,   (gr_funcptr) _gr_fmpz_mat_permanent},
+    {GR_METHOD_HEIGHT_BITS,     (gr_funcptr) _gr_fmpz_height_bits},
     {0,                         (gr_funcptr) NULL},
 };
 

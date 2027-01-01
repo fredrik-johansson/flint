@@ -126,6 +126,7 @@ WARN_UNUSED_RESULT int gr_generic_set_other(gr_ptr res, gr_srcptr x, gr_ctx_t xc
 WARN_UNUSED_RESULT int gr_generic_set_arb(gr_ptr res, const arb_t x, gr_ctx_t ctx);
 WARN_UNUSED_RESULT int gr_generic_set_acb(gr_ptr res, const acb_t x, gr_ctx_t ctx);
 WARN_UNUSED_RESULT int gr_generic_set_fmpq(gr_ptr res, const fmpq_t y, gr_ctx_t ctx);
+WARN_UNUSED_RESULT int gr_generic_height_bits(slong * res, gr_srcptr x, gr_ctx_t ctx);
 
 #define GR_PARSE_BALANCE_ADDITIONS 1
 #define GR_PARSE_RING_EXPONENTS 2

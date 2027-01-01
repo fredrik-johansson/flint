@@ -1474,9 +1474,10 @@ duplicates, in an unspecified order.
 
 These functions treat ideals of $\Q[x_0, \ldots, x_{n-1}]$, using
 primitive integer polynomials with positive leading coefficient as
-normalised generators instead of monic rational polynomials. The
-implementation of Buchberger's algorithm is simple and meant for small
-problems. See [@BW1993] and [@CLO2015].
+normalised generators instead of monic rational polynomials. They are
+wrappers of the fraction-free versions of the generic functions
+([](gr_mpoly#groebner)); the implementation of Buchberger's algorithm is
+simple and meant for small problems. See [@BW1993] and [@CLO2015].
 
 ::: function
 void fmpz_mpoly_spoly(fmpz_mpoly_t res, const fmpz_mpoly_t f, const fmpz_mpoly_t g, const fmpz_mpoly_ctx_t ctx)

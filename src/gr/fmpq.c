@@ -1276,6 +1276,13 @@ int _fmpq_methods_initialized = 0;
 
 gr_static_method_table _fmpq_methods;
 
+static int
+_gr_fmpq_height_bits(slong * res, const fmpq_t x, const gr_ctx_t FLINT_UNUSED(ctx))
+{
+    *res = fmpq_height_bits(x);
+    return GR_SUCCESS;
+}
+
 gr_method_tab_input _fmpq_methods_input[] =
 {
     {GR_METHOD_CTX_WRITE,       (gr_funcptr) _gr_fmpq_ctx_write},
@@ -1379,6 +1386,7 @@ gr_method_tab_input _fmpq_methods_input[] =
     {GR_METHOD_MAT_PERMANENT,   (gr_funcptr) _gr_fmpq_mat_permanent},
     {GR_METHOD_MPOLY_GCD,       (gr_funcptr) _gr_fmpq_mpoly_gcd},
     {GR_METHOD_MPOLY_FACTOR,    (gr_funcptr) _gr_fmpq_mpoly_factor},
+    {GR_METHOD_HEIGHT_BITS,     (gr_funcptr) _gr_fmpq_height_bits},
     {0,                         (gr_funcptr) NULL},
 };
 

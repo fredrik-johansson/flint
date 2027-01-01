@@ -24,6 +24,7 @@
 #include "t-get_coeff_vars_ui.c"
 #include "t-get_set_coeff.c"
 #include "t-get_set_is_gr_poly.c"
+#include "t-groebner.c"
 #include "t-get_term.c"
 #include "t-integral.c"
 #include "t-kernel_methods.c"
@@ -71,6 +72,7 @@ test_struct tests[] =
     TEST_FUNCTION(gr_mpoly_get_coeff_vars_ui),
     TEST_FUNCTION(gr_mpoly_get_set_coeff),
     TEST_FUNCTION(gr_mpoly_get_set_is_gr_poly),
+    TEST_FUNCTION(gr_mpoly_groebner),
     TEST_FUNCTION(gr_mpoly_get_term),
     TEST_FUNCTION(gr_mpoly_integral),
     TEST_FUNCTION(gr_mpoly_kernel_methods),

@@ -428,6 +428,13 @@ the gcd is one. Returns `GR_UNABLE` or `GR_DOMAIN` if the ring cannot
 compute the gcds.
 :::
 
+::: function
+int _gr_vec_height_bits(slong * res, gr_srcptr vec, slong len, gr_ctx_t ctx)
+
+Sets `res` to the largest `gr_height_bits` of the entries, and to 0 for
+an empty vector.
+:::
+
 ## Dot products {#dot}
 
 The function page [](gr_vec/dot) explains the arguments, aliasing and

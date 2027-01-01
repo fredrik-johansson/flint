@@ -619,6 +619,20 @@ int _nf_methods_initialized = 0;
 
 gr_static_method_table _nf_methods;
 
+/* the largest of the bit sizes of the numerator coefficients and the
+   denominator of the representation */
+static int
+_gr_nf_height_bits(slong * res, const nf_elem_t x, const gr_ctx_t ctx)
+{
+    fmpq_poly_t t;
+    fmpq_poly_init(t);
+    nf_elem_get_fmpq_poly(t, x, NF_CTX(ctx));
+    *res = FLINT_MAX(FLINT_ABS(_fmpz_vec_max_bits(t->coeffs, t->length)),
+                                                (slong) fmpz_bits(t->den));
+    fmpq_poly_clear(t);
+    return GR_SUCCESS;
+}
+
 gr_method_tab_input _nf_methods_input[] =
 {
     {GR_METHOD_CTX_WRITE,       (gr_funcptr) _gr_nf_ctx_write},
@@ -707,6 +721,7 @@ gr_method_tab_input _nf_methods_input[] =
     {GR_METHOD_POLY_FACTOR,     (gr_funcptr) _gr_nf_poly_factor},
     {GR_METHOD_MPOLY_FACTOR,    (gr_funcptr) _gr_nf_mpoly_factor},
 
+    {GR_METHOD_HEIGHT_BITS,     (gr_funcptr) _gr_nf_height_bits},
     {0,                         (gr_funcptr) NULL},
 };
 

@@ -698,6 +698,21 @@ double (rounded).
 :::
 
 ::: function
+int gr_height_bits(slong * res, gr_srcptr x, gr_ctx_t ctx)
+
+Sets `res` to a measure of the size of `x` in bits, where the ring
+defines one: the bit length of $|x|$ over $\Z$, the larger of the bit
+lengths of the numerator and the denominator over $\Q$ (and in fraction
+fields), the height of the minimal polynomial over $\overline{\Q}$
+(`qqbar_height_bits`), the largest bit length of the coefficients and
+the denominator of the representation over number fields, and the
+largest height of the coefficients of polynomials. In finite rings it is
+0. Otherwise the default returns `GR_UNABLE`. It is used to bound the
+growth of coefficients, for example by
+`gr_mpoly_buchberger_naive_with_limits`.
+:::
+
+::: function
 int gr_set_fmpz_2exp_fmpz(gr_ptr res, const fmpz_t a, const fmpz_t b, gr_ctx_t ctx)
 int gr_get_fmpz_2exp_fmpz(fmpz_t res1, fmpz_t res2, gr_srcptr x, gr_ctx_t ctx)
 

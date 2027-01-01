@@ -1572,6 +1572,13 @@ int _qqbar_methods_initialized = 0;
 
 gr_static_method_table _qqbar_methods;
 
+static int
+_gr_qqbar_height_bits(slong * res, const qqbar_t x, const gr_ctx_t FLINT_UNUSED(ctx))
+{
+    *res = qqbar_height_bits(x);
+    return GR_SUCCESS;
+}
+
 gr_method_tab_input _qqbar_methods_input[] =
 {
     {GR_METHOD_CTX_WRITE,       (gr_funcptr) _gr_qqbar_ctx_write},
@@ -1718,6 +1725,7 @@ gr_method_tab_input _qqbar_methods_input[] =
     {GR_METHOD_POLY_ROOTS,       (gr_funcptr) _gr_qqbar_poly_roots},
     {GR_METHOD_POLY_ROOTS_OTHER, (gr_funcptr) _gr_qqbar_poly_roots_other},
 
+    {GR_METHOD_HEIGHT_BITS,     (gr_funcptr) _gr_qqbar_height_bits},
     {0,                         (gr_funcptr) NULL},
 };
 

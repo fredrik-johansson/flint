@@ -1129,6 +1129,18 @@ int _gr_fraction_methods_initialized = 0;
 
 gr_static_method_table _gr_fraction_methods;
 
+static int
+_gr_fraction_height_bits(slong * res, gr_srcptr x, gr_fraction_ctx_t ctx)
+{
+    slong a, b;
+    int status;
+
+    status = gr_height_bits(&a, NUMER(x, ctx), DOMAIN(ctx));
+    status |= gr_height_bits(&b, DENOM(x, ctx), DOMAIN(ctx));
+    *res = FLINT_MAX(a, b);
+    return status;
+}
+
 gr_method_tab_input _gr_fraction_methods_input[] =
 {
     {GR_METHOD_CTX_WRITE,       (gr_funcptr) _gr_fraction_ctx_write},
@@ -1227,6 +1239,7 @@ gr_method_tab_input _gr_fraction_methods_input[] =
     {GR_METHOD_I,               (gr_funcptr) _gr_fraction_i},
     {GR_METHOD_PI,              (gr_funcptr) _gr_fraction_pi},
 
+    {GR_METHOD_HEIGHT_BITS,     (gr_funcptr) _gr_fraction_height_bits},
     {0,                         (gr_funcptr) NULL},
 };
 

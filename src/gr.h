@@ -184,6 +184,7 @@ typedef enum
     GR_METHOD_GET_FMPZ,
     GR_METHOD_GET_FMPQ,
     GR_METHOD_GET_D,
+    GR_METHOD_HEIGHT_BITS,
 
     GR_METHOD_GET_FEXPR,
     GR_METHOD_GET_FEXPR_SERIALIZE,
@@ -1222,6 +1223,7 @@ GR_INLINE WARN_UNUSED_RESULT int gr_get_ui(ulong * res, gr_srcptr x, gr_ctx_t ct
 GR_INLINE WARN_UNUSED_RESULT int gr_get_fmpz(fmpz_t res, gr_srcptr x, gr_ctx_t ctx) { return GR_UNARY_OP_GET_FMPZ(ctx, GET_FMPZ)(res, x, ctx); }
 GR_INLINE WARN_UNUSED_RESULT int gr_get_fmpq(fmpq_t res, gr_srcptr x, gr_ctx_t ctx) { return GR_UNARY_OP_GET_FMPQ(ctx, GET_FMPQ)(res, x, ctx); }
 GR_INLINE WARN_UNUSED_RESULT int gr_get_d(double * res, gr_srcptr x, gr_ctx_t ctx) { return GR_UNARY_OP_GET_D(ctx, GET_D)(res, x, ctx); }
+GR_INLINE WARN_UNUSED_RESULT int gr_height_bits(slong * res, gr_srcptr x, gr_ctx_t ctx) { return GR_UNARY_OP_GET_SI(ctx, HEIGHT_BITS)(res, x, ctx); }
 
 #define GR_FEXPR_SERIALIZE (UWORD(1) << 31)
 #define GR_FEXPR_COMPACT (UWORD(1) << 30)
