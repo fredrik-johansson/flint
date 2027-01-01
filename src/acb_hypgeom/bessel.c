@@ -227,6 +227,16 @@ _acb_hypgeom_bessel_bb_candidate(const acb_t nu, const acb_t z, slong prec)
         && acb_bits(nu) <= prec / 256 && acb_bits(z) >= 256;
 }
 
+/* whether the terms of the Hankel expansion first grow for some
+   |nu|^2 / (2|z|) terms, a long sum where J and Y one by one have
+   cheaper methods (|z| ~ |nu|^1.5 for |nu| from 2^8 to 2^24: up to 16
+   times; J and Y together at nu ~ 10^5 at 512 bits 7 ms against 0.6) */
+int
+_acb_hypgeom_bessel_asymp_grows_first(double num, double zn, slong prec)
+{
+    return num * num > zn * (16.0 + 0.25 * (double) prec);
+}
+
 /* whether the series is worth considering: few terms, and for an
    integer order not too large an order (the recurrence) */
 int
@@ -1773,7 +1783,7 @@ acb_hypgeom_bessel_jy(acb_t res1, acb_t res2, const acb_t nu, const acb_t z,
                |nu|^2 / (2|z|) terms, where J and Y one by one have cheaper
                methods: |z| ~ |nu|^1.5, nu ~ 10^5, at 512 bits 7 ms
                against 0.6 ms) */
-            && !(num * num > zn * (16.0 + 0.25 * (double) prec)));
+            && !_acb_hypgeom_bessel_asymp_grows_first(num, zn, prec));
 
     if (classic)
     {

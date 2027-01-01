@@ -51,6 +51,23 @@ hankel_jy(acb_t res, int which, const acb_t nu, const acb_t z, slong prec)
     acb_clear(Y);
 }
 
+/* J +- i Y with J and Y one by one (their dispatchers) */
+static void
+hankel_j_y(acb_t res, int which, const acb_t nu, const acb_t z, slong prec)
+{
+    acb_t u;
+
+    acb_init(u);
+    acb_hypgeom_bessel_j(res, nu, z, prec);
+    acb_hypgeom_bessel_y(u, nu, z, prec);
+    if (which == 1)
+        acb_mul_onei(u, u);
+    else
+        acb_div_onei(u, u);
+    acb_add(res, res, u, prec);
+    acb_clear(u);
+}
+
 /* H1(z) = -(2i/pi) e^(-i pi nu/2) K(-iz), -pi/2 < arg z <= pi,
    H2(z) = (2i/pi) e^(i pi nu/2) K(iz), -pi < arg z <= pi/2 */
 static void
@@ -168,19 +185,7 @@ hankel(acb_t res, const acb_t nu, const acb_t z, int which, slong prec)
 
             /* (J and Y one by one, which give at least the bound of their
                asymptotic expansions for real z far beyond the precision) */
-            {
-                acb_t u;
-                acb_init(u);
-                acb_hypgeom_bessel_j(t, nu, z, prec + 10);
-                acb_hypgeom_bessel_y(u, nu, z, prec + 10);
-                if (which == 1)
-                    acb_mul_onei(u, u);
-                else
-                    acb_div_onei(u, u);
-                acb_add(t, t, u, prec + 10);
-                acb_clear(u);
-                TRY((void) 0);
-            }
+            TRY(hankel_j_y(t, which, nu, z, prec + 10));
             goto done;
         }
     }
@@ -202,18 +207,7 @@ hankel(acb_t res, const acb_t nu, const acb_t z, int which, slong prec)
             && (nn * nn > 0.5 * zz * (double) prec
                 || _acb_hypgeom_bessel_bb_better(ACB_HYPGEOM_KIND_BESSEL_Y, nu, z, prec, 1.0)))
         {
-            slong wp2 = prec + 10 + (slong) fmax(ls, 0.0);
-            acb_t u;
-            acb_init(u);
-            acb_hypgeom_bessel_j(t, nu, z, wp2);
-            acb_hypgeom_bessel_y(u, nu, z, wp2);
-            if (which == 1)
-                acb_mul_onei(u, u);
-            else
-                acb_div_onei(u, u);
-            acb_add(t, t, u, wp2);
-            acb_clear(u);
-            TRY((void) 0);
+            TRY(hankel_j_y(t, which, nu, z, prec + 10 + (slong) fmax(ls, 0.0)));
         }
     }
 
@@ -223,7 +217,7 @@ hankel(acb_t res, const acb_t nu, const acb_t z, int which, slong prec)
        long sum where J and Y have cheaper methods (|z| ~ |nu|^1.5 for
        |nu| from 2^8 to 2^24: up to 16 times J and Y together) */
     if (arb_is_positive(acb_realref(z))
-        && !(nn * nn > zn * (16.0 + 0.25 * (double) prec))
+        && !_acb_hypgeom_bessel_asymp_grows_first(nn, zn, prec)
         && (_acb_hypgeom_bessel_asymp_converges(nu, z, prec)
             || (acb_is_exact(nu) && arb_is_zero(acb_imagref(nu))
                 && arf_is_int_2exp_si(arb_midref(acb_realref(nu)), -1)
@@ -267,19 +261,7 @@ hankel(acb_t res, const acb_t nu, const acb_t z, int which, slong prec)
            6 ms by the integration, after 504 bits instead of 510 from
            J +- i Y together) */
         if (!exact)
-        {
-            acb_t u;
-            acb_init(u);
-            acb_hypgeom_bessel_j(t, nu, z, prec + 10 + (slong) loss);
-            acb_hypgeom_bessel_y(u, nu, z, prec + 10 + (slong) loss);
-            if (which == 1)
-                acb_mul_onei(u, u);
-            else
-                acb_div_onei(u, u);
-            acb_add(t, t, u, prec + 10 + (slong) loss);
-            acb_clear(u);
-            TRY((void) 0);
-        }
+            TRY(hankel_j_y(t, which, nu, z, prec + 10 + (slong) loss));
     }
 
     /* the integration; at high precision first without the quadrature
