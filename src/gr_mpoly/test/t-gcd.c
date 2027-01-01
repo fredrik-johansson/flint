@@ -689,8 +689,24 @@ TEST_FUNCTION_START(gr_mpoly_gcd, state)
                 flint_abort();
             }
 
-            /* Hensel lifting directly */
-            if (_gr_mpoly_gcd_hensel(G2, Abar, Bbar, A, B, n_randint(state, 2), ctx) == GR_SUCCESS)
+            /* Hensel lifting directly, possibly with valid degree bounds
+               (those of G, or one more) */
+            {
+                slong * gb = NULL, v;
+                int hs;
+                if (n_randint(state, 2) && G->length > 0)
+                {
+                    gb = flint_malloc(GR_MPOLY_NVARS(ctx) * sizeof(slong));
+                    gr_mpoly_degrees_si(gb, G, ctx);
+                    for (v = 0; v < GR_MPOLY_NVARS(ctx); v++)
+                        gb[v] = FLINT_MAX(gb[v], 0) + n_randint(state, 2);
+                }
+                hs = _gr_mpoly_gcd_hensel_bounded(G2, Abar, Bbar, A, B,
+                                            n_randint(state, 2), gb, ctx);
+                flint_free(gb);
+                if (hs != GR_SUCCESS)
+                    goto hensel_done;
+            }
             {
                 status |= gr_mpoly_mul(T, G2, Abar, ctx);
                 if (status == GR_SUCCESS && gr_mpoly_equal(T, A, ctx) == T_FALSE)
@@ -713,6 +729,7 @@ TEST_FUNCTION_START(gr_mpoly_gcd, state)
                 }
                 hensel_ok++;
             }
+hensel_done:
             hensel_tried++;
 
             /* separating terms directly (fields of at least 2^16 elements) */

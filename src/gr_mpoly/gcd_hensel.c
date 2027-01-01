@@ -683,6 +683,35 @@ _rem_pre(gr_poly_t r, const gr_poly_t t, const gr_poly_t b, const gr_poly_t binv
 
 /* d0, d1 with t = d0 b1 + d1 b0 at level l; GR_UNABLE if the degree
    bounds are exceeded */
+/* the univariate step: d_j = t inv_j mod b_j, in X */
+static int
+_pfrac_univar(gr_poly_t d0, gr_poly_t d1, const gr_poly_t t,
+                                    const _pfrac_struct * I, gr_ctx_t cctx)
+{
+    gr_poly_t q, u;
+    gr_poly_struct * d[2];
+    slong j;
+    int status = GR_SUCCESS;
+
+    /* the solution is exact only for deg t < deg b0 + deg b1 */
+    if (t->length > I->dbeta[0]->length + I->dbeta[1]->length - 2)
+        return GR_UNABLE;
+
+    d[0] = d0;
+    d[1] = d1;
+    gr_poly_init(q, cctx);
+    gr_poly_init(u, cctx);
+    for (j = 0; j < 2 && status == GR_SUCCESS; j++)
+    {
+        status |= _rem_pre(d[j], t, I->dbeta[j], I->binv[j], q, cctx);
+        status |= gr_poly_mul(q, d[j], I->inv[j], cctx);
+        status |= _rem_pre(d[j], q, I->dbeta[j], I->binv[j], u, cctx);
+    }
+    gr_poly_clear(q, cctx);
+    gr_poly_clear(u, cctx);
+    return status;
+}
+
 static int
 _pfrac(gr_mpoly_t d0, gr_mpoly_t d1, const gr_mpoly_t t, slong l,
                                     _pfrac_struct * I, gr_mpoly_ctx_t ctx)
@@ -697,28 +726,19 @@ _pfrac(gr_mpoly_t d0, gr_mpoly_t d1, const gr_mpoly_t t, slong l,
 
     if (l == 0)
     {
-        gr_poly_t tp, r, q, u;
+        gr_poly_t tp, r[2];
         slong j;
         gr_poly_init(tp, cctx);
-        gr_poly_init(r, cctx);
-        gr_poly_init(q, cctx);
-        gr_poly_init(u, cctx);
+        gr_poly_init(r[0], cctx);
+        gr_poly_init(r[1], cctx);
         status |= _get_poly(tp, t, I->vars[0], ctx);
-        /* the solution is exact only for deg t < deg b0 + deg b1 */
-        if (tp->length > I->dbeta[0]->length + I->dbeta[1]->length - 2)
-            status = GR_UNABLE;
+        if (status == GR_SUCCESS)
+            status = _pfrac_univar(r[0], r[1], tp, I, cctx);
         for (j = 0; j < 2 && status == GR_SUCCESS; j++)
-        {
-            /* d_j = t inv_j mod b_j */
-            status |= _rem_pre(r, tp, I->dbeta[j], I->binv[j], q, cctx);
-            status |= gr_poly_mul(q, r, I->inv[j], cctx);
-            status |= _rem_pre(r, q, I->dbeta[j], I->binv[j], u, cctx);
-            status |= _set_poly(d[j], r, I->vars[0], ctx);
-        }
+            status |= _set_poly(d[j], r[j], I->vars[0], ctx);
         gr_poly_clear(tp, cctx);
-        gr_poly_clear(r, cctx);
-        gr_poly_clear(q, cctx);
-        gr_poly_clear(u, cctx);
+        gr_poly_clear(r[0], cctx);
+        gr_poly_clear(r[1], cctx);
         return status;
     }
     else
@@ -798,6 +818,86 @@ _pfrac(gr_mpoly_t d0, gr_mpoly_t d1, const gr_mpoly_t t, slong l,
 }
 
 /*
+    The lifting loop of _hlift2 for the first lifted variable (m = 1),
+    whose Taylor coefficients B0[i], B1[i], Aq[i] are univariate in X:
+    dense, the products (most of the time: as sparse products of dense
+    univariate polynomials they took up to 85% of the gcd) by gr_poly_mul.
+    Updates B0, B1 and the lengths *l0, *l1.
+*/
+static int
+_hlift2_univar(gr_mpoly_struct * B0, gr_mpoly_struct * B1,
+        const gr_mpoly_struct * Aq, slong len, slong * pl0, slong * pl1,
+        slong deg, const _pfrac_struct * I, slong X, gr_mpoly_ctx_t ctx)
+{
+    gr_ctx_struct * cctx = GR_MPOLY_CCTX(ctx);
+    slong i, j, l0 = *pl0, l1 = *pl1;
+    gr_poly_struct * P0, * P1;
+    gr_poly_t t, u, d0, d1;
+    int status = GR_SUCCESS;
+
+    P0 = flint_malloc(2 * len * sizeof(gr_poly_struct));
+    P1 = P0 + len;
+    for (i = 0; i < 2 * len; i++)
+        gr_poly_init(P0 + i, cctx);
+    gr_poly_init(t, cctx);
+    gr_poly_init(u, cctx);
+    gr_poly_init(d0, cctx);
+    gr_poly_init(d1, cctx);
+
+    for (i = 0; i < l0; i++)
+        status |= _get_poly(P0 + i, B0 + i, X, ctx);
+    for (i = 0; i < l1; i++)
+        status |= _get_poly(P1 + i, B1 + i, X, ctx);
+
+    for (j = 1; j < len && status == GR_SUCCESS; j++)
+    {
+        /* t = A_j - sum_i B0[i] B1[j - i] */
+        status |= _get_poly(t, Aq + j, X, ctx);
+        for (i = FLINT_MAX(0, j - l1 + 1); i <= j && i < l0; i++)
+        {
+            if (P0[i].length == 0 || P1[j - i].length == 0)
+                continue;
+            status |= gr_poly_mul(u, P0 + i, P1 + j - i, cctx);
+            status |= gr_poly_sub(t, t, u, cctx);
+        }
+        if (status != GR_SUCCESS || gr_poly_is_zero(t, cctx) == T_TRUE)
+            continue;
+
+        status |= _pfrac_univar(d0, d1, t, I, cctx);
+        if (status != GR_SUCCESS)
+            break;
+
+        status |= gr_poly_add(P0 + j, P0 + j, d0, cctx);
+        status |= gr_poly_add(P1 + j, P1 + j, d1, cctx);
+        if (gr_poly_is_zero(P0 + j, cctx) != T_TRUE)
+            l0 = FLINT_MAX(l0, j + 1);
+        if (gr_poly_is_zero(P1 + j, cctx) != T_TRUE)
+            l1 = FLINT_MAX(l1, j + 1);
+        if ((l0 - 1) + (l1 - 1) > deg)
+            status = GR_UNABLE;
+    }
+
+    if (status == GR_SUCCESS)
+    {
+        for (i = 0; i < l0; i++)
+            status |= _set_poly(B0 + i, P0 + i, X, ctx);
+        for (i = 0; i < l1; i++)
+            status |= _set_poly(B1 + i, P1 + i, X, ctx);
+        *pl0 = l0;
+        *pl1 = l1;
+    }
+
+    for (i = 0; i < 2 * len; i++)
+        gr_poly_clear(P0 + i, cctx);
+    flint_free(P0);
+    gr_poly_clear(t, cctx);
+    gr_poly_clear(u, cctx);
+    gr_poly_clear(d0, cctx);
+    gr_poly_clear(d1, cctx);
+    return status;
+}
+
+/*
     Lifts f0 f1 = A mod (vars[m] - alpha[m - 1]) to f0 f1 = A, the leading
     coefficients in X of f0, f1 being correct already; GR_UNABLE if that
     fails within the degree bound degs[m].
@@ -813,7 +913,7 @@ _hlift2(gr_mpoly_t f0, gr_mpoly_t f1, const gr_mpoly_t A, slong m,
     _gb_struct GB;
     _pfrac_struct I;
     gr_srcptr a = GR_ENTRY(alpha, m - 1, sz);
-    int status = GR_SUCCESS, have_I = 0;
+    int status = GR_SUCCESS, have_I = 0, dense;
 
     B0 = flint_malloc(3 * len * sizeof(gr_mpoly_struct));
     B1 = B0 + len;
@@ -842,7 +942,19 @@ _hlift2(gr_mpoly_t f0, gr_mpoly_t f1, const gr_mpoly_t A, slong m,
     for (l0 = len; l0 > 0 && gr_mpoly_is_zero(B0 + l0 - 1, ctx) == T_TRUE; l0--) ;
     for (l1 = len; l1 > 0 && gr_mpoly_is_zero(B1 + l1 - 1, ctx) == T_TRUE; l1--) ;
 
-    for (j = 1; j < len && status == GR_SUCCESS; j++)
+    /* dense at a nonzero point, whose expansions are dense, or where the
+       univariate factors B0[0], B1[0] fill a quarter of their lengths (at
+       zero, sparse inputs stay sparse, where the heap products were up to
+       1.2x faster) */
+    dense = (m == 1 && (gr_is_zero(a, cctx) != T_TRUE ||
+                4 * (B0[0].length + B1[0].length) >=
+                    gr_mpoly_degree_si(B0, vars[0], ctx) +
+                    gr_mpoly_degree_si(B1, vars[0], ctx) + 2));
+
+    if (dense)
+        status = _hlift2_univar(B0, B1, Aq, len, &l0, &l1, degs[m], &I, vars[0], ctx);
+
+    for (j = 1; j < len && !dense && status == GR_SUCCESS; j++)
     {
         /* t = A_j - sum_i B0[i] B1[j - i] */
         status |= gr_mpoly_set(t, Aq + j, ctx);
@@ -910,12 +1022,12 @@ cleanup:
 static int
 _gcd_hensel_pp(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
             const gr_mpoly_t A, const gr_mpoly_t B, const slong * vars, slong n,
-            int only_zero, gr_mpoly_ctx_t ctx)
+            int only_zero, slong Xbound, gr_mpoly_ctx_t ctx)
 {
     int which = 0;
     gr_ctx_struct * cctx = GR_MPOLY_CCTX(ctx);
     slong sz = cctx->sizeof_elem, i, k, X = vars[0];
-    slong Adeg, Bdeg, gdeg, Gdeg = WORD_MAX, tries;
+    slong Adeg, Bdeg, gdeg, Gdeg = (Xbound >= 0) ? Xbound : WORD_MAX, tries;
     gr_mpoly_struct * Aev, * Bev, * Hev, * Glc, * Hlc;
     gr_mpoly_t g, abar, bbar, hbar, t1, t2, H, F0, F1;
     gr_ptr alpha, mu, q;
@@ -993,7 +1105,16 @@ _gcd_hensel_pp(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
            final division fails then */
         if (gdeg > Gdeg)
             continue;
-        Gdeg = gdeg;
+        /* a degree below the bound (or the least seen): lifted once a
+           second point agrees, unless no other point is tried, as in the
+           typed modules (a lift at an unlucky point, common over small
+           fields, fails only late) */
+        if (gdeg < Gdeg)
+        {
+            Gdeg = gdeg;
+            if (!only_zero && tries + 1 < HENSEL_ALPHA_TRIES)
+                continue;
+        }
 
         if (gdeg == Adeg)
         {
@@ -1171,13 +1292,17 @@ _gcd_hensel_pp(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
     variable X is the one of smallest degree (the univariate partial
     fractions in X, which every lifting step solves, then cost the least:
     on sparse bivariate inputs of degrees 400 the largest degree took up to
-    50 times as long), the others lifted in order of increasing degree. The contents in X are handled recursively. G is not
-    canonicalised. With only_zero, only the point zero is tried (which
-    keeps sparse inputs sparse in the expansions): GR_UNABLE if it fails.
+    50 times as long), the others lifted in order of increasing degree.
+    The contents in X are handled recursively. G is not canonicalised.
+    With only_zero, only the point zero is tried (which keeps sparse inputs
+    sparse in the expansions): GR_UNABLE if it fails. With gbound (upper
+    bounds on the degrees of the gcd in each variable, or NULL), the points
+    giving more than gbound[X] are skipped.
 */
 int
-_gr_mpoly_gcd_hensel(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
-            const gr_mpoly_t A, const gr_mpoly_t B, int only_zero, gr_mpoly_ctx_t ctx)
+_gr_mpoly_gcd_hensel_bounded(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
+            const gr_mpoly_t A, const gr_mpoly_t B, int only_zero,
+            const slong * gbound, gr_mpoly_ctx_t ctx)
 {
     slong nvars = GR_MPOLY_NVARS(ctx), i, j, n, X;
     slong * degA, * degB, * vars;
@@ -1243,7 +1368,8 @@ _gr_mpoly_gcd_hensel(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
     }
 
     if (status == GR_SUCCESS)
-        status = _gcd_hensel_pp(Gp, Ab, Bb, Ap, Bp, vars, n, only_zero, ctx);
+        status = _gcd_hensel_pp(Gp, Ab, Bb, Ap, Bp, vars, n, only_zero,
+                                (gbound != NULL) ? gbound[X] : -1, ctx);
 
     if (status == GR_SUCCESS)
     {
@@ -1267,4 +1393,11 @@ _gr_mpoly_gcd_hensel(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
     flint_free(degA);
 
     return status;
+}
+
+int
+_gr_mpoly_gcd_hensel(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
+            const gr_mpoly_t A, const gr_mpoly_t B, int only_zero, gr_mpoly_ctx_t ctx)
+{
+    return _gr_mpoly_gcd_hensel_bounded(G, Abar, Bbar, A, B, only_zero, NULL, ctx);
 }

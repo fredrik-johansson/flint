@@ -4540,6 +4540,38 @@ _ext_degree(fmpz_t qk, const fmpz_t q, const gr_mpoly_t A, const gr_mpoly_t B,
     return k;
 }
 
+/* whether Zech logarithms pay for their table of qk elements (at most
+   EXT_ZECH_MAX) for the gcd of A and B: for EXT_ZECH_MIN_TERMS terms or
+   more, or where the degree box times the largest degree (the products of
+   Brown's univariate gcds, about) reaches qk. On sparse bivariate inputs of
+   degrees 150 over GF(2), with 30 terms, the packed arithmetic took 10 to
+   30 times as long. */
+static int
+_ext_zech_pays(const fmpz_t qk, const gr_mpoly_t A, const gr_mpoly_t B, gr_mpoly_ctx_t ctx)
+{
+    slong j, nvars = GR_MPOLY_NVARS(ctx), * dA, * dB;
+    double w = 1, mx = 1;
+
+    if (fmpz_cmp_ui(qk, EXT_ZECH_MAX) > 0)
+        return 0;
+    if (A->length + B->length >= EXT_ZECH_MIN_TERMS)
+        return 1;
+
+    dA = flint_malloc(2 * nvars * sizeof(slong));
+    dB = dA + nvars;
+    gr_mpoly_degrees_si(dA, A, ctx);
+    gr_mpoly_degrees_si(dB, B, ctx);
+    for (j = 0; j < nvars; j++)
+    {
+        double m = (double) FLINT_MAX(FLINT_MAX(dA[j], dB[j]), 0) + 1;
+        w *= m;
+        mx = FLINT_MAX(mx, m);
+    }
+    flint_free(dA);
+
+    return w * mx >= fmpz_get_d(qk);
+}
+
 /* whether the extension for A and B without zippel2 has Zech logarithms */
 static int
 _ext_plain_zech(const fmpz_t q, const gr_mpoly_t A, const gr_mpoly_t B, gr_mpoly_ctx_t ctx)
@@ -4552,8 +4584,7 @@ _ext_plain_zech(const fmpz_t q, const gr_mpoly_t A, const gr_mpoly_t B, gr_mpoly
     fmpz_init(qk);
     fmpz_init(pp);
     k = _ext_degree(qk, q, A, B, EXT_MIN_CARDINALITY, EXT_POINTS_PER_DEGREE, ctx);
-    r = (fmpz_cmp_ui(qk, EXT_ZECH_MAX) <= 0 &&
-         A->length + B->length >= EXT_ZECH_MIN_TERMS);
+    r = _ext_zech_pays(qk, A, B, ctx);
     /* GF(p^d), d > 1: embedded in GF(p^(dk)) with k prime to p */
     if (r && !(fmpz_abs_fits_ui(q) && n_is_prime(fmpz_get_ui(q))) &&
         gr_ctx_fq_degree(&d, cctx) == GR_SUCCESS && d > 1 &&
@@ -4598,9 +4629,9 @@ _gr_mpoly_gcd_extension(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
         k = _ext_degree(qk, q, A, B, Z2_EXT_MIN, Z2_EXT_POINTS_PER_DEGREE, ctx);
     else
         k = _ext_degree(qk, q, A, B, EXT_MIN_CARDINALITY, EXT_POINTS_PER_DEGREE, ctx);
-    /* Zech logarithms pay for their tables only on larger inputs */
+    /* Zech logarithms where they pay for their tables (_ext_zech_pays) */
     zech = (fmpz_cmp_ui(qk, EXT_ZECH_MAX) <= 0 &&
-            (zippel2 || A->length + B->length >= EXT_ZECH_MIN_TERMS));
+            (zippel2 || _ext_zech_pays(qk, A, B, ctx)));
     fmpz_clear(qk);
     if ((k == 1 && !zippel2) || (zippel2 && !zech))
         return GR_UNABLE;
@@ -5186,9 +5217,21 @@ _gcd_degree_bounds(slong * bound, const gr_mpoly_t A, const gr_mpoly_t B,
 #define EST_EXT_CARDINALITY 1024
 #define EST_ZECH_MIN_TERMS 256
 
+/* or where the univariate gcds of a round (about nvars maxdeg^2 products)
+   reach twice the table size */
+static int
+_est_zech_pays(ulong pk, const gr_mpoly_gcd_limits_struct * L, slong nvars)
+{
+    slong j;
+    double m = 0;
+    for (j = 0; j < nvars; j++)
+        m = FLINT_MAX(m, (double) FLINT_MAX(L->Amax[j], L->Bmax[j]));
+    return (double) nvars * m * m >= 2.0 * (double) pk;
+}
+
 static int
 _gcd_degree_bounds_small(slong * bound, const gr_mpoly_t A, const gr_mpoly_t B,
-                    const gr_mpoly_gcd_limits_struct * L, gr_mpoly_ctx_t ctx)
+                    const gr_mpoly_gcd_limits_struct * L, int full, gr_mpoly_ctx_t ctx)
 {
     ulong p, pk;
     slong k;
@@ -5216,7 +5259,8 @@ _gcd_degree_bounds_small(slong * bound, const gr_mpoly_t A, const gr_mpoly_t B,
     /* with Zech logarithms (products by addition, as the typed modules)
        for inputs of EST_ZECH_MIN_TERMS terms or more (their tables cost
        more for small ones) */
-    if (A->length + B->length >= EST_ZECH_MIN_TERMS)
+    if (A->length + B->length >= EST_ZECH_MIN_TERMS ||
+            _est_zech_pays(pk, L, GR_MPOLY_NVARS(ctx)))
         gr_ctx_init_fq_zech(E, p, k, "z");
     else
         gr_ctx_init_fq_nmod_packed(E, p, k, "z");
@@ -5226,7 +5270,7 @@ _gcd_degree_bounds_small(slong * bound, const gr_mpoly_t A, const gr_mpoly_t B,
 
     if (_ext_map_mpoly(AE, Ectx, A, ctx, 1, 0) == GR_SUCCESS &&
         _ext_map_mpoly(BE, Ectx, B, ctx, 1, 0) == GR_SUCCESS)
-        ok = _gcd_degree_bounds(bound, AE, BE, L, Ectx);
+        ok = _gcd_degree_bounds_full(bound, AE, BE, L, full, Ectx);
 
     gr_mpoly_clear(AE, Ectx);
     gr_mpoly_clear(BE, Ectx);
@@ -5265,14 +5309,14 @@ _gcd_by_estimates(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
        modules do: the bounds are valid wherever the leading coefficients
        do not vanish), in GF(p^k) where that gives up or p < 8 - nvars */
     if (!(small ? ((nvars + (slong) _small_prime(ctx) >= 8 &&
-                    _gcd_degree_bounds(bound, A, B, L, ctx)) ||
-                   _gcd_degree_bounds_small(bound, A, B, L, ctx))
+                    _gcd_degree_bounds_full(bound, A, B, L, gbound != NULL, ctx)) ||
+                   _gcd_degree_bounds_small(bound, A, B, L, gbound != NULL, ctx))
                 : _gcd_degree_bounds_full(bound, A, B, L, gbound != NULL, ctx)))
     {
         flint_free(bound);
         return GR_UNABLE;
     }
-    if (gbound != NULL && !small)
+    if (gbound != NULL)
     {
         for (j = 0; j < nvars; j++)
             gbound[j] = bound[j];
@@ -7748,16 +7792,18 @@ _gcd_core_generic(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
     if (_is_field(ctx))
     {
         fmpz_t q;
-        int small, hensel, have_gbound = 0;
+        int small, hensel, hensel_small, have_gbound = 0;
         slong * gbound;
 
         fmpz_init(q);
 
         hensel = _hensel_suits(A, B, L, q, ctx);
-        gbound = hensel ? flint_malloc(GR_MPOLY_NVARS(ctx) * sizeof(slong)) : NULL;
+        hensel_small = !hensel && _hensel_small_suits(A, B, L, ctx);
+        gbound = (hensel || hensel_small) ?
+                    flint_malloc(GR_MPOLY_NVARS(ctx) * sizeof(slong)) : NULL;
 
         /* the gcd 1, or a divisor, by the degree estimates */
-        if ((!skip_est || hensel) && gr_ctx_is_finite(GR_MPOLY_CCTX(ctx)) == T_TRUE &&
+        if ((!skip_est || hensel || hensel_small) && gr_ctx_is_finite(GR_MPOLY_CCTX(ctx)) == T_TRUE &&
             gr_ctx_cardinality_fmpz(q, GR_MPOLY_CCTX(ctx)) == GR_SUCCESS &&
             (fmpz_cmp_ui(q, EST_MIN_CARDINALITY) >= 0 ||
                 GR_MPOLY_CCTX(ctx)->which_ring == GR_CTX_NMOD) &&
@@ -7794,7 +7840,6 @@ _gcd_core_generic(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
                 hensel = 0;
             flint_free(dA);
         }
-        flint_free(gbound);
 
         /* Hensel lifting for sparse inputs over large enough fields */
         if (hensel)
@@ -7802,20 +7847,26 @@ _gcd_core_generic(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
             status = _gr_mpoly_gcd_hensel(G, Abar, Bbar, A, B, 1, ctx);
             if (status == GR_SUCCESS)
             {
+                flint_free(gbound);
                 fmpz_clear(q);
                 return _canonicalise(G, Abar, Bbar, ctx);
             }
             if (status != GR_UNABLE)
             {
+                flint_free(gbound);
                 fmpz_clear(q);
                 return status;
             }
         }
 
-        /* Hensel lifting at a random point over small fields */
-        if (_hensel_small_suits(A, B, L, ctx))
+        /* Hensel lifting at a random point over small fields, skipping
+           the points the degree bounds show unlucky */
+        if (hensel_small)
         {
-            status = _gr_mpoly_gcd_hensel(G, Abar, Bbar, A, B, 0, ctx);
+            status = _gr_mpoly_gcd_hensel_bounded(G, Abar, Bbar, A, B, 0,
+                                    have_gbound ? gbound : NULL, ctx);
+            flint_free(gbound);
+            gbound = NULL;
             if (status == GR_SUCCESS)
             {
                 fmpz_clear(q);
@@ -7827,6 +7878,7 @@ _gcd_core_generic(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
                 return status;
             }
         }
+        flint_free(gbound);
 
         small = (A->length + B->length >= EXT_MIN_TERMS &&
                  gr_ctx_is_finite(GR_MPOLY_CCTX(ctx)) == T_TRUE &&
