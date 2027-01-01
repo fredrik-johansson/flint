@@ -162,6 +162,17 @@ void _arb_hypgeom_bsplit_mat_mul(fmpz_mat_t C, const fmpz_mat_t A, const fmpz_ma
 typedef void (* _arb_hypgeom_bsplit_leaf_func)(fmpz_mat_t Tr, fmpz_mat_t Ti,
     fmpz_t qr, fmpz_t qi, slong k, const void * ctx);
 
+/* For jets (the _jet_eval functions): the entries are series in e mod
+   e^m, and leaf_jet(c, qr, qi, k, ctx) sets T_k, the coefficient of e^u
+   of entry (i, j) at _ARB_HYPGEOM_BSPLIT_JET_ENTRY(c, d, m, s, u, i, j)
+   (zeroed on entry; s = 1 for integer entries, s = 2 for Gaussian
+   entries, stored as fmpzi), and q_k (not a series; qi NULL unless
+   qcomplex, which requires complex). */
+#define _ARB_HYPGEOM_BSPLIT_JET_ENTRY(c, d, m, s, u, i, j) \
+    ((c) + (s) * (((i) * (d) + (j)) * (m) + (u)))
+
+typedef void (* _arb_hypgeom_bsplit_jet_leaf_func)(fmpz * c, fmpz_t qr, fmpz_t qi, slong k, const void * ctx);
+
 typedef struct
 {
     slong d;
@@ -175,12 +186,20 @@ typedef struct
     const void * ctx;
     slong (* state_prec)(slong l, slong prec, const void * pctx);
     const void * pctx;
+    slong m;                                   /* jets: the length */
+    _arb_hypgeom_bsplit_jet_leaf_func leaf_jet;
 }
 _arb_hypgeom_bsplit_rec_struct;
 
 void _arb_hypgeom_bsplit_rec_eval(arb_ptr X, arb_t S, const _arb_hypgeom_bsplit_rec_struct * rec,
     slong N, slong prec);
 void _arb_hypgeom_bsplit_rec_eval_acb(acb_ptr X, acb_t S, const _arb_hypgeom_bsplit_rec_struct * rec,
+    slong N, slong prec);
+/* the same for jets: X[i m + k] the coefficient of e^k of the state i, S
+   a series of length m (real entries for the arb version) */
+void _arb_hypgeom_bsplit_rec_jet_eval(arb_ptr X, arb_ptr S, const _arb_hypgeom_bsplit_rec_struct * rec,
+    slong N, slong prec);
+void _arb_hypgeom_bsplit_rec_jet_eval_acb(acb_ptr X, acb_ptr S, const _arb_hypgeom_bsplit_rec_struct * rec,
     slong N, slong prec);
 
 /* f(w) = log(1 + w) - w + w^2/2 without cancellation for small |w|, in

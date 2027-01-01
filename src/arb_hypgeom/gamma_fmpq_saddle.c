@@ -107,6 +107,8 @@ _gs_rec_init(_arb_hypgeom_bsplit_rec_struct * rec, slong d, _arb_hypgeom_bsplit_
     rec->ctx = ctx;
     rec->state_prec = NULL;
     rec->pctx = NULL;
+    rec->m = 1;
+    rec->leaf_jet = NULL;
 }
 
 /* (P3): Gaussian-factored series ******************************************/
@@ -577,15 +579,7 @@ _arb_hypgeom_gamma_star_fmpq_p3(arb_t res, const fmpq_t x, slong prec)
 /* With the jet variable tau defined by 1/(s + eps) = (1 + tau)/s, the (P3)
    matrix of step j changes only in its first column, from x to x (1 + tau).
    The nodes are 4 x 3 matrices over Z[tau]/tau^n (row 3 the sum row) and
-   an integer denominator; above ARB_HYPGEOM_BSPLIT_FFT_BITS bits the entries are packed
-   by Kronecker substitution and multiplied as integer matrices. */
-
-typedef struct
-{
-    fmpz_poly_struct e[12];
-    fmpz_t q;
-}
-_gs_jnode_struct;
+   an integer denominator (_arb_hypgeom_bsplit_rec_jet_eval). */
 
 typedef struct
 {
@@ -595,274 +589,55 @@ typedef struct
 }
 _gs_jctx_struct;
 
-static void
-_gs_jnode_init(_gs_jnode_struct * N)
-{
-    slong i;
-    for (i = 0; i < 12; i++)
-        fmpz_poly_init(N->e + i);
-    fmpz_init(N->q);
-}
+#define GS_JE(c, u, i, j) _ARB_HYPGEOM_BSPLIT_JET_ENTRY(c, 3, ctx->n, 1, u, i, j)
 
 static void
-_gs_jnode_clear(_gs_jnode_struct * N)
+_gs_p3_jleaf(fmpz * c, fmpz_t q, fmpz_t FLINT_UNUSED(qi), slong j, const void * vctx)
 {
-    slong i;
-    for (i = 0; i < 12; i++)
-        fmpz_poly_clear(N->e + i);
-    fmpz_clear(N->q);
-}
-
-static void
-_gs_p3_jleaf(_gs_jnode_struct * N, slong j, const _gs_jctx_struct * ctx)
-{
-    fmpz_t x, y;
-    slong i;
+    const _gs_jctx_struct * ctx = vctx;
+    fmpz_t x;
+    slong u;
 
     fmpz_init(x);
-    fmpz_init(y);
-
-    for (i = 0; i < 12; i++)
-        fmpz_poly_zero(N->e + i);
-
     fmpz_mul_ui(x, ctx->b, 2 * j + 1);
     fmpz_mul_ui(x, x, 2 * j + 2);
-    fmpz_mul_ui(y, ctx->a, 2 * j + 1);
-    fmpz_mul_ui(N->q, ctx->a, 2 * j + 2);
+    fmpz_mul_ui(q, ctx->a, 2 * j + 2);
 
-    for (i = 0; i < 3; i++)
+    /* first column: x (1 + tau), -x (1 + tau), x (1 + tau) */
+    for (u = 0; u < FLINT_MIN(ctx->n, 2); u++)
     {
-        fmpz_poly_set_coeff_fmpz(N->e + 3 * i, 0, x);
-        if (ctx->n > 1)
-            fmpz_poly_set_coeff_fmpz(N->e + 3 * i, 1, x);
+        fmpz_set(GS_JE(c, u, 0, 0), x);
+        fmpz_neg(GS_JE(c, u, 1, 0), x);
+        fmpz_set(GS_JE(c, u, 2, 0), x);
     }
-    fmpz_poly_neg(N->e + 3, N->e + 3);
-    fmpz_poly_set_fmpz(N->e + 1, y);
-    fmpz_poly_set_fmpz(N->e + 2, N->q);
-    fmpz_poly_neg(N->e + 2, N->e + 2);
-    fmpz_poly_set_fmpz(N->e + 5, N->q);
-    fmpz_poly_set_fmpz(N->e + 9, N->q);
+    fmpz_mul_ui(GS_JE(c, 0, 0, 1), ctx->a, 2 * j + 1);
+    fmpz_neg(GS_JE(c, 0, 0, 2), q);
+    fmpz_set(GS_JE(c, 0, 1, 2), q);
+    fmpz_set(GS_JE(c, 0, 3, 0), q);
 
     fmpz_clear(x);
-    fmpz_clear(y);
-}
-
-static slong
-_gs_jnode_bits(const _gs_jnode_struct * N, slong rows)
-{
-    slong i, b = 0;
-    for (i = 0; i < 3 * rows; i++)
-        b = FLINT_MAX(b, FLINT_ABS(fmpz_poly_max_bits(N->e + i)));
-    return b;
-}
-
-/* N1 = N2 N1, where N1 covers the earlier steps */
-static void
-_gs_jcombine(_gs_jnode_struct * N1, const _gs_jnode_struct * N2, slong n)
-{
-    fmpz_poly_struct P[12];
-    fmpz_poly_t t;
-    slong i, j, k, b1, b2;
-
-    fmpz_poly_init(t);
-    for (i = 0; i < 12; i++)
-        fmpz_poly_init(P + i);
-
-    b1 = _gs_jnode_bits(N1, 3);
-    b2 = _gs_jnode_bits(N2, 4);
-
-    if (FLINT_MIN(b1, b2) >= ARB_HYPGEOM_BSPLIT_FFT_BITS)
-    {
-        fmpz_mat_t L, R, M;
-        slong w = b1 + b2 + FLINT_BIT_COUNT(3 * n) + 2;
-        int ok;
-
-        fmpz_mat_init(L, 4, 3);
-        fmpz_mat_init(R, 3, 3);
-        fmpz_mat_init(M, 4, 3);
-
-        for (i = 0; i < 4; i++)
-            for (j = 0; j < 3; j++)
-                fmpz_poly_bit_pack(fmpz_mat_entry(L, i, j), N2->e + 3 * i + j, w);
-        for (i = 0; i < 3; i++)
-            for (j = 0; j < 3; j++)
-                fmpz_poly_bit_pack(fmpz_mat_entry(R, i, j), N1->e + 3 * i + j, w);
-
-        ok = fmpz_mat_mul_fft_small(M, L, R);
-        if (!ok)
-            fmpz_mat_mul(M, L, R);
-
-        for (i = 0; i < 4; i++)
-            for (j = 0; j < 3; j++)
-            {
-                fmpz_poly_bit_unpack(P + 3 * i + j, fmpz_mat_entry(M, i, j), w);
-                fmpz_poly_truncate(P + 3 * i + j, n);
-            }
-
-        fmpz_mat_clear(L);
-        fmpz_mat_clear(R);
-        fmpz_mat_clear(M);
-    }
-    else
-    {
-        for (i = 0; i < 4; i++)
-            for (k = 0; k < 3; k++)
-                for (j = 0; j < 3; j++)
-                {
-                    if (fmpz_poly_is_zero(N2->e + 3 * i + j) ||
-                        fmpz_poly_is_zero(N1->e + 3 * j + k))
-                        continue;
-                    fmpz_poly_mullow(t, N2->e + 3 * i + j, N1->e + 3 * j + k, n);
-                    fmpz_poly_add(P + 3 * i + k, P + 3 * i + k, t);
-                }
-    }
-
-    for (k = 0; k < 3; k++)
-    {
-        fmpz_poly_scalar_mul_fmpz(t, N1->e + 9 + k, N2->q);
-        fmpz_poly_add(P + 9 + k, P + 9 + k, t);
-    }
-
-    for (i = 0; i < 12; i++)
-    {
-        fmpz_poly_swap(N1->e + i, P + i);
-        fmpz_poly_clear(P + i);
-    }
-
-    fmpz_mul(N1->q, N1->q, N2->q);
-    fmpz_poly_clear(t);
-}
-
-static void
-_gs_jbsplit(_gs_jnode_struct * R, const _gs_jctx_struct * ctx, slong a, slong b)
-{
-    if (b - a == 1)
-    {
-        _gs_p3_jleaf(R, a, ctx);
-    }
-    else
-    {
-        _gs_jnode_struct N2;
-        slong m = a + (b - a) / 2;
-
-        _gs_jnode_init(&N2);
-        _gs_jbsplit(R, ctx, a, m);
-        _gs_jbsplit(&N2, ctx, m, b);
-        _gs_jcombine(R, &N2, ctx->n);
-        _gs_jnode_clear(&N2);
-    }
-}
-
-static void
-_gs_jpar_init(void * x, void * FLINT_UNUSED(args))
-{
-    _gs_jnode_init(x);
-}
-
-static void
-_gs_jpar_clear(void * x, void * FLINT_UNUSED(args))
-{
-    _gs_jnode_clear(x);
-}
-
-static void
-_gs_jpar_basecase(void * res, slong a, slong b, void * args)
-{
-    _gs_jbsplit(res, args, a, b);
-}
-
-static void
-_gs_jpar_merge(void * res, void * left, void * right, void * args)
-{
-    _gs_jcombine(left, right, ((const _gs_jctx_struct *) args)->n);
-    if (res != left)
-    {
-        slong i;
-        for (i = 0; i < 12; i++)
-            fmpz_poly_swap(((_gs_jnode_struct *) res)->e + i, ((_gs_jnode_struct *) left)->e + i);
-        fmpz_swap(((_gs_jnode_struct *) res)->q, ((_gs_jnode_struct *) left)->q);
-    }
-}
-
-/* res = f X mod tau^n, f integer polynomial, X a jet of length n */
-static void
-_gs_jet_addmul(arb_ptr res, const fmpz_poly_t f, arb_srcptr X, slong n, slong prec)
-{
-    slong i, k, fl = FLINT_MIN(fmpz_poly_length(f), n);
-
-    for (k = 0; k < n; k++)
-        for (i = 0; i <= k && i < fl; i++)
-            if (!fmpz_is_zero(f->coeffs + i))
-                arb_addmul_fmpz(res + k, X + k - i, f->coeffs + i, prec);
 }
 
 /* S = A_J(s(tau)) as a jet in tau of length n, s = a/b */
 static void
 _gs_p3_jet_eval(arb_ptr S, const fmpz_t a, const fmpz_t b, slong J, slong n, slong prec)
 {
-    slong chunk_bits = (slong) (GS_CHUNK_FRAC * prec) + 64;
-    slong l, len, i, j, leafbits;
+    _arb_hypgeom_bsplit_rec_struct rec;
     _gs_jctx_struct ctx;
-    _gs_jnode_struct C;
-    arb_ptr X, Y;
-    arb_t Q;
+    arb_ptr X;
 
     ctx.a = a;
     ctx.b = b;
     ctx.n = n;
+    _gs_rec_init(&rec, 3, NULL, &ctx);
+    rec.m = n;
+    rec.leaf_jet = _gs_p3_jleaf;
 
     X = _arb_vec_init(3 * n);
-    Y = _arb_vec_init(3 * n);
-    arb_init(Q);
-    _gs_jnode_init(&C);
-
-    arb_one(Q);
     arb_one(X);
     _arb_vec_zero(S, n);
-
-    /* leaf entries: (2j+1)(2j+2) b and (2j+2) a */
-    leafbits = 2 * FLINT_BIT_COUNT(2 * J + 2) + FLINT_MAX(fmpz_bits(a), fmpz_bits(b)) + 1;
-
-    for (l = 0; l < J; l += len)
-    {
-        len = chunk_bits / leafbits;
-        len = FLINT_MAX(len, GS_CHUNK_MIN_LEN);
-        len = FLINT_MIN(len, J - l);
-
-        if (flint_get_num_threads() > 1 && len > 1)
-        {
-            slong cutoff = GS_PAR_BITS / leafbits;
-            flint_parallel_binary_splitting(&C, _gs_jpar_basecase, _gs_jpar_merge,
-                sizeof(_gs_jnode_struct), _gs_jpar_init, _gs_jpar_clear,
-                (void *) &ctx, l, l + len, FLINT_MAX(cutoff, 1), -1,
-                FLINT_PARALLEL_BSPLIT_LEFT_INPLACE);
-        }
-        else
-        {
-            _gs_jbsplit(&C, &ctx, l, l + len);
-        }
-
-        /* (X, S) <- (A X, q S + c X) */
-        _arb_vec_zero(Y, 3 * n);
-        for (i = 0; i < 3; i++)
-            for (j = 0; j < 3; j++)
-                _gs_jet_addmul(Y + i * n, C.e + 3 * i + j, X + j * n, n, prec);
-
-        _arb_vec_scalar_mul_fmpz(S, S, n, C.q, prec);
-        for (j = 0; j < 3; j++)
-            _gs_jet_addmul(S, C.e + 9 + j, X + j * n, n, prec);
-
-        _arb_vec_swap(X, Y, 3 * n);
-        arb_mul_fmpz(Q, Q, C.q, prec);
-    }
-
-    arb_inv(Q, Q, prec);
-    _arb_vec_scalar_mul(S, S, n, Q, prec);
-
-    _gs_jnode_clear(&C);
+    _arb_hypgeom_bsplit_rec_jet_eval(X, S, &rec, J, prec);
     _arb_vec_clear(X, 3 * n);
-    _arb_vec_clear(Y, 3 * n);
-    arb_clear(Q);
 }
 
 /* log of a bound for the error of the derivative of log A_J at s:

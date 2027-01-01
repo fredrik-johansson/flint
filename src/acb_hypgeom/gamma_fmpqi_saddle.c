@@ -33,10 +33,8 @@
 
     The products are computed exactly by binary splitting in chunks of about
     half the working precision and applied to a ball state, as in the real
-    case.  Large products pack each entry, a polynomial a(tau) + i b(tau),
-    into one integer, Z^(3k) a_k + Z^(3k+1) b_k with Z = 2^w (three slots per
-    power of tau, so that the i^2 products land in a slot of their own), and
-    use the transformed integer matrix product.
+    case (the jet engine _arb_hypgeom_bsplit_rec_jet_eval_acb, which packs
+    large entries by Kronecker substitution).
 
     Error bound: the truncation error E(s~) = Gamma*(s~) - A_J(s~) is
     analytic; for all s~ with |s~ - s| <= rho2 it is bounded by the bound
@@ -62,19 +60,13 @@
 
 #define GQS_LN2 0.69314718055994530942
 
-/* transformed products above this many bits per entry (both operands) */
-/* exact chunk products have about this times the working precision in bits,
-   with at least this many steps (the wrapping effect, as in the real case) */
-#define GQS_CHUNK_FRAC 0.5
+/* exact chunk products have about this times the working precision in bits
+   (by the bits of the leaves, which grow: 0.35 measured best at 2.5 * 10^5
+   bits), with at least this many steps (the wrapping effect, as in the
+   real case) */
+#define GQS_CHUNK_FRAC 0.35
 #define GQS_CHUNK_MIN_LEN 32
-
-typedef struct
-{
-    fmpzi_struct * e;   /* 12 entries of n coefficients, row-major 4 x 3 */
-    fmpzi_t q;
-    slong n;
-}
-gqs_node_struct;
+#define GQS_PAR_BITS 200000
 
 typedef struct
 {
@@ -84,353 +76,75 @@ typedef struct
 }
 gqs_ctx_struct;
 
-static fmpzi_struct *
-gqs_vec_init(slong n)
-{
-    slong i;
-    fmpzi_struct * v = flint_malloc(FLINT_MAX(n, 1) * sizeof(fmpzi_struct));
-    for (i = 0; i < n; i++)
-        fmpzi_init(v + i);
-    return v;
-}
+#define GQS_E(c, u, i, j) _ARB_HYPGEOM_BSPLIT_JET_ENTRY(c, 3, ctx->n, 2, u, i, j)
 
 static void
-gqs_vec_clear(fmpzi_struct * v, slong n)
+gqs_leaf(fmpz * c, fmpz_t qr, fmpz_t qi, slong j, const void * vctx)
 {
-    slong i;
-    for (i = 0; i < n; i++)
-        fmpzi_clear(v + i);
-    flint_free(v);
-}
-
-#define GQS_E(N, i, j) ((N)->e + (3 * (i) + (j)) * (N)->n)
-
-static void
-gqs_node_init(gqs_node_struct * N, slong n)
-{
-    N->n = n;
-    N->e = gqs_vec_init(12 * n);
-    fmpzi_init(N->q);
-}
-
-static void
-gqs_node_clear(gqs_node_struct * N)
-{
-    gqs_vec_clear(N->e, 12 * N->n);
-    fmpzi_clear(N->q);
-}
-
-static void
-gqs_leaf(gqs_node_struct * N, slong j, const gqs_ctx_struct * ctx)
-{
-    slong n = ctx->n, i;
+    const gqs_ctx_struct * ctx = vctx;
+    slong u;
     fmpz_t x;
 
     fmpz_init(x);
-    for (i = 0; i < 12 * n; i++)
-        fmpzi_zero(N->e + i);
-
     fmpz_mul_ui(x, ctx->q, 2 * j + 1);
     fmpz_mul_ui(x, x, 2 * j + 2);
-    fmpz_mul_ui(fmpzi_realref(N->q), fmpzi_realref(ctx->A), 2 * j + 2);
-    fmpz_mul_ui(fmpzi_imagref(N->q), fmpzi_imagref(ctx->A), 2 * j + 2);
+    fmpz_mul_ui(qr, fmpzi_realref(ctx->A), 2 * j + 2);
+    fmpz_mul_ui(qi, fmpzi_imagref(ctx->A), 2 * j + 2);
 
     /* first column: x (1 + tau), -x (1 + tau), x (1 + tau) */
-    for (i = 0; i < 3; i++)
+    for (u = 0; u < FLINT_MIN(ctx->n, 2); u++)
     {
-        fmpz_set(fmpzi_realref(GQS_E(N, i, 0)), x);
-        if (n > 1)
-            fmpz_set(fmpzi_realref(GQS_E(N, i, 0) + 1), x);
+        fmpz_set(GQS_E(c, u, 0, 0), x);
+        fmpz_neg(GQS_E(c, u, 1, 0), x);
+        fmpz_set(GQS_E(c, u, 2, 0), x);
     }
-    fmpz_neg(fmpzi_realref(GQS_E(N, 1, 0)), x);
-    if (n > 1)
-        fmpz_neg(fmpzi_realref(GQS_E(N, 1, 0) + 1), x);
 
     /* y */
-    fmpz_mul_ui(fmpzi_realref(GQS_E(N, 0, 1)), fmpzi_realref(ctx->A), 2 * j + 1);
-    fmpz_mul_ui(fmpzi_imagref(GQS_E(N, 0, 1)), fmpzi_imagref(ctx->A), 2 * j + 1);
+    fmpz_mul_ui(GQS_E(c, 0, 0, 1), fmpzi_realref(ctx->A), 2 * j + 1);
+    fmpz_mul_ui(GQS_E(c, 0, 0, 1) + 1, fmpzi_imagref(ctx->A), 2 * j + 1);
     /* -D, D */
-    fmpzi_neg(GQS_E(N, 0, 2), N->q);
-    fmpzi_set(GQS_E(N, 1, 2), N->q);
+    fmpz_neg(GQS_E(c, 0, 0, 2), qr);
+    fmpz_neg(GQS_E(c, 0, 0, 2) + 1, qi);
+    fmpz_set(GQS_E(c, 0, 1, 2), qr);
+    fmpz_set(GQS_E(c, 0, 1, 2) + 1, qi);
     /* c = (D, 0, 0) */
-    fmpzi_set(GQS_E(N, 3, 0), N->q);
+    fmpz_set(GQS_E(c, 0, 3, 0), qr);
+    fmpz_set(GQS_E(c, 0, 3, 0) + 1, qi);
 
     fmpz_clear(x);
-}
-
-static slong
-gqs_poly_len(const fmpzi_struct * a, slong n)
-{
-    while (n > 0 && fmpzi_is_zero(a + n - 1))
-        n--;
-    return n;
-}
-
-static slong
-gqs_poly_bits(const fmpzi_struct * a, slong n)
-{
-    slong i, b = 0;
-    for (i = 0; i < n; i++)
-        b = FLINT_MAX(b, fmpzi_bits(a + i));
-    return b;
-}
-
-static slong
-gqs_node_bits(const gqs_node_struct * N, slong rows)
-{
-    return gqs_poly_bits(N->e, 3 * rows * N->n);
-}
-
-/* res += a b mod tau^n (t: scratch of n) */
-static void
-gqs_poly_addmul(fmpzi_struct * res, const fmpzi_struct * a, const fmpzi_struct * b,
-    slong n, fmpzi_struct * t)
-{
-    slong la, lb, m, i;
-
-    if (n == 1)
-    {
-        if (!fmpzi_is_zero(a) && !fmpzi_is_zero(b))
-        {
-            fmpzi_mul(t, a, b);
-            fmpzi_add(res, res, t);
-        }
-        return;
-    }
-
-    la = gqs_poly_len(a, n);
-    lb = gqs_poly_len(b, n);
-    if (la == 0 || lb == 0)
-        return;
-
-    m = FLINT_MIN(n, la + lb - 1);
-    _fmpzi_poly_mulmid(t, a, la, b, lb, 0, m);
-    for (i = 0; i < m; i++)
-        fmpzi_add(res + i, res + i, t + i);
-}
-
-/* packs the polynomial a(tau) + i b(tau) of length n into one integer */
-static void
-gqs_pack(fmpz_t f, const fmpzi_struct * a, slong n, flint_bitcnt_t w, fmpz * tmp)
-{
-    slong k;
-    for (k = 0; k < n; k++)
-    {
-        fmpz_set(tmp + 3 * k, fmpzi_realref(a + k));
-        fmpz_set(tmp + 3 * k + 1, fmpzi_imagref(a + k));
-        fmpz_zero(tmp + 3 * k + 2);
-    }
-    {
-        fmpz_poly_t P;
-        P->coeffs = tmp;
-        P->alloc = 3 * n;
-        P->length = 3 * n;
-        _fmpz_poly_normalise(P);
-        fmpz_poly_bit_pack(f, P, w);
-    }
-}
-
-static void
-gqs_unpack(fmpzi_struct * a, slong n, const fmpz_t f, flint_bitcnt_t w)
-{
-    fmpz_poly_t P;
-    slong k;
-
-    fmpz_poly_init(P);
-    fmpz_poly_bit_unpack(P, f, w);
-    for (k = 0; k < n; k++)
-    {
-        fmpz_poly_get_coeff_fmpz(fmpzi_realref(a + k), P, 3 * k);
-        fmpz_poly_get_coeff_fmpz(fmpzi_imagref(a + k), P, 3 * k + 2);
-        fmpz_sub(fmpzi_realref(a + k), fmpzi_realref(a + k), fmpzi_imagref(a + k));
-        fmpz_poly_get_coeff_fmpz(fmpzi_imagref(a + k), P, 3 * k + 1);
-    }
-    fmpz_poly_clear(P);
-}
-
-/* N1 = N2 N1, where N1 covers the earlier steps:
-   A = A2 A1, c = c2 A1 + q2 c1, q = q1 q2 */
-static void
-gqs_combine(gqs_node_struct * N1, const gqs_node_struct * N2)
-{
-    slong n = N1->n, i, j, k;
-    slong b1, b2;
-    fmpzi_struct * P, * t;
-    int done = 0;
-
-    P = gqs_vec_init(12 * n);
-    t = gqs_vec_init(n);
-
-    b1 = gqs_node_bits(N1, 3);
-    b2 = gqs_node_bits(N2, 4);
-
-    if (FLINT_MIN(b1, b2) >= ARB_HYPGEOM_BSPLIT_FFT_BITS)
-    {
-        fmpz_mat_t L, R, M;
-        fmpz * tmp;
-        flint_bitcnt_t w = b1 + b2 + FLINT_BIT_COUNT(6 * n) + 3;
-
-        fmpz_mat_init(L, 4, 3);
-        fmpz_mat_init(R, 3, 3);
-        fmpz_mat_init(M, 4, 3);
-        tmp = _fmpz_vec_init(3 * n);
-
-        for (i = 0; i < 4; i++)
-            for (j = 0; j < 3; j++)
-                gqs_pack(fmpz_mat_entry(L, i, j), GQS_E(N2, i, j), n, w, tmp);
-        for (i = 0; i < 3; i++)
-            for (j = 0; j < 3; j++)
-                gqs_pack(fmpz_mat_entry(R, i, j), GQS_E(N1, i, j), n, w, tmp);
-
-        if (fmpz_mat_mul_fft_small(M, L, R))
-        {
-            for (i = 0; i < 4; i++)
-                for (j = 0; j < 3; j++)
-                    gqs_unpack(P + (3 * i + j) * n, n, fmpz_mat_entry(M, i, j), w);
-            done = 1;
-        }
-
-        _fmpz_vec_clear(tmp, 3 * n);
-        fmpz_mat_clear(L);
-        fmpz_mat_clear(R);
-        fmpz_mat_clear(M);
-    }
-
-    if (!done)
-    {
-        for (i = 0; i < 4; i++)
-            for (k = 0; k < 3; k++)
-                for (j = 0; j < 3; j++)
-                    gqs_poly_addmul(P + (3 * i + k) * n, GQS_E(N2, i, j), GQS_E(N1, j, k), n, t);
-    }
-
-    /* c += q2 c1 */
-    for (k = 0; k < 3; k++)
-        for (i = 0; i < n; i++)
-        {
-            fmpzi_struct * c1 = GQS_E(N1, 3, k) + i;
-            if (!fmpzi_is_zero(c1))
-            {
-                fmpzi_mul(t, c1, N2->q);
-                fmpzi_add(P + (9 + k) * n + i, P + (9 + k) * n + i, t);
-            }
-        }
-
-    FLINT_SWAP(fmpzi_struct *, N1->e, P);
-    fmpzi_mul(N1->q, N1->q, N2->q);
-
-    gqs_vec_clear(P, 12 * n);
-    gqs_vec_clear(t, n);
-}
-
-static void
-gqs_bsplit(gqs_node_struct * R, const gqs_ctx_struct * ctx, slong a, slong b)
-{
-    if (b - a == 1)
-    {
-        gqs_leaf(R, a, ctx);
-    }
-    else
-    {
-        gqs_node_struct N2;
-        slong m = a + (b - a) / 2;
-
-        gqs_node_init(&N2, ctx->n);
-        gqs_bsplit(R, ctx, a, m);
-        gqs_bsplit(&N2, ctx, m, b);
-        gqs_combine(R, &N2);
-        gqs_node_clear(&N2);
-    }
-}
-
-static void
-gqs_set_acb_poly(acb_ptr res, const fmpzi_struct * a, slong n)
-{
-    slong i;
-    for (i = 0; i < n; i++)
-    {
-        arb_set_fmpz(acb_realref(res + i), fmpzi_realref(a + i));
-        arb_set_fmpz(acb_imagref(res + i), fmpzi_imagref(a + i));
-    }
 }
 
 /* S = A_J(s(tau)) as a jet in tau of length n */
 static void
 gqs_eval(acb_ptr S, const fmpqi_t s, slong J, slong n, slong prec)
 {
-    slong chunk_bits = (slong) (GQS_CHUNK_FRAC * prec) + 64;
-    slong l, len, i, j, leafbits;
+    _arb_hypgeom_bsplit_rec_struct rec;
     gqs_ctx_struct ctx;
-    gqs_node_struct C;
-    acb_ptr X, Y, T, U;
-    acb_t Q, cq;
+    acb_ptr X;
 
     ctx.A = fmpqi_numref(s);
     ctx.q = fmpqi_denref(s);
     ctx.n = n;
 
-    X = _acb_vec_init(3 * n);
-    Y = _acb_vec_init(3 * n);
-    T = _acb_vec_init(n);
-    U = _acb_vec_init(n);
-    acb_init(Q);
-    acb_init(cq);
-    gqs_node_init(&C, n);
+    rec.d = 3;
+    rec.complex = 1;
+    rec.qcomplex = 1;
+    rec.sparse = 1;
+    rec.chunk_min = GQS_CHUNK_MIN_LEN;
+    rec.chunk_frac = GQS_CHUNK_FRAC;
+    rec.par_bits = GQS_PAR_BITS;
+    rec.leaf = NULL;
+    rec.ctx = &ctx;
+    rec.state_prec = NULL;
+    rec.pctx = NULL;
+    rec.m = n;
+    rec.leaf_jet = gqs_leaf;
 
-    acb_one(Q);
+    X = _acb_vec_init(3 * n);
     acb_one(X);
     _acb_vec_zero(S, n);
-
-    /* leaf entries: (2j+1)(2j+2) q and (2j+2) A */
-    leafbits = 2 * FLINT_BIT_COUNT(2 * J + 2)
-        + FLINT_MAX(fmpzi_bits(fmpqi_numref(s)), fmpz_bits(fmpqi_denref(s))) + 1;
-
-    for (l = 0; l < J; l += len)
-    {
-        len = chunk_bits / leafbits;
-        len = FLINT_MAX(len, GQS_CHUNK_MIN_LEN);
-        len = FLINT_MIN(len, J - l);
-
-        gqs_bsplit(&C, &ctx, l, l + len);
-
-        /* (X, S) <- (A X, q S + c X) */
-        _acb_vec_zero(Y, 3 * n);
-        for (i = 0; i < 4; i++)
-        {
-            acb_ptr out = (i < 3) ? Y + i * n : S;
-
-            if (i == 3)
-            {
-                arb_set_fmpz(acb_realref(cq), fmpzi_realref(C.q));
-                arb_set_fmpz(acb_imagref(cq), fmpzi_imagref(C.q));
-                _acb_vec_scalar_mul(S, S, n, cq, prec);
-            }
-
-            for (j = 0; j < 3; j++)
-            {
-                slong m = gqs_poly_len(GQS_E(&C, i, j), n);
-                if (m == 0)
-                    continue;
-                gqs_set_acb_poly(T, GQS_E(&C, i, j), m);
-                _acb_poly_mullow(U, T, m, X + j * n, n, n, prec);
-                _acb_vec_add(out, out, U, n, prec);
-            }
-        }
-
-        _acb_vec_swap(X, Y, 3 * n);
-        acb_mul(Q, Q, cq, prec);
-    }
-
-    acb_inv(Q, Q, prec);
-    _acb_vec_scalar_mul(S, S, n, Q, prec);
-
-    gqs_node_clear(&C);
+    _arb_hypgeom_bsplit_rec_jet_eval_acb(X, S, &rec, J, prec);
     _acb_vec_clear(X, 3 * n);
-    _acb_vec_clear(Y, 3 * n);
-    _acb_vec_clear(T, n);
-    _acb_vec_clear(U, n);
-    acb_clear(Q);
-    acb_clear(cq);
 }
 
 /* x rounded to 24 bits, down or up */
