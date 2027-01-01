@@ -156,44 +156,6 @@ bessel_ctx_clear(bessel_ctx * B)
     acb_clear(B->alpha);
 }
 
-/* (a series result short of the precision by the bound for the rest
-   of the contour, beyond the ends W of the series to the valleys: the
-   contour once more with the tails acc - prec + 64 bits deeper, before
-   the quadrature, whose Gauss-Legendre nodes at such precisions cost
-   minutes; the series again at the same precision.  K_nu(z), nu ~
-   231904 + 349788i, z ~ 246639 + 124957i, at 10^5 bits: the rest
-   164 bits above the tolerance, also at 196 more bits for the sum) */
-static int
-bessel_integral_deeper(acb_t res, bessel_ctx * B, const sd_problem * P,
-    sd_end a, sd_end b, slong acc)
-{
-    sd_problem P2;
-    sd_work W2;
-    sd_contour C2;
-    acb_t t;
-    double tol = (2.0 * B->prec - acc + 64.0) * SD_LN2 + 12.0;
-    int ok = 0;
-
-    if (!_acb_hypgeom_sd_problem_init_frames(&P2, B->alpha, 1, B->nu, NULL, tol, tol, QUAD_MAXDROP, P->big))
-        return 0;
-    P2.pairw = P->pairw;
-    _acb_hypgeom_sd_work_init(&W2, &P2);
-    if (_acb_hypgeom_sd_plan(&C2, &W2, &P2, a, b, 1))
-    {
-        acb_init(t);
-        if (_acb_hypgeom_sd_series(t, &C2, &P2, B->alpha, B->nu, B->prec, 0.9)
-            && acb_rel_accuracy_bits(t) >= B->prec - 30)
-        {
-            acb_swap(res, t);
-            ok = 1;
-        }
-        acb_clear(t);
-        _acb_hypgeom_sd_contour_clear(&C2);
-    }
-    _acb_hypgeom_sd_work_clear(&W2);
-    return ok;
-}
-
 /* the integral from the valley a to the valley b along the planned
    contour for the problem P (with the work W): 1 on success, 0 on
    failure, -1 if no contour was found */
@@ -220,22 +182,20 @@ bessel_integral_plan(acb_t res, bessel_ctx * B, sd_problem * P, sd_work * W,
        nu ~ 2^70, 128 bits: 0.9 -> 0.36 ms) */
     /* (the series, falling back to the quadrature if it fails or, for
        exact input, if its result falls short of the precision by more
-       than a few bits, as the quadrature does not: a safeguard for the planning in double
-       precision, which is heuristic) */
-    ok = (B->prec >= BESSEL_SERIES_PREC || bessel_abs_d(B->nu) >= 65536.0)
-            && _acb_hypgeom_sd_series(res, &C, P, B->alpha, B->nu, B->prec, 0.9);
-    if (ok && acb_is_exact(B->alpha) && acb_is_exact(B->nu))
+       than a few bits; a short result is first retried on a deeper
+       contour from BESSEL_REPLAN_PREC: K_nu(z), nu ~ 231904 + 349788i,
+       z ~ 246639 + 124957i, at 10^5 bits: the rest 164 bits above the
+       tolerance, also at 196 more bits for the sum) */
     {
-        slong acc = acb_rel_accuracy_bits(res);
-
-        if (acc < B->prec - 30)
-        {
-            ok = 0;
-            if (B->prec >= BESSEL_REPLAN_PREC && acc >= B->prec / 2)
-                ok = bessel_integral_deeper(res, B, P, a, b, acc);
-        }
+        sd_policy pol;
+        pol.series = (B->prec >= BESSEL_SERIES_PREC || bessel_abs_d(B->nu) >= 65536.0);
+        pol.maxratio = 0.9;
+        pol.short_bits = 30;
+        pol.replan_prec = BESSEL_REPLAN_PREC;
+        pol.maxdrop = QUAD_MAXDROP;
+        pol.noquad = B->noquad;
+        ok = _acb_hypgeom_sd_evaluate(res, &C, P, a, b, B->prec, &pol);
     }
-    ok = ok || (!B->noquad && _acb_hypgeom_sd_integrate(res, &C, P, B->alpha, B->nu, B->prec));
     _acb_hypgeom_sd_contour_clear(&C);
     return ok;
 }

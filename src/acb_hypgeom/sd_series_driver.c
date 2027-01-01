@@ -1384,3 +1384,62 @@ cleanup:
     }
     return ok;
 }
+
+/* the series once more on a contour planned with the tails deeper (see
+   _acb_hypgeom_sd_evaluate) */
+static int
+sd_evaluate_deeper(acb_t res, const sd_problem * P, sd_end a, sd_end b,
+    slong prec, slong acc, const sd_policy * pol)
+{
+    sd_problem P2;
+    sd_work W2;
+    sd_contour C2;
+    acb_t t;
+    double tol = (2.0 * prec - acc + 64.0) * SD_LN2 + 12.0;
+    int ok = 0;
+
+    if (!_acb_hypgeom_sd_problem_init_frames(&P2, P->xal, P->sym, P->xnu, SD_PROBLEM_START(P),
+            tol, tol, pol->maxdrop, P->big))
+        return 0;
+    P2.pairw = P->pairw;
+    P2.xzstart = P->xzstart;
+    _acb_hypgeom_sd_work_init(&W2, &P2);
+    if (_acb_hypgeom_sd_plan(&C2, &W2, &P2, a, b, 1))
+    {
+        acb_init(t);
+        if (_acb_hypgeom_sd_series(t, &C2, &P2, P->xal, P->xnu, prec, pol->maxratio)
+            && acb_rel_accuracy_bits(t) >= prec - pol->short_bits)
+        {
+            acb_swap(res, t);
+            ok = 1;
+        }
+        acb_clear(t);
+        _acb_hypgeom_sd_contour_clear(&C2);
+    }
+    _acb_hypgeom_sd_work_clear(&W2);
+    return ok;
+}
+
+int
+_acb_hypgeom_sd_evaluate(acb_t res, const sd_contour * C, const sd_problem * P,
+    sd_end a, sd_end b, slong prec, const sd_policy * pol)
+{
+    int ok;
+
+    ok = pol->series && _acb_hypgeom_sd_series(res, C, P, P->xal, P->xnu, prec, pol->maxratio);
+
+    if (ok && acb_is_exact(P->xal) && acb_is_exact(P->xnu)
+        && (!P->has_start || acb_is_exact(P->xzstart != NULL ? P->xzstart : P->xstart)))
+    {
+        slong acc = acb_rel_accuracy_bits(res);
+
+        if (acc < prec - pol->short_bits)
+        {
+            ok = 0;
+            if (pol->replan_prec > 0 && prec >= pol->replan_prec && acc >= prec / 2)
+                ok = sd_evaluate_deeper(res, P, a, b, prec, acc, pol);
+        }
+    }
+
+    return ok || (!pol->noquad && _acb_hypgeom_sd_integrate(res, C, P, P->xal, P->xnu, prec));
+}

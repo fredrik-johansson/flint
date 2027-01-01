@@ -406,6 +406,33 @@ int _acb_hypgeom_sd_integrate_pieces_jet(acb_ptr res, slong m, const mag_t re, c
 int _acb_hypgeom_sd_series(acb_t res, const sd_contour * C, const sd_problem * P,
     const acb_t alpha, const acb_t nu, slong prec, double maxratio);
 
+/* The policy of the front ends on the planned contour C from a to b for
+   the problem P, at its parameters: the saddle-point series where it
+   applies and is expected to cost less than maxratio times the
+   quadrature (if series is set); for exact input (alpha, nu and the
+   starting point, or e^start where known), a series result more than
+   short bits short of prec is discarded, as a safeguard for the planning
+   in double precision, which is heuristic; from replan_prec bits (0:
+   never) such a result with at least prec/2 bits is first computed
+   once more on a contour planned with the tails prec - acc + 64 bits
+   deeper (the rigorous bound for the rest beyond the ends of the series
+   can exceed the estimate of the plan by some hundred bits, while the
+   Gauss-Legendre nodes at such precisions cost minutes); and otherwise
+   the quadrature, unless noquad is set.  Returns 1 on success. */
+typedef struct
+{
+    int series;
+    double maxratio;
+    slong short_bits;
+    slong replan_prec;
+    double maxdrop;
+    int noquad;
+}
+sd_policy;
+
+int _acb_hypgeom_sd_evaluate(acb_t res, const sd_contour * C, const sd_problem * P,
+    sd_end a, sd_end b, slong prec, const sd_policy * pol);
+
 /* the jet of length m in nu of the integral (exact parameters), with
    error bounds from the disk |e| <= re in nu by Cauchy: the series at
    the saddle points (Gaussian, rational points, cubic) and from a
