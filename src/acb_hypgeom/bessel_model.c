@@ -139,28 +139,6 @@ _acb_hypgeom_bessel_debye_eta_re(double nr, double ni, double zr, double zi)
     return sr + nr * (log(hypot(zr, zi)) - log(m)) - ni * (atan2(zi, zr) - atan2(ui, ur));
 }
 
-/* Re log Gamma(x + iy), approximately (to a few units for |x + iy| >= 10
-   by the leading terms of Stirling's formula, after shifting the
-   argument up for small |x + iy|; for estimates only) */
-static double
-_re_lgamma_approx(double x, double y)
-{
-    double r = 0.0;
-
-    if (y == 0.0 && x > 0.0)
-        return lgamma(x);
-
-    while (hypot(x, y) < 10.0)
-    {
-        r -= 0.5 * log(x * x + y * y);
-        x += 1.0;
-    }
-
-    /* Re((w - 1/2) log w - w) + log(2 pi)/2 */
-    return r + (x - 0.5) * 0.5 * log(x * x + y * y) - y * atan2(y, x) - x
-        + 0.9189385332046727;
-}
-
 /* The cancellation (in bits) of the series 0F1(nu + 1; -z^2/4) of J_nu(z)
    in the implementation of J (acb_hypgeom_bessel_j_nointegration), from
    nu = nr + ni i, z = a + b i (rounded down): the classical estimate
@@ -220,7 +198,7 @@ _acb_hypgeom_bessel_j_series_loss(double nr, double ni, double a, double b)
             for (K = floor(kp); K <= floor(kp) + 1.0; K += 1.0)
             {
                 g = K * log(0.25 * zz * zz) - lgamma(K + 1.0)
-                    - (_re_lgamma_approx(nr + 1.0 + K, ni) - _re_lgamma_approx(nr + 1.0, ni));
+                    - (d_lgamma_re(nr + 1.0 + K, ni, 0) - d_lgamma_re(nr + 1.0, ni, 0));
                 growth = FLINT_MAX(growth, g);
             }
         }
