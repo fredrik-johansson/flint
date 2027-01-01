@@ -629,53 +629,6 @@ bessel_bb_jet_pays(const acb_t nu, const acb_t z, slong prec)
         && az >= 0.5 * prec * fmin(1.0, pow(30000.0 / prec, 0.6));
 }
 
-/* An estimate of the bits lost to cancellation in the series
-   0F1~(nu + 1; -+z^2/4) for J (-) and I (+): (|z| - |Im z|) / log 2 for J
-   and (|z| - |Re z|) / log 2 for I for small orders; for a real order and
-   J of a real argument (or I of an imaginary one) the ratio of the sum of
-   the absolute values of the terms to the sum, I_nu(x) / |J_nu(x)| with
-   x = |z| up to the factors outside, about
-   nu (eta_I(t) - eta_J(t)) / log 2, t = x / nu, by the Debye forms
-   eta_I(t) = sqrt(1 + t^2) + log(t / (1 + sqrt(1 + t^2))) and, for t < 1,
-   eta_J(t) = sqrt(1 - t^2) + log(t / (1 + sqrt(1 - t^2))) (for t >= 1, J
-   oscillates with amplitude about 1: eta_J = 0); small when nu is large
-   against |z| (no cancellation: the terms decrease from the first). */
-static double
-bessel_0f1_loss(int kind, const acb_t nu, const acb_t z)
-{
-    double zr, zi, nr, ni, az, loss, other, t, eI, eJ;
-    int J = (kind == ACB_HYPGEOM_KIND_BESSEL_J);
-
-    zr = arf_get_d(arb_midref(acb_realref(z)), ARF_RND_NEAR);
-    zi = arf_get_d(arb_midref(acb_imagref(z)), ARF_RND_NEAR);
-    nr = arf_get_d(arb_midref(acb_realref(nu)), ARF_RND_NEAR);
-    ni = arf_get_d(arb_midref(acb_imagref(nu)), ARF_RND_NEAR);
-    az = hypot(zr, zi);
-    loss = (az - (J ? fabs(zi) : fabs(zr))) * 1.4426950408889634;
-
-    if (nr >= 1.0 && fabs(ni) <= 1e-3 * nr && az > 0.0
-        && (J ? fabs(zi) : fabs(zr)) <= 1e-3 * az)
-    {
-        t = az / nr;
-        if (t < 0.5)
-        {
-            /* (eI - eJ without the cancellation of the two logarithms,
-               about t^2 for small t: nu ~ 2^100, z ~ 2^60) */
-            double a = sqrt(1.0 - t * t), b = sqrt(1.0 + t * t);
-            other = 2.0 * t * t / (a + b) + log1p(-2.0 * t * t / ((a + b) * (1.0 + b)));
-        }
-        else
-        {
-            eI = sqrt(1.0 + t * t) + log(t / (1.0 + sqrt(1.0 + t * t)));
-            eJ = (t < 1.0) ? sqrt(1.0 - t * t) + log(t / (1.0 + sqrt(1.0 - t * t))) : 0.0;
-            other = eI - eJ;
-        }
-        other = nr * other * 1.4426950408889634 + 0.5 * log(nr + 2.0) + 4.0;
-        if (other < loss)
-            loss = FLINT_MAX(other, 0.0);
-    }
-    return loss;
-}
 
 /* (the jet by the integration with the pieces without a series by the
    quadrature in series arithmetic at once, before the 0F1 series and the
@@ -867,7 +820,7 @@ _bessel_ji_0f1_jet(acb_ptr res, int kind, const acb_t nu, const acb_t z, acb_src
        took over 10 minutes by the DFT, 41 s this way; Y_6400.5(5248.1),
        len 2, at 429 bits, where the integration jet falls short, J at
        -nu cancels by 16.2 prec: 0.15 s by the DFT, 0.05 s this way) */
-    loss = bessel_0f1_loss(kind, nu, z);
+    loss = _acb_hypgeom_bessel_model_series_loss(kind, nu, z, prec);
     /* (complex or negative orders, at precision where the evaluation at 64
        bits costs little) */
     if (prec >= 512 && (arf_sgn(arb_midref(acb_realref(nu))) < 0
@@ -1849,8 +1802,8 @@ bessel_yk_large_order_jet(acb_ptr res, int kind, const acb_t nu, const acb_t z, 
            bessel_0f1_loss, on top of the precision */
         {
             acb_ptr R, Q;
-            slong wj = wp2 + (slong) bessel_0f1_loss(isY ? ACB_HYPGEOM_KIND_BESSEL_J
-                : ACB_HYPGEOM_KIND_BESSEL_I, nu, z);
+            slong wj = wp2 + (slong) _acb_hypgeom_bessel_model_series_loss(isY ? ACB_HYPGEOM_KIND_BESSEL_J
+                : ACB_HYPGEOM_KIND_BESSEL_I, nu, z, prec);
             R = _acb_vec_init(L);
             Q = _acb_vec_init(L);
             acb_poly_one(bb + 1);
@@ -2172,7 +2125,7 @@ bessel_jet_nu(acb_ptr res, int kind, const acb_t nu, const acb_t z, slong len, s
         hp = prec >= 4096 && acb_bits(m) <= 64
             && az <= 2.0 * ACB_HYPGEOM_ABS_D(m);
         if (!small_z && (kind == ACB_HYPGEOM_KIND_BESSEL_J || kind == ACB_HYPGEOM_KIND_BESSEL_I)
-            && bessel_0f1_loss(kind, m, mz) <= (hp ? 2.0 : 0.5) * prec)
+            && _acb_hypgeom_bessel_model_series_loss(kind, m, mz, prec) <= (hp ? 2.0 : 0.5) * prec)
         {
             /* the number of terms: until |w|^k / (k! |nu + 1|_k) falls
                2^-prec below the largest term (in doubles) */
@@ -2220,7 +2173,7 @@ bessel_jet_nu(acb_ptr res, int kind, const acb_t nu, const acb_t z, slong len, s
             acb_neg(mn, m);
             {
                 int kj = (kind == ACB_HYPGEOM_KIND_BESSEL_Y) ? ACB_HYPGEOM_KIND_BESSEL_J : ACB_HYPGEOM_KIND_BESSEL_I;
-                double l0 = bessel_0f1_loss(kj, mn, mz);
+                double l0 = _acb_hypgeom_bessel_model_series_loss(kj, mn, mz, prec);
                 if (fewterms)
                     l0 = bessel_0f1_loss_eval(kj, mn, mz, l0);
                 small_z = l0 + ((kind == ACB_HYPGEOM_KIND_BESSEL_K) ?

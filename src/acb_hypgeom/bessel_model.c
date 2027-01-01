@@ -1146,9 +1146,44 @@ _acb_hypgeom_bessel_model_asymp_cost(int kind, const bessel_model * B, slong wp)
     }
 }
 
+static void
+model_init(bessel_model * B, int kind, const acb_t nu, const acb_t z,
+    int real_case, int intorder, slong goal, int asymp);
+
 void
 _acb_hypgeom_bessel_model_init(bessel_model * B, int kind, const acb_t nu, const acb_t z,
     int real_case, int intorder, slong goal)
+{
+    model_init(B, kind, nu, z, real_case, intorder, goal, 1);
+}
+
+/* The cancellation of the 0F1 series of J_nu(z) or I_nu(z) (kind J or I;
+   Y and K take those at +- nu), as the dispatcher estimates it, for the
+   jets (bessel_jet.c) */
+double
+_acb_hypgeom_bessel_model_series_loss(int kind, const acb_t nu, const acb_t z, slong prec)
+{
+    bessel_model B;
+
+    /* (Re(nu) < 0, where the dispatcher reflects to -nu and the model
+       is not calibrated (its growth takes |nu| for nu): the classical
+       (|z| - |Im z|) / log 2 for J, (|z| - |Re z|) / log 2 for I; the
+       model gave 10600 bits for J_-1000(10^4) against some 14400, and
+       the jet of Y_1000(10^4) at 33220 bits fell short, 40 times slower) */
+    if (arf_sgn(arb_midref(acb_realref(nu))) < 0)
+    {
+        double zr = arf_get_d(arb_midref(acb_realref(z)), ARF_RND_NEAR);
+        double zi = arf_get_d(arb_midref(acb_imagref(z)), ARF_RND_NEAR);
+        return (hypot(zr, zi) - ((kind == KIND_J) ? fabs(zi) : fabs(zr))) * 1.4426950408889634;
+    }
+
+    model_init(&B, kind, nu, z, _acb_hypgeom_bessel_model_real_case(kind, nu, z), acb_is_int(nu), prec, 0);
+    return B.cancel;
+}
+
+static void
+model_init(bessel_model * B, int kind, const acb_t nu, const acb_t z,
+    int real_case, int intorder, slong goal, int asymp)
 {
     B->hp = (goal > 200);
     B->nr = arf_get_d(arb_midref(acb_realref(nu)), ARF_RND_NEAR);
@@ -1202,7 +1237,8 @@ _acb_hypgeom_bessel_model_init(bessel_model * B, int kind, const acb_t nu, const
             B->cancel += fmin(-log2(fmax(3.2 * d, 1e-300)), 1000.0);
     }
 
-    asymp_model(B, kind);
+    if (asymp)
+        asymp_model(B, kind);
 }
 
 /* the cancellation of the series for J_nu(z) (which Y also takes), as
