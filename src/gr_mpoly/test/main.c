@@ -22,6 +22,7 @@
 #include "t-factor_char0.c"
 #include "t-factor_tower.c"
 #include "t-gcd.c"
+#include "t-gcd_flat.c"
 #include "t-gen.c"
 #include "t-get_coeff_vars_ui.c"
 #include "t-get_set_coeff.c"
@@ -68,6 +69,7 @@ test_struct tests[] =
     TEST_FUNCTION(gr_mpoly_factor_char0),
     TEST_FUNCTION(gr_mpoly_factor_tower),
     TEST_FUNCTION(gr_mpoly_gcd),
+    TEST_FUNCTION(gr_mpoly_gcd_flat),
     TEST_FUNCTION(gr_mpoly_gen),
     TEST_FUNCTION(gr_mpoly_get_coeff_vars_ui),
     TEST_FUNCTION(gr_mpoly_get_set_coeff),

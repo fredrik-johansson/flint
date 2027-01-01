@@ -632,6 +632,7 @@ WARN_UNUSED_RESULT int _gr_mpoly_gcd_separate(gr_mpoly_t G, gr_mpoly_t Abar, gr_
 WARN_UNUSED_RESULT int _gr_mpoly_gcd_cofactors_reduce(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar, const gr_mpoly_t A, const gr_mpoly_t B, gr_mpoly_ctx_t ctx, gr_mpoly_gcd_core_func core, void * data);
 WARN_UNUSED_RESULT int _gr_mpoly_gcd_cofactors_algo(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar, const gr_mpoly_t A, const gr_mpoly_t B, unsigned int algo, gr_mpoly_ctx_t ctx);
 WARN_UNUSED_RESULT int gr_mpoly_gcd_cofactors_generic(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar, const gr_mpoly_t A, const gr_mpoly_t B, gr_mpoly_ctx_t ctx);
+WARN_UNUSED_RESULT int _gr_mpoly_gcd_core_default(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar, const gr_mpoly_t A, const gr_mpoly_t B, const gr_mpoly_gcd_limits_struct * L, gr_mpoly_ctx_t ctx, void * data);
 
 GR_MPOLY_INLINE WARN_UNUSED_RESULT int
 gr_mpoly_gcd_cofactors(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar, const gr_mpoly_t A, const gr_mpoly_t B, gr_mpoly_ctx_t ctx)
@@ -739,9 +740,18 @@ gr_mpoly_flat_field_struct;
 
 slong _gr_mpoly_tower_depth(gr_ctx_t K);
 WARN_UNUSED_RESULT int _gr_mpoly_flat_field_init(gr_mpoly_flat_field_struct * FF, gr_ctx_t K, slong n);
+WARN_UNUSED_RESULT int _gr_mpoly_flat_field_init_dynamic(gr_mpoly_flat_field_struct * FF, gr_ctx_t K, slong n);
 void _gr_mpoly_flat_field_clear(gr_mpoly_flat_field_struct * FF);
 WARN_UNUSED_RESULT int _gr_mpoly_flat_field_unflat_elem(gr_ptr res, const fmpz_mpoly_struct * p, slong j, gr_mpoly_flat_field_struct * FF);
 WARN_UNUSED_RESULT int _gr_mpoly_factor_irred_flat(gr_mpoly_vec_t Af, const gr_mpoly_t A, gr_mpoly_ctx_t ctx, gr_mpoly_flat_field_struct * FF);
+WARN_UNUSED_RESULT int _gr_mpoly_flat_gcd_modular(fmpz_mpoly_t G, const fmpz_mpoly_t A, const fmpz_mpoly_t B,
+    const gr_mpoly_flat_field_struct * FF, int (*verify)(const fmpz_mpoly_t G, void * arg), void * arg);
+extern FLINT_TLS_PREFIX slong _gr_mpoly_flat_gcd_prime_bits;
+extern FLINT_TLS_PREFIX int _gr_mpoly_flat_gcd_cutoffs;
+WARN_UNUSED_RESULT int _gr_mpoly_gcd_flat(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar, const gr_mpoly_t A, const gr_mpoly_t B, gr_mpoly_ctx_t ctx, gr_mpoly_flat_field_struct * FF);
+WARN_UNUSED_RESULT int _gr_poly_gcd_flat(gr_poly_t G, const gr_poly_t A, const gr_poly_t B, gr_ctx_t K, gr_mpoly_flat_field_struct * FF);
+WARN_UNUSED_RESULT int _gr_poly_quotient_mpoly_gcd(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar, const gr_mpoly_t A, const gr_mpoly_t B, gr_mpoly_ctx_t ctx);
+WARN_UNUSED_RESULT int _gr_poly_quotient_poly_gcd(gr_ptr G, slong * lenG, gr_srcptr A, slong lenA, gr_srcptr B, slong lenB, gr_ctx_t K);
 WARN_UNUSED_RESULT int _gr_mpoly_factor_irred_tower(gr_mpoly_vec_t Af, const gr_mpoly_t A, gr_mpoly_ctx_t ctx);
 WARN_UNUSED_RESULT int _gr_mpoly_factor_core_tower(gr_mpoly_vec_t Af, gr_mpoly_t A, gr_mpoly_ctx_t ctx, void * data);
 WARN_UNUSED_RESULT int gr_mpoly_factor_tower(gr_ptr c, gr_mpoly_vec_t fac, fmpz_vec_t exp, const gr_mpoly_t A, int flags, gr_mpoly_ctx_t ctx);
