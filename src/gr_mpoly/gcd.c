@@ -4076,7 +4076,7 @@ _gr_mpoly_gcd_brown(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
 #define EXT_MIN_TERMS 200               /* ... for this many terms; else
                                            only if Brown over F fails */
 #define EXT_MIN_CARDINALITY 4096        /* q^k at least this, and ... */
-#define EXT_POINTS_PER_DEGREE 64        /* ... this times the degrees */
+#define EXT_POINTS_PER_DEGREE 16        /* ... this times the degrees */
 #define EXT_ZECH_MAX 65536              /* Zech logarithms up to this size */
 #define EXT_ZECH_MIN_TERMS 64
 
