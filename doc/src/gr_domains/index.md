@@ -179,6 +179,28 @@ create than most contexts. Declared only if `fmpq_poly.h` is included
 before `gr.h`. Univariate and multivariate polynomials over the field can
 be factored (`gr_factor` over `gr_ctx_init_gr_poly`, `gr_mpoly_factor`),
 by Trager's norm method (see `_gr_mpoly_factor_irred_alg`).
+
+The field has modular algorithms for its polynomials and matrices, with
+$m$ the defining polynomial with its denominators cleared, of degree
+$d$ and leading coefficient $c$, and $b = c a$, an integral element:
+
+- gcds (`gr_poly_gcd`, `gr_mpoly_gcd`) by images modulo primes over the
+  factors of $m$, reconstructed and checked by division
+  (`_gr_mpoly_gcd_flat`), above size cutoffs;
+- the determinant (`gr_mat_det`) of an $n \times n$ matrix, $n \ge 12$,
+  by the Chinese remainder theorem from images modulo primes (over the
+  factors of the minimal polynomial of $b$), with a proven bound for the
+  coordinates of the determinant of the matrix scaled to entries in
+  $\mathbb{Z}[b]$ (Hadamard's bound at each complex embedding, through
+  the inverse Vandermonde matrix of the conjugates of $b$, in ball
+  arithmetic); otherwise cofactors ($n \le 4$), LU ($n \ge 7$, $n > 2d$) or
+  Berkowitz;
+- the solution of $A X = B$ (`gr_mat_nonsingular_solve`), $n \ge
+  \max(16, d + 4)$, by the Chinese remainder theorem and rational
+  reconstruction of its coordinates, checked by the multiplication $A X
+  = B$ over the field (images singular at a prime are unlucky, unless
+  the modular determinant vanishes, when `GR_DOMAIN` is returned);
+  otherwise fraction-free elimination ($d \ge 8$) or LU.
 :::
 
 ::: function
@@ -616,7 +638,12 @@ void gr_ctx_init_fmpz_mpoly_q(gr_ctx_t ctx, slong nvars, const ordering_t ord)
 Initialises `ctx` to the field $\mathbb{Q}(x_1, \ldots, x_n)$ of multivariate
 rational functions with $n$ = `nvars`, with elements of type
 `fmpz_mpoly_q_struct` (see [`fmpz_mpoly_q`](fmpz_mpoly_q)). Declared
-only if `fmpz_mpoly_q.h` is included before `gr.h`.
+only if `fmpz_mpoly_q.h` is included before `gr.h`. The gcds of
+polynomials over the field (`gr_poly_gcd`, `gr_mpoly_gcd`) are those of
+`fmpz_mpoly` with the denominators cleared, and the determinant and the
+solution of linear systems (`gr_mat_det`, `gr_mat_nonsingular_solve`)
+are computed by fraction-free elimination over $\mathbb{Z}[x_1, \ldots,
+x_n]$ with the rows scaled by the lcms of their denominators.
 :::
 
 ::: function

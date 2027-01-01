@@ -1026,6 +1026,115 @@ core does the work.
 :::
 
 ::: function
+int _gr_mpoly_gcd_core_default(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar, const gr_mpoly_t A, const gr_mpoly_t B, const gr_mpoly_gcd_limits_struct * L, gr_mpoly_ctx_t ctx, void * data)
+
+The core of `gr_mpoly_gcd_cofactors_generic`, for the cores of other
+modules to fall back on.
+:::
+
+::: function
+int _gr_mpoly_flat_gcd_modular(fmpz_mpoly_t G, const fmpz_mpoly_t A, const fmpz_mpoly_t B, const gr_mpoly_flat_field_struct * FF, int (*verify)(const fmpz_mpoly_t G, void * arg), void * arg)
+int _gr_mpoly_gcd_flat(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar, const gr_mpoly_t A, const gr_mpoly_t B, gr_mpoly_ctx_t ctx, gr_mpoly_flat_field_struct * FF)
+int _gr_poly_gcd_flat(gr_poly_t G, const gr_poly_t A, const gr_poly_t B, gr_ctx_t K, gr_mpoly_flat_field_struct * FF)
+
+Modular gcds over the field $L = K_0(a_1, \ldots, a_k)$ of a flat field
+`FF` (see [](#factorization)), $K_0 = \mathbb{Q}$ or
+$\mathbb{Q}(t)$, in the style of Monagan and van Hoeij and of
+Encarnación. `_gr_mpoly_flat_gcd_modular` sets `G` to a polynomial over
+$\mathbb{Z}$ in $x, a, t$ which is a unit multiple of the gcd over $L$ of
+the nonzero flat polynomials `A` and `B` (which need not be reduced
+modulo the moduli):
+
+- modulo a prime $p$ of `FLINT_BITS - 2` bits and at a random point $t =
+  \tau$, the algebra $R = \mathbb{F}_p[a] / (M(\tau))$ has dimension $D =
+  [L : K_0]$ when the leading coefficients of the moduli do not vanish,
+  and is a product of the fields $\mathbb{F}_p[\theta] / (f_i)$ when a
+  random combination $\theta = a_k + c_{k-1} a_{k-1} + \cdots + c_1 a_1$
+  has a squarefree minimal polynomial $\mu = \prod f_i$ of degree $D$
+  (found with the matrix of the coordinates of the powers of $\theta$,
+  by dense arithmetic in the triangular algebra; $\theta = a_1$ when $k =
+  1$). The gcds of the images of `A` and `B` over these finite fields
+  (`nmod_poly`, `fq_nmod_poly`, `nmod_mpoly` or `fq_nmod_mpoly`), made
+  monic for lex, are combined by the Chinese remainder theorem modulo
+  $\mu$ and brought back to the coordinates on the monomials $a^e$;
+- an image is discarded if the leading coefficient (for lex in $x$) of
+  `A` or `B` vanishes in some factor, if the lex-leading monomials of the
+  gcds of the factors differ, or if its lex-leading monomial is larger
+  than that of another image: where the leading coefficient does not
+  vanish, the local ring of $L$ at the factor is regular, the monic gcd
+  over $L$ reduces there and divides the image, so that an image of the
+  least leading monomial is the image of the monic gcd, and an image of
+  leading monomial 1 proves that the gcd is 1;
+- the coordinates of the coefficients of the monic gcd, elements of
+  $K_0$, are reconstructed: for $K_0 = \mathbb{Q}(t)$, by rational
+  function reconstruction from the images at points $\tau$ (with the
+  common denominator, made monic, found first; the numbers of points
+  grow until the reconstruction predicts a further point, and the later
+  primes use those of the first), then by the Chinese remainder theorem
+  and rational reconstruction over $\mathbb{Q}$;
+- a reconstruction which predicts the image of a further prime is passed
+  to `verify`, which must check exactly that it divides `A` and `B` over
+  $L$ (and may keep the quotients); the primes continue otherwise.
+
+It returns `GR_UNABLE` when no verified gcd is found within a bound on
+the number of primes (which grows with the sizes of the inputs and
+moduli and the degree $D$) or after four failed checks, and for more
+than one variable $t$; a context of `FF` with $k = 0$ uses
+`fmpz_mpoly_gcd` directly. The moduli need not be irreducible: when
+they are not, a gcd found and checked is the gcd over each field of the
+product (that of dynamic evaluation). Images over the factors of $R$
+never invert a zero divisor, so reducible moduli modulo $p$ (at every
+prime, for example for $\mathbb{Q}(\sqrt{2}, \sqrt{3})$) need no special
+treatment.
+
+`_gr_mpoly_gcd_flat` and `_gr_poly_gcd_flat` do this for the
+polynomials `A` and `B` over a representation `ctx` (respectively `K`)
+of $L$ whose flat field is `FF` (`FF->n` = 1 for `_gr_poly_gcd_flat`),
+checking the candidates by division over $L$ (`gr_mpoly_divides`,
+`gr_poly_divrem`), and set `G` to the canonical (monic) gcd and the
+cofactors `Abar` and `Bbar` (either may be `NULL`; from the divisions of
+the check). They return `GR_UNABLE` where the modular algorithm does,
+and, with $K_0 = \mathbb{Q}$, for small inputs: when $D$ times the
+length of the shorter input (univariate), respectively times the sum of
+the lengths (multivariate), is at most 12, respectively 16, the
+Euclidean algorithm and Brown's algorithm over $L$ are faster. These
+are the gcd methods of the `gr_poly_quotient` towers over $\mathbb{Q}$
+and $\mathbb{Q}(t)$ which are fields (`_gr_poly_quotient_poly_gcd`,
+`_gr_poly_quotient_mpoly_gcd`), of the number fields (`gr_ctx_init_nf`)
+and of the tca fields (over the flat field of the tower of the
+coefficients), which fall back on the generic algorithms where they
+return `GR_UNABLE`.
+:::
+
+::: function
+int _gr_fmpz_mpoly_q_poly_gcd(gr_ptr G, slong * lenG, gr_srcptr A, slong lenA, gr_srcptr B, slong lenB, gr_ctx_t K)
+int _gr_fmpz_mpoly_q_mpoly_gcd(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar, const gr_mpoly_t A, const gr_mpoly_t B, gr_mpoly_ctx_t ctx)
+
+The methods `GR_METHOD_POLY_GCD` and `GR_METHOD_MPOLY_GCD` of the
+rational function fields $\mathbb{Q}(t_1, \ldots, t_r)$
+(`gr_ctx_init_fmpz_mpoly_q`): with the denominators cleared, the gcd
+over $\mathbb{Z}[x, t]$ (`fmpz_mpoly_gcd`) is the gcd over
+$\mathbb{Q}(t)$ up to a factor in $t$ alone (Gauss's lemma), made monic;
+the cofactors are the exact quotients over $\mathbb{Z}$, scaled. This
+replaces the Euclidean algorithm, respectively Brown's algorithm, over
+the field, whose every operation normalizes a rational function by a
+gcd (a univariate gcd of degree 10 over $\mathbb{Q}(t, u)$ took 0.4 s
+instead of 0.1 ms).
+:::
+
+::: function
+int _gr_poly_quotient_poly_gcd(gr_ptr G, slong * lenG, gr_srcptr A, slong lenA, gr_srcptr B, slong lenB, gr_ctx_t K)
+int _gr_poly_quotient_mpoly_gcd(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar, const gr_mpoly_t A, const gr_mpoly_t B, gr_mpoly_ctx_t ctx)
+
+The methods `GR_METHOD_POLY_GCD` and `GR_METHOD_MPOLY_GCD` of the
+`gr_poly_quotient` contexts: modular (`_gr_poly_gcd_flat`, respectively
+`_gr_mpoly_gcd_flat` as the core of `_gr_mpoly_gcd_cofactors_reduce`)
+over a tower of fields over $\mathbb{Q}$ or $\mathbb{Q}(t)$ known to be
+a field, and otherwise (and where the modular algorithm returns
+`GR_UNABLE`) the generic algorithms.
+:::
+
+::: function
 int gr_mpoly_univar_pseudo_gcd(gr_mpoly_univar_t G, const gr_mpoly_univar_t A, const gr_mpoly_univar_t B, gr_mpoly_ctx_t ctx)
 
 Sets `G` to a nonzero multiple of the GCD of the nonzero univariate
@@ -1331,18 +1440,17 @@ iterated resultant with the flat moduli $M_k, \ldots, M_1$
 derivative in $x_v$ up to factors in $t$ alone), its irreducible factors
 $N_i$ over $\mathbb{Z}$ involving $x$ give the irreducible factors
 $\gcd(A(x_v - \theta), N_i)(x_v + \theta)$ of $A$ over $K$, the gcds
-being those of `gr_mpoly_gcd` over $K$ (with $N_i$ reduced by
-`gr_mpoly_divrem` modulo $A(x_v - \theta)$ first; each factor found is
-divided out, and the last one is the cofactor). `GR_UNABLE` is returned when
+being the modular gcds `_gr_mpoly_gcd_flat` over $K$ (with $N_i$
+reduced by `gr_mpoly_divrem` modulo $A(x_v - \theta)$ first; each factor
+found is divided out, and the last one is the cofactor), or those of
+`gr_mpoly_gcd` where they fail. `GR_UNABLE` is returned when
 none of the first 16 shifts gives a squarefree norm. The norm has total
-degree $[K : K_0]$ times that of $A$; the gcds over nested quotient
-fields of rational function fields are slow (the generic algorithms, with
-inversions through the nested fields), which limits this to small
-towers and polynomials.
+degree $[K : K_0]$ times that of $A$.
 :::
 
 ::: function
 int _gr_mpoly_flat_field_init(gr_mpoly_flat_field_struct * FF, gr_ctx_t K, slong n)
+int _gr_mpoly_flat_field_init_dynamic(gr_mpoly_flat_field_struct * FF, gr_ctx_t K, slong n)
 void _gr_mpoly_flat_field_clear(gr_mpoly_flat_field_struct * FF)
 int _gr_mpoly_flat_field_unflat_elem(gr_ptr res, const fmpz_mpoly_struct * p, slong j, gr_mpoly_flat_field_struct * FF)
 int _gr_mpoly_factor_irred_flat(gr_mpoly_vec_t Af, const gr_mpoly_t A, gr_mpoly_ctx_t ctx, gr_mpoly_flat_field_struct * FF)
@@ -1362,7 +1470,9 @@ and `FF->unflat(A, ctx, P, FF)`, setting $A$ to the image of $P$ in
 $K[x]$ (not made canonical). The coefficient ring of `ctx` is any
 representation of $K$ in which the gcds are computed. `_gr_mpoly_flat_field_init`
 sets up the flat field of a tower of `gr_poly_quotient` contexts over $K_0$
-(`GR_UNABLE` if `K` is not one, or not known to be a field), and
+(`GR_UNABLE` if `K` is not one, or not known to be a field;
+`_gr_mpoly_flat_field_init_dynamic` does not ask for the latter, for
+the algorithms whose results are checked), and
 `_gr_mpoly_flat_field_unflat_elem` converts a polynomial in $a_j, \ldots,
 a_1, t$ to an element of $K_j$; the tca fields make their own flat
 fields (with other conversions) over the towers of their elements.

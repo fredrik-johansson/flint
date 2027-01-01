@@ -18,6 +18,7 @@
 #include "fmpz_mpoly_q.h"
 #include "gr_vec.h"
 #include "gr_poly.h"
+#include "gr_mpoly.h"
 #include "gr_tower.h"
 #include "gr_tower/impl.h"
 
@@ -43,13 +44,96 @@ OPTIMIZE_OSIZE
     squarefree.
 */
 
-/* the norm of M over F_j down to the base field F_0 */
+/*
+    The norm up to a factor in F_0 by resultants over Z of the flat
+    polynomials (those of fmpz_mpoly, which are much faster than the
+    subresultants over the nested fields, whose arithmetic over
+    Q(t_1, ..., t_r) normalizes every product by a gcd). GR_UNABLE if the
+    flat form does not apply.
+*/
+static int
+_gr_tower_poly_norm_flat(gr_poly_t res, const gr_poly_t M, slong j, gr_tower_t T)
+{
+    gr_ctx_struct * F = gr_tower_field_at(T, j);
+    gr_ctx_struct * B = T->base;
+    gr_mpoly_flat_field_struct FF;
+    gr_mpoly_ctx_t mctx;
+    gr_mpoly_t A;
+    fmpz_mpoly_t N;
+    fmpz_mpoly_univar_t U;
+    slong i, sz = F->sizeof_elem;
+    int status;
+
+    if (j < 1 || F->which_ring != GR_CTX_GR_POLY_QUOTIENT || M->length < 2)
+        return GR_UNABLE;
+
+    if (_gr_mpoly_flat_field_init_dynamic(&FF, F, 1) != GR_SUCCESS)
+        return GR_UNABLE;
+
+    if (FF.k != j)
+    {
+        _gr_mpoly_flat_field_clear(&FF);
+        return GR_UNABLE;
+    }
+
+    gr_mpoly_ctx_init(mctx, F, 1, ORD_LEX);
+    gr_mpoly_init(A, mctx);
+    fmpz_mpoly_init(N, FF.Z);
+    fmpz_mpoly_univar_init(U, FF.Z);
+
+    status = gr_mpoly_zero(A, mctx);
+    for (i = M->length - 1; i >= 0 && status == GR_SUCCESS; i--)
+    {
+        ulong e = i;
+        gr_srcptr c = GR_ENTRY(M->coeffs, i, sz);
+        if (gr_is_zero(c, F) == T_TRUE)
+            continue;
+        status |= gr_mpoly_push_term_scalar_ui(A, c, &e, mctx);
+    }
+
+    if (status == GR_SUCCESS)
+        status = FF.flat(N, A, mctx, &FF);
+
+    /* a_k, then a_{k-1}, ..., a_1 (variable n + k - i of a_i) */
+    for (i = FF.k; i >= 1 && status == GR_SUCCESS; i--)
+        if (!fmpz_mpoly_resultant(N, FF.M + i - 1, N, FF.n + FF.k - i, FF.Z))
+            status = GR_UNABLE;
+
+    if (status == GR_SUCCESS)
+    {
+        fmpz_mpoly_to_univar(U, N, 0, FF.Z);
+        status = gr_poly_zero(res, B);
+        for (i = 0; i < U->length && status == GR_SUCCESS; i++)
+        {
+            slong e = fmpz_get_si(U->exps + i);
+            gr_ptr c;
+            GR_TMP_INIT(c, B);
+            status = _gr_mpoly_flat_field_unflat_elem(c, U->coeffs + i, 0, &FF);
+            if (status == GR_SUCCESS)
+                status = gr_poly_set_coeff_scalar(res, e, c, B);
+            GR_TMP_CLEAR(c, B);
+        }
+    }
+
+    fmpz_mpoly_univar_clear(U, FF.Z);
+    fmpz_mpoly_clear(N, FF.Z);
+    gr_mpoly_clear(A, mctx);
+    gr_mpoly_ctx_clear(mctx);
+    _gr_mpoly_flat_field_clear(&FF);
+    return status;
+}
+
+/* the norm of M over F_j down to the base field F_0 (up to a factor in
+   F_0 when computed in flat form) */
 int
 _gr_tower_poly_norm(gr_poly_t res, const gr_poly_t M, slong j, gr_tower_t T)
 {
     gr_poly_t cur, next;
     slong i;
     int status = GR_SUCCESS;
+
+    if (_gr_tower_poly_norm_flat(res, M, j, T) == GR_SUCCESS)
+        return GR_SUCCESS;
 
     gr_poly_init(cur, gr_tower_field_at(T, j));
     status |= gr_poly_set(cur, M, gr_tower_field_at(T, j));
@@ -337,7 +421,7 @@ _shift(slong * s, slong k, slong attempt)
 static int
 _gcd_monic(gr_poly_t g, const gr_poly_t a, const gr_poly_t b, gr_ctx_t F)
 {
-    int status = gr_poly_gcd_subresultant(g, a, b, F);
+    int status = gr_poly_gcd(g, a, b, F);
     if (status == GR_SUCCESS && g->length > 0)
         status = gr_poly_make_monic(g, g, F);
     return status;

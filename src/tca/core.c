@@ -3134,7 +3134,8 @@ gr_method_tab_input _tca_methods_input[] =
     /* polynomial gcds, xgcds and resultants by the subresultant PRS: the
        Euclidean remainder sequence over a function field with algebraic
        generators has exponential coefficient growth */
-    {GR_METHOD_POLY_GCD,        (gr_funcptr) _gr_poly_gcd_subresultant},
+    {GR_METHOD_POLY_GCD,        (gr_funcptr) _tca_poly_gcd},
+    {GR_METHOD_MPOLY_GCD,       (gr_funcptr) tca_mpoly_gcd_cofactors},
     {GR_METHOD_POLY_MULLOW,     (gr_funcptr) tca_poly_mullow},
     {GR_METHOD_MAT_MUL,         (gr_funcptr) tca_mat_mul},
     {GR_METHOD_MAT_NONSINGULAR_SOLVE, (gr_funcptr) tca_mat_nonsingular_solve},

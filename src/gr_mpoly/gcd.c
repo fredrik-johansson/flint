@@ -8487,6 +8487,15 @@ _gr_mpoly_gcd_cofactors_algo(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
                                                     _gcd_core_prs, NULL);
 }
 
+/* the generic core, for the cores of other modules to fall back on */
+int
+_gr_mpoly_gcd_core_default(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
+            const gr_mpoly_t A, const gr_mpoly_t B,
+            const gr_mpoly_gcd_limits_struct * L, gr_mpoly_ctx_t ctx, void * data)
+{
+    return _gcd_core_generic(G, Abar, Bbar, A, B, L, ctx, data);
+}
+
 static int
 _gr_mpoly_gcd_rec(gr_mpoly_t G, const gr_mpoly_t A, const gr_mpoly_t B, gr_mpoly_ctx_t ctx)
 {

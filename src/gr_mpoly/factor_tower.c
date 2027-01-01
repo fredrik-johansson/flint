@@ -150,15 +150,15 @@ _gr_mpoly_flat_field_clear(gr_mpoly_flat_field_struct * T)
 
 /* the tower of ctx for polynomials in n variables; GR_UNABLE if ctx is not
    one (or a step is not known to be a field) */
-int
-_gr_mpoly_flat_field_init(gr_mpoly_flat_field_struct * T, gr_ctx_t ctx, slong n)
+static int
+_flat_field_init(gr_mpoly_flat_field_struct * T, gr_ctx_t ctx, slong n, int require_field)
 {
     slong j, i, k, r, nz;
     int status = GR_SUCCESS;
 
     if (!_tower_levels(NULL, &k, &r, ctx))
         return GR_UNABLE;
-    if (k > 0 && gr_ctx_is_field(ctx) != T_TRUE)
+    if (require_field && k > 0 && gr_ctx_is_field(ctx) != T_TRUE)
         return GR_UNABLE;
 
     T->k = k;
@@ -199,6 +199,20 @@ _gr_mpoly_flat_field_init(gr_mpoly_flat_field_struct * T, gr_ctx_t ctx, slong n)
         _gr_mpoly_flat_field_clear(T);
 
     return status;
+}
+
+int
+_gr_mpoly_flat_field_init(gr_mpoly_flat_field_struct * T, gr_ctx_t ctx, slong n)
+{
+    return _flat_field_init(T, ctx, n, 1);
+}
+
+/* (the steps need not be known to be fields: for algorithms whose results
+   are checked in the ring) */
+int
+_gr_mpoly_flat_field_init_dynamic(gr_mpoly_flat_field_struct * T, gr_ctx_t ctx, slong n)
+{
+    return _flat_field_init(T, ctx, n, 0);
 }
 
 /* P / den = the polynomial p over K_j in the variable var of Z */
@@ -737,10 +751,26 @@ _gr_mpoly_factor_irred_flat(gr_mpoly_vec_t Af, const gr_mpoly_t A, gr_mpoly_ctx_
                     status = gr_mpoly_divrem(Q, H, H, As, ctx);
                     gr_mpoly_clear(Q, ctx);
                 }
+                /* (modular, with the cofactor; otherwise by the
+                   method of the field) */
                 if (status == GR_SUCCESS)
-                    status = gr_mpoly_gcd(G, As, H, ctx);
-                if (status == GR_SUCCESS && gr_mpoly_degree_si(G, v, ctx) >= 1)
-                    status = gr_mpoly_divides(As, As, G, ctx);
+                {
+                    gr_mpoly_t Q;
+                    gr_mpoly_init(Q, ctx);
+                    status = _gr_mpoly_gcd_flat(G, Q, NULL, As, H, ctx, T);
+                    if (status == GR_SUCCESS)
+                    {
+                        if (gr_mpoly_degree_si(G, v, ctx) >= 1)
+                            gr_mpoly_swap(As, Q, ctx);
+                    }
+                    else if (status == GR_UNABLE)
+                    {
+                        status = gr_mpoly_gcd(G, As, H, ctx);
+                        if (status == GR_SUCCESS && gr_mpoly_degree_si(G, v, ctx) >= 1)
+                            status = gr_mpoly_divides(As, As, G, ctx);
+                    }
+                    gr_mpoly_clear(Q, ctx);
+                }
             }
 
             if (status == GR_SUCCESS && gr_mpoly_degree_si(G, v, ctx) < 1)

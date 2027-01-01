@@ -9,6 +9,7 @@
     (at your option) any later version.  See <https://www.gnu.org/licenses/>.
 */
 
+#include "mpoly.h"
 #include "fmpq.h"
 #include "fmpz_mpoly_q.h"
 #include "gr.h"
@@ -16,6 +17,7 @@
 #include "gr_vec.h"
 #include "gr_generic.h"
 #include "gr_mpoly.h"
+#include "gr_mat.h"
 
 typedef struct
 {
@@ -546,6 +548,155 @@ _gr_fmpz_mpoly_q_factor(fmpz_mpoly_q_t c, gr_vec_t factors, gr_vec_t exponents, 
 }
 */
 
+/*
+    Linear algebra over Q(t_1, ..., t_r) through the domain Z[t]: the rows
+    are scaled by the lcms of the denominators of their entries, and the
+    fraction-free algorithms (Bareiss) run over fmpz_mpoly, whose exact
+    divisions replace the normalizations of rational functions by gcds
+    which every operation over the field does. Measured (random entries
+    of degree 1 with denominators, over Q(t) and Q(t, u)): the
+    determinant of 16 x 16 over Q(t) 136 ms -> 3.8 ms (Berkowitz over the
+    field, the previous default; fflu over the field 25 ms), of 8 x 8
+    over Q(t, u) 19 ms -> 3.4 ms; the solution of 12 x 12 over Q(t)
+    16 ms -> 1.9 ms (fflu over the field), of 2 x 2 8 us -> 5 us.
+*/
+
+/* M = D A over Z[t] with D diagonal (the lcm of the denominators of each
+   row of [A | B] in L[i], if B is not NULL; N = D B) */
+static void
+_fmpz_mpoly_q_mat_clear_dens(gr_mat_t M, gr_mat_t N, fmpz_mpoly_struct * L,
+    const gr_mat_t A, const gr_mat_t B, gr_ctx_t ctx, gr_ctx_t R)
+{
+    fmpz_mpoly_ctx_struct * mctx = MPOLYNOMIAL_MCTX(ctx);
+    slong i, j, n = A->r, c = A->c, cb = (B == NULL) ? 0 : B->c;
+    fmpz_mpoly_t g, t;
+
+    fmpz_mpoly_init(g, mctx);
+    fmpz_mpoly_init(t, mctx);
+
+    for (i = 0; i < n; i++)
+    {
+        fmpz_mpoly_one(L + i, mctx);
+        for (j = 0; j < c + cb; j++)
+        {
+            const fmpz_mpoly_q_struct * x = (j < c) ? gr_mat_entry_srcptr(A, i, j, ctx) : gr_mat_entry_srcptr(B, i, j - c, ctx);
+            if (fmpz_mpoly_is_one(fmpz_mpoly_q_denref(x), mctx))
+                continue;
+            fmpz_mpoly_gcd(g, L + i, fmpz_mpoly_q_denref(x), mctx);
+            fmpz_mpoly_mul(t, L + i, fmpz_mpoly_q_denref(x), mctx);
+            fmpz_mpoly_divides(L + i, t, g, mctx);
+        }
+
+        for (j = 0; j < c + cb; j++)
+        {
+            const fmpz_mpoly_q_struct * x = (j < c) ? gr_mat_entry_srcptr(A, i, j, ctx) : gr_mat_entry_srcptr(B, i, j - c, ctx);
+            fmpz_mpoly_struct * y = (j < c) ? gr_mat_entry_ptr(M, i, j, R) : gr_mat_entry_ptr(N, i, j - c, R);
+            if (fmpz_mpoly_is_one(fmpz_mpoly_q_denref(x), mctx))
+                fmpz_mpoly_mul(y, fmpz_mpoly_q_numref(x), L + i, mctx);
+            else
+            {
+                fmpz_mpoly_divides(t, L + i, fmpz_mpoly_q_denref(x), mctx);
+                fmpz_mpoly_mul(y, fmpz_mpoly_q_numref(x), t, mctx);
+            }
+        }
+    }
+
+    fmpz_mpoly_clear(g, mctx);
+    fmpz_mpoly_clear(t, mctx);
+}
+
+static int
+_gr_fmpz_mpoly_q_mat_det(fmpz_mpoly_q_t res, const gr_mat_t A, gr_ctx_t ctx)
+{
+    fmpz_mpoly_ctx_struct * mctx = MPOLYNOMIAL_MCTX(ctx);
+    slong i, n = A->r;
+    gr_ctx_t R;
+    gr_mat_t M;
+    fmpz_mpoly_struct * L;
+    int status;
+
+    if (n != A->c)
+        return GR_DOMAIN;
+    /* (small: the cofactor expansion over the field, measured) */
+    if (n <= 2 || (n == 3 && mctx->minfo->nvars == 1))
+        return gr_mat_det_cofactor(res, A, ctx);
+
+    gr_ctx_init_fmpz_mpoly(R, mctx->minfo->nvars, mctx->minfo->ord);
+    gr_mat_init(M, n, n, R);
+    L = flint_malloc(n * sizeof(fmpz_mpoly_struct));
+    for (i = 0; i < n; i++)
+        fmpz_mpoly_init(L + i, mctx);
+
+    _fmpz_mpoly_q_mat_clear_dens(M, NULL, L, A, NULL, ctx, R);
+
+    status = gr_mat_det_fflu(fmpz_mpoly_q_numref(res), M, R);
+    if (status == GR_SUCCESS)
+    {
+        fmpz_mpoly_one(fmpz_mpoly_q_denref(res), mctx);
+        for (i = 0; i < n; i++)
+            fmpz_mpoly_mul(fmpz_mpoly_q_denref(res), fmpz_mpoly_q_denref(res), L + i, mctx);
+        fmpz_mpoly_q_canonicalise(res, mctx);
+    }
+
+    for (i = 0; i < n; i++)
+        fmpz_mpoly_clear(L + i, mctx);
+    flint_free(L);
+    gr_mat_clear(M, R);
+    gr_ctx_clear(R);
+    return status;
+}
+
+static int
+_gr_fmpz_mpoly_q_mat_nonsingular_solve(gr_mat_t X, const gr_mat_t A, const gr_mat_t B, gr_ctx_t ctx)
+{
+    fmpz_mpoly_ctx_struct * mctx = MPOLYNOMIAL_MCTX(ctx);
+    slong i, j, n = A->r, m = B->c;
+    gr_ctx_t R;
+    gr_mat_t M, N, Y;
+    fmpz_mpoly_struct * L;
+    fmpz_mpoly_t den;
+    int status;
+
+    if (n != A->c || B->r != n || X->r != n || X->c != m)
+        return GR_DOMAIN;
+    if (n == 0)
+        return GR_SUCCESS;
+
+    gr_ctx_init_fmpz_mpoly(R, mctx->minfo->nvars, mctx->minfo->ord);
+    gr_mat_init(M, n, n, R);
+    gr_mat_init(N, n, m, R);
+    gr_mat_init(Y, n, m, R);
+    fmpz_mpoly_init(den, mctx);
+    L = flint_malloc(n * sizeof(fmpz_mpoly_struct));
+    for (i = 0; i < n; i++)
+        fmpz_mpoly_init(L + i, mctx);
+
+    _fmpz_mpoly_q_mat_clear_dens(M, N, L, A, B, ctx, R);
+
+    status = gr_mat_nonsingular_solve_den_fflu(Y, den, M, N, R);
+    if (status == GR_SUCCESS)
+    {
+        for (i = 0; i < n; i++)
+            for (j = 0; j < m; j++)
+            {
+                fmpz_mpoly_q_struct * x = gr_mat_entry_ptr(X, i, j, ctx);
+                fmpz_mpoly_swap(fmpz_mpoly_q_numref(x), gr_mat_entry_ptr(Y, i, j, R), mctx);
+                fmpz_mpoly_set(fmpz_mpoly_q_denref(x), den, mctx);
+                fmpz_mpoly_q_canonicalise(x, mctx);
+            }
+    }
+
+    for (i = 0; i < n; i++)
+        fmpz_mpoly_clear(L + i, mctx);
+    flint_free(L);
+    fmpz_mpoly_clear(den, mctx);
+    gr_mat_clear(M, R);
+    gr_mat_clear(N, R);
+    gr_mat_clear(Y, R);
+    gr_ctx_clear(R);
+    return status;
+}
+
 int _gr_fmpz_mpoly_q_methods_initialized = 0;
 
 gr_static_method_table _gr_fmpz_mpoly_q_methods;
@@ -631,6 +782,10 @@ gr_method_tab_input _gr_fmpz_mpoly_q_methods_input[] =
     {GR_METHOD_POW_FMPZ,    (gr_funcptr) _gr_fmpz_mpoly_q_pow_fmpz},
     {GR_METHOD_NUMERATOR,      (gr_funcptr) _gr_fmpz_mpoly_q_numerator},
     {GR_METHOD_DENOMINATOR,      (gr_funcptr) _gr_fmpz_mpoly_q_denominator},
+    {GR_METHOD_MAT_DET,         (gr_funcptr) _gr_fmpz_mpoly_q_mat_det},
+    {GR_METHOD_MAT_NONSINGULAR_SOLVE, (gr_funcptr) _gr_fmpz_mpoly_q_mat_nonsingular_solve},
+    {GR_METHOD_POLY_GCD,        (gr_funcptr) _gr_fmpz_mpoly_q_poly_gcd},
+    {GR_METHOD_MPOLY_GCD,       (gr_funcptr) _gr_fmpz_mpoly_q_mpoly_gcd},
     {GR_METHOD_POLY_FACTOR,     (gr_funcptr) gr_poly_factor_tower},
     {GR_METHOD_MPOLY_FACTOR,    (gr_funcptr) gr_mpoly_factor_tower},
 
