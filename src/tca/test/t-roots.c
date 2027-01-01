@@ -485,6 +485,93 @@ TEST_FUNCTION_START(tca_roots, state)
         fmpz_vec_clear(mult);
     }
 
+    /* binomials after a Moebius transformation: the roots of
+       c (x - r)^n - (x - s)^n with c = pi (or pi + sqrt(2)), r, s rational
+       (s possibly infinite: c (x - r)^n - 1), which are found from the
+       n-th roots of c without factoring over Q(pi); the n distinct roots
+       annihilate f and are written with the root of c */
+    for (iter = 0; iter < 12; iter++)
+    {
+        gr_poly_t f, g;
+        gr_vec_t roots;
+        fmpz_vec_t mult;
+        gr_ptr c, y, t;
+        slong n = 3 + n_randint(state, 6), i, j, r, s;
+        int infinite = (iter % 4 == 3);
+        char * str;
+
+        gr_poly_init(f, K);
+        gr_poly_init(g, K);
+        gr_vec_init(roots, 0, K);
+        fmpz_vec_init(mult, 0);
+        c = gr_heap_init(K);
+        y = gr_heap_init(K);
+        t = gr_heap_init(K);
+
+        r = (slong) n_randint(state, 7) - 3;
+        do { s = (slong) n_randint(state, 7) - 3; } while (s == r);
+        GR_MUST_SUCCEED(gr_pi(c, K));
+        if (iter % 3 == 1)
+        {
+            GR_MUST_SUCCEED(gr_set_ui(t, 2, K));
+            GR_MUST_SUCCEED(gr_sqrt(t, t, K));
+            GR_MUST_SUCCEED(gr_add(c, c, t, K));
+        }
+
+        /* f = c (x - r)^n - (x - s)^n, or c (x - r)^n - 1 */
+        GR_MUST_SUCCEED(gr_poly_set_coeff_si(g, 1, 1, K));
+        GR_MUST_SUCCEED(gr_poly_set_coeff_si(g, 0, -r, K));
+        GR_MUST_SUCCEED(gr_poly_pow_ui(f, g, n, K));
+        GR_MUST_SUCCEED(gr_poly_mul_scalar(f, f, c, K));
+        if (infinite)
+            GR_MUST_SUCCEED(gr_poly_one(g, K));
+        else
+        {
+            GR_MUST_SUCCEED(gr_poly_set_coeff_si(g, 0, -s, K));
+            GR_MUST_SUCCEED(gr_poly_pow_ui(g, g, n, K));
+        }
+        GR_MUST_SUCCEED(gr_poly_sub(f, f, g, K));
+
+        if (gr_poly_roots(roots, mult, f, 0, K) != GR_SUCCESS || roots->length != n)
+        {
+            flint_printf("FAIL: roots of a Moebius binomial: %wd of %wd\n", roots->length, n);
+            gr_poly_print(f, K); flint_printf("\n");
+            flint_abort();
+        }
+        for (i = 0; i < n; i++)
+        {
+            GR_MUST_SUCCEED(gr_poly_evaluate(y, f, gr_vec_entry_srcptr(roots, i, K), K));
+            if (gr_is_zero(y, K) != T_TRUE)
+            {
+                flint_printf("FAIL: root of a Moebius binomial\n");
+                flint_abort();
+            }
+            for (j = 0; j < i; j++)
+                if (gr_equal(gr_vec_entry_srcptr(roots, i, K), gr_vec_entry_srcptr(roots, j, K), K) != T_FALSE)
+                {
+                    flint_printf("FAIL: distinct roots of a Moebius binomial\n");
+                    flint_abort();
+                }
+        }
+        /* written with a radical of c */
+        str = NULL;
+        GR_MUST_SUCCEED(gr_get_str(&str, gr_vec_entry_srcptr(roots, 0, K), K));
+        if (iter % 3 == 0 && strstr(str, "root(pi,") == NULL)
+        {
+            flint_printf("FAIL: root of a Moebius binomial: %s\n", str);
+            flint_abort();
+        }
+        flint_free(str);
+
+        gr_heap_clear(c, K);
+        gr_heap_clear(y, K);
+        gr_heap_clear(t, K);
+        gr_poly_clear(f, K);
+        gr_poly_clear(g, K);
+        gr_vec_clear(roots, K);
+        fmpz_vec_clear(mult);
+    }
+
     /* conjugates of roots of polynomials over transcendental generators
        (not absolute algebraic numbers): x^5 - pi x - 1 has three real
        roots; the conjugate of a nonreal root is the other nonreal root */
