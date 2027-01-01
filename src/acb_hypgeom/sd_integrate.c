@@ -1995,19 +1995,26 @@ _acb_hypgeom_sd_quad_path_cost(double bits)
 
 /* Cost of the quadrature for one piece (two descent paths) with the
    given number of bits in the arithmetic, in microseconds on a typical
-   machine: in N-fold double precision up to N = 4 twice the cost per path
+   machine: in double and double-double arithmetic twice the cost per path
    (it was the cost per path: measured 66-184 us per piece at 64 and 128
    bits; J, Y, I, K at 64 bits over the grids of orders and arguments up
    to 500 became 0.61-0.79 of the time, by the turning-point kernel and
-   the series where they win); beyond that the fit 650 (b/256)^2.1, with
-   which the series are compared (twice the cost per path of the
-   dispatchers there, 1100 (b/256)^1.6 to 1024 bits, moved the choice
-   against the measured costs: up to 2.7x slower in some hundred cells of
-   57629 at 128 to 1024 bits). */
+   the series where they win); in 3- and 4-fold double precision (107 to
+   212 bits, that is, from about 80 bits of target precision) the cost per
+   path, which is what a piece measures there (doubled, the cubic series
+   won against the quadrature in the turning-point band at 128 bits where
+   it costs 2-3 times more: J, Y at orders 2^20 to 2^40, z = nu + d nu^(1/3),
+   |d| <= 8, 0.68 of the time, grids at 128 bits 1.00); beyond that the fit
+   650 (b/256)^2.1, with which the series are compared (twice the cost per
+   path of the dispatchers there, 1100 (b/256)^1.6 to 1024 bits, moved the
+   choice against the measured costs: up to 2.7x slower in some hundred
+   cells of 57629 at 128 to 1024 bits). */
 double
 _acb_hypgeom_sd_quad_cost(double bits)
 {
-    if (bits <= 4 * 53)
+    if (bits <= 2 * 53)
         return 2.0 * _acb_hypgeom_sd_quad_path_cost(bits);
+    if (bits <= 4 * 53)
+        return _acb_hypgeom_sd_quad_path_cost(bits);
     return 650.0 * pow(bits / 256.0, 2.1);
 }

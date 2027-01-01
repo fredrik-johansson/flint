@@ -203,7 +203,10 @@ regularize(arb_ptr res, const fmpq_t s, const arb_t z, slong len, int regularize
    at 64 to 128 bits, 0.6 prec at 256, 200 at 512, 350 at 1024, 600 at
    2048, 700 at 4096, 1000 at 16384); the same route that a dyadic s
    takes (Gamma(1/4, 3 pi) had cost 0.35 to 0.5 of Gamma(1/3, 3 pi)).
-   For an exact z > 0; returns 0 if it does not apply. */
+   These measurements were for z of full precision: from 512 bits a z of at
+   most 64 bits is left to the other methods, and the range of z narrows
+   above 16384 bits (below).  For an exact z > 0; returns 0 if it does not
+   apply. */
 int
 _arb_hypgeom_gamma_rational_series_use(const fmpq_t s, const arb_t z, slong prec)
 {
@@ -217,6 +220,18 @@ _arb_hypgeom_gamma_rational_series_use(const fmpq_t s, const arb_t z, slong prec
 
     sd = fmpq_get_d(s);
     zd = arf_get_d(arb_midref(z), ARF_RND_NEAR);
+
+    /* a z of few bits: the binary splitting of the other methods costs
+       less from 512 bits (z of 16 to 64 bits, s = 1/3, 41/4, 201/2 at 512
+       to 100000 bits: the series 1.0 to 1.5 times at 512 to 2048 bits, 1.5
+       to 3 at 4096 to 16384, 2.5 to 8 above); and above 16384 bits the
+       series pays only for z up to a few hundred, above 65536 bits not at
+       all (z of full precision: 0.5 to 0.9 of the time for z <= 120 at
+       32768 to 65536 bits, 1.1 to 2.2 for z = 400 to 2000 and at 100000) */
+    if (prec >= 512 && arf_bits(arb_midref(z)) <= 64)
+        return 0;
+    if (prec > 65536 || (prec > 16384 && zd > 300.0))
+        return 0;
 
     return sd <= 256.0 && zd <= FLINT_MIN(0.6 * prec, 8.0 * sqrt((double) prec));
 }
