@@ -67,46 +67,62 @@ bbr_trunc(arb_t t, const arb_t z, slong b)
 }
 
 /*
-    The last Gamma(a + e) (a jet in e of length len, or the value for
-    len = 1) for a of denominator > 2, kept for repeated evaluations at a
+    The last few Gamma(a + e) (a jet in e of length len, or the value for
+    len = 1) for a of denominator > 2, kept for repeated evaluations at
     fixed a, as in the approximate functional equations (the specialized
-    code in acb_dirichlet computes it once for all terms). For the other
-    a it costs little (from cached constants). It is reused when it has
-    the length and the precision; when the precision falls short for the
-    same a and length (the terms of such a sum need more as z grows), it
-    is recomputed with a quarter more, so that the recomputations are few.
+    code in acb_dirichlet computes it once for all terms); several, so
+    that sums which alternate between a few a keep them (with a single
+    entry, alternating a = 1/5 and 2/7 cost 1.2 to 1.65 times the grouped
+    calls at 1024 to 65536 bits).  For the other a it costs little (from
+    cached constants).  An entry is reused when it has the length and
+    the precision; when the precision falls short for the same a and
+    length (the terms of such a sum need more as z grows), it is
+    recomputed with a quarter more, so that the recomputations are few;
+    otherwise the least recently used entry is replaced.
 */
+#define GAMMA_JET_CACHE_SIZE 8
+
 typedef struct
 {
     fmpq_t a;
     arb_ptr v;
     slong len;
     slong prec;
+    ulong used;
 }
 gamma_jet_cache_struct;
 
-static FLINT_TLS_PREFIX gamma_jet_cache_struct gamma_jet_cache = {{{0, 0}}, NULL, 0, 0};
+static FLINT_TLS_PREFIX gamma_jet_cache_struct gamma_jet_cache[GAMMA_JET_CACHE_SIZE];
+static FLINT_TLS_PREFIX ulong gamma_jet_cache_clock = 0;
 static FLINT_TLS_PREFIX int gamma_jet_cache_registered = 0;
 
 static void
 gamma_jet_cache_cleanup(void)
 {
-    if (gamma_jet_cache.len != 0)
+    slong i;
+
+    for (i = 0; i < GAMMA_JET_CACHE_SIZE; i++)
     {
-        fmpq_clear(gamma_jet_cache.a);
-        _arb_vec_clear(gamma_jet_cache.v, gamma_jet_cache.len);
+        gamma_jet_cache_struct * C = gamma_jet_cache + i;
+        if (C->len != 0)
+        {
+            fmpq_clear(C->a);
+            _arb_vec_clear(C->v, C->len);
+        }
+        C->v = NULL;
+        C->len = 0;
+        C->prec = 0;
+        C->used = 0;
     }
-    gamma_jet_cache.v = NULL;
-    gamma_jet_cache.len = 0;
-    gamma_jet_cache.prec = 0;
+    gamma_jet_cache_clock = 0;
     gamma_jet_cache_registered = 0;
 }
 
 static void
 gamma_jet_cached(arb_ptr res, const fmpq_t a, slong len, slong prec)
 {
-    gamma_jet_cache_struct * C = &gamma_jet_cache;
-    slong wp;
+    gamma_jet_cache_struct * C = NULL;
+    slong i, wp = prec;
 
     if (fmpz_cmp_ui(fmpq_denref(a), 2) <= 0)
     {
@@ -117,37 +133,59 @@ gamma_jet_cached(arb_ptr res, const fmpq_t a, slong len, slong prec)
         return;
     }
 
-    if (C->len == len && fmpq_equal(C->a, a))
-    {
-        if (C->prec >= prec)
-        {
-            _arb_vec_set_round(res, C->v, len, prec);
-            return;
-        }
-        wp = prec + prec / 4;
-    }
-    else
-    {
-        wp = prec;
-    }
-
     if (!gamma_jet_cache_registered)
     {
         flint_register_cleanup_function(gamma_jet_cache_cleanup);
         gamma_jet_cache_registered = 1;
     }
 
-    if (C->len != len)
+    gamma_jet_cache_clock++;
+
+    for (i = 0; i < GAMMA_JET_CACHE_SIZE; i++)
     {
-        if (C->len != 0)
-            _arb_vec_clear(C->v, C->len);
-        else
-            fmpq_init(C->a);
-        C->v = _arb_vec_init(len);
-        C->len = len;
+        gamma_jet_cache_struct * D = gamma_jet_cache + i;
+        if (D->len == len && fmpq_equal(D->a, a))
+        {
+            D->used = gamma_jet_cache_clock;
+            if (D->prec >= prec)
+            {
+                _arb_vec_set_round(res, D->v, len, prec);
+                return;
+            }
+            C = D;
+            wp = prec + prec / 4;
+            break;
+        }
     }
 
-    fmpq_set(C->a, a);
+    if (C == NULL)
+    {
+        /* an empty entry, else the least recently used */
+        C = gamma_jet_cache;
+        for (i = 0; i < GAMMA_JET_CACHE_SIZE; i++)
+        {
+            if (gamma_jet_cache[i].len == 0)
+            {
+                C = gamma_jet_cache + i;
+                break;
+            }
+            if (gamma_jet_cache[i].used < C->used)
+                C = gamma_jet_cache + i;
+        }
+
+        if (C->len != len)
+        {
+            if (C->len != 0)
+                _arb_vec_clear(C->v, C->len);
+            else
+                fmpq_init(C->a);
+            C->v = _arb_vec_init(len);
+            C->len = len;
+        }
+        fmpq_set(C->a, a);
+        C->used = gamma_jet_cache_clock;
+    }
+
     if (len == 1)
         arb_gamma_fmpq(C->v, a, wp);
     else

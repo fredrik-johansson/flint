@@ -849,49 +849,52 @@ cz_trunc(acb_t t, const acb_t z, slong b)
     acb_mul_2exp_si(t, t, -b);
 }
 
-/* The last Gamma(s), kept for repeated evaluations at a fixed s (as in
+/* The last few Gamma(s), kept for repeated evaluations at fixed s (as in
    approximate functional equations: Gamma((1 + 20 i) / 2) at 4096 bits
-   costs 0.9 ms, a third of Gamma(s, z) at z ~ 94); recomputed with a
-   quarter more precision when the precision falls short for the same s */
+   costs 0.9 ms, a third of Gamma(s, z) at z ~ 94), as in
+   gamma_upper_bb_fmpq.c: several entries, the least recently used
+   replaced; recomputed with a quarter more precision when the precision
+   falls short for the same s */
+#define GAMMA_FMPQI_CACHE_SIZE 8
+
 typedef struct
 {
     fmpqi_t s;
     acb_t v;
     slong prec;
+    ulong used;
     int init;
 }
 gamma_fmpqi_cache_struct;
 
-static FLINT_TLS_PREFIX gamma_fmpqi_cache_struct gamma_fmpqi_cache;
+static FLINT_TLS_PREFIX gamma_fmpqi_cache_struct gamma_fmpqi_cache[GAMMA_FMPQI_CACHE_SIZE];
+static FLINT_TLS_PREFIX ulong gamma_fmpqi_cache_clock = 0;
 static FLINT_TLS_PREFIX int gamma_fmpqi_cache_registered = 0;
 
 static void
 gamma_fmpqi_cache_cleanup(void)
 {
-    if (gamma_fmpqi_cache.init)
+    slong i;
+
+    for (i = 0; i < GAMMA_FMPQI_CACHE_SIZE; i++)
     {
-        fmpqi_clear(gamma_fmpqi_cache.s);
-        acb_clear(gamma_fmpqi_cache.v);
+        if (gamma_fmpqi_cache[i].init)
+        {
+            fmpqi_clear(gamma_fmpqi_cache[i].s);
+            acb_clear(gamma_fmpqi_cache[i].v);
+        }
+        gamma_fmpqi_cache[i].init = 0;
+        gamma_fmpqi_cache[i].used = 0;
     }
-    gamma_fmpqi_cache.init = 0;
+    gamma_fmpqi_cache_clock = 0;
     gamma_fmpqi_cache_registered = 0;
 }
 
 static void
 gamma_fmpqi_cached(acb_t res, const fmpqi_t s, slong prec)
 {
-    gamma_fmpqi_cache_struct * C = &gamma_fmpqi_cache;
-    slong wp = prec;
-
-    if (C->init && fmpqi_equal(C->s, s))
-    {
-        if (C->prec >= prec)
-        {
-            acb_set_round(res, C->v, prec);
-            return;
-        }
-        wp = prec + prec / 4;
-    }
+    gamma_fmpqi_cache_struct * C = NULL;
+    slong i, wp = prec;
 
     if (!gamma_fmpqi_cache_registered)
     {
@@ -899,14 +902,48 @@ gamma_fmpqi_cached(acb_t res, const fmpqi_t s, slong prec)
         gamma_fmpqi_cache_registered = 1;
     }
 
-    if (!C->init)
+    gamma_fmpqi_cache_clock++;
+
+    for (i = 0; i < GAMMA_FMPQI_CACHE_SIZE; i++)
     {
-        fmpqi_init(C->s);
-        acb_init(C->v);
-        C->init = 1;
+        gamma_fmpqi_cache_struct * D = gamma_fmpqi_cache + i;
+        if (D->init && fmpqi_equal(D->s, s))
+        {
+            D->used = gamma_fmpqi_cache_clock;
+            if (D->prec >= prec)
+            {
+                acb_set_round(res, D->v, prec);
+                return;
+            }
+            C = D;
+            wp = prec + prec / 4;
+            break;
+        }
     }
 
-    fmpqi_set(C->s, s);
+    if (C == NULL)
+    {
+        C = gamma_fmpqi_cache;
+        for (i = 0; i < GAMMA_FMPQI_CACHE_SIZE; i++)
+        {
+            if (!gamma_fmpqi_cache[i].init)
+            {
+                C = gamma_fmpqi_cache + i;
+                break;
+            }
+            if (gamma_fmpqi_cache[i].used < C->used)
+                C = gamma_fmpqi_cache + i;
+        }
+        if (!C->init)
+        {
+            fmpqi_init(C->s);
+            acb_init(C->v);
+            C->init = 1;
+        }
+        fmpqi_set(C->s, s);
+        C->used = gamma_fmpqi_cache_clock;
+    }
+
     acb_hypgeom_gamma_fmpqi(C->v, s, wp);
     C->prec = wp;
     acb_set_round(res, C->v, prec);
