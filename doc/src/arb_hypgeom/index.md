@@ -743,8 +743,11 @@ kernels of `arb_hypgeom` with $s$ as a rational (the expansion at
 infinity, Legendre's continued fraction or the series at 0 at a short
 truncation of $z$, then Taylor steps to $z$; the error from the radius of
 $z$ is propagated by a bound for $\partial_z \Gamma(s,z) =
--z^{s-1} e^{-z}$) where these cost less than the general methods, which
-would otherwise take a non-dyadic $s$ as inexact input. Repeated
+-z^{s-1} e^{-z}$) where these cost less than the general methods;
+otherwise the values are those of `acb_hypgeom_gamma_upper_ctx` with a
+context of the exact $s$ (`acb_hypgeom_gamma_ctx_init_fmpqi`), whose
+methods take $s$ as the rational where they can, and the jets those of
+the general functions with $s$ as a ball. Repeated
 evaluations at the same $s$ (as in approximate functional equations)
 reuse $\Gamma(s)$ and its jet. A dyadic $s$ is passed to the general
 functions, which choose the same kernels where they pay.
