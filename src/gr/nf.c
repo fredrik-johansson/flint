@@ -777,11 +777,14 @@ _gr_nf_gcd_core(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
             const gr_mpoly_gcd_limits_struct * L, gr_mpoly_ctx_t ctx, void * data)
 {
     gr_mpoly_flat_field_struct FF;
-    int status;
+    int status = GR_UNABLE;
 
-    _nf_ff_init(&FF, GR_MPOLY_CCTX(ctx), GR_MPOLY_NVARS(ctx));
-    status = _gr_mpoly_gcd_flat(G, Abar, Bbar, A, B, ctx, &FF);
-    _gr_mpoly_flat_field_clear(&FF);
+    if (_gr_mpoly_gcd_flat_suits(fmpq_poly_degree(NF_CTX(GR_MPOLY_CCTX(ctx))->pol), A->length, B->length))
+    {
+        _nf_ff_init(&FF, GR_MPOLY_CCTX(ctx), GR_MPOLY_NVARS(ctx));
+        status = _gr_mpoly_gcd_flat(G, Abar, Bbar, A, B, ctx, &FF);
+        _gr_mpoly_flat_field_clear(&FF);
+    }
 
     if (status == GR_UNABLE)
         status = _gr_mpoly_gcd_core_default(G, Abar, Bbar, A, B, L, ctx, data);
@@ -802,7 +805,8 @@ _gr_nf_poly_gcd(gr_ptr G, slong * lenG, gr_srcptr A, slong lenA,
 {
     int status = GR_UNABLE;
 
-    if (lenB >= 2 && fmpq_poly_degree(NF_CTX(ctx)->pol) >= 2)
+    if (lenB >= 2 && fmpq_poly_degree(NF_CTX(ctx)->pol) >= 2 &&
+        _gr_poly_gcd_flat_suits(fmpq_poly_degree(NF_CTX(ctx)->pol), lenA, lenB))
     {
         gr_mpoly_flat_field_struct FF;
         gr_poly_t a, b, g;

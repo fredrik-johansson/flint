@@ -1801,6 +1801,67 @@ _tca_poly_factor_absolute(gr_ptr c, gr_vec_t fac, fmpz_vec_t mult, const gr_poly
     return status;
 }
 
+/* whether the coefficients are all rational */
+static int
+_tca_vec_rational(const tca_struct * v, slong len, gr_ctx_t ctx)
+{
+    slong i;
+    for (i = 0; i < len; i++)
+        if (!CA_IS_RATIONAL(v + i, CA_CTX(ctx)))
+            return 0;
+    return 1;
+}
+
+/* an upper bound for the degree [U : Q(t)] of the tower U of the
+   coefficients, and the number of transcendental generators of the towers
+   of the coefficients, before U is made (lock held): from their towers
+   (at most 4 distinct ones); 0 if not found */
+static slong
+_tca_coeff_degree_bound(slong * r, const tca_struct * A, slong lenA, const tca_struct * B, slong lenB, gr_ctx_t ctx)
+{
+    gr_tower_flat_struct * F[4];
+    slong i, j, nF = 0, D = 1;
+
+    *r = 0;
+    for (i = 0; i < lenA + lenB; i++)
+    {
+        const tca_struct * c = (i < lenA) ? A + i : B + (i - lenA);
+        if (CA_IS_RATIONAL(c, CA_CTX(ctx)))
+            continue;
+        for (j = 0; j < nF; j++)
+            if (F[j] == c->F)
+                break;
+        if (j == nF)
+        {
+            if (nF == 4)
+                return 0;
+            F[nF++] = c->F;
+        }
+    }
+
+    for (j = 0; j < nF; j++)
+    {
+        slong d = gr_tower_degree(F[j]->T);
+        if (d > WORD_MAX / 1024 / D)
+            return 0;
+        D *= d;
+        *r += F[j]->T->num_trans;
+    }
+
+    return D;
+}
+
+/* the same for the multivariate gcd: the size cutoff of _gr_mpoly_gcd_flat
+   over number fields */
+static int
+_tca_mpoly_gcd_small(const tca_struct * A, slong lenA, const tca_struct * B, slong lenB, gr_ctx_t ctx)
+{
+    slong D, r;
+
+    D = _tca_coeff_degree_bound(&r, A, lenA, B, lenB, ctx);
+    return D != 0 && r == 0 && !_gr_mpoly_gcd_flat_suits(D, lenA, lenB);
+}
+
 /*
     Gcds over the tca fields: modular (_gr_mpoly_gcd_flat) over the flat
     field of the tower of the coefficients. Its steps need not be proven:
@@ -1818,10 +1879,16 @@ _tca_gcd_core(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
     gr_mpoly_flat_field_struct FF;
     int status = GR_UNABLE;
 
+    /* (rational coefficients: the generic core, whose arithmetic takes
+       the fast paths of the rational elements) */
+    if (_tca_vec_rational(A->coeffs, A->length, ctx) && _tca_vec_rational(B->coeffs, B->length, ctx))
+        return _gr_mpoly_gcd_core_default(G, Abar, Bbar, A, B, L, Actx, data);
+
     /* (the tower is referenced while in use: a tower made for the
        coefficients in which no element is left is then collected) */
     _tca_lock(ctx);
-    U = _coeff_tower2(A->coeffs, A->length, B->coeffs, B->length, 0, ctx);
+    U = _tca_mpoly_gcd_small(A->coeffs, A->length, B->coeffs, B->length, ctx) ? NULL :
+            _coeff_tower2(A->coeffs, A->length, B->coeffs, B->length, 0, ctx);
     if (U != NULL)
     {
         _tca_ref(U);
@@ -1847,21 +1914,68 @@ tca_mpoly_gcd_cofactors(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
     return _gr_mpoly_gcd_cofactors_reduce(G, Abar, Bbar, A, B, Actx, _tca_gcd_core, NULL);
 }
 
+/*
+    The modular gcd is used over the tower U of the coefficients (D =
+    [U : Q(t)], r transcendental generators) when D lenB (r = 0),
+    respectively (D + 1) lenB (r = 1), exceeds these (measured crossovers
+    with the subresultant algorithm over the tca field, whose dense
+    arithmetic in number fields is fast for small polynomials: D = 2, 3, 4
+    with r = 0, D = 1, 2 with r = 1); never for r >= 2.
+*/
+#define TCA_POLY_GCD_CUTOFF_0 48
+#define TCA_POLY_GCD_CUTOFF_1 16
+
+static int
+_tca_poly_gcd_modular_suits(gr_tower_flat_struct * U, slong lenA, slong lenB)
+{
+    slong D = gr_tower_degree(U->T), r = U->T->num_trans;
+
+    (void) lenA;
+    if (r >= 2)
+        return 0;
+    if (!_gr_mpoly_flat_gcd_cutoffs)
+        return 1;
+    if (D > WORD_MAX / 4 / FLINT_MAX(lenB, 1))
+        return 1;
+    return (r == 0) ? (D * lenB > TCA_POLY_GCD_CUTOFF_0) : ((D + 1) * lenB > TCA_POLY_GCD_CUTOFF_1);
+}
+
+/* 1 if the subresultants are certainly preferred (lock held) */
+static int
+_tca_poly_gcd_small(const tca_struct * A, slong lenA, const tca_struct * B, slong lenB, gr_ctx_t ctx)
+{
+    slong D, r;
+
+    if (lenB <= 2)
+        return 1;
+    if (!_gr_mpoly_flat_gcd_cutoffs)
+        return 0;
+
+    D = _tca_coeff_degree_bound(&r, A, lenA, B, lenB, ctx);
+    if (D == 0 || D > WORD_MAX / 1024 / lenB)
+        return 0;
+    /* (r = 0 for the tower U when the towers of the coefficients have none;
+       otherwise U has r >= 1 or the tighter cutoff holds) */
+    return (r == 0) ? (D * lenB <= TCA_POLY_GCD_CUTOFF_0) : ((D + 1) * lenB <= TCA_POLY_GCD_CUTOFF_1);
+}
+
 int
 _tca_poly_gcd(gr_ptr G, slong * lenG, gr_srcptr A, slong lenA, gr_srcptr B, slong lenB, gr_ctx_t ctx)
 {
     int status = GR_UNABLE;
 
-    if (lenB >= 2)
+    /* (rational coefficients: the subresultants, with no tower) */
+    if (lenB >= 2 && !(_tca_vec_rational(A, lenA, ctx) && _tca_vec_rational(B, lenB, ctx)))
     {
         gr_tower_flat_struct * U;
         gr_mpoly_flat_field_struct FF;
 
         _tca_lock(ctx);
-        U = _coeff_tower2(A, lenA, B, lenB, 0, ctx);
+        U = _tca_poly_gcd_small(A, lenA, B, lenB, ctx) ? NULL : _coeff_tower2(A, lenA, B, lenB, 0, ctx);
         if (U != NULL)
             _tca_ref(U);
-        if (U != NULL && _ff_init_ext(&FF, U, 1, NULL, ctx, 1) == GR_SUCCESS)
+        if (U != NULL && _tca_poly_gcd_modular_suits(U, lenA, lenB) &&
+            _ff_init_ext(&FF, U, 1, NULL, ctx, 1) == GR_SUCCESS)
         {
             gr_poly_t a, b, g;
 

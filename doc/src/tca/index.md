@@ -712,9 +712,16 @@ of the factors of the reduced moduli, reconstructed and checked by
 division over the `tca` field. The algebraic steps need not be proven
 irreducible (a gcd found over a reducible step is the gcd over each of
 its factors, as in dynamic evaluation). Where this does not apply (more
-than one transcendental generator in the tower, a failure, or small
-inputs over number fields), the generic algorithms are used: Brown's
-algorithm over the field, respectively the subresultant algorithm.
+than one transcendental generator in the tower, a failure, rational
+coefficients, or small inputs), the generic algorithms are used:
+Brown's algorithm over the field, respectively the subresultant
+algorithm. The size cutoffs are measured crossovers: in one variable,
+the modular algorithm is used when $D \cdot \operatorname{len}(B) > 48$
+over a number field of degree $D$ and $(D + 1) \operatorname{len}(B) > 16$
+over $\mathbb{Q}(t)$ of degree $D$ ($B$ the shorter input; the dense
+arithmetic of the `tca` fields in number fields makes the subresultants
+fast for small inputs), and in several variables those of
+`_gr_mpoly_gcd_flat`.
 :::
 
 ## Elementary functions, parts and rounding {#elementary}

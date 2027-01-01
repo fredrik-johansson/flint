@@ -40,6 +40,7 @@
 #include "t-factored.c"
 #include "t-unlimited.c"
 #include "t-mpoly.c"
+#include "t-gcd_modular.c"
 
 /* Array of test functions ***************************************************/
 
@@ -68,7 +69,8 @@ test_struct tests[] =
     TEST_FUNCTION(tca_exp_torsion),
     TEST_FUNCTION(tca_factored),
     TEST_FUNCTION(tca_unlimited),
-    TEST_FUNCTION(tca_mpoly)
+    TEST_FUNCTION(tca_mpoly),
+    TEST_FUNCTION(tca_gcd_modular)
 };
 
 /* main function *************************************************************/

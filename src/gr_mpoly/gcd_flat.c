@@ -483,7 +483,31 @@ _rp_setup(_rp_struct * R, const gr_mpoly_flat_field_struct * FF, const _tpow_str
         nmod_poly_t c, g, s, t;
 
         nmod_poly_factor_init(fac);
-        nmod_poly_factor(fac, R->mu);
+        if (D == 2 && mod.n > 2)
+        {
+            /* (a quadratic: by the discriminant) */
+            ulong b = R->mu->coeffs[1], c0 = R->mu->coeffs[0], disc, sq;
+            disc = nmod_sub(nmod_mul(b, b, mod), nmod_mul(4 % mod.n, c0, mod), mod);
+            sq = n_sqrtmod(disc, mod.n);
+            if (sq == 0)
+                nmod_poly_factor_insert(fac, R->mu, 1);
+            else
+            {
+                ulong h = nmod_inv(2, mod), r0, r1;
+                nmod_poly_t lin;
+                nmod_poly_init_mod(lin, mod);
+                r0 = nmod_mul(nmod_sub(sq, b, mod), h, mod);
+                r1 = nmod_mul(nmod_sub(nmod_neg(sq, mod), b, mod), h, mod);
+                nmod_poly_set_coeff_ui(lin, 1, 1);
+                nmod_poly_set_coeff_ui(lin, 0, nmod_neg(r0, mod));
+                nmod_poly_factor_insert(fac, lin, 1);
+                nmod_poly_set_coeff_ui(lin, 0, nmod_neg(r1, mod));
+                nmod_poly_factor_insert(fac, lin, 1);
+                nmod_poly_clear(lin);
+            }
+        }
+        else
+            nmod_poly_factor(fac, R->mu);
         R->nfac = fac->num;
         R->fac = flint_malloc(fac->num * sizeof(nmod_poly_struct));
         R->idem = flint_malloc(fac->num * sizeof(nmod_poly_struct));
@@ -1880,13 +1904,14 @@ cleanup:
 
 /* below these sizes (the degree of the field over K_0 times the length of
    the shorter input, respectively the sum of the lengths), the caller's
-   algorithms (Euclid, Brown) are used over number fields */
+   algorithms (Euclid, Brown) are used over number fields: measured
+   crossovers over nf and towers of degrees 2 to 4 */
 #define FLAT_GCD_POLY_CUTOFF 12
-#define FLAT_GCD_MPOLY_CUTOFF 16
+#define FLAT_GCD_MPOLY_CUTOFF 80
 
 /* [L : K_0] (saturating) */
-static slong
-_flat_field_degree(const gr_mpoly_flat_field_struct * FF)
+slong
+_gr_mpoly_flat_field_degree(const gr_mpoly_flat_field_struct * FF)
 {
     slong j, D = 1;
     for (j = 1; j <= FF->k; j++)
@@ -1960,7 +1985,7 @@ _gr_mpoly_gcd_flat(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
     if (A->length == 0 || B->length == 0)
         return GR_UNABLE;
 
-    if (_gr_mpoly_flat_gcd_cutoffs && FF->r == 0 && _flat_field_degree(FF) * (A->length + B->length) <= FLAT_GCD_MPOLY_CUTOFF)
+    if (_gr_mpoly_flat_gcd_cutoffs && FF->r == 0 && _gr_mpoly_flat_field_degree(FF) * (A->length + B->length) <= FLAT_GCD_MPOLY_CUTOFF)
         return GR_UNABLE;
 
     fmpz_mpoly_init(P, FF->Z);
@@ -2086,8 +2111,10 @@ _pverify(const fmpz_mpoly_t Gz, void * varg)
 
     gr_poly_init(q, K);
     gr_poly_init(r, K);
-    ok = (gr_poly_divrem(q, r, V->A, V->G, K) == GR_SUCCESS && gr_poly_is_zero(r, K) == T_TRUE) &&
-         (gr_poly_divrem(q, r, V->B, V->G, K) == GR_SUCCESS && gr_poly_is_zero(r, K) == T_TRUE);
+    /* (G is monic: the basecase division needs no inversion, and is
+       faster than Newton's for the sizes that matter here) */
+    ok = (gr_poly_divrem_basecase(q, r, V->A, V->G, K) == GR_SUCCESS && gr_poly_is_zero(r, K) == T_TRUE) &&
+         (gr_poly_divrem_basecase(q, r, V->B, V->G, K) == GR_SUCCESS && gr_poly_is_zero(r, K) == T_TRUE);
     gr_poly_clear(q, K);
     gr_poly_clear(r, K);
     V->done = ok;
@@ -2111,7 +2138,7 @@ _gr_poly_gcd_flat(gr_poly_t G, const gr_poly_t A, const gr_poly_t B, gr_ctx_t K,
         return GR_UNABLE;
 
     /* (small inputs over number fields: the Euclidean algorithm is faster) */
-    if (_gr_mpoly_flat_gcd_cutoffs && FF->r == 0 && _flat_field_degree(FF) * FLINT_MIN(A->length, B->length) <= FLAT_GCD_POLY_CUTOFF)
+    if (_gr_mpoly_flat_gcd_cutoffs && FF->r == 0 && _gr_mpoly_flat_field_degree(FF) * FLINT_MIN(A->length, B->length) <= FLAT_GCD_POLY_CUTOFF)
         return GR_UNABLE;
 
     gr_mpoly_ctx_init(mctx, K, 1, ORD_LEX);
@@ -2161,9 +2188,40 @@ _gr_poly_gcd_flat(gr_poly_t G, const gr_poly_t A, const gr_poly_t B, gr_ctx_t K,
     return status;
 }
 
+/* whether the univariate modular gcd is worth trying over a number field
+   of degree D (inputs of the lengths lenA >= lenB) */
+int
+_gr_poly_gcd_flat_suits(slong D, slong lenA, slong lenB)
+{
+    (void) lenA;
+    return !_gr_mpoly_flat_gcd_cutoffs || D * lenB > FLAT_GCD_POLY_CUTOFF;
+}
+
+int
+_gr_mpoly_gcd_flat_suits(slong D, slong lenA, slong lenB)
+{
+    return !_gr_mpoly_flat_gcd_cutoffs || D * (lenA + lenB) > FLAT_GCD_MPOLY_CUTOFF;
+}
+
 /* ------------------------------------------------------------------------ */
 /* towers of gr_poly_quotient fields over Q and Q(t)                        */
 /* ------------------------------------------------------------------------ */
+
+/* the degree of the gr_poly_quotient tower K over Q, or -1 if its base
+   field is not Q */
+static slong
+_tower_degree_over_Q(gr_ctx_t K)
+{
+    gr_ctx_struct * L = K;
+    slong D = 1;
+    while (L->which_ring == GR_CTX_GR_POLY_QUOTIENT)
+    {
+        if (D < WORD_MAX / 1024)
+            D *= FLINT_MAX(gr_poly_quotient_ctx_degree(L), 1);
+        L = gr_poly_quotient_ctx_base(L);
+    }
+    return (L->which_ring == GR_CTX_FMPQ) ? D : -1;
+}
 
 static int
 _gcd_core_tower(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
@@ -2171,13 +2229,17 @@ _gcd_core_tower(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
             const gr_mpoly_gcd_limits_struct * L, gr_mpoly_ctx_t ctx, void * data)
 {
     gr_mpoly_flat_field_struct FF;
-    int status;
+    slong D = _tower_degree_over_Q(GR_MPOLY_CCTX(ctx));
+    int status = GR_UNABLE;
 
-    status = _gr_mpoly_flat_field_init(&FF, GR_MPOLY_CCTX(ctx), GR_MPOLY_NVARS(ctx));
-    if (status == GR_SUCCESS)
+    if (D < 0 || _gr_mpoly_gcd_flat_suits(D, A->length, B->length))
     {
-        status = _gr_mpoly_gcd_flat(G, Abar, Bbar, A, B, ctx, &FF);
-        _gr_mpoly_flat_field_clear(&FF);
+        status = _gr_mpoly_flat_field_init(&FF, GR_MPOLY_CCTX(ctx), GR_MPOLY_NVARS(ctx));
+        if (status == GR_SUCCESS)
+        {
+            status = _gr_mpoly_gcd_flat(G, Abar, Bbar, A, B, ctx, &FF);
+            _gr_mpoly_flat_field_clear(&FF);
+        }
     }
 
     if (status == GR_UNABLE)
@@ -2199,6 +2261,15 @@ _tower_modular_applies(gr_ctx_t K)
     return _gr_mpoly_tower_depth(K) >= 1 && gr_ctx_is_field(K) == T_TRUE;
 }
 
+/* (the size cutoff of _gr_poly_gcd_flat, checked before the flat field is
+   made) */
+static int
+_tower_poly_gcd_suits(gr_ctx_t K, slong lenA, slong lenB)
+{
+    slong D = _tower_degree_over_Q(K);
+    return D < 0 || _gr_poly_gcd_flat_suits(D, lenA, lenB);
+}
+
 int
 _gr_poly_quotient_mpoly_gcd(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
         const gr_mpoly_t A, const gr_mpoly_t B, gr_mpoly_ctx_t ctx)
@@ -2216,7 +2287,7 @@ _gr_poly_quotient_poly_gcd(gr_ptr G, slong * lenG, gr_srcptr A, slong lenA,
     int status = GR_UNABLE;
 
     /* (degree 0: the generic algorithm) */
-    if (lenB >= 2 && _tower_modular_applies(K))
+    if (lenB >= 2 && _tower_modular_applies(K) && _tower_poly_gcd_suits(K, lenA, lenB))
     {
         gr_mpoly_flat_field_struct FF;
 
