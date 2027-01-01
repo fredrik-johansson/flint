@@ -389,6 +389,30 @@ X_n$.
 :::
 
 ::: function
+int gr_mpoly_symmetric_gens(gr_mpoly_t res, ulong k, const slong * vars, slong n, gr_mpoly_ctx_t ctx)
+int gr_mpoly_symmetric(gr_mpoly_t res, ulong k, gr_mpoly_ctx_t ctx)
+
+Sets `res` to the elementary symmetric polynomial $e_k$ in the `n`
+distinct variables with indices `vars[0]`, ..., `vars[n-1]`,
+respectively in all the variables of the ring: the sum of the
+$\binom{n}{k}$ products of $k$ of the variables, $e_0 = 1$ and $e_k = 0$
+for $k > n$.
+:::
+
+::: function
+truth_t gr_mpoly_is_gr_poly(const gr_mpoly_t A, slong var, gr_mpoly_ctx_t ctx)
+int gr_mpoly_get_gr_poly(gr_poly_t B, const gr_mpoly_t A, slong var, gr_mpoly_ctx_t ctx)
+int gr_mpoly_set_gr_poly(gr_mpoly_t A, const gr_poly_t B, slong var, gr_mpoly_ctx_t ctx)
+
+Converts between polynomials in the single variable with index `var` and
+univariate polynomials (`gr_poly_t`) over the coefficient ring.
+`gr_mpoly_is_gr_poly` returns whether `A` involves no other variable;
+`gr_mpoly_get_gr_poly` returns `GR_DOMAIN` if it does, and `GR_UNABLE` if
+the degree does not fit a `slong`. `gr_mpoly_set_gr_poly` sets `A` to
+$B(X_{\mathrm{var}})$; it returns `GR_DOMAIN` if `var` is out of range.
+:::
+
+::: function
 truth_t gr_mpoly_is_zero(const gr_mpoly_t A, gr_mpoly_ctx_t ctx)
 truth_t gr_mpoly_is_one(const gr_mpoly_t A, gr_mpoly_ctx_t ctx)
 truth_t gr_mpoly_is_gen(const gr_mpoly_t A, slong var, gr_mpoly_ctx_t ctx)
@@ -578,6 +602,14 @@ Set `A` to $B c$ for a scalar $c$ (removing terms that become zero).
 :::
 
 ::: function
+int gr_mpoly_make_monic(gr_mpoly_t A, const gr_mpoly_t B, gr_mpoly_ctx_t ctx)
+
+Sets `A` to `B` divided by its leading coefficient, returning `GR_DOMAIN`
+if `B` is zero and the status of `gr_inv` if the leading coefficient is
+not invertible or this cannot be decided.
+:::
+
+::: function
 int gr_mpoly_mul(gr_mpoly_t A, const gr_mpoly_t B, const gr_mpoly_t C, gr_mpoly_ctx_t ctx)
 int gr_mpoly_mul_generic(gr_mpoly_t A, const gr_mpoly_t B, const gr_mpoly_t C, gr_mpoly_ctx_t ctx)
 int gr_mpoly_mul_heap(gr_mpoly_t A, const gr_mpoly_t B, const gr_mpoly_t C, gr_mpoly_ctx_t ctx)
@@ -664,6 +696,13 @@ it too. In characteristic 2, `A` is a square exactly when its exponents
 are even and its coefficients squares, and the root is obtained by halving
 the exponents and taking the square roots of the coefficients (the
 Frobenius to the power $d - 1$ over $\mathbb{F}_{2^d}$).
+:::
+
+::: function
+truth_t gr_mpoly_is_square(const gr_mpoly_t A, gr_mpoly_ctx_t ctx)
+
+Returns whether `A` is a square, by `gr_mpoly_sqrt`: `T_UNKNOWN` when
+that returns `GR_UNABLE`.
 :::
 
 ::: function
@@ -1032,6 +1071,22 @@ if the dense box of the resultant is too large, or if the field has too
 few elements for the evaluation points. The underscore version also
 returns `GR_UNABLE` when `check_cutoff` is set and the algorithm is not
 expected to be faster than `gr_mpoly_univar_resultant`.
+:::
+
+::: function
+int gr_mpoly_univar_discriminant(gr_mpoly_t d, const gr_mpoly_univar_t A, gr_mpoly_ctx_t ctx)
+int gr_mpoly_discriminant(gr_mpoly_t D, const gr_mpoly_t A, slong var, gr_mpoly_ctx_t ctx)
+
+Sets `d` to the discriminant of the univariate polynomial `A`,
+respectively `D` to the discriminant of `A` with respect to the variable
+`var`. With $n = \deg A$ and $m = \deg A'$ (less than $n - 1$ when the
+characteristic divides $n$), this is
+$(-1)^{n(n-1)/2} \operatorname{lc}(A)^{n-m-2} \operatorname{res}(A, A')$,
+the power of the leading coefficient being an exact division when
+$n - m - 2 < 0$; it is 0 if $A = 0$ or $A' = 0$, $1/a^2$ for a nonzero
+constant $a$ (`GR_DOMAIN` if that is not in the ring) and 1 in degree 1.
+`gr_mpoly_univar_discriminant` uses the subresultant algorithm and
+`gr_mpoly_discriminant` the resultant of `gr_mpoly_resultant`.
 :::
 
 ::: function

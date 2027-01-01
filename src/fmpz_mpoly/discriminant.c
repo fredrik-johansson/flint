@@ -10,20 +10,23 @@
 */
 
 #include "fmpz_mpoly.h"
+#include "gr_mpoly.h"
 
+/* the generic discriminant, through the Kronecker resultant */
 int fmpz_mpoly_discriminant(fmpz_mpoly_t R, const fmpz_mpoly_t A,
                                          slong var, const fmpz_mpoly_ctx_t ctx)
 {
-    int success;
-    fmpz_mpoly_univar_t Ax;
+    gr_ctx_t cctx;
+    gr_mpoly_ctx_t gctx;
+    gr_mpoly_t a, r;
+    int status;
 
-    fmpz_mpoly_univar_init(Ax, ctx);
-
-    fmpz_mpoly_to_univar(Ax, A, var, ctx);
-
-    success = fmpz_mpoly_univar_discriminant(R, Ax, ctx);
-
-    fmpz_mpoly_univar_clear(Ax, ctx);
-
-    return success;
+    _gr_mpoly_ctx_view_fmpz_mpoly(gctx, cctx, ctx);
+    _gr_mpoly_shallow_from_fmpz_mpoly(a, A, gctx);
+    gr_mpoly_init(r, gctx);
+    status = gr_mpoly_discriminant(r, a, var, gctx);
+    if (status == GR_SUCCESS)
+        _gr_mpoly_swap_fmpz_mpoly(r, R, gctx);
+    gr_mpoly_clear(r, gctx);
+    return status == GR_SUCCESS;
 }

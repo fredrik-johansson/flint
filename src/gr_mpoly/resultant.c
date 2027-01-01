@@ -665,6 +665,30 @@ _gr_mpoly_resultant_prs(gr_mpoly_t R, const gr_mpoly_t A, const gr_mpoly_t B,
     return status;
 }
 
+/* the degree of A in x_var if it fits a slong (with exponents of any size;
+   mpoly_degree_si requires all the degrees to fit) */
+static int
+_degree_si_checked(slong * d, const mpoly_ctx_t mctx, const ulong * exps,
+                        slong len, flint_bitcnt_t bits, slong var)
+{
+    if (bits <= FLINT_BITS)
+    {
+        *d = mpoly_degree_si(exps, len, bits, var, mctx);
+        return 1;
+    }
+    else
+    {
+        fmpz_t e;
+        int fits;
+        fmpz_init(e);
+        mpoly_degree_fmpz(e, exps, len, bits, var, mctx);
+        fits = fmpz_fits_si(e);
+        *d = fits ? fmpz_get_si(e) : 0;
+        fmpz_clear(e);
+        return fits;
+    }
+}
+
 int
 gr_mpoly_resultant(gr_mpoly_t R, const gr_mpoly_t A, const gr_mpoly_t B,
                                         slong var, gr_mpoly_ctx_t ctx)
@@ -691,9 +715,9 @@ gr_mpoly_resultant(gr_mpoly_t R, const gr_mpoly_t A, const gr_mpoly_t B,
 
         _fmpz_mpoly_set_gr_fmpq_den(ZA, LA, A, ctx);
         _fmpz_mpoly_set_gr_fmpq_den(ZB, LB, B, ctx);
-        degA = fmpz_mpoly_degree_si(ZA, var, FCTX(ctx));
-        degB = fmpz_mpoly_degree_si(ZB, var, FCTX(ctx));
-        ok = fmpz_mpoly_resultant(ZR, ZA, ZB, var, FCTX(ctx));
+        ok = _degree_si_checked(&degA, GR_MPOLY_MCTX(ctx), ZA->exps, ZA->length, ZA->bits, var) &&
+             _degree_si_checked(&degB, GR_MPOLY_MCTX(ctx), ZB->exps, ZB->length, ZB->bits, var) &&
+             fmpz_mpoly_resultant(ZR, ZA, ZB, var, FCTX(ctx));
 
         if (ok)
         {
@@ -726,4 +750,95 @@ gr_mpoly_resultant(gr_mpoly_t R, const gr_mpoly_t A, const gr_mpoly_t B,
         return GR_SUCCESS;
 
     return _gr_mpoly_resultant_prs(R, A, B, var, ctx);
+}
+
+/*
+    The discriminant with respect to x = x_var, with the conventions of
+    mpoly_univar_discriminant: (-1)^(n(n-1)/2) lc(A)^(n-m-2) res(A, A'),
+    n = deg A, m = deg A' (m = n - 1 unless the characteristic divides n),
+    the power of lc(A) being an exact division when n - m - 2 < 0; 0 for
+    A = 0 or A' = 0, 1/a^2 for a constant a, and 1 in degree 1. The
+    resultant is that of gr_mpoly_resultant.
+*/
+int
+gr_mpoly_discriminant(gr_mpoly_t D, const gr_mpoly_t A, slong var,
+                                                gr_mpoly_ctx_t ctx)
+{
+    gr_mpoly_t Ad, lc, T;
+    slong n, m, e;
+    ulong un;
+    int status = GR_SUCCESS;
+
+    if (var < 0 || var >= GR_MPOLY_NVARS(ctx))
+        return GR_DOMAIN;
+
+    if (A->length == 0)
+        return gr_mpoly_zero(D, ctx);
+
+    if (!_degree_si_checked(&n, GR_MPOLY_MCTX(ctx), A->exps, A->length, A->bits, var))
+        return GR_UNABLE;
+
+    if (n == 0)
+    {
+        /* 1/a^2 */
+        gr_mpoly_init(T, ctx);
+        status |= gr_mpoly_one(T, ctx);
+        status |= gr_mpoly_divides(T, T, A, ctx);
+        if (status == GR_SUCCESS)
+            status |= gr_mpoly_mul(D, T, T, ctx);
+        gr_mpoly_clear(T, ctx);
+        /* (GR_DOMAIN: 1/a^2 is not in the ring) */
+        return status;
+    }
+
+    if (n == 1)
+        return gr_mpoly_one(D, ctx);
+
+    gr_mpoly_init(Ad, ctx);
+    gr_mpoly_init(lc, ctx);
+    gr_mpoly_init(T, ctx);
+
+    status |= gr_mpoly_derivative(Ad, A, var, ctx);
+    if (status != GR_SUCCESS)
+        goto cleanup;
+
+    if (Ad->length == 0)
+    {
+        status |= gr_mpoly_zero(D, ctx);
+        goto cleanup;
+    }
+
+    _degree_si_checked(&m, GR_MPOLY_MCTX(ctx), Ad->exps, Ad->length, Ad->bits, var);
+    un = n;
+    status |= gr_mpoly_get_coeff_vars_ui(lc, A, &var, &un, 1, ctx);
+    status |= gr_mpoly_resultant(T, A, Ad, var, ctx);
+    if (status != GR_SUCCESS)
+        goto cleanup;
+
+    e = n - m - 2;
+    if (e > 0)
+    {
+        status |= gr_mpoly_pow_ui(lc, lc, e, ctx);
+        status |= gr_mpoly_mul(T, T, lc, ctx);
+    }
+    else if (e < 0)
+    {
+        if (e < -1)
+            status |= gr_mpoly_pow_ui(lc, lc, -e, ctx);
+        status |= gr_mpoly_divexact(T, T, lc, ctx);
+        if (status == GR_DOMAIN)
+            status = GR_UNABLE;
+    }
+
+    if (status == GR_SUCCESS && ((un * (un - 1) / 2) & 1))
+        status |= gr_mpoly_neg(T, T, ctx);
+
+    if (status == GR_SUCCESS)
+        gr_mpoly_swap(D, T, ctx);
+
+cleanup:
+    gr_mpoly_clear(Ad, ctx);
+    gr_mpoly_clear(lc, ctx);
+    gr_mpoly_clear(T, ctx);
+    return status;
 }

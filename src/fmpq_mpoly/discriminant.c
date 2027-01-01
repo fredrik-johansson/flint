@@ -11,23 +11,22 @@
 
 #include "fmpq_mpoly.h"
 
+/* disc(c Z) = c^(2n - 2) disc(Z) for the content c and the primitive part Z
+   of degree n, the latter by fmpz_mpoly_discriminant (the Kronecker
+   resultant) */
 int fmpq_mpoly_discriminant(fmpq_mpoly_t R, const fmpq_mpoly_t A,
                                      slong var, const fmpq_mpoly_ctx_t ctx)
 {
     int success;
-    fmpz_mpoly_univar_t Ax;
 
-    fmpz_mpoly_univar_init(Ax, ctx->zctx);
+    success = fmpz_mpoly_discriminant(R->zpoly, A->zpoly, var, ctx->zctx);
 
-    fmpz_mpoly_to_univar(Ax, A->zpoly, var, ctx->zctx);
-
-    success = fmpz_mpoly_univar_discriminant(R->zpoly, Ax, ctx->zctx);
-
-    if (success && Ax->length > 0)
+    if (success && !fmpz_mpoly_is_zero(A->zpoly, ctx->zctx))
     {
         fmpz_t t;
         fmpz_init(t);
-        fmpz_mul_ui(t, Ax->exps + 0, 2);
+        fmpz_mpoly_degree_fmpz(t, A->zpoly, var, ctx->zctx);
+        fmpz_mul_2exp(t, t, 1);
         fmpz_sub_ui(t, t, 2);
         success = fmpq_pow_fmpz(R->content, A->content, t);
         fmpz_clear(t);
@@ -38,8 +37,6 @@ int fmpq_mpoly_discriminant(fmpq_mpoly_t R, const fmpq_mpoly_t A,
     }
 
     fmpq_mpoly_reduce(R, ctx);
-
-    fmpz_mpoly_univar_clear(Ax, ctx->zctx);
 
     return success;
 }

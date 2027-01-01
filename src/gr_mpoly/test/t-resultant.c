@@ -173,5 +173,66 @@ TEST_FUNCTION_START(gr_mpoly_resultant, state)
         gr_ctx_clear(cctx);
     }
 
+    /* the discriminant through the resultant agrees with the subresultants
+       of the univariate form, also in small characteristic (the
+       derivative of lower degree) */
+    for (iter = 0; iter < 60 * flint_test_multiplier(); iter++)
+    {
+        gr_ctx_t cctx;
+        gr_mpoly_ctx_t ctx;
+        gr_mpoly_t A, D1, D2;
+        gr_mpoly_univar_t u;
+        slong var, nvars;
+        int s1, s2;
+
+        switch (n_randint(state, 5))
+        {
+            case 0: gr_ctx_init_fmpz(cctx); break;
+            case 1: gr_ctx_init_fmpq(cctx); break;
+            case 2: GR_IGNORE(gr_ctx_init_nmod(cctx, n_randint(state, 2) ? 2 : 3)); break;
+            case 3: GR_IGNORE(gr_ctx_init_nmod(cctx, n_randtest_prime(state, 0))); break;
+            default: gr_ctx_init_fq_nmod(cctx, n_randprime(state, 2 + n_randint(state, 4), 1), 1 + n_randint(state, 3), "a"); break;
+        }
+
+        nvars = 1 + n_randint(state, 3);
+        gr_mpoly_ctx_init(ctx, cctx, nvars, mpoly_ordering_randtest(state));
+        var = n_randint(state, nvars);
+
+        gr_mpoly_init(A, ctx);
+        gr_mpoly_init(D1, ctx);
+        gr_mpoly_init(D2, ctx);
+        gr_mpoly_univar_init(u, ctx);
+
+        GR_MUST_SUCCEED(gr_mpoly_randtest_bound(A, state, n_randint(state, 12), 1 + n_randint(state, 6), ctx));
+
+        s1 = gr_mpoly_discriminant(D1, A, var, ctx);
+        GR_MUST_SUCCEED(gr_mpoly_to_univar(u, A, var, ctx));
+        s2 = gr_mpoly_univar_discriminant(D2, u, ctx);
+
+        if (s1 != s2 && !(s1 == GR_DOMAIN && s2 == GR_UNABLE))
+        {
+            flint_printf("FAIL: discriminant status %d %d\n", s1, s2);
+            flint_printf("A = "); gr_mpoly_print_pretty(A, ctx); flint_printf("\n");
+            flint_abort();
+        }
+        if (s1 == GR_SUCCESS && gr_mpoly_equal(D1, D2, ctx) != T_TRUE)
+        {
+            flint_printf("FAIL: discriminant\n");
+            gr_ctx_println(ctx);
+            flint_printf("var = %wd\n", var);
+            flint_printf("A = "); gr_mpoly_print_pretty(A, ctx); flint_printf("\n");
+            flint_printf("D1 = "); gr_mpoly_print_pretty(D1, ctx); flint_printf("\n");
+            flint_printf("D2 = "); gr_mpoly_print_pretty(D2, ctx); flint_printf("\n");
+            flint_abort();
+        }
+
+        gr_mpoly_univar_clear(u, ctx);
+        gr_mpoly_clear(A, ctx);
+        gr_mpoly_clear(D1, ctx);
+        gr_mpoly_clear(D2, ctx);
+        gr_mpoly_ctx_clear(ctx);
+        gr_ctx_clear(cctx);
+    }
+
     TEST_FUNCTION_END(state);
 }

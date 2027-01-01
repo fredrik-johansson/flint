@@ -700,3 +700,16 @@ gr_mpoly_sqrt(gr_mpoly_t Q, const gr_mpoly_t A, gr_mpoly_ctx_t ctx)
 
     return status;
 }
+
+truth_t
+gr_mpoly_is_square(const gr_mpoly_t A, gr_mpoly_ctx_t ctx)
+{
+    gr_mpoly_t Q;
+    int status;
+
+    gr_mpoly_init(Q, ctx);
+    status = gr_mpoly_sqrt(Q, A, ctx);
+    gr_mpoly_clear(Q, ctx);
+
+    return (status == GR_SUCCESS) ? T_TRUE : (status == GR_DOMAIN) ? T_FALSE : T_UNKNOWN;
+}

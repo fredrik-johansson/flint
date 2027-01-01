@@ -10,83 +10,32 @@
 */
 
 #include "fmpz_mpoly.h"
+#include "gr_mpoly.h"
 
 void
 fmpz_mpoly_symmetric_gens(fmpz_mpoly_t res, ulong k, slong * vars, slong n, const fmpz_mpoly_ctx_t ctx)
 {
-    ulong * exp;
-    slong * c;
-    slong nvars, i;
-    ulong j;
+    gr_ctx_t cctx;
+    gr_mpoly_ctx_t gctx;
+    gr_mpoly_t r;
 
-    if (k == 0)
-    {
-        fmpz_mpoly_one(res, ctx);
-        return;
-    }
-
-    fmpz_mpoly_zero(res, ctx);
-
-    if (k > (ulong) n)
-        return;
-
-    nvars = ctx->minfo->nvars;
-
-    /* Generate all combinations (Knuth algorithm L). Todo:
-    Knuth algorithm T is faster. */
-
-    c = flint_malloc(sizeof(slong) * (k + 2));
-    exp = flint_calloc(nvars, sizeof(ulong));
-
-    for (j = 0; j < k; j++)
-        c[j] = j;
-
-    c[k] = n;
-    c[k + 1] = 0;
-
-    while (1)
-    {
-        /* Visit this combination */
-        for (i = 0; i < n; i++)
-            exp[vars[i]] = 0;
-
-        for (j = 0; j < k; j++)
-            exp[vars[c[j]]] = 1;
-
-        fmpz_mpoly_push_term_ui_ui(res, 1, exp, ctx);
-
-        j = 1;
-        while (c[j - 1] + 1 == c[j])
-        {
-            c[j - 1] = j - 1;
-            j++;
-            if (c[j - 1] + 1 != c[j])
-                break;
-        }
-
-        if (j > k)
-            break;
-
-        c[j - 1]++;
-    }
-
-    fmpz_mpoly_sort_terms(res, ctx);
-
-    flint_free(c);
-    flint_free(exp);
+    _gr_mpoly_ctx_view_fmpz_mpoly(gctx, cctx, ctx);
+    gr_mpoly_init(r, gctx);
+    GR_MUST_SUCCEED(gr_mpoly_symmetric_gens(r, k, vars, n, gctx));
+    _gr_mpoly_swap_fmpz_mpoly(r, res, gctx);
+    gr_mpoly_clear(r, gctx);
 }
 
 void
 fmpz_mpoly_symmetric(fmpz_mpoly_t res, ulong k, const fmpz_mpoly_ctx_t ctx)
 {
-    slong i, nvars;
-    slong * vars;
+    gr_ctx_t cctx;
+    gr_mpoly_ctx_t gctx;
+    gr_mpoly_t r;
 
-    nvars = ctx->minfo->nvars;
-
-    vars = flint_malloc(sizeof(slong) * nvars);
-    for (i = 0; i < nvars; i++)
-        vars[i] = i;
-    fmpz_mpoly_symmetric_gens(res, k, vars, nvars, ctx);
-    flint_free(vars);
+    _gr_mpoly_ctx_view_fmpz_mpoly(gctx, cctx, ctx);
+    gr_mpoly_init(r, gctx);
+    GR_MUST_SUCCEED(gr_mpoly_symmetric(r, k, gctx));
+    _gr_mpoly_swap_fmpz_mpoly(r, res, gctx);
+    gr_mpoly_clear(r, gctx);
 }

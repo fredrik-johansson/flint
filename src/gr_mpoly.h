@@ -595,6 +595,7 @@ gr_mpoly_pow_ui(gr_mpoly_t A, const gr_mpoly_t B, ulong k, gr_mpoly_ctx_t ctx)
 }
 
 WARN_UNUSED_RESULT int gr_mpoly_sqrt(gr_mpoly_t Q, const gr_mpoly_t A, gr_mpoly_ctx_t ctx);
+truth_t gr_mpoly_is_square(const gr_mpoly_t A, gr_mpoly_ctx_t ctx);
 WARN_UNUSED_RESULT int gr_mpoly_quadratic_root(gr_mpoly_t Q, const gr_mpoly_t A, const gr_mpoly_t B, gr_mpoly_ctx_t ctx);
 
 /* Composition */
@@ -604,6 +605,12 @@ WARN_UNUSED_RESULT int gr_mpoly_compose_gr_mpoly_gen(gr_mpoly_t A, const gr_mpol
 WARN_UNUSED_RESULT int gr_mpoly_compose_gr_mpoly_geobucket(gr_mpoly_t A, const gr_mpoly_t B, gr_mpoly_struct * const * C, gr_mpoly_ctx_t ctxB, gr_mpoly_ctx_t ctxAC);
 WARN_UNUSED_RESULT int gr_mpoly_compose_gr_mpoly_horner(gr_mpoly_t A, const gr_mpoly_t B, gr_mpoly_struct * const * C, gr_mpoly_ctx_t ctxB, gr_mpoly_ctx_t ctxAC);
 WARN_UNUSED_RESULT int gr_mpoly_compose_gr_mpoly(gr_mpoly_t A, const gr_mpoly_t B, gr_mpoly_struct * const * C, gr_mpoly_ctx_t ctxB, gr_mpoly_ctx_t ctxAC);
+truth_t gr_mpoly_is_gr_poly(const gr_mpoly_t A, slong var, gr_mpoly_ctx_t ctx);
+WARN_UNUSED_RESULT int gr_mpoly_get_gr_poly(gr_poly_t B, const gr_mpoly_t A, slong var, gr_mpoly_ctx_t ctx);
+WARN_UNUSED_RESULT int gr_mpoly_set_gr_poly(gr_mpoly_t A, const gr_poly_t B, slong var, gr_mpoly_ctx_t ctx);
+WARN_UNUSED_RESULT int gr_mpoly_make_monic(gr_mpoly_t A, const gr_mpoly_t B, gr_mpoly_ctx_t ctx);
+WARN_UNUSED_RESULT int gr_mpoly_symmetric_gens(gr_mpoly_t res, ulong k, const slong * vars, slong n, gr_mpoly_ctx_t ctx);
+WARN_UNUSED_RESULT int gr_mpoly_symmetric(gr_mpoly_t res, ulong k, gr_mpoly_ctx_t ctx);
 WARN_UNUSED_RESULT int gr_mpoly_compose_gr_poly(gr_poly_t A, const gr_mpoly_t B, gr_poly_struct * const * C, gr_mpoly_ctx_t ctx);
 WARN_UNUSED_RESULT int gr_mpoly_pow_fmpz(gr_mpoly_t A, const gr_mpoly_t B, const fmpz_t k, gr_mpoly_ctx_t ctx);
 WARN_UNUSED_RESULT int gr_mpoly_pow_rmul(gr_mpoly_t A, const gr_mpoly_t B, ulong k, gr_mpoly_ctx_t ctx);
@@ -687,6 +694,7 @@ WARN_UNUSED_RESULT int _gr_mpoly_zip_master_poly(gr_ptr p, gr_srcptr w, slong n,
 WARN_UNUSED_RESULT int _gr_mpoly_zip_tvand_solve(gr_ptr x, gr_srcptr w, gr_srcptr b, gr_srcptr p, slong n, gr_ctx_t cctx);
 
 WARN_UNUSED_RESULT int gr_mpoly_resultant(gr_mpoly_t R, const gr_mpoly_t A, const gr_mpoly_t B, slong var, gr_mpoly_ctx_t ctx);
+WARN_UNUSED_RESULT int gr_mpoly_discriminant(gr_mpoly_t D, const gr_mpoly_t A, slong var, gr_mpoly_ctx_t ctx);
 WARN_UNUSED_RESULT int gr_mpoly_resultant_kronecker(gr_mpoly_t R, const gr_mpoly_t A, const gr_mpoly_t B, slong var, gr_mpoly_ctx_t ctx);
 WARN_UNUSED_RESULT int _gr_mpoly_resultant_kronecker(gr_mpoly_t R, const gr_mpoly_t A, const gr_mpoly_t B, slong var, int check_cutoff, gr_mpoly_ctx_t ctx);
 
@@ -815,6 +823,7 @@ gr_mpoly_univar_length(const gr_mpoly_univar_t A, gr_mpoly_ctx_t FLINT_UNUSED(ct
 
 WARN_UNUSED_RESULT int gr_mpoly_univar_set(gr_mpoly_univar_t A, const gr_mpoly_univar_t B, gr_mpoly_ctx_t ctx);
 WARN_UNUSED_RESULT int gr_mpoly_univar_resultant(gr_mpoly_t r, const gr_mpoly_univar_t A, const gr_mpoly_univar_t B, gr_mpoly_ctx_t ctx);
+WARN_UNUSED_RESULT int gr_mpoly_univar_discriminant(gr_mpoly_t d, const gr_mpoly_univar_t A, gr_mpoly_ctx_t ctx);
 WARN_UNUSED_RESULT int gr_mpoly_univar_pseudo_gcd(gr_mpoly_univar_t G, const gr_mpoly_univar_t A, const gr_mpoly_univar_t B, gr_mpoly_ctx_t ctx);
 WARN_UNUSED_RESULT int gr_mpoly_univar_set_coeff_ui(gr_mpoly_univar_t A, ulong e, const gr_mpoly_t c, gr_mpoly_ctx_t ctx);
 int gr_mpoly_univar_degree_fits_si(const gr_mpoly_univar_t A, gr_mpoly_ctx_t ctx);

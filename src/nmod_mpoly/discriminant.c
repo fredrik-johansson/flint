@@ -10,20 +10,18 @@
 */
 
 #include "nmod_mpoly.h"
+#include "gr_mpoly.h"
 
+/* the generic discriminant, through the Kronecker resultant */
 int nmod_mpoly_discriminant(nmod_mpoly_t R, const nmod_mpoly_t A,
                                      slong var, const nmod_mpoly_ctx_t ctx)
 {
-    int success;
-    nmod_mpoly_univar_t Ax;
+    gr_ctx_t cctx;
+    gr_mpoly_ctx_t gctx;
 
-    nmod_mpoly_univar_init(Ax, ctx);
+    _gr_mpoly_ctx_view_nmod_mpoly(gctx, cctx, ctx);
+    GR_MUST_SUCCEED(gr_ctx_set_is_field(cctx, T_TRUE));
 
-    nmod_mpoly_to_univar(Ax, A, var, ctx);
-
-    success = nmod_mpoly_univar_discriminant(R, Ax, ctx);
-
-    nmod_mpoly_univar_clear(Ax, ctx);
-
-    return success;
+    return gr_mpoly_discriminant((gr_mpoly_struct *) R,
+                (const gr_mpoly_struct *) A, var, gctx) == GR_SUCCESS;
 }

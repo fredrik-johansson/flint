@@ -23,6 +23,7 @@
 #include "t-gen.c"
 #include "t-get_coeff_vars_ui.c"
 #include "t-get_set_coeff.c"
+#include "t-get_set_is_gr_poly.c"
 #include "t-get_term.c"
 #include "t-integral.c"
 #include "t-kernel_methods.c"
@@ -53,6 +54,7 @@
 #include "t-resultant.c"
 #include "t-ring.c"
 #include "t-sqrt.c"
+#include "t-symmetric.c"
 #include "t-univar.c"
 
 /* Array of test functions ***************************************************/
@@ -68,6 +70,7 @@ test_struct tests[] =
     TEST_FUNCTION(gr_mpoly_gen),
     TEST_FUNCTION(gr_mpoly_get_coeff_vars_ui),
     TEST_FUNCTION(gr_mpoly_get_set_coeff),
+    TEST_FUNCTION(gr_mpoly_get_set_is_gr_poly),
     TEST_FUNCTION(gr_mpoly_get_term),
     TEST_FUNCTION(gr_mpoly_integral),
     TEST_FUNCTION(gr_mpoly_kernel_methods),
@@ -98,6 +101,7 @@ test_struct tests[] =
     TEST_FUNCTION(gr_mpoly_sqr_commutative_heap),
     TEST_FUNCTION(gr_mpoly_sqr_commutative_heap_threaded),
     TEST_FUNCTION(gr_mpoly_sqrt),
+    TEST_FUNCTION(gr_mpoly_symmetric),
     TEST_FUNCTION(gr_mpoly_univar),
 };
 

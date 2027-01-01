@@ -169,6 +169,38 @@ gr_mpoly_univar_pseudo_gcd(gr_mpoly_univar_t G, const gr_mpoly_univar_t A,
     return status;
 }
 
+/* the discriminant d (in the coefficient ring of the univariate) of A, by
+   the subresultant algorithm of Ducos, with the conventions of
+   mpoly_univar_discriminant */
+int
+gr_mpoly_univar_discriminant(gr_mpoly_t d, const gr_mpoly_univar_t A,
+                                                gr_mpoly_ctx_t ctx)
+{
+    mpoly_void_ring_t R;
+    _gr_mpoly_void_ctx_t vctx;
+    mpoly_univar_t Ax;
+    gr_mpoly_univar_t T;
+    int success, status = GR_SUCCESS;
+
+    _gr_mpoly_void_ring_init(R, vctx, ctx);
+    mpoly_univar_init(Ax, R);
+
+    gr_mpoly_univar_init(T, ctx);
+    status |= gr_mpoly_univar_set(T, A, ctx);
+    _swap_univar(T, Ax);
+    gr_mpoly_univar_clear(T, ctx);
+
+    success = (status == GR_SUCCESS) && mpoly_univar_discriminant(d, Ax, R);
+    status |= vctx->status;
+
+    if (status == GR_SUCCESS && !success)
+        status = GR_UNABLE;
+
+    mpoly_univar_clear(Ax, R);
+
+    return status;
+}
+
 /* the resultant r (in the coefficient ring of the univariates) of A and B,
    by the subresultant algorithm of Ducos */
 int
