@@ -2004,37 +2004,16 @@ sdc_sum_stream(acb_ptr S, slong m, const acb_t A, const acb_t nu, const acb_t dl
 
 typedef struct
 {
-    fmpz_mat_t T;    /* (d+1) x d: the map of X and the row of the sum */
-    fmpz_t q;
-}
-sdc_bs_node;
-
-typedef struct
-{
     fmpz_t P, Q, D;  /* nu = P/Q, dl = D/Q, Q > 0 */
     int pass;        /* 0: S_0 from rho_(3m); 1: S_1 from rho_(3m+1) */
 }
 sdc_bs_ctx;
 
 static void
-sdc_bs_node_init(sdc_bs_node * N)
+sdc_bs_leaf(fmpz_mat_t T, fmpz_mat_t FLINT_UNUSED(Ti), fmpz_t q, fmpz_t FLINT_UNUSED(qi),
+    slong m, const void * vctx)
 {
-    fmpz_mat_init(N->T, SDC_BS_D + 1, SDC_BS_D);
-    fmpz_init(N->q);
-}
-
-static void
-sdc_bs_node_clear(sdc_bs_node * N)
-{
-    fmpz_mat_clear(N->T);
-    fmpz_clear(N->q);
-}
-
-/* the leaf m: X -> f L X with L = T(k+2) T(k+1) T(k) / prod (Q (k+i+1)),
-   k = 3m + pass, f = -(3m + 1 + pass) Q / (4P); S += X_0 */
-static void
-sdc_bs_leaf(sdc_bs_node * N, slong m, const sdc_bs_ctx * ctx)
-{
+    const sdc_bs_ctx * ctx = vctx;
     fmpz_mat_t L, Tk, U;
     fmpz_t den;
     slong i, j, k, d = SDC_BS_D, k0 = 3 * m + ctx->pass;
@@ -2079,11 +2058,9 @@ sdc_bs_leaf(sdc_bs_node * N, slong m, const sdc_bs_ctx * ctx)
 
     for (i = 0; i < d; i++)
         for (j = 0; j < d; j++)
-            fmpz_swap(fmpz_mat_entry(N->T, i, j), fmpz_mat_entry(L, i, j));
-    for (j = 0; j < d; j++)
-        fmpz_zero(fmpz_mat_entry(N->T, d, j));
-    fmpz_set(fmpz_mat_entry(N->T, d, 0), den);
-    fmpz_swap(N->q, den);
+            fmpz_swap(fmpz_mat_entry(T, i, j), fmpz_mat_entry(L, i, j));
+    fmpz_set(fmpz_mat_entry(T, d, 0), den);
+    fmpz_swap(q, den);
 
     fmpz_mat_clear(L);
     fmpz_mat_clear(Tk);
@@ -2091,41 +2068,22 @@ sdc_bs_leaf(sdc_bs_node * N, slong m, const sdc_bs_ctx * ctx)
     fmpz_clear(den);
 }
 
-/* N1 = N2 N1: T = T2 T1top, last row = q2 r1 + r2 T1top */
+/* the engine of bsplit_rec.c, for the real and the Gaussian kernels */
 static void
-sdc_bs_combine(sdc_bs_node * N1, const sdc_bs_node * N2)
+sdc_rec_init(_arb_hypgeom_bsplit_rec_struct * rec, int complex,
+    _arb_hypgeom_bsplit_leaf_func leaf, const void * ctx)
 {
-    fmpz_mat_t P, R;
-    slong j, d = SDC_BS_D;
-
-    fmpz_mat_init(P, d + 1, d);
-    fmpz_mat_window_init(R, N1->T, 0, 0, d, d);
-    _arb_hypgeom_bsplit_mat_mul(P, N2->T, R, 0);
-    for (j = 0; j < d; j++)
-        fmpz_addmul(fmpz_mat_entry(P, d, j), N2->q, fmpz_mat_entry(N1->T, d, j));
-    fmpz_mat_window_clear(R);
-    fmpz_mat_swap(N1->T, P);
-    fmpz_mat_clear(P);
-    fmpz_mul(N1->q, N1->q, N2->q);
-}
-
-static void
-sdc_bs_bsplit(sdc_bs_node * R, const sdc_bs_ctx * ctx, slong a, slong b)
-{
-    if (b - a == 1)
-    {
-        sdc_bs_leaf(R, a, ctx);
-    }
-    else
-    {
-        sdc_bs_node N2;
-        slong m = a + (b - a) / 2;
-        sdc_bs_node_init(&N2);
-        sdc_bs_bsplit(R, ctx, a, m);
-        sdc_bs_bsplit(&N2, ctx, m, b);
-        sdc_bs_combine(R, &N2);
-        sdc_bs_node_clear(&N2);
-    }
+    rec->d = SDC_BS_D;
+    rec->complex = complex;
+    rec->qcomplex = complex;
+    rec->sparse = 0;
+    rec->chunk_min = 16;
+    rec->chunk_frac = 0.5;
+    rec->par_bits = 200000;
+    rec->leaf = leaf;
+    rec->ctx = ctx;
+    rec->state_prec = NULL;
+    rec->pctx = NULL;
 }
 
 /* the sum over the leaves [0, n) from X = e_0, or (2 dl, 1, 0, ...) in
@@ -2133,16 +2091,11 @@ sdc_bs_bsplit(sdc_bs_node * R, const sdc_bs_ctx * ctx, slong a, slong b)
 static void
 sdc_bs_sum(arb_t S, const sdc_bs_ctx * ctx, slong n, slong prec)
 {
-    arb_ptr X, Y;
-    arb_t Q, s;
-    sdc_bs_node C;
-    slong l, len, i, d = SDC_BS_D, lb;
+    _arb_hypgeom_bsplit_rec_struct rec;
+    arb_ptr X;
+    slong d = SDC_BS_D;
 
     X = _arb_vec_init(d);
-    Y = _arb_vec_init(d);
-    arb_init(Q); arb_init(s);
-    sdc_bs_node_init(&C);
-
     arb_one(X + ctx->pass);
     if (ctx->pass == 1 && !fmpz_is_zero(ctx->D))
     {
@@ -2151,40 +2104,11 @@ sdc_bs_sum(arb_t S, const sdc_bs_ctx * ctx, slong n, slong prec)
         arb_mul_2exp_si(X + 0, X + 0, 1);
     }
     arb_zero(S);
-    arb_one(Q);
 
-    /* (the size of a leaf, for the chunks) */
-    sdc_bs_leaf(&C, n / 2, ctx);
-    lb = FLINT_MAX(FLINT_ABS(fmpz_mat_max_bits(C.T)), (slong) fmpz_bits(C.q));
-    lb = FLINT_MAX(lb, 1);
-
-    for (l = 0; l < n; l += len)
-    {
-        len = FLINT_MAX((prec / 2 + 64) / lb, 16);
-        len = FLINT_MIN(len, n - l);
-        sdc_bs_bsplit(&C, ctx, l, l + len);
-
-        /* (X, S) = (T X, q S + T[d] X) */
-        for (i = 0; i <= d; i++)
-        {
-            arb_ptr y = (i < d) ? Y + i : s;
-            if (i == d)
-                arb_mul_fmpz(s, S, C.q, prec);
-            else
-                arb_zero(y);
-            arb_dot_fmpz(y, y, 0, X, 1, fmpz_mat_entry(C.T, i, 0), 1, d, prec);
-        }
-        arb_swap(S, s);
-        _arb_vec_swap(X, Y, d);
-        arb_mul_fmpz(Q, Q, C.q, prec);
-    }
-
-    arb_div(S, S, Q, prec);
+    sdc_rec_init(&rec, 0, sdc_bs_leaf, ctx);
+    _arb_hypgeom_bsplit_rec_eval(X, S, &rec, n, prec);
 
     _arb_vec_clear(X, d);
-    _arb_vec_clear(Y, d);
-    arb_clear(Q); arb_clear(s);
-    sdc_bs_node_clear(&C);
 }
 
 /* Binary splitting for the Airy kernel q = 2 dl s + c s^3 at the turning
@@ -2443,32 +2367,7 @@ typedef struct
 }
 sdcc_ctx;
 
-typedef struct
-{
-    fmpz_mat_t Tr, Ti;          /* (d+1) x d */
-    fmpz_t qr, qi;              /* the Gaussian integer denominator */
-}
-sdcc_node;
 
-static void
-sdcc_node_init(sdcc_node * N)
-{
-    fmpz_mat_init(N->Tr, SDC_BS_D + 1, SDC_BS_D);
-    fmpz_mat_init(N->Ti, SDC_BS_D + 1, SDC_BS_D);
-    fmpz_init(N->qr);
-    fmpz_init(N->qi);
-}
-
-static void
-sdcc_node_clear(sdcc_node * N)
-{
-    fmpz_mat_clear(N->Tr);
-    fmpz_mat_clear(N->Ti);
-    fmpz_clear(N->qr);
-    fmpz_clear(N->qi);
-}
-
-/* (ar + i ai) *= (br + i bi) */
 static void
 sdcc_gauss_mul(fmpz_t ar, fmpz_t ai, const fmpz_t br, const fmpz_t bi)
 {
@@ -2486,8 +2385,9 @@ sdcc_gauss_mul(fmpz_t ar, fmpz_t ai, const fmpz_t br, const fmpz_t bi)
 /* as sdc_bs_leaf, with the factor -(k0 + 1) Q / (4P) over the Gaussian
    integer denominator 4P prod (Q (k + i + 1)) / (k0 + 1) */
 static void
-sdcc_leaf(sdcc_node * N, slong m, const sdcc_ctx * ctx)
+sdcc_leaf(fmpz_mat_t Tr, fmpz_mat_t Ti, fmpz_t qr, fmpz_t qi, slong m, const void * vctx)
 {
+    const sdcc_ctx * ctx = vctx;
     fmpz_mat_t Lr, Li, Kr, Ki, Ur, Ui;
     fmpz_t den, xr, xi;
     slong i, j, k, d = SDC_BS_D, k0 = 3 * m + ctx->pass;
@@ -2537,18 +2437,13 @@ sdcc_leaf(sdcc_node * N, slong m, const sdcc_ctx * ctx)
     for (i = 0; i < d; i++)
         for (j = 0; j < d; j++)
         {
-            fmpz_swap(fmpz_mat_entry(N->Tr, i, j), fmpz_mat_entry(Lr, i, j));
-            fmpz_swap(fmpz_mat_entry(N->Ti, i, j), fmpz_mat_entry(Li, i, j));
+            fmpz_swap(fmpz_mat_entry(Tr, i, j), fmpz_mat_entry(Lr, i, j));
+            fmpz_swap(fmpz_mat_entry(Ti, i, j), fmpz_mat_entry(Li, i, j));
         }
-    for (j = 0; j < d; j++)
-    {
-        fmpz_zero(fmpz_mat_entry(N->Tr, d, j));
-        fmpz_zero(fmpz_mat_entry(N->Ti, d, j));
-    }
-    fmpz_set(fmpz_mat_entry(N->Tr, d, 0), xr);
-    fmpz_set(fmpz_mat_entry(N->Ti, d, 0), xi);
-    fmpz_swap(N->qr, xr);
-    fmpz_swap(N->qi, xi);
+    fmpz_set(fmpz_mat_entry(Tr, d, 0), xr);
+    fmpz_set(fmpz_mat_entry(Ti, d, 0), xi);
+    fmpz_swap(qr, xr);
+    fmpz_swap(qi, xi);
 
     fmpz_mat_clear(Lr); fmpz_mat_clear(Li);
     fmpz_mat_clear(Kr); fmpz_mat_clear(Ki);
@@ -2556,136 +2451,29 @@ sdcc_leaf(sdcc_node * N, slong m, const sdcc_ctx * ctx)
     fmpz_clear(den); fmpz_clear(xr); fmpz_clear(xi);
 }
 
-/* N1 = N2 N1, as sdc_bs_combine */
-static void
-sdcc_combine(sdcc_node * N1, const sdcc_node * N2)
-{
-    fmpz_mat_t Pr, Pi, Rr, Ri;
-    slong j, d = SDC_BS_D;
-
-    fmpz_mat_init(Pr, d + 1, d);
-    fmpz_mat_init(Pi, d + 1, d);
-    fmpz_mat_window_init(Rr, N1->Tr, 0, 0, d, d);
-    fmpz_mat_window_init(Ri, N1->Ti, 0, 0, d, d);
-    sdcc_mat_mul(Pr, Pi, N2->Tr, N2->Ti, Rr, Ri);
-    for (j = 0; j < d; j++)
-    {
-        /* += q2 (row d of N1) */
-        fmpz_addmul(fmpz_mat_entry(Pr, d, j), N2->qr, fmpz_mat_entry(N1->Tr, d, j));
-        fmpz_submul(fmpz_mat_entry(Pr, d, j), N2->qi, fmpz_mat_entry(N1->Ti, d, j));
-        fmpz_addmul(fmpz_mat_entry(Pi, d, j), N2->qr, fmpz_mat_entry(N1->Ti, d, j));
-        fmpz_addmul(fmpz_mat_entry(Pi, d, j), N2->qi, fmpz_mat_entry(N1->Tr, d, j));
-    }
-    fmpz_mat_window_clear(Rr);
-    fmpz_mat_window_clear(Ri);
-    fmpz_mat_swap(N1->Tr, Pr);
-    fmpz_mat_swap(N1->Ti, Pi);
-    fmpz_mat_clear(Pr);
-    fmpz_mat_clear(Pi);
-    sdcc_gauss_mul(N1->qr, N1->qi, N2->qr, N2->qi);
-}
-
-static void
-sdcc_bsplit(sdcc_node * R, const sdcc_ctx * ctx, slong a, slong b)
-{
-    if (b - a == 1)
-        sdcc_leaf(R, a, ctx);
-    else
-    {
-        sdcc_node N2;
-        slong m = a + (b - a) / 2;
-        sdcc_node_init(&N2);
-        sdcc_bsplit(R, ctx, a, m);
-        sdcc_bsplit(&N2, ctx, m, b);
-        sdcc_combine(R, &N2);
-        sdcc_node_clear(&N2);
-    }
-}
-
-/* y = sum_j (Tr + i Ti)[row, j] X_j for complex X = Xr + i Xi */
-static void
-sdcc_row_dot(acb_t y, const fmpz_mat_t Tr, const fmpz_mat_t Ti, slong row,
-    arb_srcptr Xr, arb_srcptr Xi, slong d, slong prec)
-{
-    arb_t u;
-    arb_init(u);
-    arb_dot_fmpz(acb_realref(y), NULL, 0, Xr, 1, fmpz_mat_entry(Tr, row, 0), 1, d, prec);
-    arb_dot_fmpz(u, NULL, 0, Xi, 1, fmpz_mat_entry(Ti, row, 0), 1, d, prec);
-    arb_sub(acb_realref(y), acb_realref(y), u, prec);
-    arb_dot_fmpz(acb_imagref(y), NULL, 0, Xr, 1, fmpz_mat_entry(Ti, row, 0), 1, d, prec);
-    arb_dot_fmpz(u, NULL, 0, Xi, 1, fmpz_mat_entry(Tr, row, 0), 1, d, prec);
-    arb_add(acb_imagref(y), acb_imagref(y), u, prec);
-    arb_clear(u);
-}
-
 /* as sdc_bs_sum: the sum over the leaves [0, n) from X = e_0, or (2 dl,
    1, 0, ...) in the second pass */
 static void
 sdcc_sum(acb_t S, const sdcc_ctx * ctx, slong n, slong prec)
 {
-    arb_ptr Xr, Xi;
-    acb_ptr Y;
-    acb_t s, Qa;
-    sdcc_node C;
-    slong l, len, i, d = SDC_BS_D, lb;
+    _arb_hypgeom_bsplit_rec_struct rec;
+    acb_ptr X;
+    slong d = SDC_BS_D;
 
-    Xr = _arb_vec_init(d);
-    Xi = _arb_vec_init(d);
-    Y = _acb_vec_init(d);
-    acb_init(s); acb_init(Qa);
-    sdcc_node_init(&C);
-
-    arb_one(Xr + ctx->pass);
+    X = _acb_vec_init(d);
+    acb_one(X + ctx->pass);
     if (ctx->pass == 1)
     {
-        arb_set_fmpz(Xr + 0, ctx->Dr);
-        arb_div_fmpz(Xr + 0, Xr + 0, ctx->Q, prec);
-        arb_mul_2exp_si(Xr + 0, Xr + 0, 1);
-        arb_set_fmpz(Xi + 0, ctx->Di);
-        arb_div_fmpz(Xi + 0, Xi + 0, ctx->Q, prec);
-        arb_mul_2exp_si(Xi + 0, Xi + 0, 1);
+        acb_set_fmpz_fmpz(X + 0, ctx->Dr, ctx->Di);
+        acb_div_fmpz(X + 0, X + 0, ctx->Q, prec);
+        acb_mul_2exp_si(X + 0, X + 0, 1);
     }
     acb_zero(S);
-    acb_one(Qa);
 
-    sdcc_leaf(&C, n / 2, ctx);
-    lb = FLINT_MAX(FLINT_MAX(FLINT_ABS(fmpz_mat_max_bits(C.Tr)), FLINT_ABS(fmpz_mat_max_bits(C.Ti))),
-        (slong) FLINT_MAX(fmpz_bits(C.qr), fmpz_bits(C.qi)));
-    lb = FLINT_MAX(lb, 1);
+    sdc_rec_init(&rec, 1, sdcc_leaf, ctx);
+    _arb_hypgeom_bsplit_rec_eval_acb(X, S, &rec, n, prec);
 
-    for (l = 0; l < n; l += len)
-    {
-        len = FLINT_MAX((prec / 2 + 64) / lb, 16);
-        len = FLINT_MIN(len, n - l);
-        sdcc_bsplit(&C, ctx, l, l + len);
-
-        /* (X, S) = (T X, q S + T[d] X) */
-        for (i = 0; i < d; i++)
-            sdcc_row_dot(Y + i, C.Tr, C.Ti, i, Xr, Xi, d, prec);
-        sdcc_row_dot(s, C.Tr, C.Ti, d, Xr, Xi, d, prec);
-        {
-            acb_t qq;
-            acb_init(qq);
-            acb_set_fmpz_fmpz(qq, C.qr, C.qi);
-            acb_addmul(s, S, qq, prec);
-            acb_mul(Qa, Qa, qq, prec);
-            acb_clear(qq);
-        }
-        acb_swap(S, s);
-        for (i = 0; i < d; i++)
-        {
-            arb_swap(Xr + i, acb_realref(Y + i));
-            arb_swap(Xi + i, acb_imagref(Y + i));
-        }
-    }
-
-    acb_div(S, S, Qa, prec);
-
-    _arb_vec_clear(Xr, d);
-    _arb_vec_clear(Xi, d);
-    _acb_vec_clear(Y, d);
-    acb_clear(s); acb_clear(Qa);
-    sdcc_node_clear(&C);
+    _acb_vec_clear(X, d);
 }
 
 /* the Airy kernel with Gaussian rational data, as sdc_bsa_*: A (7 x 7, over
