@@ -9,14 +9,10 @@
     (at your option) any later version.  See <https://www.gnu.org/licenses/>.
 */
 
-#include "test_helpers.h"
-#include "fq_zech.h"
-#include "mpoly.h"
-#include "fq_zech_mpoly.h"
+#include "helpers.h"
 
-/* fq_zech_mpoly has no test module of its own: this checks
-   fq_zech_mpoly_get_coeff_vars_ui, f = sum_j C_j x_v^j over the
-   coefficients C_j of x_v^j, in place and not */
+/* f = sum_j C_j x_v^j over the coefficients C_j of x_v^j, in place and
+   not */
 TEST_FUNCTION_START(fq_zech_mpoly_get_coeff_vars_ui, state)
 {
     slong i, j, k;

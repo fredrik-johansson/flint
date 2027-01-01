@@ -9,15 +9,11 @@
     (at your option) any later version.  See <https://www.gnu.org/licenses/>.
 */
 
-#include "t-arith.c"
 #include "t-factor.c"
-#include "t-get_coeff_vars_ui.c"
 
 test_struct tests[] =
 {
-    TEST_FUNCTION(fq_zech_mpoly_arith),
-    TEST_FUNCTION(fq_zech_mpoly_factor),
-    TEST_FUNCTION(fq_zech_mpoly_get_coeff_vars_ui)
+    TEST_FUNCTION(fq_zech_mpoly_factor)
 };
 
 TEST_MAIN(tests)

@@ -9,16 +9,11 @@
     (at your option) any later version.  See <https://www.gnu.org/licenses/>.
 */
 
-#include "test_helpers.h"
-#include "fq_zech.h"
-#include "fq_nmod.h"
-#include "mpoly.h"
-#include "fq_nmod_mpoly.h"
-#include "fq_zech_mpoly.h"
+#include "helpers.h"
 
-/* fq_zech_mpoly has no test module of its own: multiplication, exact
-   division, division with remainder, derivatives and evaluation agree with
-   fq_nmod_mpoly, in place and not; univariate forms convert back */
+/* multiplication, exact division, division with remainder, derivatives
+   and evaluation agree with fq_nmod_mpoly, in place and not; univariate
+   forms convert back */
 
 static void
 _rand_zech(fq_zech_mpoly_t A, flint_rand_t state, slong len, ulong expbound,
@@ -49,7 +44,7 @@ _rand_zech(fq_zech_mpoly_t A, flint_rand_t state, slong len, ulong expbound,
     fq_zech_mpoly_clear(t, ctx);
 }
 
-TEST_FUNCTION_START(fq_zech_mpoly_arith, state)
+TEST_FUNCTION_START(fq_zech_mpoly_mul_div, state)
 {
     slong i;
 
