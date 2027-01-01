@@ -1396,21 +1396,9 @@ series_cancellation_complex(int upper, int kummer, double sre, double sim, doubl
         c = fmax(0.0, 1.45 * (lmax - lres));
     }
 
-    /* (rectangular splitting, where pfq_sum takes it, loses more to the
-       wrapping effect: beyond baby-step giant-step, which loses less
-       than the estimate, 9 to 230 bits for the second form at arg z =
-       2.5 with |z| ~ 9 to 314 at 2048 and 4096 bits, growing with |z| and
-       |Im s| (s = 1 + 1.5i to -1/2 + 30i); for the first form, with up to
-       100 terms, up to about |z| / 2) */
-    {
-        slong swp = wp + 30 + (slong) fmin(c, 4.0 * wp);
-        double n = series_terms(sre, sim, zn, swp);
-
-        if (!kummer && !_acb_hypgeom_pfq_sum_bgs_complex_ok((slong) n, swp))
-            c += fmin(0.33 * zn * (1.0 + fabs(sim) / 8.0), 0.8 * zn + 50.0);
-        else if (kummer && n < 100.0)
-            c += 0.5 * zn;
-    }
+    /* (the losses of the sum itself, as the wrapping effect of
+       rectangular splitting with complex data, are the business of
+       acb_hypgeom_pfq_sum: see the accuracy of the sum there) */
 
     return c;
 }

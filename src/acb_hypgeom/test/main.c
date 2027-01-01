@@ -102,6 +102,7 @@
 #include "t-pfq_sum_bgs.c"
 #include "t-pfq_sum_invz.c"
 #include "t-pfq_sum_rs.c"
+#include "t-pfq_sum_accuracy.c"
 #include "t-jet_rs_bb.c"
 #include "t-rising_ui.c"
 #include "t-rising_ui_bsgs.c"
@@ -216,6 +217,7 @@ test_struct tests[] =
     TEST_FUNCTION(acb_hypgeom_pfq_sum_bgs),
     TEST_FUNCTION(acb_hypgeom_pfq_sum_invz),
     TEST_FUNCTION(acb_hypgeom_pfq_sum_rs),
+    TEST_FUNCTION(acb_hypgeom_pfq_sum_accuracy),
     TEST_FUNCTION(acb_hypgeom_jet_rs_bb),
     TEST_FUNCTION(acb_hypgeom_rising_ui),
     TEST_FUNCTION(acb_hypgeom_rising_ui_bsgs),

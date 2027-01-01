@@ -62,8 +62,10 @@ _pfq_sum_wraps(acb_srcptr a, slong p, acb_srcptr b, slong q, slong n, slong prec
    error bounds (pfq_sum_dfloat.c): about 106 bits, as accurate as the
    ball arithmetic up to 96 bits; 4 to 6 times faster per term, with a
    fixed cost of the conversions (0.5 us, 1.5 us for complex numbers)
-   which some 5 terms recover. */
-#define PFQ_SUM_DFLOAT(n, prec) ((n) >= 6 && (prec) <= 96)
+   which some 5 terms recover.  (Its 106 bits less the rounding errors
+   of the n terms: see the accuracy of the sum below.) */
+#define PFQ_SUM_DFLOAT(n, prec) ((n) >= 6 && (prec) <= 96 \
+    && (prec) + 4.0 + 1.3 * log2((double) (n)) <= 106.0)
 
 /* The same in nfloat arithmetic (pfq_sum_nfloat.c), 2 to 3 times faster
    per term than the ball arithmetic up to 256 bits (1.5 to 2.5 for
@@ -108,10 +110,9 @@ _pfq_sum_bgs_ok(slong n, slong q, slong prec)
    been taken below the bounds of _pfq_sum_bgs_ok (2530 terms at 256
    bits), and the series of Gamma(1 + 200i, 100 pi e^(1.5i)) at 352 to
    384 bits took 1.5 ms against 0.32 ms at 416 bits */
-/* (see acb_hypgeom_pfq_sum; also used by the incomplete gamma function
-   for the loss of rectangular splitting below this) */
-int
-_acb_hypgeom_pfq_sum_bgs_complex_ok(slong n, slong prec)
+/* (see acb_hypgeom_pfq_sum) */
+static int
+_pfq_sum_bgs_complex_ok(slong n, slong prec)
 {
     if (prec <= 1024)
         return n >= 150;
@@ -120,7 +121,6 @@ _acb_hypgeom_pfq_sum_bgs_complex_ok(slong n, slong prec)
     return n >= 300 + 0.75 * (prec - 2048);
 }
 
-#define _pfq_sum_bgs_complex_ok _acb_hypgeom_pfq_sum_bgs_complex_ok
 
 static int
 _pfq_sum_bgs_wraps_ok(slong n, slong p, slong q, slong prec)
@@ -136,6 +136,99 @@ _pfq_short_params(acb_srcptr a, slong p, acb_srcptr b, slong q, slong prec)
     return _acb_vec_bits(a, p) * p + _acb_vec_bits(b, q) * q + 10 < prec / 2;
 }
 
+/* The accuracy of the sum: s and t with an error of at most about
+   2^-prec max_k |t_k| (beyond the propagated radii of the input), the
+   kernels taking the guard bits they need.  dfloat, nfloat and bgs
+   have their own (2 to 3 bits lost, at most about 10); the ball kernels
+   lose about 1.3 log2(n) bits to the rounding of the terms and their
+   sum (measured over 2800 random 0F1, 1F1, 2F1, 1F2, 2F0 from 64 to
+   4096 bits: forward, rectangular and binary splitting with real data,
+   median 5 to 13 and at most 22 bits at n = 1000 to 3000),
+   rectangular splitting and the forward recurrence also to the
+   wrapping effect of complex parameters (see _pfq_sum_wrap_bits; up to
+   74 bits at n ~ 3000), and fast multipoint evaluation about sqrt(n) on
+   top (64 bits at n ~ 1000, 166 at 10^4).  The guard bits for the ball
+   kernels: */
+#define PFQ_KERNEL_FORWARD 0
+#define PFQ_KERNEL_RS 1
+#define PFQ_KERNEL_BS 2
+#define PFQ_KERNEL_FME 3
+
+static slong
+_pfq_ball_guard(int kernel, acb_srcptr a, slong p, acb_srcptr b, slong q,
+    const acb_t z, slong n, slong prec)
+{
+    double g = 4.0 + 1.3 * log2((double) n + 1.0);
+
+    if (kernel == PFQ_KERNEL_RS || kernel == PFQ_KERNEL_FORWARD)
+    {
+        g += fmin(_pfq_sum_wrap_bits(a, p, b, q, n), (double) prec);
+        if (!arb_is_zero(acb_imagref(z)))
+            g += log2((double) n + 1.0);
+    }
+    else if (kernel == PFQ_KERNEL_FME)
+    {
+        g += sqrt((double) n);
+    }
+
+    return (slong) g;
+}
+
+/* (the guard bits of the kernels with their own: nfloat and bgs lose 2 to
+   3 bits as a rule, up to about log2(n) - 1 for thousands of terms) */
+#define PFQ_OWN_GUARD(n) FLINT_MAX(0, (slong) log2((double) (n) + 1.0) - 3)
+
+static int
+_pfq_bgs(acb_t s, acb_t t, acb_srcptr a, slong p, acb_srcptr b, slong q,
+    const acb_t z, slong n, slong prec)
+{
+    slong g = PFQ_OWN_GUARD(n);
+    if (!acb_hypgeom_pfq_sum_bgs(s, t, a, p, b, q, z, n, prec + g))
+        return 0;
+    if (g != 0)
+    {
+        acb_set_round(s, s, prec);
+        acb_set_round(t, t, prec);
+    }
+    return 1;
+}
+
+static int
+_pfq_nfloat(acb_t s, acb_t t, acb_srcptr a, slong p, acb_srcptr b, slong q,
+    const acb_t z, slong n, slong prec)
+{
+    slong g = PFQ_OWN_GUARD(n);
+    if (!acb_hypgeom_pfq_sum_nfloat(s, t, a, p, b, q, z, n, prec + g))
+        return 0;
+    if (g != 0)
+    {
+        acb_set_round(s, s, prec);
+        acb_set_round(t, t, prec);
+    }
+    return 1;
+}
+
+static void
+_pfq_ball_sum(int kernel, acb_t s, acb_t t, acb_srcptr a, slong p,
+    acb_srcptr b, slong q, const acb_t z, const acb_t zinv, slong n, slong prec)
+{
+    slong wp = prec + _pfq_ball_guard(kernel, a, p, b, q, z, n, prec);
+
+    if (kernel == PFQ_KERNEL_FORWARD)
+        acb_hypgeom_pfq_sum_forward(s, t, a, p, b, q, z, n, wp);
+    else if (kernel == PFQ_KERNEL_RS)
+        acb_hypgeom_pfq_sum_rs(s, t, a, p, b, q, z, n, wp);
+    else if (kernel == PFQ_KERNEL_FME)
+        acb_hypgeom_pfq_sum_fme(s, t, a, p, b, q, z, n, wp);
+    else if (zinv != NULL)
+        acb_hypgeom_pfq_sum_bs_invz(s, t, a, p, b, q, zinv, n, wp);
+    else
+        acb_hypgeom_pfq_sum_bs(s, t, a, p, b, q, z, n, wp);
+
+    acb_set_round(s, s, prec);
+    acb_set_round(t, t, prec);
+}
+
 void
 acb_hypgeom_pfq_sum(acb_t s, acb_t t, acb_srcptr a, slong p,
     acb_srcptr b, slong q, const acb_t z, slong n, slong prec)
@@ -148,25 +241,25 @@ acb_hypgeom_pfq_sum(acb_t s, acb_t t, acb_srcptr a, slong p,
     shortpar = (prec >= 128) && _pfq_short_params(a, p, b, q, prec);
 
     if (!shortpar && _pfq_sum_bgs_ok(n, q, prec)
-        && acb_hypgeom_pfq_sum_bgs(s, t, a, p, b, q, z, n, prec))
+        && _pfq_bgs(s, t, a, p, b, q, z, n, prec))
         return;
 
     if (PFQ_SUM_NFLOAT(n, prec, prec > 192 && shortpar)
-        && acb_hypgeom_pfq_sum_nfloat(s, t, a, p, b, q, z, n, prec))
+        && _pfq_nfloat(s, t, a, p, b, q, z, n, prec))
         return;
 
     if (n > 4 && shortpar)
     {
         if (prec >= 256 && acb_bits(z) < prec * 0.01)
-            acb_hypgeom_pfq_sum_bs(s, t, a, p, b, q, z, n, prec);
+            _pfq_ball_sum(PFQ_KERNEL_BS, s, t, a, p, b, q, z, NULL, n, prec);
         else if (_pfq_sum_wraps(a, p, b, q, n, prec))
         {
-            if (_pfq_sum_bgs_wraps_ok(n, p, q, prec) && acb_hypgeom_pfq_sum_bgs(s, t, a, p, b, q, z, n, prec))
+            if (_pfq_sum_bgs_wraps_ok(n, p, q, prec) && _pfq_bgs(s, t, a, p, b, q, z, n, prec))
                 return;
             else if (prec >= 1500 && n >= 30 + 100000 / (prec - 1000))
-                acb_hypgeom_pfq_sum_fme(s, t, a, p, b, q, z, n, prec);
+                _pfq_ball_sum(PFQ_KERNEL_FME, s, t, a, p, b, q, z, NULL, n, prec);
             else
-                acb_hypgeom_pfq_sum_bs(s, t, a, p, b, q, z, n, prec);
+                _pfq_ball_sum(PFQ_KERNEL_BS, s, t, a, p, b, q, z, NULL, n, prec);
         }
         /* (sums of z^k / (b)_k with a complex b and a z of full length,
            as for the incomplete gamma function of complex s: baby-step
@@ -182,7 +275,7 @@ acb_hypgeom_pfq_sum(acb_t s, acb_t t, acb_srcptr a, slong p,
            1), 0.85 to 1.4, or for 1F2, 0.7 to 1.1) */
         else if (p == 0 && q == 1 && n >= 100
                     && !arb_is_zero(acb_imagref(b))
-                    && acb_hypgeom_pfq_sum_bgs(s, t, a, p, b, q, z, n, prec))
+                    && _pfq_bgs(s, t, a, p, b, q, z, n, prec))
             return;
         /* (likewise with up to three parameters, some complex: from 256
            terms 0.7 to 0.93 of the time of rectangular splitting at 256
@@ -199,23 +292,23 @@ acb_hypgeom_pfq_sum(acb_t s, acb_t t, acb_srcptr a, slong p,
            second attempt) */
         else if (p + q <= 3 && _pfq_sum_bgs_complex_ok(n, prec)
                     && _pfq_sum_wrap_bits(a, p, b, q, n) > 0.0
-                    && acb_hypgeom_pfq_sum_bgs(s, t, a, p, b, q, z, n, prec))
+                    && _pfq_bgs(s, t, a, p, b, q, z, n, prec))
             return;
         else
-            acb_hypgeom_pfq_sum_rs(s, t, a, p, b, q, z, n, prec);
+            _pfq_ball_sum(PFQ_KERNEL_RS, s, t, a, p, b, q, z, NULL, n, prec);
     }
     else if (prec >= 1500 && n >= 30 + 100000 / (prec - 1000))
     {
-        acb_hypgeom_pfq_sum_fme(s, t, a, p, b, q, z, n, prec);
+        _pfq_ball_sum(PFQ_KERNEL_FME, s, t, a, p, b, q, z, NULL, n, prec);
     }
     else
     {
         /* With inexact complex numbers, prefer binary splitting
            as it reduces the wrapping effect. */
         if (n > 8)
-            acb_hypgeom_pfq_sum_bs(s, t, a, p, b, q, z, n, prec);
+            _pfq_ball_sum(PFQ_KERNEL_BS, s, t, a, p, b, q, z, NULL, n, prec);
         else
-            acb_hypgeom_pfq_sum_forward(s, t, a, p, b, q, z, n, prec);
+            _pfq_ball_sum(PFQ_KERNEL_FORWARD, s, t, a, p, b, q, z, NULL, n, prec);
     }
 }
 
@@ -231,40 +324,40 @@ acb_hypgeom_pfq_sum_invz(acb_t s, acb_t t, acb_srcptr a, slong p,
     shortpar = (prec >= 128) && _pfq_short_params(a, p, b, q, prec);
 
     if (!shortpar && _pfq_sum_bgs_ok(n, q, prec)
-        && acb_hypgeom_pfq_sum_bgs(s, t, a, p, b, q, z, n, prec))
+        && _pfq_bgs(s, t, a, p, b, q, z, n, prec))
         return;
 
     if (PFQ_SUM_NFLOAT(n, prec, prec > 192 && shortpar)
-        && acb_hypgeom_pfq_sum_nfloat(s, t, a, p, b, q, z, n, prec))
+        && _pfq_nfloat(s, t, a, p, b, q, z, n, prec))
         return;
 
     if (n > 4 && shortpar)
     {
         if (prec >= 256 && acb_bits(zinv) < prec * 0.01)
-            acb_hypgeom_pfq_sum_bs_invz(s, t, a, p, b, q, zinv, n, prec);
+            _pfq_ball_sum(PFQ_KERNEL_BS, s, t, a, p, b, q, z, zinv, n, prec);
         else if (_pfq_sum_wraps(a, p, b, q, n, prec))
         {
-            if (_pfq_sum_bgs_wraps_ok(n, p, q, prec) && acb_hypgeom_pfq_sum_bgs(s, t, a, p, b, q, z, n, prec))
+            if (_pfq_sum_bgs_wraps_ok(n, p, q, prec) && _pfq_bgs(s, t, a, p, b, q, z, n, prec))
                 return;
             else if (prec >= 1500 && n >= 30 + 100000 / (prec - 1000))
-                acb_hypgeom_pfq_sum_fme(s, t, a, p, b, q, z, n, prec);
+                _pfq_ball_sum(PFQ_KERNEL_FME, s, t, a, p, b, q, z, NULL, n, prec);
             else
-                acb_hypgeom_pfq_sum_bs_invz(s, t, a, p, b, q, zinv, n, prec);
+                _pfq_ball_sum(PFQ_KERNEL_BS, s, t, a, p, b, q, z, zinv, n, prec);
         }
         else
-            acb_hypgeom_pfq_sum_rs(s, t, a, p, b, q, z, n, prec);
+            _pfq_ball_sum(PFQ_KERNEL_RS, s, t, a, p, b, q, z, NULL, n, prec);
     }
     else if (prec >= 1500 && n >= 30 + 100000 / (prec - 1000))
     {
-        acb_hypgeom_pfq_sum_fme(s, t, a, p, b, q, z, n, prec);
+        _pfq_ball_sum(PFQ_KERNEL_FME, s, t, a, p, b, q, z, NULL, n, prec);
     }
     else
     {
         /* With inexact complex numbers, binary splitting
            as it reduces the wrapping effect. */
         if (n > 8)
-            acb_hypgeom_pfq_sum_bs_invz(s, t, a, p, b, q, zinv, n, prec);
+            _pfq_ball_sum(PFQ_KERNEL_BS, s, t, a, p, b, q, z, zinv, n, prec);
         else
-            acb_hypgeom_pfq_sum_forward(s, t, a, p, b, q, z, n, prec);
+            _pfq_ball_sum(PFQ_KERNEL_FORWARD, s, t, a, p, b, q, z, NULL, n, prec);
     }
 }
