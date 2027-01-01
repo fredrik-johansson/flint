@@ -144,6 +144,9 @@ double _acb_hypgeom_est_2f1_conn_terms(double * tper, const _acb_hypgeom_est_2f1
 slong _acb_hypgeom_est_input_accuracy(const acb_t x);
 double _acb_hypgeom_est_series_term_cost(double wp, double bits, int real);
 double _acb_hypgeom_est_integration_cost(double prec, int real);
+/* the cost of the quadrature of the steepest-descent engine per descent
+   path, in microseconds, with the nodes at hand (sd_integrate.c) */
+double _acb_hypgeom_sd_quad_path_cost(double bits);
 int _acb_hypgeom_est_2u_oscillatory(_acb_hypgeom_cd a, _acb_hypgeom_cd b, _acb_hypgeom_cd z);
 /* (the same for the two integrals behind 2F1 for Re(z) < 0, with a, b > c) */
 int _acb_hypgeom_est_2f1_left_oscillatory(_acb_hypgeom_cd a, _acb_hypgeom_cd b, _acb_hypgeom_cd c,

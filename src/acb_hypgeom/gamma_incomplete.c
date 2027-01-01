@@ -1377,19 +1377,18 @@ integration_cost(double num, double zn, int real, int upper, slong prec, double 
 static double
 integration_cost_0(double num, double zn, int real, int upper, double bits)
 {
-    static const double dcost[4] = { 30.0, 45.0, 100.0, 200.0 };
+    double c = _acb_hypgeom_sd_quad_path_cost(bits);
 
     /* (measured at 64 to 256 bits, with the nodes at hand: 30 to 330
        microseconds for the upper function and 50 to 600 for the lower
        one at 64 bits, for real and complex s and z of sizes up to 1000;
        two to four times that at 128 bits) */
     if (bits <= 4 * 53)
-        return (upper ? 4.0 : 8.0) * dcost[(int) ((bits - 1.0) / 53.0)];
-    /* (measured: growing with the exponent 1.6 up to about 1000 bits and
-       2.7 beyond; a third of that with real variables) */
+        return (upper ? 4.0 : 8.0) * c;
+    /* (a third of the path cost with real variables) */
     if (bits <= 1024.0)
-        return (real ? 0.3 : 0.75) * 550.0 * pow(bits / 256.0, 1.6);
-    return (real ? 0.25 : 0.75) * 550.0 * 9.19 * pow(bits / 1024.0, 2.7);
+        return (real ? 0.3 : 0.75) * c;
+    return (real ? 0.25 : 0.75) * c;
 }
 
 /* The cancellation (in bits) which the series route must absorb through

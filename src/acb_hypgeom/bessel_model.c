@@ -1277,16 +1277,10 @@ _acb_hypgeom_bessel_model_integration_cost(int kind, const bessel_model * B, dou
 {
     double num = B->num, zn = B->zn;
     int real = B->real;
-    static const double dcost[4] = { 30.0, 45.0, 100.0, 200.0 };
     double bits = (double) prec + 12.0 + log2(2.0 + zn + num), c, cq;
     int npaths;
 
-    if (bits <= 4 * 53)
-        c = dcost[(int) ((bits - 1.0) / 53.0)];
-    else if (bits <= 1024.0)
-        c = 550.0 * pow(bits / 256.0, 1.6);
-    else
-        c = 550.0 * 9.19 * pow(bits / 1024.0, 2.7);
+    c = _acb_hypgeom_sd_quad_path_cost(bits);
 
     /* one saddle for K and for J, I in the monotone regime; two for
        the oscillatory functions (one with real variables, where the

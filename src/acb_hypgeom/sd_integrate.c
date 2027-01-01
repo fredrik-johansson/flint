@@ -89,6 +89,7 @@
 #include "acb.h"
 #include "acb_poly.h"
 #include "acb_calc/impl.h"
+#include "acb_hypgeom/impl.h"
 #include "acb_hypgeom/sd.h"
 #include "fmpq.h"
 #include "dfloat.h"
@@ -1966,6 +1967,23 @@ _acb_hypgeom_sd_integrate_pieces_jet(acb_ptr res, slong m, const mag_t re, const
     if (m <= 0)
         return 1;
     return sdq_integrate(res, m, re, C, P, alpha, P->sym, nu, SD_PROBLEM_START(P), prec, sel, 0);
+}
+
+/* Cost of the quadrature for one descent path with the given number of
+   bits in the arithmetic, in microseconds on a typical machine, with the
+   nodes at hand, as the dispatchers count it (bessel_model.c,
+   gamma_incomplete.c): in N-fold double precision up to N = 4; measured,
+   growing with the exponent 1.6 up to about 1000 bits and 2.7 beyond. */
+double
+_acb_hypgeom_sd_quad_path_cost(double bits)
+{
+    static const double dcost[4] = { 30.0, 45.0, 100.0, 200.0 };
+
+    if (bits <= 4 * 53)
+        return dcost[(int) ((fmax(bits, 2.0) - 1.0) / 53.0)];
+    if (bits <= 1024.0)
+        return 550.0 * pow(bits / 256.0, 1.6);
+    return 550.0 * 9.19 * pow(bits / 1024.0, 2.7);
 }
 
 /* Cost of the quadrature for one piece (two descent paths) with the
