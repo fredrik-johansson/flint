@@ -200,6 +200,31 @@ void _arb_hypgeom_poly_get_vec(arb_ptr res, const arb_poly_t f, slong len);
    arb_hypgeom_gamma_upper_fmpq_jet, for a non-dyadic rational s by the
    series with the rational parameter or the real bit-burst kernels;
    returns 0 (res unset) where neither applies (gamma_upper_rational.c) */
+/* The Lagrange extension on the progression 0, 1, ... (lagrange_ext.c):
+   from f(0..n) of a polynomial of degree <= n, Den f(n + 1 + k), k < m */
+typedef struct
+{
+    slong n, m, lenK;
+    fmpz * K;
+    fmpz * Ksum;    /* prefix sums of K */
+    fmpz * Num;
+    fmpz * binom;   /* binom(n, i) (-1)^(n-i) */
+    fmpz_t Den;
+}
+_arb_hypgeom_lagrange_ext_struct;
+
+void _arb_hypgeom_lagrange_ext_init(_arb_hypgeom_lagrange_ext_struct * S, slong n, slong m);
+void _arb_hypgeom_lagrange_ext_clear(_arb_hypgeom_lagrange_ext_struct * S);
+/* out[k] = Den f(n+1+k) from the samples f(0..n) */
+void _arb_hypgeom_lagrange_ext_apply(arb_ptr out, arb_srcptr f,
+    const _arb_hypgeom_lagrange_ext_struct * S, slong prec);
+/* the same from the weighted samples binom_i f(i) in fixed point, G_i 2^e,
+   with a common error u; out[k stride] */
+void _arb_hypgeom_lagrange_ext_fixed(arb_ptr out, slong stride, const fmpz * G, slong e, const mag_t u,
+    const _arb_hypgeom_lagrange_ext_struct * S, slong prec);
+/* X_i = (M_i + err) 2^e, |err| 2^e <= u; returns e */
+slong _arb_hypgeom_vec_to_fixed(fmpz * M, mag_t u, arb_srcptr X, slong len, slong prec);
+
 /* Gamma(s, z) (upper) or gamma(s, z) for rational 0 < s <= 256 and exact
    z > 0 up to min(0.6 prec, 8 sqrt(prec)) by the series with the
    rational parameter, where _use says it applies (gamma_upper_rational.c;

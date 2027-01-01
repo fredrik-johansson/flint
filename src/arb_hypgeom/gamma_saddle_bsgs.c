@@ -61,169 +61,6 @@
 
 #define NE 12
 
-/* fixed point: X_i = (M_i + err) 2^e, |err| 2^e <= u; returns e */
-static slong
-_to_fixed(fmpz * M, mag_t u, arb_srcptr X, slong len, slong prec)
-{
-    slong i, emax = WORD_MIN, e;
-    mag_t t;
-
-    mag_init(t);
-
-    for (i = 0; i < len; i++)
-    {
-        if (!arb_is_zero(X + i))
-        {
-            arb_get_mag(t, X + i);
-            emax = FLINT_MAX(emax, MAG_EXP(t));
-        }
-    }
-
-    if (emax == WORD_MIN)
-        emax = 0;
-
-    e = emax - prec - 4;
-    mag_zero(u);
-
-    for (i = 0; i < len; i++)
-    {
-        arf_get_fmpz_fixed_si(M + i, arb_midref(X + i), e);
-        if (mag_cmp(u, arb_radref(X + i)) < 0)
-            mag_set(u, arb_radref(X + i));
-    }
-
-    mag_one(t);
-    mag_mul_2exp_si(t, t, e);
-    mag_add(u, u, t);
-    mag_clear(t);
-
-    return e;
-}
-
-/* Lagrange extension on the progression: from f(0..n) of a polynomial of
-   degree <= n, f(n + 1 + k), k < m, as
-
-       f(n+1+k) = Num_k / Den * sum_i g_i K_(k-i+n),
-       g_i = f(i) binom(n, i) (-1)^(n-i),
-       K_t = L / (t + 1), t = 0..n+m-1, L = lcm(1, ..., n + m),
-       Num_k = (k+1)_(n+1) / n!,  Den = L. */
-typedef struct
-{
-    slong n, m, lenK;
-    fmpz * K;
-    fmpz * Ksum;    /* prefix sums of |K| */
-    fmpz * Num;
-    fmpz_t Den;
-}
-_ext_struct;
-
-static void
-_ext_init(_ext_struct * S, slong n, slong m)
-{
-    slong t, k;
-    fmpz_t v;
-
-    S->n = n;
-    S->m = m;
-    S->lenK = n + m;
-    S->K = _fmpz_vec_init(S->lenK);
-    S->Ksum = _fmpz_vec_init(S->lenK + 1);
-    S->Num = _fmpz_vec_init(m);
-    fmpz_init(S->Den);
-    fmpz_init(v);
-
-    fmpz_one(S->Den);
-    for (t = 1; t <= S->lenK; t++)
-    {
-        fmpz_set_ui(v, t);
-        fmpz_lcm(S->Den, S->Den, v);
-    }
-
-    for (t = 0; t < S->lenK; t++)
-    {
-        fmpz_divexact_ui(S->K + t, S->Den, t + 1);
-        fmpz_add(S->Ksum + t + 1, S->Ksum + t, S->K + t);
-    }
-
-    /* Num_0 = (n+1)!/n! = n + 1, Num_(k+1) = Num_k (k + n + 2) / (k + 1) */
-    fmpz_set_ui(S->Num, n + 1);
-    for (k = 0; k + 1 < m; k++)
-    {
-        fmpz_mul_ui(S->Num + k + 1, S->Num + k, k + n + 2);
-        fmpz_divexact_ui(S->Num + k + 1, S->Num + k + 1, k + 1);
-    }
-
-    fmpz_clear(v);
-}
-
-static void
-_ext_clear(_ext_struct * S)
-{
-    _fmpz_vec_clear(S->K, S->lenK);
-    _fmpz_vec_clear(S->Ksum, S->lenK + 1);
-    _fmpz_vec_clear(S->Num, S->m);
-    fmpz_clear(S->Den);
-}
-
-/* out[k] = f(n+1+k) * Den, k < m, from the samples f(0..n) */
-static void
-_ext_apply(arb_ptr out, arb_srcptr f, const _ext_struct * S, slong prec)
-{
-    slong n = S->n, m = S->m, i, k, e;
-    fmpz *G, *C;
-    arb_ptr g;
-    fmpz_t b, ws;
-    mag_t u, t;
-
-    G = _fmpz_vec_init(n + 1);
-    C = _fmpz_vec_init(m);
-    g = _arb_vec_init(n + 1);
-    fmpz_init(b);
-    fmpz_init(ws);
-    mag_init(u);
-    mag_init(t);
-
-    /* weighted samples */
-    fmpz_one(b);
-    for (i = 0; i <= n; i++)
-    {
-        arb_mul_fmpz(g + i, f + i, b, prec);
-        if ((n - i) & 1)
-            arb_neg(g + i, g + i);
-        fmpz_mul_ui(b, b, n - i);
-        fmpz_divexact_ui(b, b, i + 1);
-    }
-
-    e = _to_fixed(G, u, g, n + 1, prec);
-
-    /* coefficients n .. n+m-1 of K * G (the chunked middle product of
-       _fmpz_poly_mulmid_split applies: small kernel entries, large G;
-       sharing the transform of K over the 12 entries gains nothing on
-       top of it) */
-    _fmpz_poly_mulmid(C, S->K, S->lenK, G, n + 1, n, n + m);
-
-    for (k = 0; k < m; k++)
-    {
-        /* the window of K for output k: t = k-i+n, i = 0..n */
-        fmpz_sub(ws, S->Ksum + FLINT_MIN(k + n + 1, S->lenK), S->Ksum + k);
-        fmpz_mul(C + k, C + k, S->Num + k);
-        arb_set_round_fmpz(out + k, C + k, prec);
-        arb_mul_2exp_si(out + k, out + k, e);
-        mag_set_fmpz(t, ws);
-        mag_mul(t, t, u);
-        mag_mul_fmpz(t, t, S->Num + k);
-        arb_add_error_mag(out + k, t);
-    }
-
-    _fmpz_vec_clear(G, n + 1);
-    _fmpz_vec_clear(C, m);
-    _arb_vec_clear(g, n + 1);
-    fmpz_clear(b);
-    fmpz_clear(ws);
-    mag_clear(u);
-    mag_clear(t);
-}
-
 /* R = [A2; c2] A1 + [0; Qs c1] (entries: A row-major 0..8, c 9..11);
    R must not alias the inputs */
 static void
@@ -244,8 +81,8 @@ _block_mul(arb_ptr R, arb_srcptr X2, const arb_t Qs, arb_srcptr X1, slong prec)
         mag_init(u2); mag_init(u1); mag_init(m2); mag_init(m1);
         mag_init(err); mag_init(t);
 
-        e2 = _to_fixed(M2->entries, u2, X2, 12, prec);
-        e1 = _to_fixed(M1->entries, u1, X1, 9, prec);
+        e2 = _arb_hypgeom_vec_to_fixed(M2->entries, u2, X2, 12, prec);
+        e1 = _arb_hypgeom_vec_to_fixed(M1->entries, u1, X1, 9, prec);
         lo = (prec - 40) / FLINT_BITS;
 
         if (fmpz_mat_mul_fft_small_trunc(C, M2, M1, lo))
@@ -319,14 +156,14 @@ _block_matvec(arb_ptr v, arb_srcptr X, const arb_t q, slong prec)
         Y[12] = *q;
 
         tmp = _fmpz_vec_init(13);
-        eM = _to_fixed(tmp, uM, Y, 13, prec);
+        eM = _arb_hypgeom_vec_to_fixed(tmp, uM, Y, 13, prec);
         for (i = 0; i < 3; i++)
             for (j = 0; j < 3; j++)
                 fmpz_swap(fmpz_mat_entry(M, i, j), tmp + 3 * i + j);
         for (j = 0; j < 3; j++)
             fmpz_swap(fmpz_mat_entry(M, 3, j), tmp + 9 + j);
         fmpz_swap(fmpz_mat_entry(M, 3, 3), tmp + 12);
-        ev = _to_fixed(tmp, uv, v, 4, prec);
+        ev = _arb_hypgeom_vec_to_fixed(tmp, uv, v, 4, prec);
         for (i = 0; i < 4; i++)
             fmpz_swap(fmpz_mat_entry(x, i, 0), tmp + i);
         _fmpz_vec_clear(tmp, 13);
@@ -466,7 +303,7 @@ _p3_sum_bgs(arb_t res, const arb_t sigma, slong h, slong r, slong w, slong prec)
     arb_t phi, t, Qs, q, Qp;
     arb_struct v[4];
     fmpz_t Q2;
-    _ext_struct S;
+    _arb_hypgeom_lagrange_ext_struct S;
 
     d_last = h / 2;
     /* samples of P_(h/2) at step h/2: 2w for the combine */
@@ -516,18 +353,18 @@ _p3_sum_bgs(arb_t res, const arb_t sigma, slong h, slong r, slong w, slong prec)
 
         if (mext > 0)
         {
-            _ext_init(&S, n, mext);
+            _arb_hypgeom_lagrange_ext_init(&S, n, mext);
 
             for (e = 0; e < NE; e++)
             {
-                _ext_apply(X + e * cap, F[e], &S, prec);
+                _arb_hypgeom_lagrange_ext_apply(X + e * cap, F[e], &S, prec);
                 /* the original samples get the scale Den */
                 for (i = 0; i <= n; i++)
                     arb_mul_fmpz(F[e] + i, F[e] + i, S.Den, prec);
             }
 
             arb_mul_fmpz(phi, phi, S.Den, prec);
-            _ext_clear(&S);
+            _arb_hypgeom_lagrange_ext_clear(&S);
         }
 
         if (last)

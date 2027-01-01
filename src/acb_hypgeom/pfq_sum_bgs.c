@@ -17,6 +17,7 @@
 #include "acb.h"
 #include "acb_poly.h"
 #include "acb_hypgeom.h"
+#include "arb_hypgeom/impl.h"
 #include "acb_hypgeom/impl.h"
 
 /*
@@ -110,24 +111,7 @@ _to_fixed(slong * ep, fmpz * Mre, fmpz * Mim, mag_t u, acb_srcptr X, slong len, 
     return 1;
 }
 
-/* Lagrange extension on the progression: from f(0..n) of a polynomial of
-   degree <= n, f(n + 1 + k), k < m, as
-
-       f(n+1+k) = Num_k / Den * sum_i g_i K_(k-i+n),
-       g_i = f(i) binom(n, i) (-1)^(n-i),
-       K_t = L / (t + 1), t = 0..n+m-1, L = lcm(1, ..., n + m),
-       Num_k = (k+1)_(n+1) / n!,  Den = L. */
-typedef struct
-{
-    slong n, m, lenK;
-    fmpz * K;
-    fmpz * Ksum;    /* prefix sums of K */
-    fmpz * Num;
-    fmpz * binom;
-    fmpz_t Den;
-}
-_ext_struct;
-
+/* the Lagrange extension (arb_hypgeom/lagrange_ext.c) */
 static void
 _lcm_upto(fmpz_t L, slong N)
 {
@@ -144,78 +128,22 @@ _lcm_upto(fmpz_t L, slong N)
     fmpz_clear(v);
 }
 
-static void
-_ext_init(_ext_struct * S, slong n, slong m)
-{
-    slong t, k, i;
-
-    S->n = n;
-    S->m = m;
-    S->lenK = n + m;
-    S->K = _fmpz_vec_init(S->lenK);
-    S->Ksum = _fmpz_vec_init(S->lenK + 1);
-    S->Num = _fmpz_vec_init(m);
-    S->binom = _fmpz_vec_init(n + 1);
-    fmpz_init(S->Den);
-
-    _lcm_upto(S->Den, S->lenK);
-
-    for (t = 0; t < S->lenK; t++)
-    {
-        fmpz_divexact_ui(S->K + t, S->Den, t + 1);
-        fmpz_add(S->Ksum + t + 1, S->Ksum + t, S->K + t);
-    }
-
-    /* Num_0 = n + 1, Num_(k+1) = Num_k (k + n + 2) / (k + 1) */
-    fmpz_set_ui(S->Num, n + 1);
-    for (k = 0; k + 1 < m; k++)
-    {
-        fmpz_mul_ui(S->Num + k + 1, S->Num + k, k + n + 2);
-        fmpz_divexact_ui(S->Num + k + 1, S->Num + k + 1, k + 1);
-    }
-
-    /* binom(n, i) (-1)^(n-i) */
-    fmpz_one(S->binom);
-    for (i = 0; i < n; i++)
-    {
-        fmpz_mul_ui(S->binom + i + 1, S->binom + i, n - i);
-        fmpz_divexact_ui(S->binom + i + 1, S->binom + i + 1, i + 1);
-    }
-    for (i = 0; i <= n; i++)
-        if ((n - i) & 1)
-            fmpz_neg(S->binom + i, S->binom + i);
-}
-
-static void
-_ext_clear(_ext_struct * S)
-{
-    _fmpz_vec_clear(S->K, S->lenK);
-    _fmpz_vec_clear(S->Ksum, S->lenK + 1);
-    _fmpz_vec_clear(S->Num, S->m);
-    _fmpz_vec_clear(S->binom, S->n + 1);
-    fmpz_clear(S->Den);
-}
 
 /* out[k] = f(n+1+k) * Den, k < m, from the samples f(0..n); returns 0
    (with indeterminate output) if the samples are out of range */
 static int
-_ext_apply(acb_ptr out, acb_srcptr f, const _ext_struct * S, slong prec)
+_ext_apply(acb_ptr out, acb_srcptr f, const _arb_hypgeom_lagrange_ext_struct * S, slong prec)
 {
     slong n = S->n, m = S->m, i, k, e;
     int ok;
-    fmpz *Gr, *Gi, *Cr, *Ci;
+    fmpz *Gr, *Gi;
     acb_ptr g;
-    fmpz_t ws;
-    mag_t u, t;
+    mag_t u;
 
     Gr = _fmpz_vec_init(n + 1);
     Gi = _fmpz_vec_init(n + 1);
-    Cr = _fmpz_vec_init(m);
-    Ci = _fmpz_vec_init(m);
     g = _acb_vec_init(n + 1);
-    fmpz_init(ws);
     mag_init(u);
-    mag_init(t);
     ok = 1;
 
     for (i = 0; i <= n; i++)
@@ -227,39 +155,17 @@ _ext_apply(acb_ptr out, acb_srcptr f, const _ext_struct * S, slong prec)
         for (k = 0; k < m; k++)
             acb_indeterminate(out + k);
         ok = 0;
-        goto cleanup;
     }
-
-    _fmpz_poly_mulmid(Cr, S->K, S->lenK, Gr, n + 1, n, n + m);
-    if (!_fmpz_vec_is_zero(Gi, n + 1))
-        _fmpz_poly_mulmid(Ci, S->K, S->lenK, Gi, n + 1, n, n + m);
-
-    for (k = 0; k < m; k++)
+    else
     {
-        /* the window of K for output k: t = k-i+n, i = 0..n */
-        fmpz_sub(ws, S->Ksum + FLINT_MIN(k + n + 1, S->lenK), S->Ksum + k);
-        mag_set_fmpz(t, ws);
-        mag_mul(t, t, u);
-        mag_mul_fmpz(t, t, S->Num + k);
-
-        fmpz_mul(Cr + k, Cr + k, S->Num + k);
-        fmpz_mul(Ci + k, Ci + k, S->Num + k);
-        arb_set_round_fmpz(acb_realref(out + k), Cr + k, prec);
-        arb_set_round_fmpz(acb_imagref(out + k), Ci + k, prec);
-        acb_mul_2exp_si(out + k, out + k, e);
-        arb_add_error_mag(acb_realref(out + k), t);
-        arb_add_error_mag(acb_imagref(out + k), t);
+        _arb_hypgeom_lagrange_ext_fixed(acb_realref(out), 2, Gr, e, u, S, prec);
+        _arb_hypgeom_lagrange_ext_fixed(acb_imagref(out), 2, Gi, e, u, S, prec);
     }
 
-cleanup:
     _fmpz_vec_clear(Gr, n + 1);
     _fmpz_vec_clear(Gi, n + 1);
-    _fmpz_vec_clear(Cr, m);
-    _fmpz_vec_clear(Ci, m);
     _acb_vec_clear(g, n + 1);
-    fmpz_clear(ws);
     mag_clear(u);
-    mag_clear(t);
     return ok;
 }
 
@@ -365,7 +271,7 @@ _pfq_sum_bgs(acb_t s, acb_t t,
     int ok = 1, tzero = 0;
     acb_ptr F[NE], X;
     acb_t T, S, B, u, v;
-    _ext_struct E;
+    _arb_hypgeom_lagrange_ext_struct E;
 
     if (p > _ACB_HYPGEOM_PFQ_SUM_BGS_MAX || q > _ACB_HYPGEOM_PFQ_SUM_BGS_MAX
         || n < 16 || (double) n > 1e12)
@@ -535,12 +441,12 @@ _pfq_sum_bgs(acb_t s, acb_t t,
                     slong m2 = nn + mext - deg[e];
                     acb_ptr Y = _acb_vec_init(m2);
 
-                    _ext_init(&E, deg[e], m2);
+                    _arb_hypgeom_lagrange_ext_init(&E, deg[e], m2);
                     if (!_ext_apply(Y, F[e], &E, wp))
                         ok = 0;
                     for (k = 0; k < mext; k++)
                         acb_swap(Xe + k, Y + nn - deg[e] + k);
-                    _ext_clear(&E);
+                    _arb_hypgeom_lagrange_ext_clear(&E);
                     _acb_vec_clear(Y, m2);
                 }
 
@@ -1059,7 +965,7 @@ _acb_hypgeom_pfq_jet_bgs_sum(acb_ptr res, const acb_t b, const acb_t beta,
         if (mext > 0)
         {
             fmpz_t Den;
-            _ext_struct E;
+            _arb_hypgeom_lagrange_ext_struct E;
 
             fmpz_init(Den);
             _lcm_upto(Den, nn + mext);
@@ -1072,7 +978,7 @@ _acb_hypgeom_pfq_jet_bgs_sum(acb_ptr res, const acb_t b, const acb_t beta,
                 acb_mul_fmpz(FA + i, FA + i, Den, wp);
 
             /* B, C: each coefficient of degree <= d = nn in x */
-            _ext_init(&E, nn, mext);
+            _arb_hypgeom_lagrange_ext_init(&E, nn, mext);
             for (j = 0; j < m; j++)
             {
                 for (i = 0; i <= nn; i++)
@@ -1089,7 +995,7 @@ _acb_hypgeom_pfq_jet_bgs_sum(acb_ptr res, const acb_t b, const acb_t beta,
                 for (k = 0; k < mext; k++)
                     acb_swap(XC + k * m + j, ext + k);
             }
-            _ext_clear(&E);
+            _arb_hypgeom_lagrange_ext_clear(&E);
             _acb_vec_scalar_mul_fmpz(FB, FB, (nn + 1) * m, Den, wp);
             _acb_vec_scalar_mul_fmpz(FC, FC, (nn + 1) * m, Den, wp);
 
@@ -1328,7 +1234,7 @@ _acb_hypgeom_pfq_jet_bgs_sum_pq(acb_ptr res, acb_srcptr a, acb_srcptr alpha, slo
         if (mext > 0)
         {
             slong deg[NE];
-            _ext_struct E;
+            _arb_hypgeom_lagrange_ext_struct E;
 
             deg[0] = p * d;
             deg[1] = q * d;
@@ -1352,7 +1258,7 @@ _acb_hypgeom_pfq_jet_bgs_sum_pq(acb_ptr res, acb_srcptr a, acb_srcptr alpha, slo
                 {
                     slong m2 = nn + mext - deg[e];
 
-                    _ext_init(&E, deg[e], m2);
+                    _arb_hypgeom_lagrange_ext_init(&E, deg[e], m2);
                     for (j = 0; j < m && ok; j++)
                     {
                         for (i = 0; i <= deg[e]; i++)
@@ -1362,7 +1268,7 @@ _acb_hypgeom_pfq_jet_bgs_sum_pq(acb_ptr res, acb_srcptr a, acb_srcptr alpha, slo
                         for (k = 0; k < mext; k++)
                             acb_swap(X[e] + k * m + j, Y + nn - deg[e] + k);
                     }
-                    _ext_clear(&E);
+                    _arb_hypgeom_lagrange_ext_clear(&E);
                 }
                 _acb_vec_scalar_mul_fmpz(F[e], F[e], (nn + 1) * m, Den, wp);
             }
