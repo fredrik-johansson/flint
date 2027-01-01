@@ -110,8 +110,18 @@
 /* from this working precision, Taylor chords (sd_chord.c) in place of the rule */
 #define SDQ_TAYLOR_PREC 4096
 /* from this working precision, for exact data of at most wp / SDQ_BS_DATA_RATIO
-   bits, the inner chords by binary splitting */
-#define SDQ_BS_PREC 8192
+   bits, the inner chords by binary splitting: from 4096 bits with both
+   exponentials (the Bessel kernel, beta != 0), from 8192 with one (Gamma).
+   At 4096 to 8192 bits, random J, Y, I, K, H1 (67 cells, orders up to
+   2^14, complex too): 0.57-0.68 of the time of the Taylor chords by
+   kind (K_10.25(13.3) at 4096 bits 1.9 -> 0.63 s, 6000 bits 4.2 -> 1.1 s);
+   Gamma(s, z) (50 cells): 0.34-2 of the time, geomean 0.8, slower in 14
+   (those with few long chords, where the setup of the binary splitting
+   and its rounded data dominate; the estimates of the chords leave these
+   out, and a full walk over both kinds of chords to compare costs 30-40
+   ms, more than the gain on the cheap pieces) */
+#define SDQ_BS_PREC 4096
+#define SDQ_BS_PREC_ONE_SIDED 8192
 #define SDQ_BS_DATA_RATIO 32
 /* the bits of the rounded vertices x = e^w of the chords by binary
    splitting: enough that the move (about 2^-b in w) changes Re(phi) by
@@ -1207,15 +1217,9 @@ sdq_piece_integrate(acb_ptr res, mag_t D, sdq_ctx * ctx, const sd_piece * pc, do
     return ok;
 }
 
-/* The piece by Taylor chords (sd_chord.c) in place of the rule, for
-   values in acb arithmetic at high precision without frames with
-   rel = 1: the ends and the panels below the tolerance bounded as in
-   sdq_piece_integrate, the rest as chords between vertices, extended
-   greedily while the estimated cost of a chord does not exceed that of
-   its parts (by steps of panels doubled after a success), and a panel
-   without a plan halved until each part has one (|y| <= 1/16 at the
-   ends).  Returns 0 if some part has no plan or
-   fails (the caller then takes the rule). */
+/* res = the integral along the chord from a to b (as doubles ad, bd) by a
+   Taylor chord (sd_chord.c), halved until each part has a plan (at most
+   12 times).  Returns 0 if some part has none or fails. */
 static int
 sdq_taylor_chord(acb_t res, sdq_ctx * ctx, const sd_piece * pc, const acb_t a, const acb_t b,
     cd ad, cd bd, double logtol, int depth)
@@ -1417,7 +1421,8 @@ sdq_piece_taylor(acb_ptr res, mag_t D, sdq_ctx * ctx, const sd_piece * pc, doubl
 
     /* binary splitting: the inner vertices moved to the rounded points
        x = e^w, w = Log x + 2 pi i m, as balls in wv */
-    if (ctx->wp >= SDQ_BS_PREC && i1 - i0 >= 3
+    if (ctx->wp >= ((P->be.re != 0.0 || P->be.im != 0.0) ? SDQ_BS_PREC : SDQ_BS_PREC_ONE_SIDED)
+        && i1 - i0 >= 3
         && sdq_bs_data(qa, qn, ctx, ctx->wp / SDQ_BS_DATA_RATIO))
     {
         bs = 1;
