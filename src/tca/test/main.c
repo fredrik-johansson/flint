@@ -13,6 +13,8 @@
 
 /* (before gr_special.h, which declares the Dirichlet functions only after it) */
 #include "dirichlet.h"
+/* (before gr.h, for gr_ctx_init_gr_mpoly) */
+#include "mpoly.h"
 
 #include "t-arith.c"
 #include "t-api.c"
@@ -37,6 +39,7 @@
 #include "t-exp_torsion.c"
 #include "t-factored.c"
 #include "t-unlimited.c"
+#include "t-mpoly.c"
 
 /* Array of test functions ***************************************************/
 
@@ -64,7 +67,8 @@ test_struct tests[] =
     TEST_FUNCTION(tca_modforms),
     TEST_FUNCTION(tca_exp_torsion),
     TEST_FUNCTION(tca_factored),
-    TEST_FUNCTION(tca_unlimited)
+    TEST_FUNCTION(tca_unlimited),
+    TEST_FUNCTION(tca_mpoly)
 };
 
 /* main function *************************************************************/

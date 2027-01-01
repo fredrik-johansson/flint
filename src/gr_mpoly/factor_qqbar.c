@@ -52,14 +52,6 @@ typedef struct
 }
 _qfield_struct;
 
-static void
-_qfield_init_Q(_qfield_struct * K)
-{
-    qqbar_init(K->theta);
-    K->is_Q = 1;
-    gr_ctx_init_fmpq(K->ctx);
-}
-
 /* Q[t]/(m) with the embedding theta, a root of m (irreducible) */
 static void
 _qfield_init(_qfield_struct * K, const qqbar_t theta)
@@ -417,7 +409,7 @@ _absolute_factors(gr_mpoly_vec_t Af, gr_mpoly_ctx_t ctx, const gr_mpoly_t P,
                         gr_mpoly_ctx_t Pctx, const _qfield_struct * K,
                         flint_rand_t state)
 {
-    gr_ctx_struct * KK = K->ctx;
+    gr_ctx_struct * KK = (gr_ctx_struct *) K->ctx;
     slong i, j, n = GR_MPOLY_NVARS(Pctx), v, dv, try, r;
     slong * degs, * c;
     gr_ctx_t KPol;

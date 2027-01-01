@@ -501,6 +501,8 @@ _gr_poly_gcd_nested(gr_ptr G, slong * lenG, gr_srcptr A, slong lenA,
     {
         _gr_vec_swap(G, g->coeffs, g->length, cctx);
         *lenG = g->length;
+        /* g now holds the old entries of G */
+        g->length = 0;
     }
     else
     {

@@ -67,57 +67,6 @@ _ext_to_base(gr_mpoly_t B, gr_mpoly_ctx_t Bctx, const gr_mpoly_t A,
     return status;
 }
 
-/* A over K (n variables) = B over F (n + 1 variables, t last), reduced
-   modulo m */
-static int
-_base_to_ext(gr_mpoly_t A, gr_mpoly_ctx_t Actx, const gr_mpoly_t B,
-            gr_mpoly_ctx_t Bctx, const gr_mpoly_alg_ext_struct * ext)
-{
-    gr_ctx_struct * K = GR_MPOLY_CCTX(Actx), * F = ext->F;
-    slong i, j, k, n = GR_MPOLY_NVARS(Actx), sz = K->sizeof_elem, fsz = F->sizeof_elem;
-    ulong * E;
-    gr_poly_t p;
-    int status = GR_SUCCESS;
-
-    if (B->bits > FLINT_BITS)
-        return GR_UNABLE;
-
-    E = flint_malloc(FLINT_MAX(B->length, 1) * (n + 1) * sizeof(ulong));
-    for (i = 0; i < B->length; i++)
-        gr_mpoly_get_term_exp_ui(E + (n + 1) * i, B, i, Bctx);
-
-    gr_poly_init(p, F);
-    status |= gr_mpoly_zero(A, Actx);
-
-    /* the terms with the same exponents in x are consecutive in lex order */
-    for (i = 0; i < B->length && status == GR_SUCCESS; i = k)
-    {
-        for (k = i + 1; k < B->length; k++)
-        {
-            for (j = 0; j < n; j++)
-                if (E[(n + 1) * k + j] != E[(n + 1) * i + j])
-                    break;
-            if (j < n)
-                break;
-        }
-
-        status |= gr_poly_zero(p, F);
-        for (j = i; j < k; j++)
-            status |= gr_poly_set_coeff_scalar(p, E[(n + 1) * j + n],
-                                            GR_ENTRY(B->coeffs, j, fsz), F);
-
-        _gr_mpoly_push_exp_ui(A, E + (n + 1) * i, Actx);
-        status |= ext->set(GR_ENTRY(A->coeffs, A->length - 1, sz), p, K, ext->data);
-    }
-
-    gr_mpoly_sort_terms(A, Actx);
-    status |= gr_mpoly_combine_like_terms(A, Actx);
-
-    gr_poly_clear(p, F);
-    flint_free(E);
-    return status;
-}
-
 /* B over F (n variables) = A over F (n + 1 variables, the last unused) */
 static int
 _drop_last_var(gr_mpoly_t B, gr_mpoly_ctx_t Bctx, const gr_mpoly_t A, gr_mpoly_ctx_t Actx)
