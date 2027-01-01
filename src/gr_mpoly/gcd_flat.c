@@ -1972,6 +1972,53 @@ _mverify(const fmpz_mpoly_t Gz, void * varg)
     return 1;
 }
 
+/* X = s unflat(Pz / Gz) with the scalar s making G X = A (the exact
+   quotient over Z, up to a unit) */
+static int
+_k0_cofactor(gr_mpoly_t X, const gr_mpoly_t A, const fmpz_mpoly_t Pz, const fmpz_mpoly_t Gz, _mverify_struct * V)
+{
+    gr_mpoly_ctx_struct * ctx = V->ctx;
+    gr_ctx_struct * K = GR_MPOLY_CCTX(ctx);
+    fmpz_mpoly_t Qz;
+    gr_ptr s;
+    int status;
+
+    fmpz_mpoly_init(Qz, V->FF->Z);
+    if (!fmpz_mpoly_divides(Qz, Pz, Gz, V->FF->Z))
+        status = GR_UNABLE;
+    else
+        status = V->FF->unflat(X, ctx, Qz, V->FF);
+    if (status == GR_SUCCESS && X->length == 0)
+        status = GR_UNABLE;
+    if (status == GR_SUCCESS)
+    {
+        GR_TMP_INIT(s, K);
+        status = gr_div(s, A->coeffs, X->coeffs, K);
+        if (status == GR_SUCCESS)
+            status = gr_mpoly_mul_scalar(X, X, s, ctx);
+        GR_TMP_CLEAR(s, K);
+    }
+    fmpz_mpoly_clear(Qz, V->FF->Z);
+    return status;
+}
+
+/* the canonical G and the cofactors for the exact gcd Gz over K_0 (of the
+   flat P and Q of A and B) */
+static int
+_k0_cofactors(_mverify_struct * V, const fmpz_mpoly_t Gz, const fmpz_mpoly_t P, const fmpz_mpoly_t Q)
+{
+    int status;
+
+    status = V->FF->unflat(V->G, V->ctx, Gz, V->FF);
+    if (status == GR_SUCCESS)
+        status = gr_mpoly_canonical_associate(V->G, NULL, V->G, V->ctx);
+    if (status == GR_SUCCESS)
+        status = _k0_cofactor(V->Abar, V->A, P, Gz, V);
+    if (status == GR_SUCCESS)
+        status = _k0_cofactor(V->Bbar, V->B, Q, Gz, V);
+    return status;
+}
+
 int
 _gr_mpoly_gcd_flat(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
         const gr_mpoly_t A, const gr_mpoly_t B, gr_mpoly_ctx_t ctx,
@@ -2010,9 +2057,10 @@ _gr_mpoly_gcd_flat(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
         V.ctx = ctx;
         V.done = 0;
         status = _gr_mpoly_flat_gcd_modular(Gz, P, Q, FF, _mverify, &V);
-        /* (a gcd found without a check: the cofactors) */
-        if (status == GR_SUCCESS && !V.done && !fmpz_mpoly_is_one(Gz, FF->Z) && !_mverify(Gz, &V))
-            status = GR_UNABLE;
+        /* (a gcd found without a check, over K_0: exact; the cofactors
+           from the quotients over Z) */
+        if (status == GR_SUCCESS && !V.done && !fmpz_mpoly_is_one(Gz, FF->Z))
+            status = _k0_cofactors(&V, Gz, P, Q);
     }
 
     if (status == GR_SUCCESS)
@@ -2166,8 +2214,18 @@ _gr_poly_gcd_flat(gr_poly_t G, const gr_poly_t A, const gr_poly_t B, gr_ctx_t K,
         V.ctx = K;
         V.done = 0;
         status = _gr_mpoly_flat_gcd_modular(Gz, P, Q, FF, _pverify, &V);
-        if (status == GR_SUCCESS && !V.done && !fmpz_mpoly_is_one(Gz, FF->Z) && !_pverify(Gz, &V))
-            status = GR_UNABLE;
+        /* (a gcd found without a check, over K_0: exact) */
+        if (status == GR_SUCCESS && !V.done && !fmpz_mpoly_is_one(Gz, FF->Z))
+        {
+            gr_mpoly_t g1;
+            gr_mpoly_init(g1, mctx);
+            status = FF->unflat(g1, mctx, Gz, FF);
+            if (status == GR_SUCCESS)
+                status = _mpoly_to_poly(g, g1, mctx);
+            if (status == GR_SUCCESS)
+                status = gr_poly_make_monic(g, g, K);
+            gr_mpoly_clear(g1, mctx);
+        }
     }
 
     if (status == GR_SUCCESS)
@@ -2201,6 +2259,74 @@ int
 _gr_mpoly_gcd_flat_suits(slong D, slong lenA, slong lenB)
 {
     return !_gr_mpoly_flat_gcd_cutoffs || D * (lenA + lenB) > FLAT_GCD_MPOLY_CUTOFF;
+}
+
+/* ------------------------------------------------------------------------ */
+/* rational function fields Q(t_1, ..., t_r): through the gcds over Z       */
+/* ------------------------------------------------------------------------ */
+
+static int
+_gcd_core_fmpz_mpoly_q(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
+            const gr_mpoly_t A, const gr_mpoly_t B,
+            const gr_mpoly_gcd_limits_struct * L, gr_mpoly_ctx_t ctx, void * data)
+{
+    gr_mpoly_flat_field_struct FF;
+    int status;
+
+    status = _gr_mpoly_flat_field_init(&FF, GR_MPOLY_CCTX(ctx), GR_MPOLY_NVARS(ctx));
+    if (status == GR_SUCCESS)
+    {
+        status = _gr_mpoly_gcd_flat(G, Abar, Bbar, A, B, ctx, &FF);
+        _gr_mpoly_flat_field_clear(&FF);
+    }
+
+    if (status == GR_UNABLE)
+        status = _gr_mpoly_gcd_core_default(G, Abar, Bbar, A, B, L, ctx, data);
+
+    return status;
+}
+
+int
+_gr_fmpz_mpoly_q_mpoly_gcd(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
+        const gr_mpoly_t A, const gr_mpoly_t B, gr_mpoly_ctx_t ctx)
+{
+    return _gr_mpoly_gcd_cofactors_reduce(G, Abar, Bbar, A, B, ctx, _gcd_core_fmpz_mpoly_q, NULL);
+}
+
+int
+_gr_fmpz_mpoly_q_poly_gcd(gr_ptr G, slong * lenG, gr_srcptr A, slong lenA,
+        gr_srcptr B, slong lenB, gr_ctx_t K)
+{
+    int status = GR_UNABLE;
+
+    if (lenB >= 2)
+    {
+        gr_mpoly_flat_field_struct FF;
+
+        if (_gr_mpoly_flat_field_init(&FF, K, 1) == GR_SUCCESS)
+        {
+            gr_poly_t a, b, g;
+
+            a->coeffs = (gr_ptr) A;
+            a->length = a->alloc = lenA;
+            b->coeffs = (gr_ptr) B;
+            b->length = b->alloc = lenB;
+            gr_poly_init(g, K);
+            status = _gr_poly_gcd_flat(g, a, b, K, &FF);
+            if (status == GR_SUCCESS)
+            {
+                _gr_vec_swap(G, g->coeffs, g->length, K);
+                *lenG = g->length;
+            }
+            gr_poly_clear(g, K);
+            _gr_mpoly_flat_field_clear(&FF);
+        }
+    }
+
+    if (status == GR_UNABLE)
+        status = _gr_poly_gcd_generic(G, lenG, A, lenA, B, lenB, K);
+
+    return status;
 }
 
 /* ------------------------------------------------------------------------ */

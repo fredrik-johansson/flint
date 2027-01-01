@@ -1068,6 +1068,22 @@ return `GR_UNABLE`.
 :::
 
 ::: function
+int _gr_fmpz_mpoly_q_poly_gcd(gr_ptr G, slong * lenG, gr_srcptr A, slong lenA, gr_srcptr B, slong lenB, gr_ctx_t K)
+int _gr_fmpz_mpoly_q_mpoly_gcd(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar, const gr_mpoly_t A, const gr_mpoly_t B, gr_mpoly_ctx_t ctx)
+
+The methods `GR_METHOD_POLY_GCD` and `GR_METHOD_MPOLY_GCD` of the
+rational function fields $\mathbb{Q}(t_1, \ldots, t_r)$
+(`gr_ctx_init_fmpz_mpoly_q`): with the denominators cleared, the gcd
+over $\mathbb{Z}[x, t]$ (`fmpz_mpoly_gcd`) is the gcd over
+$\mathbb{Q}(t)$ up to a factor in $t$ alone (Gauss's lemma), made monic;
+the cofactors are the exact quotients over $\mathbb{Z}$, scaled. This
+replaces the Euclidean algorithm, respectively Brown's algorithm, over
+the field, whose every operation normalizes a rational function by a
+gcd (a univariate gcd of degree 10 over $\mathbb{Q}(t, u)$ took 0.4 s
+instead of 0.1 ms).
+:::
+
+::: function
 int _gr_poly_quotient_poly_gcd(gr_ptr G, slong * lenG, gr_srcptr A, slong lenA, gr_srcptr B, slong lenB, gr_ctx_t K)
 int _gr_poly_quotient_mpoly_gcd(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar, const gr_mpoly_t A, const gr_mpoly_t B, gr_mpoly_ctx_t ctx)
 

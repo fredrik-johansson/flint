@@ -623,6 +623,8 @@ gr_method_tab_input _gr_fmpz_mpoly_q_methods_input[] =
     {GR_METHOD_POW_FMPZ,    (gr_funcptr) _gr_fmpz_mpoly_q_pow_fmpz},
     {GR_METHOD_NUMERATOR,      (gr_funcptr) _gr_fmpz_mpoly_q_numerator},
     {GR_METHOD_DENOMINATOR,      (gr_funcptr) _gr_fmpz_mpoly_q_denominator},
+    {GR_METHOD_POLY_GCD,        (gr_funcptr) _gr_fmpz_mpoly_q_poly_gcd},
+    {GR_METHOD_MPOLY_GCD,       (gr_funcptr) _gr_fmpz_mpoly_q_mpoly_gcd},
     {GR_METHOD_POLY_FACTOR,     (gr_funcptr) gr_poly_factor_tower},
     {GR_METHOD_MPOLY_FACTOR,    (gr_funcptr) gr_mpoly_factor_tower},
 

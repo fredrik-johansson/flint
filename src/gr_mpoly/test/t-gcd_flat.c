@@ -56,14 +56,14 @@ _gf_rand_elem(gr_ptr x, flint_rand_t state, gr_ctx_t K)
 
         fmpz_mpoly_init(t, mctx);
         fmpz_mpoly_q_set_si(q, (slong) n_randint(state, 7) - 3, mctx);
-        fmpz_mpoly_gen(t, 0, mctx);
+        fmpz_mpoly_gen(t, n_randint(state, mctx->minfo->nvars), mctx);
         if (n_randint(state, 2))
             fmpz_mpoly_mul(t, t, t, mctx);
         fmpz_mpoly_scalar_mul_si(t, t, (slong) n_randint(state, 5) - 2, mctx);
         fmpz_mpoly_add(fmpz_mpoly_q_numref(q), fmpz_mpoly_q_numref(q), t, mctx);
         if (n_randint(state, 4) == 0)
         {
-            fmpz_mpoly_gen(fmpz_mpoly_q_denref(q), 0, mctx);
+            fmpz_mpoly_gen(fmpz_mpoly_q_denref(q), n_randint(state, mctx->minfo->nvars), mctx);
             fmpz_mpoly_add_si(fmpz_mpoly_q_denref(q), fmpz_mpoly_q_denref(q), 1 + n_randint(state, 2), mctx);
         }
         fmpz_mpoly_q_canonicalise(q, mctx);
@@ -203,6 +203,9 @@ _gf_field(gr_ctx_struct * K, slong which)
             fmpq_poly_clear(m);
             return 1;
         }
+        case 12:
+            gr_ctx_init_fmpz_mpoly_q(K, 2, ORD_LEX);
+            return 0;
         default:
             gr_ctx_init_fmpz_mpoly_q(K, 1, ORD_LEX);
             GR_MUST_SUCCEED(gr_ctx_set_gen_names(K, tv));
@@ -224,7 +227,7 @@ TEST_FUNCTION_START(gr_mpoly_gcd_flat, state)
         slong depth, n, which, i;
         int status, small;
 
-        which = n_randint(state, 13);
+        which = n_randint(state, 14);
         depth = _gf_field(K, which);
         F = K + depth;
         small = n_randint(state, 2);
