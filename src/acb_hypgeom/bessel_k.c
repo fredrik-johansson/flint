@@ -132,6 +132,13 @@ acb_hypgeom_bessel_k_0f1_series(acb_poly_t res,
 void
 acb_hypgeom_bessel_k_0f1(acb_t res, const acb_t nu, const acb_t z, int scaled, slong prec)
 {
+    _acb_hypgeom_bessel_k_0f1_ctx(res, nu, z, scaled, prec, NULL);
+}
+
+void
+_acb_hypgeom_bessel_k_0f1_ctx(acb_t res, const acb_t nu, const acb_t z, int scaled, slong prec,
+    acb_hypgeom_bessel_ctx_struct * ctx)
+{
     if (acb_is_int(nu) && _acb_hypgeom_bessel_yk_int_limit(res, ACB_HYPGEOM_KIND_BESSEL_K, scaled, nu, z, prec))
         return;
 
@@ -185,7 +192,11 @@ acb_hypgeom_bessel_k_0f1(acb_t res, const acb_t nu, const acb_t z, int scaled, s
         /* v = v * gamma(nu) / (z/2)^nu */
         acb_mul_2exp_si(t, z, -1);
         acb_pow(t, t, nu, wp);
-        acb_gamma(w, nu, wp);
+        /* (from the context: Gamma(nu) = Gamma(1 + nu) / nu) */
+        if (_acb_hypgeom_bessel_ctx_gamma1(w, ctx, nu, wp))
+            acb_div(w, w, nu, wp);
+        else
+            acb_gamma(w, nu, wp);
         acb_mul(v, v, w, prec);
         acb_div(v, v, t, prec);
 
@@ -221,6 +232,13 @@ acb_hypgeom_bessel_k_0f1(acb_t res, const acb_t nu, const acb_t z, int scaled, s
 void
 _acb_hypgeom_bessel_k_nointegration(acb_t res, const acb_t nu, const acb_t z, int scaled, slong prec)
 {
+    _acb_hypgeom_bessel_k_nointegration_ctx(res, nu, z, scaled, prec, NULL);
+}
+
+void
+_acb_hypgeom_bessel_k_nointegration_ctx(acb_t res, const acb_t nu, const acb_t z, int scaled, slong prec,
+    acb_hypgeom_bessel_ctx_struct * ctx)
+{
     mag_t zmag;
 
     mag_init(zmag);
@@ -229,7 +247,7 @@ _acb_hypgeom_bessel_k_nointegration(acb_t res, const acb_t nu, const acb_t z, in
     if (mag_cmp_2exp_si(zmag, 4) < 0 ||
         (mag_cmp_2exp_si(zmag, 64) < 0 && 2 * mag_get_d(zmag) < prec)
         || !_acb_hypgeom_bessel_asymp_converges(nu, z, prec))
-        acb_hypgeom_bessel_k_0f1(res, nu, z, scaled, prec);
+        _acb_hypgeom_bessel_k_0f1_ctx(res, nu, z, scaled, prec, ctx);
     else
         acb_hypgeom_bessel_k_asymp(res, nu, z, scaled, prec);
 

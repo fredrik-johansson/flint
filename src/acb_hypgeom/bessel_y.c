@@ -45,7 +45,7 @@ phase(acb_t res, const arb_t re, const arb_t im)
    nu ~ 2^60, z ~ 2^40 at 2 10^5 bits: 12 s for the two series).
    Returns 0 if that does not apply. */
 static int
-y_by_jneg(acb_t res, const acb_t nu, const acb_t z, slong prec)
+y_by_jneg(acb_t res, const acb_t nu, const acb_t z, slong prec, acb_hypgeom_bessel_ctx_struct * ctx)
 {
     acb_t u, t, c;
     arb_t e;
@@ -79,8 +79,11 @@ y_by_jneg(acb_t res, const acb_t nu, const acb_t z, slong prec)
     wl = 64 + _acb_hypgeom_large_order_extra_bits(nu, z);
     acb_mul_2exp_si(t, z, -1);
     acb_pow(t, t, nu, wl);
-    acb_add_ui(c, nu, 1, wl);
-    acb_rgamma(c, c, wl);
+    if (!_acb_hypgeom_bessel_ctx_rgamma1(c, ctx, nu, wl))
+    {
+        acb_add_ui(c, nu, 1, wl);
+        acb_rgamma(c, c, wl);
+    }
     acb_mul(t, t, c, wl);
     arb_abs(e, acb_imagref(z));
     arb_exp(e, e, wl);
@@ -92,7 +95,7 @@ y_by_jneg(acb_t res, const acb_t nu, const acb_t z, slong prec)
     if (mag_is_finite(bj))
     {
         acb_neg(u, nu);
-        acb_hypgeom_bessel_j_nointegration(u, u, z, prec);
+        _acb_hypgeom_bessel_j_nointegration_ctx(u, u, z, prec, ctx);
         acb_get_mag_lower(ul, u);
         mag_mul_2exp_si(ul, ul, -prec - 8);
 
@@ -115,8 +118,18 @@ y_by_jneg(acb_t res, const acb_t nu, const acb_t z, slong prec)
 void
 acb_hypgeom_bessel_jy_nointegration(acb_t res1, acb_t res2, const acb_t nu, const acb_t z, slong prec)
 {
+    _acb_hypgeom_bessel_jy_nointegration_ctx(res1, res2, nu, z, prec, NULL);
+}
+
+void
+_acb_hypgeom_bessel_jy_nointegration_ctx(acb_t res1, acb_t res2, const acb_t nu, const acb_t z, slong prec,
+    acb_hypgeom_bessel_ctx_struct * ctx)
+{
     acb_t jnu, t, u, v;
-    _acb_hypgeom_bessel_rg_struct rg;
+    /* (without a context, one for the two series of J_nu and J_-nu at
+       a noninteger order) */
+    acb_hypgeom_bessel_ctx_t loc;
+    acb_hypgeom_bessel_ctx_struct * cp = ctx;
 
     /* both j and y are zero at -inf and +inf when nu is finite */
     if (acb_is_finite(nu) && !acb_is_finite(z) &&
@@ -127,7 +140,7 @@ acb_hypgeom_bessel_jy_nointegration(acb_t res1, acb_t res2, const acb_t nu, cons
         return;
     }
 
-    if (res1 == NULL && !acb_contains_int(nu) && y_by_jneg(res2, nu, z, prec))
+    if (res1 == NULL && !acb_contains_int(nu) && y_by_jneg(res2, nu, z, prec, ctx))
         return;
 
     /* Where the expansion of J converges, Re(z) > 0: J and Y from those
@@ -184,9 +197,11 @@ acb_hypgeom_bessel_jy_nointegration(acb_t res1, acb_t res2, const acb_t nu, cons
     acb_init(u);
     acb_init(v);
 
-    acb_init(&rg.nu);
-    acb_init(&rg.rg);
-    rg.wp = 0;
+    if (cp == NULL && !acb_is_int(nu))
+    {
+        acb_hypgeom_bessel_ctx_init(loc, nu);
+        cp = loc;
+    }
 
     /* (Y alone at an integer order by the limit formula, which does not
        take J: J_10(13.75) took a third of the 12 us of Y_10(13.75) at 53
@@ -199,7 +214,7 @@ acb_hypgeom_bessel_jy_nointegration(acb_t res1, acb_t res2, const acb_t nu, cons
         goto cleanup;
     }
 
-    _acb_hypgeom_bessel_j_nointegration_rg(jnu, nu, z, prec, acb_is_int(nu) ? NULL : &rg);
+    _acb_hypgeom_bessel_j_nointegration_ctx(jnu, nu, z, prec, cp);
 
     if (acb_is_int(nu))
     {
@@ -242,7 +257,7 @@ int_done:
         acb_sin_cos_pi(t, u, nu, prec);
         acb_mul(v, jnu, u, prec);
         acb_neg(u, nu);
-        _acb_hypgeom_bessel_j_nointegration_rg(u, u, z, prec, &rg);
+        _acb_hypgeom_bessel_j_nointegration_ctx(u, u, z, prec, cp);
         acb_sub(v, v, u, prec);
         acb_div(res2, v, t, prec);
     }
@@ -251,8 +266,8 @@ int_done:
         acb_set(res1, jnu);
 
 cleanup:
-    acb_clear(&rg.nu);
-    acb_clear(&rg.rg);
+    if (cp == loc)
+        acb_hypgeom_bessel_ctx_clear(loc);
     acb_clear(jnu);
     acb_clear(t);
     acb_clear(u);
@@ -262,5 +277,5 @@ cleanup:
 void
 acb_hypgeom_bessel_y_nointegration(acb_t res, const acb_t nu, const acb_t z, slong prec)
 {
-    acb_hypgeom_bessel_jy_nointegration(NULL, res, nu, z, prec);
+    _acb_hypgeom_bessel_jy_nointegration_ctx(NULL, res, nu, z, prec, NULL);
 }

@@ -264,6 +264,28 @@ void acb_hypgeom_gamma_ctx_gamma(acb_t res, acb_hypgeom_gamma_ctx_t ctx, slong p
 void acb_hypgeom_gamma_ctx_rgamma(acb_t res, acb_hypgeom_gamma_ctx_t ctx, slong prec);
 void acb_hypgeom_gamma_upper_ctx(acb_t res, acb_hypgeom_gamma_ctx_t ctx, const acb_t z, int regularized, slong prec);
 void acb_hypgeom_gamma_lower_ctx(acb_t res, acb_hypgeom_gamma_ctx_t ctx, const acb_t z, int regularized, slong prec);
+
+/* Bessel functions of a fixed order nu at many z: the context keeps what
+   depends on nu alone (so far 1 / Gamma(1 + nu) and 1 / Gamma(1 - nu),
+   and Gamma(1 + nu)); ok is zero where 1 +- nu is not kept exactly */
+typedef struct
+{
+    acb_t nu;
+    acb_t mnu;
+    acb_hypgeom_gamma_ctx_t gp;
+    acb_hypgeom_gamma_ctx_t gm;
+    int ok;
+}
+acb_hypgeom_bessel_ctx_struct;
+typedef acb_hypgeom_bessel_ctx_struct acb_hypgeom_bessel_ctx_t[1];
+void acb_hypgeom_bessel_ctx_init(acb_hypgeom_bessel_ctx_t ctx, const acb_t nu);
+void acb_hypgeom_bessel_ctx_clear(acb_hypgeom_bessel_ctx_t ctx);
+void acb_hypgeom_bessel_j_ctx(acb_t res, acb_hypgeom_bessel_ctx_t ctx, const acb_t z, slong prec);
+void acb_hypgeom_bessel_y_ctx(acb_t res, acb_hypgeom_bessel_ctx_t ctx, const acb_t z, slong prec);
+void acb_hypgeom_bessel_i_ctx(acb_t res, acb_hypgeom_bessel_ctx_t ctx, const acb_t z, slong prec);
+void acb_hypgeom_bessel_i_scaled_ctx(acb_t res, acb_hypgeom_bessel_ctx_t ctx, const acb_t z, slong prec);
+void acb_hypgeom_bessel_k_ctx(acb_t res, acb_hypgeom_bessel_ctx_t ctx, const acb_t z, slong prec);
+void acb_hypgeom_bessel_k_scaled_ctx(acb_t res, acb_hypgeom_bessel_ctx_t ctx, const acb_t z, slong prec);
 void acb_hypgeom_gamma_lower_jet(acb_ptr res, const acb_t s, const acb_t z, slong s_len, slong z_len, int regularized, slong prec);
 
 void acb_hypgeom_beta_lower(acb_t res, const acb_t a, const acb_t b, const acb_t z, int regularized, slong prec);

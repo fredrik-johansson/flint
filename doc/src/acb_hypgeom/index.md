@@ -1458,6 +1458,53 @@ is indeterminate if $\nu$ is inexact and contains an integer); the
 automatic versions choose as `acb_hypgeom_bessel_j` does.
 :::
 
+::: type
+acb_hypgeom_bessel_ctx_struct
+acb_hypgeom_bessel_ctx_t
+
+A context for evaluating $J_\nu(z)$, $Y_\nu(z)$, $I_\nu(z)$ and
+$K_\nu(z)$ at a fixed order $\nu$ and many arguments $z$. It holds a
+copy of $\nu$ and whatever depends on $\nu$ alone and is kept between
+evaluations; at present these are $1/\Gamma(1+\nu)$, $1/\Gamma(1-\nu)$
+and $\Gamma(1+\nu)$ (in the contexts of the incomplete gamma function
+for $s = 1 \pm \nu$, see `acb_hypgeom_gamma_ctx_t`), which the
+convergent series need.
+:::
+
+::: function
+void acb_hypgeom_bessel_ctx_init(acb_hypgeom_bessel_ctx_t ctx, const acb_t nu)
+void acb_hypgeom_bessel_ctx_clear(acb_hypgeom_bessel_ctx_t ctx)
+
+Initializes the context for the order `nu` (which is copied), and
+clears it. Initialization does no computation.
+:::
+
+::: function
+void acb_hypgeom_bessel_j_ctx(acb_t res, acb_hypgeom_bessel_ctx_t ctx, const acb_t z, slong prec)
+void acb_hypgeom_bessel_y_ctx(acb_t res, acb_hypgeom_bessel_ctx_t ctx, const acb_t z, slong prec)
+void acb_hypgeom_bessel_i_ctx(acb_t res, acb_hypgeom_bessel_ctx_t ctx, const acb_t z, slong prec)
+void acb_hypgeom_bessel_i_scaled_ctx(acb_t res, acb_hypgeom_bessel_ctx_t ctx, const acb_t z, slong prec)
+void acb_hypgeom_bessel_k_ctx(acb_t res, acb_hypgeom_bessel_ctx_t ctx, const acb_t z, slong prec)
+void acb_hypgeom_bessel_k_scaled_ctx(acb_t res, acb_hypgeom_bessel_ctx_t ctx, const acb_t z, slong prec)
+
+The same as `acb_hypgeom_bessel_j`, `acb_hypgeom_bessel_y`,
+`acb_hypgeom_bessel_i`, `acb_hypgeom_bessel_i_scaled`,
+`acb_hypgeom_bessel_k` and `acb_hypgeom_bessel_k_scaled` with the order
+$\nu$ of the context, taking the gamma function values from the
+context wherever the method chosen for $z$ needs them (for the order
+$\nu$ or $-\nu$). The results are not always identical to those of the
+plain functions, since the values kept may have been computed at a
+higher precision, but are no less accurate. With orders of moderate
+size and many arguments at which the series is used, the time is
+about 0.55 to 0.9 of that of the plain functions for a complex order,
+and 0.85 to 0.95 for a real one.
+
+::: details
+A later version may keep more in the context: plan data, bounds of
+derivatives and series coefficients that depend on $\nu$ alone.
+:::
+:::
+
 ## Airy functions {#airy}
 
 The Airy functions $\operatorname{Ai}(z)$ and $\operatorname{Bi}(z)$

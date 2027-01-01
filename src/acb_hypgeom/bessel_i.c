@@ -241,6 +241,13 @@ acb_hypgeom_bessel_i_asymp(acb_t res, const acb_t nu, const acb_t z, int scaled,
 void
 acb_hypgeom_bessel_i_0f1(acb_t res, const acb_t nu, const acb_t z, int scaled, slong prec)
 {
+    _acb_hypgeom_bessel_i_0f1_ctx(res, nu, z, scaled, prec, NULL);
+}
+
+void
+_acb_hypgeom_bessel_i_0f1_ctx(acb_t res, const acb_t nu, const acb_t z, int scaled, slong prec,
+    acb_hypgeom_bessel_ctx_struct * ctx)
+{
     acb_struct b[2];
     acb_t w, c, t;
 
@@ -248,7 +255,7 @@ acb_hypgeom_bessel_i_0f1(acb_t res, const acb_t nu, const acb_t z, int scaled, s
     {
         acb_init(t);
         acb_neg(t, nu);
-        acb_hypgeom_bessel_i_0f1(res, t, z, scaled, prec);
+        _acb_hypgeom_bessel_i_0f1_ctx(res, t, z, scaled, prec, ctx);
         acb_clear(t);
         return;
     }
@@ -268,7 +275,8 @@ acb_hypgeom_bessel_i_0f1(acb_t res, const acb_t nu, const acb_t z, int scaled, s
         acb_add_ui(b + 0, nu, 1, wp);
         acb_mul_2exp_si(c, z, -1);
         acb_pow(c, c, nu, wp);
-        acb_rgamma(t, b + 0, wp);
+        if (!_acb_hypgeom_bessel_ctx_rgamma1(t, ctx, nu, wp))
+            acb_rgamma(t, b + 0, wp);
         acb_mul(c, t, c, prec);
     }
 
@@ -297,6 +305,13 @@ acb_hypgeom_bessel_i_0f1(acb_t res, const acb_t nu, const acb_t z, int scaled, s
 void
 _acb_hypgeom_bessel_i_nointegration(acb_t res, const acb_t nu, const acb_t z, int scaled, slong prec)
 {
+    _acb_hypgeom_bessel_i_nointegration_ctx(res, nu, z, scaled, prec, NULL);
+}
+
+void
+_acb_hypgeom_bessel_i_nointegration_ctx(acb_t res, const acb_t nu, const acb_t z, int scaled, slong prec,
+    acb_hypgeom_bessel_ctx_struct * ctx)
+{
     mag_t zmag;
 
     mag_init(zmag);
@@ -305,7 +320,7 @@ _acb_hypgeom_bessel_i_nointegration(acb_t res, const acb_t nu, const acb_t z, in
     if (mag_cmp_2exp_si(zmag, 4) < 0 ||
         (mag_cmp_2exp_si(zmag, 64) < 0 && 2 * mag_get_d(zmag) < prec)
         || !_acb_hypgeom_bessel_asymp_converges(nu, z, prec))
-        acb_hypgeom_bessel_i_0f1(res, nu, z, scaled, prec);
+        _acb_hypgeom_bessel_i_0f1_ctx(res, nu, z, scaled, prec, ctx);
     else
         acb_hypgeom_bessel_i_asymp(res, nu, z, scaled, prec);
 

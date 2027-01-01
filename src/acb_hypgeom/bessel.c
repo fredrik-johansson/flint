@@ -293,16 +293,17 @@ _acb_hypgeom_bessel_series_plausible(double nser, double nlim, slong goal)
         } \
     } while (0)
 static void
-method_series(acb_t res, int kind, int scaled, const acb_t nu, const acb_t z, slong wp)
+method_series(acb_t res, int kind, int scaled, const acb_t nu, const acb_t z, slong wp,
+    acb_hypgeom_bessel_ctx_struct * ctx)
 {
     _acb_hypgeom_bessel_note('s', wp);
 
     switch (kind)
     {
-        case KIND_J: acb_hypgeom_bessel_j_0f1(res, nu, z, wp); break;
-        case KIND_I: acb_hypgeom_bessel_i_0f1(res, nu, z, scaled, wp); break;
-        case KIND_K: acb_hypgeom_bessel_k_0f1(res, nu, z, scaled, wp); break;
-        default: acb_hypgeom_bessel_y_nointegration(res, nu, z, wp); break;
+        case KIND_J: _acb_hypgeom_bessel_j_0f1_ctx(res, nu, z, wp, ctx); break;
+        case KIND_I: _acb_hypgeom_bessel_i_0f1_ctx(res, nu, z, scaled, wp, ctx); break;
+        case KIND_K: _acb_hypgeom_bessel_k_0f1_ctx(res, nu, z, scaled, wp, ctx); break;
+        default: _acb_hypgeom_bessel_jy_nointegration_ctx(NULL, res, nu, z, wp, ctx); break;
     }
 }
 
@@ -353,18 +354,25 @@ method_asymp(acb_t res, int kind, int scaled, const acb_t nu, const acb_t z, slo
     }
 }
 
-void
-_acb_hypgeom_bessel_method_nointegration(acb_t res, int kind, int scaled, const acb_t nu, const acb_t z, slong wp)
+static void
+method_nointegration(acb_t res, int kind, int scaled, const acb_t nu, const acb_t z, slong wp,
+    acb_hypgeom_bessel_ctx_struct * ctx)
 {
     _acb_hypgeom_bessel_note('n', wp);
 
     switch (kind)
     {
-        case KIND_J: acb_hypgeom_bessel_j_nointegration(res, nu, z, wp); break;
-        case KIND_I: _acb_hypgeom_bessel_i_nointegration(res, nu, z, scaled, wp); break;
-        case KIND_K: _acb_hypgeom_bessel_k_nointegration(res, nu, z, scaled, wp); break;
-        default: acb_hypgeom_bessel_y_nointegration(res, nu, z, wp); break;
+        case KIND_J: _acb_hypgeom_bessel_j_nointegration_ctx(res, nu, z, wp, ctx); break;
+        case KIND_I: _acb_hypgeom_bessel_i_nointegration_ctx(res, nu, z, scaled, wp, ctx); break;
+        case KIND_K: _acb_hypgeom_bessel_k_nointegration_ctx(res, nu, z, scaled, wp, ctx); break;
+        default: _acb_hypgeom_bessel_jy_nointegration_ctx(NULL, res, nu, z, wp, ctx); break;
     }
+}
+
+void
+_acb_hypgeom_bessel_method_nointegration(acb_t res, int kind, int scaled, const acb_t nu, const acb_t z, slong wp)
+{
+    method_nointegration(res, kind, scaled, nu, z, wp, NULL);
 }
 
 /* A precision at which acb_exp of exp(x + iy) does not give up for
@@ -433,7 +441,8 @@ _acb_hypgeom_bessel_extreme_bits(const acb_t nu, const acb_t z, slong prec)
 }
 
 static void
-method_extreme(acb_t res, int kind, int scaled, const acb_t nu, const acb_t z, slong prec)
+method_extreme(acb_t res, int kind, int scaled, const acb_t nu, const acb_t z, slong prec,
+    acb_hypgeom_bessel_ctx_struct * ctx)
 {
     _acb_hypgeom_bessel_note('x', prec);
 
@@ -450,7 +459,7 @@ method_extreme(acb_t res, int kind, int scaled, const acb_t nu, const acb_t z, s
         return;
     }
 
-    _acb_hypgeom_bessel_method_nointegration(res, kind, scaled, nu, z, prec + extra);
+    method_nointegration(res, kind, scaled, nu, z, prec + extra, ctx);
     if (extra != 0)
         acb_set_round(res, res, prec);
 }
@@ -458,7 +467,8 @@ method_extreme(acb_t res, int kind, int scaled, const acb_t nu, const acb_t z, s
 void
 _acb_hypgeom_bessel_slack(acb_t res, int kind, int scaled, const acb_t nu, const acb_t z, slong prec, slong slack);
 static void
-bessel_main(acb_t res, int kind, int scaled, const acb_t nu, const acb_t z, slong prec, slong slack, int flags);
+bessel_main(acb_t res, int kind, int scaled, const acb_t nu, const acb_t z, slong prec, slong slack, int flags,
+    acb_hypgeom_bessel_ctx_struct * ctx);
 
 /* kind is J, Y, I or K; scaled is only allowed with I and K */
 void
@@ -545,6 +555,7 @@ typedef struct
     int mid_tried, mid_failed, int_ok, int_tried, int_done, int_first, lazy;
     int easy, turn_probe;
     slong mprec;
+    acb_hypgeom_bessel_ctx_struct * ctx;   /* the context of the order, or NULL */
 }
 bessel_state;
 
@@ -593,7 +604,7 @@ bessel_stage_reduce(bessel_state * S)
     {
         acb_init(S->t);
         acb_neg(S->t, S->nu);
-        bessel_main(S->res, S->kind, S->scaled, S->t, S->z, S->prec, S->slack, S->flags);
+        bessel_main(S->res, S->kind, S->scaled, S->t, S->z, S->prec, S->slack, S->flags, S->ctx);
         if ((S->kind == KIND_J || S->kind == KIND_Y)
             && !arf_is_int_2exp_si(arb_midref(acb_realref(S->nu)), 1))
             acb_neg(S->res, S->res);
@@ -631,8 +642,8 @@ bessel_stage_reduce(bessel_state * S)
         {
             if (S->kind == KIND_I)
             {
-                bessel_main(A, KIND_I, S->scaled, mnu, S->z, wq, S->slack, S->flags);
-                bessel_main(Bv, KIND_K, S->scaled, mnu, S->z, wq, S->slack, S->flags);
+                bessel_main(A, KIND_I, S->scaled, mnu, S->z, wq, S->slack, S->flags, S->ctx);
+                bessel_main(Bv, KIND_K, S->scaled, mnu, S->z, wq, S->slack, S->flags, S->ctx);
                 if (S->scaled)
                 {
                     acb_mul_2exp_si(S->t, S->z, 1);
@@ -649,8 +660,8 @@ bessel_stage_reduce(bessel_state * S)
             }
             else
             {
-                bessel_main(A, KIND_J, 0, mnu, S->z, wq, S->slack, S->flags);
-                bessel_main(Bv, KIND_Y, 0, mnu, S->z, wq, S->slack, S->flags);
+                bessel_main(A, KIND_J, 0, mnu, S->z, wq, S->slack, S->flags, S->ctx);
+                bessel_main(Bv, KIND_Y, 0, mnu, S->z, wq, S->slack, S->flags, S->ctx);
                 if (S->kind == KIND_J)
                 {
                     acb_mul(A, A, cs, wq);
@@ -688,7 +699,7 @@ bessel_stage_setup(bessel_state * S)
 {
     if (!acb_is_finite(S->nu) || !acb_is_finite(S->z) || acb_contains_zero(S->z))
     {
-        _acb_hypgeom_bessel_method_nointegration(S->res, S->kind, S->scaled, S->nu, S->z, S->prec);
+        method_nointegration(S->res, S->kind, S->scaled, S->nu, S->z, S->prec, S->ctx);
         return BESSEL_FINISH;
     }
 
@@ -703,7 +714,7 @@ bessel_stage_setup(bessel_state * S)
         && !arb_is_positive(acb_realref(S->z))
         && !((S->kind == KIND_J || S->kind == KIND_I) && acb_is_int(S->nu) && acb_is_exact(S->nu)))
     {
-        _acb_hypgeom_bessel_method_nointegration(S->res, S->kind, S->scaled, S->nu, S->z, S->prec);
+        method_nointegration(S->res, S->kind, S->scaled, S->nu, S->z, S->prec, S->ctx);
         return BESSEL_FINISH;
     }
 
@@ -718,7 +729,7 @@ bessel_stage_setup(bessel_state * S)
     if (!isfinite(S->zn) || !isfinite(S->num)
         || S->zn > 1e300 || S->num > 1e300 || S->zn < 1e-300)
     {
-        method_extreme(S->res, S->kind, S->scaled, S->nu, S->z, S->prec);
+        method_extreme(S->res, S->kind, S->scaled, S->nu, S->z, S->prec, S->ctx);
         return BESSEL_FINISH;
     }
 
@@ -768,7 +779,7 @@ bessel_stage_setup(bessel_state * S)
         /* (unless the function is monotone: the corners of the box) */
         if (!(S->inexact && _acb_hypgeom_bessel_inexact_monotone_applicable(S->kind, S->scaled, S->nu, S->z)
                 && _acb_hypgeom_bessel_inexact_monotone_route(S->res, S->kind, S->scaled, S->nu, S->z, FLINT_MIN(S->prec, 64), FLINT_MIN(S->prec, 64))))
-            _acb_hypgeom_bessel_method_nointegration(S->res, S->kind, S->scaled, S->nu, S->z, S->prec);
+            method_nointegration(S->res, S->kind, S->scaled, S->nu, S->z, S->prec, S->ctx);
         return BESSEL_FINISH;
     }
 
@@ -807,12 +818,12 @@ bessel_stage_easy(bessel_state * S)
             && S->zn * S->zn < 4.0 * (S->num + 2.0))
         {
             if (S->inexact)
-                _acb_hypgeom_bessel_method_nointegration(S->res, S->kind, S->scaled, S->nu, S->z,
-                    FLINT_MIN(S->prec, S->goal + (slong) FLINT_MIN((double) S->goal, 1.45 * S->zn)) + 30);
+                method_nointegration(S->res, S->kind, S->scaled, S->nu, S->z,
+                    FLINT_MIN(S->prec, S->goal + (slong) FLINT_MIN((double) S->goal, 1.45 * S->zn)) + 30, S->ctx);
             else if (S->kind == KIND_I)
-                method_series(S->res, S->kind, S->scaled, S->nu, S->z, p);
+                method_series(S->res, S->kind, S->scaled, S->nu, S->z, p, S->ctx);
             else
-                _acb_hypgeom_bessel_method_nointegration(S->res, S->kind, S->scaled, S->nu, S->z, p);
+                method_nointegration(S->res, S->kind, S->scaled, S->nu, S->z, p, S->ctx);
             S->easy = 1;
         }
         else if (S->kind == KIND_K && !S->inexact && S->zn >= 64.0 * (S->num * S->num + 1.0)
@@ -1108,7 +1119,7 @@ bessel_stage_prelude(bessel_state * S)
 
         if (1.2 * _acb_hypgeom_bessel_model_series_cost(S->kind, &S->B, swp) < 0.75 * (S->int_ok ? S->c_int : INFINITY))
         {
-            method_series(S->t, S->kind, S->scaled, S->nu, S->z, swp);
+            method_series(S->t, S->kind, S->scaled, S->nu, S->z, swp, S->ctx);
             _acb_hypgeom_bessel_keep_best(S->best, &S->best_acc, S->t);
 
             if (S->best_acc >= S->accept)
@@ -1240,7 +1251,7 @@ bessel_stage_ladder(bessel_state * S)
                 }
                 else if (series0)
                 {
-                    method_series(S->t, S->kind, S->scaled, S->nu, S->z, p0);
+                    method_series(S->t, S->kind, S->scaled, S->nu, S->z, p0, S->ctx);
                     series_done = 1;
                 }
                 else if (jasymp)
@@ -1250,7 +1261,7 @@ bessel_stage_ladder(bessel_state * S)
                 }
                 else
                 {
-                    _acb_hypgeom_bessel_method_nointegration(S->t, S->kind, S->scaled, S->nu, S->z, S->inexact ? S->wp : p0);
+                    method_nointegration(S->t, S->kind, S->scaled, S->nu, S->z, S->inexact ? S->wp : p0, S->ctx);
                     /* (this is the series, for exact input) */
                     series_done = !S->inexact;
                 }
@@ -1400,7 +1411,7 @@ bessel_stage_ladder(bessel_state * S)
                     /* (the integration first if the series has become
                        the more expensive of the two) */
                     TRY_INTEGRATION_IF(_acb_hypgeom_bessel_model_series_cost(S->kind, &S->B, swp));
-                    method_series(S->t, S->kind, S->scaled, S->nu, S->z, swp);
+                    method_series(S->t, S->kind, S->scaled, S->nu, S->z, swp, S->ctx);
                     _acb_hypgeom_bessel_keep_best(S->best, &S->best_acc, S->t);
                     series_done = 1;
                     NOTE_ATTEMPT();
@@ -1413,7 +1424,7 @@ bessel_stage_ladder(bessel_state * S)
                    where appropriate */
                 if (!series_done)
                 {
-                    acb_hypgeom_bessel_y_nointegration(S->t, S->nu, S->z, S->wp);
+                    _acb_hypgeom_bessel_jy_nointegration_ctx(NULL, S->t, S->nu, S->z, S->wp, S->ctx);
                     _acb_hypgeom_bessel_keep_best(S->best, &S->best_acc, S->t);
                     NOTE_ATTEMPT();
                 }
@@ -1501,7 +1512,7 @@ bessel_stage_fallback(bessel_state * S)
 
     if (S->best_acc < S->accept)
     {
-        _acb_hypgeom_bessel_method_nointegration(S->t, S->kind, S->scaled, S->nu, S->z, S->prec);
+        method_nointegration(S->t, S->kind, S->scaled, S->nu, S->z, S->prec, S->ctx);
         _acb_hypgeom_bessel_keep_best(S->best, &S->best_acc, S->t);
     }
 
@@ -1512,7 +1523,8 @@ bessel_stage_fallback(bessel_state * S)
    is accepted, if it has one bit at least; for callers which need an
    absolute accuracy) */
 static void
-bessel_main(acb_t res, int kind, int scaled, const acb_t nu, const acb_t z, slong prec, slong slack, int flags)
+bessel_main(acb_t res, int kind, int scaled, const acb_t nu, const acb_t z, slong prec, slong slack, int flags,
+    acb_hypgeom_bessel_ctx_struct * ctx)
 {
     bessel_state S0, * S = &S0;
     acb_t t;
@@ -1521,14 +1533,14 @@ bessel_main(acb_t res, int kind, int scaled, const acb_t nu, const acb_t z, slon
     if (res == nu || res == z)
     {
         acb_init(t);
-        bessel_main(t, kind, scaled, nu, z, prec, slack, flags);
+        bessel_main(t, kind, scaled, nu, z, prec, slack, flags, ctx);
         acb_swap(res, t);
         acb_clear(t);
         return;
     }
 
     S->res = res; S->kind = kind; S->scaled = scaled; S->flags = flags;
-    S->nu = nu; S->z = z; S->prec = prec; S->slack = slack;
+    S->nu = nu; S->z = z; S->prec = prec; S->slack = slack; S->ctx = ctx;
     S->best_acc = -WORD_MAX;
     S->mid_tried = 0; S->mid_failed = 0; S->int_tried = 0; S->int_done = 0;
     S->easy = 0; S->turn_probe = 0;
@@ -1571,7 +1583,7 @@ _acb_hypgeom_bessel_slack(acb_t res, int kind, int scaled, const acb_t nu, const
 {
     if (_acb_hypgeom_bessel_trace != NULL)
         _acb_hypgeom_bessel_trace->depth++;
-    bessel_main(res, kind, scaled, nu, z, prec, slack, 0);
+    bessel_main(res, kind, scaled, nu, z, prec, slack, 0, NULL);
     if (_acb_hypgeom_bessel_trace != NULL)
         _acb_hypgeom_bessel_trace->depth--;
 }
@@ -1584,7 +1596,7 @@ _acb_hypgeom_bessel_flags(acb_t res, int kind, int scaled, const acb_t nu, const
 {
     if (_acb_hypgeom_bessel_trace != NULL)
         _acb_hypgeom_bessel_trace->depth++;
-    bessel_main(res, kind, scaled, nu, z, prec, 0, flags);
+    bessel_main(res, kind, scaled, nu, z, prec, 0, flags, NULL);
     if (_acb_hypgeom_bessel_trace != NULL)
         _acb_hypgeom_bessel_trace->depth--;
 }
@@ -1623,6 +1635,53 @@ void
 acb_hypgeom_bessel_k_scaled(acb_t res, const acb_t nu, const acb_t z, slong prec)
 {
     _acb_hypgeom_bessel_disp(res, KIND_K, 1, nu, z, prec);
+}
+
+/* with the context of the order (bessel_ctx.c) */
+static void
+bessel_disp_ctx(acb_t res, int kind, int scaled, acb_hypgeom_bessel_ctx_t ctx, const acb_t z, slong prec)
+{
+    if (_acb_hypgeom_bessel_trace != NULL)
+        _acb_hypgeom_bessel_trace->depth++;
+    bessel_main(res, kind, scaled, ctx->nu, z, prec, 0, 0, ctx);
+    if (_acb_hypgeom_bessel_trace != NULL)
+        _acb_hypgeom_bessel_trace->depth--;
+}
+
+void
+acb_hypgeom_bessel_j_ctx(acb_t res, acb_hypgeom_bessel_ctx_t ctx, const acb_t z, slong prec)
+{
+    bessel_disp_ctx(res, KIND_J, 0, ctx, z, prec);
+}
+
+void
+acb_hypgeom_bessel_y_ctx(acb_t res, acb_hypgeom_bessel_ctx_t ctx, const acb_t z, slong prec)
+{
+    bessel_disp_ctx(res, KIND_Y, 0, ctx, z, prec);
+}
+
+void
+acb_hypgeom_bessel_i_ctx(acb_t res, acb_hypgeom_bessel_ctx_t ctx, const acb_t z, slong prec)
+{
+    bessel_disp_ctx(res, KIND_I, 0, ctx, z, prec);
+}
+
+void
+acb_hypgeom_bessel_i_scaled_ctx(acb_t res, acb_hypgeom_bessel_ctx_t ctx, const acb_t z, slong prec)
+{
+    bessel_disp_ctx(res, KIND_I, 1, ctx, z, prec);
+}
+
+void
+acb_hypgeom_bessel_k_ctx(acb_t res, acb_hypgeom_bessel_ctx_t ctx, const acb_t z, slong prec)
+{
+    bessel_disp_ctx(res, KIND_K, 0, ctx, z, prec);
+}
+
+void
+acb_hypgeom_bessel_k_scaled_ctx(acb_t res, acb_hypgeom_bessel_ctx_t ctx, const acb_t z, slong prec)
+{
+    bessel_disp_ctx(res, KIND_K, 1, ctx, z, prec);
 }
 
 void
