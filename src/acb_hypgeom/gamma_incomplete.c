@@ -759,21 +759,27 @@ gamma_upper_bound30(arb_t g, const arb_t x, const arb_t y)
 
 /* A rational c = u/v in the ball x (an inexact real ball with relative
    radius below 2^-64) with |u|, v < 2^48 and v not a power of two (a
-   dyadic centre is the midpoint route's own case), if there is one: the
-   first convergent of the continued fraction of the midpoint, rounded
-   to 160 bits, that lies in the ball (a rational with v < 2^48 in a ball
+   dyadic centre is the midpoint route's own case), if there is one: a
+   convergent of the continued fraction of the midpoint m, rounded to
+   160 bits, that lies in the ball (a rational with v < 2^48 in a ball
    this narrow is a convergent: |x - u/v| < 1/(2 v^2)), with the
-   expansion stopped at v >= 2^48.  (The simplest rational between the
-   end points, fmpq_simplest_between, runs to denominators of half the
-   precision when there is none: 36 us at 1024 bits, 0.5 ms at 16384,
-   against 0.3 us here.) */
+   expansion stopped at v >= 2^48.  The containment is tested only where
+   it is possible: with eps >= |m - u/v| for u/v in the ball (the radius
+   and the rounding of m), and |m - p_k/q_k| >= 1/(q_k^2 (a_(k+1) + 2)),
+   the next partial quotient is then at least 1/(q_k^2 eps) - 2, which
+   in a ball of 2^-prec holds for none of the convergents before the
+   expansion ends.  (The simplest rational between the end points,
+   fmpq_simplest_between, runs to denominators of half the precision
+   when there is none: 36 us at 1024 bits, 0.5 ms at 16384; testing
+   each convergent, 11 us at 1024 bits.) */
 static int
 _gamma_rational_centre(fmpq_t c, const arb_t x)
 {
     arf_t m;
     fmpz_t a, b, q, p0, p1, q0, q1, t;
     slong e, k;
-    int found = 0;
+    double leps;
+    int found = 0, cand = 0;
 
     if (arb_is_exact(x) || !arb_is_finite(x)
         || arf_cmpabs_2exp_si(arb_midref(x), 48) >= 0
@@ -785,30 +791,53 @@ _gamma_rational_centre(fmpq_t c, const arb_t x)
     fmpz_init(a); fmpz_init(b); fmpz_init(q);
     fmpz_init(p0); fmpz_init(p1); fmpz_init(q0); fmpz_init(q1); fmpz_init(t);
 
-    /* m = a / b = a / 2^e */
+    /* log2 of eps: the radius, and 2^-158 |m| for the rounding */
+    leps = FLINT_MAX(mag_get_d_log2_approx(arb_radref(x)),
+        (double) arf_abs_bound_lt_2exp_si(arb_midref(x)) - 158.0) + 1.0;
+
+    /* m = a / b */
     arf_set_round(m, arb_midref(x), 160, ARF_RND_NEAR);
     arf_get_fmpz_2exp(a, q, m);
     e = fmpz_get_si(q);
+    fmpz_one(b);
     if (e >= 0)
-    {
         fmpz_mul_2exp(a, a, e);
-        fmpz_one(b);
-    }
     else
-    {
-        fmpz_one(b);
         fmpz_mul_2exp(b, b, -e);
-    }
 
     /* convergents p_k / q_k: p_{-1} = 1, q_{-1} = 0, p_{-2} = 0, q_{-2} = 1 */
     fmpz_zero(p0); fmpz_one(q0);
     fmpz_one(p1); fmpz_zero(q1);
 
-    for (k = 0; k < 200 && !fmpz_is_zero(b); k++)
+    for (k = 0; k < 400; k++)
     {
+        if (fmpz_is_zero(b))
+        {
+            /* (m = p1 / q1 exactly) */
+            if (cand)
+            {
+                fmpz_set(fmpq_numref(c), p1);
+                fmpz_set(fmpq_denref(c), q1);
+                found = arb_contains_fmpq(x, c);
+            }
+            break;
+        }
+
         fmpz_fdiv_qr(q, t, a, b);
         fmpz_swap(a, b);
         fmpz_swap(b, t);
+
+        /* the previous convergent, with q as its next partial quotient */
+        if (cand && log2(fmpz_get_d(q) + 2.0) >= -2.0 * log2(fmpz_get_d(q1)) - leps - 1.0)
+        {
+            fmpz_set(fmpq_numref(c), p1);
+            fmpz_set(fmpq_denref(c), q1);
+            if (arb_contains_fmpq(x, c))
+            {
+                found = 1;
+                break;
+            }
+        }
 
         /* (p0, p1) = (p1, q p1 + p0), likewise q */
         fmpz_addmul(p0, q, p1);
@@ -819,16 +848,7 @@ _gamma_rational_centre(fmpq_t c, const arb_t x)
         if (fmpz_bits(q1) > 48 || fmpz_bits(p1) > 48)
             break;
 
-        if (!fmpz_is_one(q1) && fmpz_val2(q1) != fmpz_bits(q1) - 1)
-        {
-            fmpz_set(fmpq_numref(c), p1);
-            fmpz_set(fmpq_denref(c), q1);
-            if (arb_contains_fmpq(x, c))
-            {
-                found = 1;
-                break;
-            }
-        }
+        cand = !fmpz_is_one(q1) && fmpz_val2(q1) != fmpz_bits(q1) - 1;
     }
 
     arf_clear(m);
