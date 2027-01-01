@@ -176,7 +176,9 @@ polynomial $f$ = `poly`, with elements of type `nf_elem_struct` (see
 polynomial must be irreducible; this is not checked. The context
 allocates an `nf_t` with precomputed data, so it is more expensive to
 create than most contexts. Declared only if `fmpq_poly.h` is included
-before `gr.h`.
+before `gr.h`. Univariate and multivariate polynomials over the field can
+be factored (`gr_factor` over `gr_ctx_init_gr_poly`, `gr_mpoly_factor`),
+by Trager's norm method (see `_gr_mpoly_factor_irred_alg`).
 :::
 
 ::: function

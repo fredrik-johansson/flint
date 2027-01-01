@@ -11,6 +11,9 @@
 
 /* Include functions *********************************************************/
 
+/* (before gr.h, for gr_ctx_init_nf) */
+#include "fmpq_poly.h"
+
 #include "t-add_sub.c"
 #include "t-compose.c"
 #include "t-content_vars.c"
@@ -47,6 +50,7 @@
 #include "t-sqr.c"
 #include "t-sqr_commutative_heap.c"
 #include "t-sqr_commutative_heap_threaded.c"
+#include "t-resultant.c"
 #include "t-ring.c"
 #include "t-sqrt.c"
 #include "t-univar.c"
@@ -88,6 +92,7 @@ test_struct tests[] =
     TEST_FUNCTION(gr_mpoly_mul_monomial),
     TEST_FUNCTION(gr_mpoly_nested),
     TEST_FUNCTION(gr_mpoly_quadratic_root),
+    TEST_FUNCTION(gr_mpoly_resultant),
     TEST_FUNCTION(gr_mpoly_ring),
     TEST_FUNCTION(gr_mpoly_sqr),
     TEST_FUNCTION(gr_mpoly_sqr_commutative_heap),

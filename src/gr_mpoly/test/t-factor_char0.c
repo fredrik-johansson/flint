@@ -9,10 +9,14 @@
     (at your option) any later version.  See <https://www.gnu.org/licenses/>.
 */
 
+#include "fmpq_poly.h"
 #include "test_helpers.h"
 #include "ulong_extras.h"
 #include "fmpz.h"
 #include "fmpz_vec.h"
+#include "fmpz_poly.h"
+#include "gr_vec.h"
+#include "gr_poly.h"
 #include "gr_mpoly.h"
 
 /* A = c prod fac[i]^exp[i], the factors canonical and not constant; the
@@ -41,6 +45,62 @@ _fc0_check(const gr_mpoly_t A, gr_srcptr c, const gr_mpoly_vec_t fac,
     gr_mpoly_clear(P, ctx);
     gr_mpoly_clear(T, ctx);
     return ok;
+}
+
+/* a number field of degree 1 to 4: cyclotomic, pure, or random */
+static void
+_fc0_nf(gr_ctx_t K, slong * cyc, flint_rand_t state)
+{
+    fmpz_poly_t m;
+    static const ulong cycs[] = {3, 4, 5, 8, 12};
+
+    fmpz_poly_init(m);
+    *cyc = 0;
+    switch (n_randint(state, 4))
+    {
+        case 0:
+            *cyc = cycs[n_randint(state, 5)];
+            fmpz_poly_cyclotomic(m, *cyc);
+            break;
+        case 1:
+            fmpz_poly_set_coeff_si(m, 2 + n_randint(state, 2), 1);
+            fmpz_poly_set_coeff_si(m, 0, n_randint(state, 2) ? -2 : 3);
+            break;
+        default:
+            do {
+                fmpz_poly_randtest_irreducible(m, state, 2 + n_randint(state, 3), 3);
+            } while (fmpz_poly_length(m) < 2);
+    }
+    gr_ctx_init_nf_fmpz_poly(K, m);
+    fmpz_poly_clear(m);
+}
+
+/* the sum of the exponents of the factorization of A (which must succeed) */
+static slong
+_fc0_count(const gr_mpoly_t A, gr_mpoly_ctx_t ctx)
+{
+    gr_mpoly_vec_t fac;
+    fmpz_vec_t exp;
+    gr_ptr c;
+    slong i, total = 0;
+
+    gr_mpoly_vec_init(fac, 0, ctx);
+    fmpz_vec_init(exp, 0);
+    c = gr_heap_init(GR_MPOLY_CCTX(ctx));
+    if (gr_mpoly_factor(c, fac, exp, A, 0, ctx) != GR_SUCCESS ||
+        !_fc0_check(A, c, fac, exp, 0, ctx))
+    {
+        flint_printf("FAIL: count\n");
+        gr_ctx_println(ctx);
+        flint_printf("A = "); gr_mpoly_print_pretty(A, ctx); flint_printf("\n");
+        flint_abort();
+    }
+    for (i = 0; i < fac->length; i++)
+        total += fmpz_get_si(exp->entries + i);
+    gr_heap_clear(c, GR_MPOLY_CCTX(ctx));
+    gr_mpoly_vec_clear(fac, ctx);
+    fmpz_vec_clear(exp);
+    return total;
 }
 
 TEST_FUNCTION_START(gr_mpoly_factor_char0, state)
@@ -103,6 +163,154 @@ TEST_FUNCTION_START(gr_mpoly_factor_char0, state)
         gr_mpoly_clear(f, ctx);
         gr_mpoly_ctx_clear(ctx);
         gr_ctx_clear(cctx);
+    }
+
+    /* over number fields: products of random polynomials, the
+       factorization of the product that of the factors; x^n - y^n over
+       Q(zeta_n) into n linear factors */
+    for (iter = 0; iter < 20 * flint_test_multiplier(); iter++)
+    {
+        gr_ctx_t K;
+        gr_mpoly_ctx_t ctx;
+        gr_mpoly_t A, f;
+        gr_mpoly_vec_t fac;
+        fmpz_vec_t exp;
+        gr_ptr c;
+        slong i, n, cyc, nvars, count = 0;
+        int status;
+
+        _fc0_nf(K, &cyc, state);
+        nvars = 1 + n_randint(state, 3);
+        gr_mpoly_ctx_init(ctx, K, nvars, mpoly_ordering_randtest(state));
+
+        gr_mpoly_init(A, ctx);
+        gr_mpoly_init(f, ctx);
+        gr_mpoly_vec_init(fac, 0, ctx);
+        fmpz_vec_init(exp, 0);
+        c = gr_heap_init(K);
+
+        GR_MUST_SUCCEED(gr_mpoly_one(A, ctx));
+        n = 1 + n_randint(state, 3);
+        for (i = 0; i < n; i++)
+        {
+            GR_MUST_SUCCEED(gr_mpoly_randtest_bound(f, state, 2 + n_randint(state, 4), 3, ctx));
+            if (gr_mpoly_total_degree_si(f, ctx) <= 0)
+                continue;
+            if (n_randint(state, 4) == 0)
+                GR_MUST_SUCCEED(gr_mpoly_mul(f, f, f, ctx));
+            count += _fc0_count(f, ctx);
+            GR_MUST_SUCCEED(gr_mpoly_mul(A, A, f, ctx));
+        }
+
+        if (_fc0_count(A, ctx) != count)
+        {
+            flint_printf("FAIL: number field, product\n");
+            gr_ctx_println(ctx);
+            flint_printf("A = "); gr_mpoly_print_pretty(A, ctx); flint_printf("\n");
+            flint_abort();
+        }
+
+        if (cyc != 0 && nvars >= 2)
+        {
+            gr_mpoly_t g;
+            gr_mpoly_init(g, ctx);
+            GR_MUST_SUCCEED(gr_mpoly_gen(A, 0, ctx));
+            GR_MUST_SUCCEED(gr_mpoly_pow_ui(A, A, cyc, ctx));
+            GR_MUST_SUCCEED(gr_mpoly_gen(g, 1, ctx));
+            GR_MUST_SUCCEED(gr_mpoly_pow_ui(g, g, cyc, ctx));
+            GR_MUST_SUCCEED(gr_mpoly_sub(A, A, g, ctx));
+            status = gr_mpoly_factor(c, fac, exp, A, 0, ctx);
+            if (status != GR_SUCCESS || !_fc0_check(A, c, fac, exp, cyc, ctx) ||
+                fac->length != cyc)
+            {
+                flint_printf("FAIL: x^n - y^n over Q(zeta_n)\n");
+                gr_ctx_println(ctx);
+                flint_abort();
+            }
+            gr_mpoly_clear(g, ctx);
+        }
+
+        gr_heap_clear(c, K);
+        gr_mpoly_vec_clear(fac, ctx);
+        fmpz_vec_clear(exp);
+        gr_mpoly_clear(A, ctx);
+        gr_mpoly_clear(f, ctx);
+        gr_mpoly_ctx_clear(ctx);
+        gr_ctx_clear(K);
+    }
+
+    /* univariate over number fields (gr_factor on gr_poly) */
+    for (iter = 0; iter < 20 * flint_test_multiplier(); iter++)
+    {
+        gr_ctx_t K, Pol;
+        gr_ptr A, f, c, t;
+        gr_vec_t fac;
+        fmpz_vec_t exp;
+        slong i, n, cyc, total;
+
+        _fc0_nf(K, &cyc, state);
+        gr_ctx_init_gr_poly(Pol, K);
+        A = gr_heap_init(Pol);
+        f = gr_heap_init(Pol);
+        c = gr_heap_init(Pol);
+        t = gr_heap_init(Pol);
+        gr_vec_init(fac, 0, Pol);
+        fmpz_vec_init(exp, 0);
+
+        /* prod (x - r_i) (x^2 - s_i) */
+        GR_MUST_SUCCEED(gr_poly_one(A, K));
+        n = 1 + n_randint(state, 3);
+        for (i = 0; i < n; i++)
+        {
+            GR_MUST_SUCCEED(gr_poly_randtest(f, state, 2, K));
+            GR_MUST_SUCCEED(gr_poly_set_coeff_si(f, 1, 1, K));
+            GR_MUST_SUCCEED(gr_mul(A, A, f, Pol));
+        }
+        if (cyc != 0)
+        {
+            /* x^n - 1 into n linear factors */
+            GR_MUST_SUCCEED(gr_poly_zero(f, K));
+            GR_MUST_SUCCEED(gr_poly_set_coeff_si(f, cyc, 1, K));
+            GR_MUST_SUCCEED(gr_poly_set_coeff_si(f, 0, -1, K));
+            GR_MUST_SUCCEED(gr_mul(A, A, f, Pol));
+            n += cyc;
+        }
+        GR_MUST_SUCCEED(gr_poly_randtest(f, state, 3, K));
+        if (((gr_poly_struct *) f)->length == 3)
+        {
+            GR_MUST_SUCCEED(gr_mul(A, A, f, Pol));
+            n += 1;
+        }
+
+        if (gr_factor(c, fac, exp, A, 0, Pol) != GR_SUCCESS)
+        {
+            flint_printf("FAIL: univariate status\n");
+            gr_ctx_println(Pol);
+            flint_abort();
+        }
+        GR_MUST_SUCCEED(gr_set(t, c, Pol));
+        for (total = 0, i = 0; i < fac->length; i++)
+        {
+            GR_MUST_SUCCEED(gr_pow_fmpz(f, gr_vec_entry_srcptr(fac, i, Pol), exp->entries + i, Pol));
+            GR_MUST_SUCCEED(gr_mul(t, t, f, Pol));
+            total += fmpz_get_si(exp->entries + i);
+        }
+        if (gr_equal(t, A, Pol) != T_TRUE || total < n - (((gr_poly_struct *) f)->length == 3))
+        {
+            flint_printf("FAIL: univariate\n");
+            gr_ctx_println(Pol);
+            flint_printf("A = "); gr_println(A, Pol);
+            flint_abort();
+        }
+
+        gr_vec_clear(fac, Pol);
+        fmpz_vec_clear(exp);
+        gr_heap_clear(A, Pol);
+        gr_heap_clear(f, Pol);
+        gr_heap_clear(c, Pol);
+        gr_heap_clear(t, Pol);
+        gr_ctx_clear(Pol);
+        gr_ctx_clear(K);
     }
 
     TEST_FUNCTION_END(state);

@@ -20,6 +20,7 @@
 #include "gr_generic.h"
 #include "gr_vec.h"
 #include "gr_poly.h"
+#include "gr_mpoly.h"
 #include "gr_generic.h"
 
 typedef struct
@@ -533,6 +534,87 @@ _gr_nf_denominator(nf_elem_t res, const nf_elem_t x, const gr_ctx_t ctx)
 /* todo: polynomial multiplication, etc. */
 
 
+
+/* Factorization by Trager's norm method (gr_mpoly/factor_alg.c), the
+   field as Q[a]/(m) */
+
+static int
+_gr_nf_ext_get(gr_poly_t res, gr_srcptr x, gr_ctx_t ctx, void * data)
+{
+    fmpq_poly_t t;
+    int status;
+    fmpq_poly_init(t);
+    nf_elem_get_fmpq_poly(t, x, NF_CTX(ctx));
+    status = gr_poly_set_fmpq_poly(res, t, (gr_ctx_struct *) data);
+    fmpq_poly_clear(t);
+    return status;
+}
+
+static int
+_gr_nf_ext_set(gr_ptr res, const gr_poly_t p, gr_ctx_t ctx, void * FLINT_UNUSED(data))
+{
+    fmpq_poly_t t;
+    slong i;
+    fmpq_poly_init(t);
+    for (i = 0; i < p->length; i++)
+        fmpq_poly_set_coeff_fmpq(t, i, ((const fmpq *) p->coeffs) + i);
+    nf_elem_set_fmpq_poly(res, t, NF_CTX(ctx));
+    fmpq_poly_clear(t);
+    return GR_SUCCESS;
+}
+
+typedef struct
+{
+    gr_ctx_t QQ;
+    gr_poly_t m;
+    gr_mpoly_alg_ext_struct ext;
+}
+_gr_nf_ext_struct;
+
+static void
+_gr_nf_ext_init(_gr_nf_ext_struct * E, gr_ctx_t ctx)
+{
+    gr_ctx_init_fmpq(E->QQ);
+    gr_poly_init(E->m, E->QQ);
+    GR_MUST_SUCCEED(gr_poly_set_fmpq_poly(E->m, NF_CTX(ctx)->pol, E->QQ));
+    E->ext.F = E->QQ;
+    E->ext.m = E->m;
+    E->ext.get = _gr_nf_ext_get;
+    E->ext.set = _gr_nf_ext_set;
+    E->ext.data = E->QQ;
+}
+
+static void
+_gr_nf_ext_clear(_gr_nf_ext_struct * E)
+{
+    gr_poly_clear(E->m, E->QQ);
+    gr_ctx_clear(E->QQ);
+}
+
+static int
+_gr_nf_poly_factor(gr_ptr c, gr_vec_t fac, fmpz_vec_t mult, gr_srcptr elt,
+                      int FLINT_UNUSED(flags), gr_ctx_t ctx)
+{
+    _gr_nf_ext_struct E;
+    int status;
+    _gr_nf_ext_init(&E, ctx);
+    status = _gr_poly_factor_alg(c, fac, mult, elt, &E.ext, ctx);
+    _gr_nf_ext_clear(&E);
+    return status;
+}
+
+static int
+_gr_nf_mpoly_factor(gr_ptr c, gr_mpoly_vec_t fac, fmpz_vec_t exp,
+        const gr_mpoly_t A, int FLINT_UNUSED(flags), gr_mpoly_ctx_t ctx)
+{
+    _gr_nf_ext_struct E;
+    int status;
+    _gr_nf_ext_init(&E, GR_MPOLY_CCTX(ctx));
+    status = _gr_mpoly_factor_reduce(c, fac, exp, A, ctx, _gr_mpoly_factor_core_alg, &E.ext);
+    _gr_nf_ext_clear(&E);
+    return status;
+}
+
 int _nf_methods_initialized = 0;
 
 gr_static_method_table _nf_methods;
@@ -622,6 +704,8 @@ gr_method_tab_input _nf_methods_input[] =
 
     {GR_METHOD_NUMERATOR,       (gr_funcptr) _gr_nf_numerator},
     {GR_METHOD_DENOMINATOR,     (gr_funcptr) _gr_nf_denominator},
+    {GR_METHOD_POLY_FACTOR,     (gr_funcptr) _gr_nf_poly_factor},
+    {GR_METHOD_MPOLY_FACTOR,    (gr_funcptr) _gr_nf_mpoly_factor},
 
     {0,                         (gr_funcptr) NULL},
 };

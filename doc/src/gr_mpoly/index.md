@@ -996,6 +996,20 @@ coefficient ring.
 :::
 
 ::: function
+int gr_mpoly_univar_resultant(gr_mpoly_t r, const gr_mpoly_univar_t A, const gr_mpoly_univar_t B, gr_mpoly_ctx_t ctx)
+int gr_mpoly_resultant(gr_mpoly_t R, const gr_mpoly_t A, const gr_mpoly_t B, slong var, gr_mpoly_ctx_t ctx)
+
+Sets `r` to the resultant of the univariate polynomials `A` and `B` (with
+coefficients in the ring of `ctx`), by the subresultant algorithm of
+Ducos; respectively `R` to the resultant of `A` and `B` with respect to
+the variable `var`, which does not occur in `R`. Over $\mathbb{Z}$ and
+$\mathbb{Q}$ (with the denominators cleared), `gr_mpoly_resultant` calls
+`fmpz_mpoly_resultant`; otherwise it uses `gr_mpoly_univar_resultant`,
+which needs exact division in the coefficient ring. The resultant of a
+zero polynomial is zero.
+:::
+
+::: function
 void _gr_mpoly_void_ring_init(mpoly_void_ring_t R, _gr_mpoly_void_ctx_t vctx, gr_mpoly_ctx_t ctx)
 
 Sets up the ring of polynomials of `ctx` as an `mpoly_void_ring_t` for
@@ -1100,6 +1114,52 @@ sum of the degrees); each first over $F$, then over extensions
 $GF(q^k)$ whose degree grows with the logarithm of the number of terms,
 the factors over $F$ being the products of the Frobenius orbits. It
 returns `GR_UNABLE` if both fail.
+:::
+
+::: function
+int _gr_mpoly_factor_irred_alg(gr_mpoly_vec_t Af, gr_mpoly_t A, gr_mpoly_ctx_t ctx, const gr_mpoly_alg_ext_struct * ext)
+int _gr_mpoly_factor_core_alg(gr_mpoly_vec_t Af, gr_mpoly_t A, gr_mpoly_ctx_t ctx, void * data)
+int _gr_poly_factor_alg(gr_ptr c, gr_vec_t fac, fmpz_vec_t mult, const gr_poly_t F, const gr_mpoly_alg_ext_struct * ext, gr_ctx_t K)
+
+Factorization over a simple algebraic extension $K = F[t]/(m)$ of a field
+$F$ of characteristic zero over which polynomials in several variables
+can be factored (`gr_mpoly_factor`), by Trager's norm method. The
+extension is described by `ext`, of type `gr_mpoly_alg_ext_struct`: the
+context `F` of the base field, the polynomial `m` over $F$ (irreducible
+over $F$, not necessarily monic), and functions `get(res, x, K, data)`
+and `set(res, p, K, data)` converting between an element of $K$ and a
+polynomial over $F$ of degree less than that of $m$ (`set` reducing
+modulo $m$), called with the field data `data`.
+
+`_gr_mpoly_factor_irred_alg` sets `Af` to the irreducible factors over
+$K$ of `A`, which must be squarefree and primitive in each variable (for
+example the input of a factorization core), in any number of variables:
+for a variable $x_v$ of least positive degree and a shift $s$, the norm
+$N(x) = \operatorname{res}_t(m(t), A(x_1, \ldots, x_v - s t, \ldots,
+x_n))$ over $F$ (`gr_mpoly_resultant`, after writing the coefficients as
+polynomials in $t$), of total degree $[K : F]$ times that of $A$, is
+computed for $s = 0, 1, -1, 2, -2, \ldots$ until it is squarefree (prime
+to its derivative in $x_v$); its irreducible factors $N_i$ over $F$ then
+give the irreducible factors $\gcd(A_s, N_i)(x_v + s t)$ of $A$ over $K$
+(made canonical), and $A$ is irreducible if $N$ is. When the coefficients
+of $A$ all lie in $F$, $A$ is first factored over $F$, and each factor
+then over $K$ starting with $s = 1$ (for $s = 0$ the norm would be a
+power). It returns `GR_UNABLE` if none of the first 24 shifts gives a
+squarefree norm, or what the factorizations and GCDs over $F$ and $K$
+return. `_gr_mpoly_factor_core_alg` is the same as a factorization core
+(see `_gr_mpoly_factor_reduce`) with `data` pointing to the extension.
+`_gr_poly_factor_alg` is the univariate factorization over $K$ with the
+signature of `GR_METHOD_POLY_FACTOR`: the squarefree factorization
+(`gr_poly_factor_squarefree`), then the factors of each squarefree factor
+by `_gr_mpoly_factor_irred_alg` in one variable.
+
+The number fields (`gr_ctx_init_nf`) factor in this way, as
+$\mathbb{Q}[a]/(f)$ over $\mathbb{Q}$ (univariate polynomials through
+their `GR_METHOD_POLY_FACTOR` method, multivariate polynomials through the
+reductions with this core). The cost is dominated by the norm and its
+factorization over $\mathbb{Q}$, a polynomial of total degree $[K :
+\mathbb{Q}]$ times that of the input, which limits this to fields and
+polynomials of moderate degree.
 :::
 
 ::: function

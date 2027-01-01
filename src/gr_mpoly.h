@@ -686,6 +686,25 @@ WARN_UNUSED_RESULT int _gr_mpoly_ext_frobenius_combine(gr_mpoly_vec_t Af, gr_mpo
 WARN_UNUSED_RESULT int _gr_mpoly_zip_master_poly(gr_ptr p, gr_srcptr w, slong n, gr_ctx_t cctx);
 WARN_UNUSED_RESULT int _gr_mpoly_zip_tvand_solve(gr_ptr x, gr_srcptr w, gr_srcptr b, gr_srcptr p, slong n, gr_ctx_t cctx);
 
+WARN_UNUSED_RESULT int gr_mpoly_resultant(gr_mpoly_t R, const gr_mpoly_t A, const gr_mpoly_t B, slong var, gr_mpoly_ctx_t ctx);
+
+/* Factorization over a simple algebraic extension K = F[t]/(m) of a
+   field F (internal): conversions between elements of K and polynomials
+   over F of degree less than that of m (set reduces modulo m) */
+typedef struct
+{
+    gr_ctx_struct * F;
+    const gr_poly_struct * m;
+    int (*get)(gr_poly_t res, gr_srcptr x, gr_ctx_t K, void * data);
+    int (*set)(gr_ptr res, const gr_poly_t p, gr_ctx_t K, void * data);
+    void * data;
+}
+gr_mpoly_alg_ext_struct;
+
+WARN_UNUSED_RESULT int _gr_mpoly_factor_irred_alg(gr_mpoly_vec_t Af, gr_mpoly_t A, gr_mpoly_ctx_t ctx, const gr_mpoly_alg_ext_struct * ext);
+WARN_UNUSED_RESULT int _gr_mpoly_factor_core_alg(gr_mpoly_vec_t Af, gr_mpoly_t A, gr_mpoly_ctx_t ctx, void * data);
+WARN_UNUSED_RESULT int _gr_poly_factor_alg(gr_ptr c, gr_vec_t fac, fmpz_vec_t mult, const gr_poly_t F, const gr_mpoly_alg_ext_struct * ext, gr_ctx_t K);
+
 /* Nested polynomial rings (gr_poly and gr_mpoly over polynomial rings),
    through the flat polynomials over the ground ring */
 slong _gr_ctx_nested_poly_nvars(gr_ctx_struct ** ground, gr_ctx_t R);
@@ -788,6 +807,7 @@ gr_mpoly_univar_length(const gr_mpoly_univar_t A, gr_mpoly_ctx_t FLINT_UNUSED(ct
 }
 
 WARN_UNUSED_RESULT int gr_mpoly_univar_set(gr_mpoly_univar_t A, const gr_mpoly_univar_t B, gr_mpoly_ctx_t ctx);
+WARN_UNUSED_RESULT int gr_mpoly_univar_resultant(gr_mpoly_t r, const gr_mpoly_univar_t A, const gr_mpoly_univar_t B, gr_mpoly_ctx_t ctx);
 WARN_UNUSED_RESULT int gr_mpoly_univar_pseudo_gcd(gr_mpoly_univar_t G, const gr_mpoly_univar_t A, const gr_mpoly_univar_t B, gr_mpoly_ctx_t ctx);
 WARN_UNUSED_RESULT int gr_mpoly_univar_set_coeff_ui(gr_mpoly_univar_t A, ulong e, const gr_mpoly_t c, gr_mpoly_ctx_t ctx);
 int gr_mpoly_univar_degree_fits_si(const gr_mpoly_univar_t A, gr_mpoly_ctx_t ctx);
