@@ -236,6 +236,13 @@ int
 _acb_hypgeom_gamma_incomplete_endpoint(acb_t res, const acb_t s, const acb_t z,
     int upper, slong prec)
 {
+    return _acb_hypgeom_gamma_incomplete_endpoint_ctx(res, s, z, upper, prec, NULL);
+}
+
+int
+_acb_hypgeom_gamma_incomplete_endpoint_ctx(acb_t res, const acb_t s, const acb_t z,
+    int upper, slong prec, acb_hypgeom_gamma_ctx_struct * ctx)
+{
     double sr, si, zr, zi, t, mr, mi, am;
     acb_t sig, u, q1, q2, mu, w, x1, z1, e0, e1, e2, S, P, lz;
     arb_t kap, rho, X, c;
@@ -479,7 +486,7 @@ _acb_hypgeom_gamma_incomplete_endpoint(acb_t res, const acb_t s, const acb_t z,
         slong e = _acb_hypgeom_abs_exp(s);
 
         acb_init(g);
-        acb_gamma(g, s, wp + ((e >= 44) ? FLINT_MIN(e, 4000) : 0));
+        _acb_hypgeom_gamma_of_s(g, s, wp + ((e >= 44) ? FLINT_MIN(e, 4000) : 0), ctx);
         if (upper)
             acb_add(res, S, g, wp);
         else

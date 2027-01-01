@@ -13,6 +13,7 @@
 #define ACB_HYPGEOM_IMPL_H
 
 #include "acb_types.h"
+#include "acb_hypgeom.h"
 #include "fmpz_types.h"
 
 /* |x| in doubles from the midpoints (for estimates; needs math.h and
@@ -282,6 +283,15 @@ int _acb_hypgeom_bessel_integration_flags(acb_t res, acb_t res2, int kind, const
 void _acb_hypgeom_bessel_flags(acb_t res, int kind, int scaled, const acb_t nu, const acb_t z, slong prec, int flags);
 int _acb_hypgeom_bessel_jy_band(acb_t res, int kind, const acb_t nu, const acb_t z, slong prec);
 int _acb_hypgeom_gamma_incomplete_integration(acb_t res, const acb_t s, const acb_t z, int upper, slong prec);
+
+/* Gamma(s) and 1 / Gamma(s), from the context ctx (or NULL) where s is its
+   parameter (the pointer ctx->s), else computed (gamma_ctx.c) */
+void _acb_hypgeom_gamma_of_s(acb_t res, const acb_t s, slong prec, acb_hypgeom_gamma_ctx_struct * ctx);
+void _acb_hypgeom_rgamma_of_s(acb_t res, const acb_t s, slong prec, acb_hypgeom_gamma_ctx_struct * ctx);
+
+/* the same with Gamma(s) from the context (or NULL) */
+int _acb_hypgeom_gamma_incomplete_integration_ctx(acb_t res, const acb_t s, const acb_t z, int upper,
+    slong prec, acb_hypgeom_gamma_ctx_struct * ctx);
 
 /* Bounds for sup |F|, sup |dF/dz| and sup |dF/dnu| (F = J, Y, I or K),
    and for sup |F| and sup |dF/ds| (F an incomplete gamma function) over
@@ -763,6 +773,8 @@ void _acb_hypgeom_bessel_series(acb_ptr res, int kind, acb_srcptr nu, slong nule
    (gamma_incomplete_endpoint.c); returns 0 if not applicable.  The number
    of terms, with the radius factor in *t, or 0 if it does not apply. */
 int _acb_hypgeom_gamma_incomplete_endpoint(acb_t res, const acb_t s, const acb_t z, int upper, slong prec);
+int _acb_hypgeom_gamma_incomplete_endpoint_ctx(acb_t res, const acb_t s, const acb_t z, int upper,
+    slong prec, acb_hypgeom_gamma_ctx_struct * ctx);
 slong _acb_hypgeom_gamma_endpoint_terms(double * t, double sr, double si, double zr, double zi, slong prec);
 /* the jet of Gamma(s + e, z) in e by the same expansion (exact s, z) */
 int _acb_hypgeom_gamma_incomplete_endpoint_jet(acb_ptr res, const acb_t s, const acb_t z, slong len, slong prec);

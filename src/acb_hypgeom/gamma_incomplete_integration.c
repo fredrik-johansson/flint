@@ -101,10 +101,10 @@ typedef struct
     sd_end a, b;             /* the ends of C */
     int upper;
 }
-gamma_ctx;
+gamma_plan;
 
 static int
-gamma_ctx_init(gamma_ctx * G, const acb_t s, const acb_t z, int side, int upper,
+gamma_plan_init(gamma_plan * G, const acb_t s, const acb_t z, int side, int upper,
     double drop, double tailtol, double maxdrop, slong wp)
 {
     sd_end a = sd_end_make(SD_START, 0), vp = sd_end_make(SD_PLUS, 0), vl = sd_end_make(SD_LINEAR, 0);
@@ -174,7 +174,7 @@ gamma_ctx_init(gamma_ctx * G, const acb_t s, const acb_t z, int side, int upper,
 }
 
 static void
-gamma_ctx_clear(gamma_ctx * G)
+gamma_plan_clear(gamma_plan * G)
 {
     _acb_hypgeom_sd_contour_clear(&G->C);
     _acb_hypgeom_sd_work_clear(&G->W);
@@ -183,15 +183,23 @@ gamma_ctx_clear(gamma_ctx * G)
     acb_clear(G->start);
 }
 
-static int
-gamma_nosplit(acb_t res, acb_t FLINT_UNUSED(res2), const acb_t s, const acb_t z, int side, slong prec, void * param)
+typedef struct
 {
-    gamma_ctx G;
+    int upper;
+    acb_hypgeom_gamma_ctx_struct * ctx;
+}
+gamma_int_param;
+
+static int
+gamma_nosplit(acb_t res, acb_t FLINT_UNUSED(res2), const acb_t s, const acb_t z, int side, slong prec, void * vparam)
+{
+    gamma_int_param * param = vparam;
+    gamma_plan G;
     double tol = prec * SD_LN2 + 12.0;
-    int ok, upper = *(int *) param;
+    int ok, upper = param->upper;
     slong wp = prec + 30 + gamma_start_bits(s, z);
 
-    if (!gamma_ctx_init(&G, s, z, side, upper, tol, tol, QUAD_MAXDROP, wp))
+    if (!gamma_plan_init(&G, s, z, side, upper, tol, tol, QUAD_MAXDROP, wp))
         return 0;
 
     /* by the saddle-point series (sd_series.c: exact s, the piece from
@@ -216,20 +224,31 @@ gamma_nosplit(acb_t res, acb_t FLINT_UNUSED(res2), const acb_t s, const acb_t z,
         acb_t g;
         acb_init(g);
         /* (for large complex s, acb_gamma loses the bits of s) */
-        acb_gamma(g, s, prec + 20 + gamma_large_bits(s));
+        _acb_hypgeom_gamma_of_s(g, s, prec + 20 + gamma_large_bits(s), param->ctx);
         acb_sub(res, g, res, prec + 20);
         acb_clear(g);
     }
 
-    gamma_ctx_clear(&G);
+    gamma_plan_clear(&G);
     return ok;
 }
 
 int
 _acb_hypgeom_gamma_incomplete_integration(acb_t res, const acb_t s, const acb_t z, int upper, slong prec)
 {
+    return _acb_hypgeom_gamma_incomplete_integration_ctx(res, s, z, upper, prec, NULL);
+}
+
+int
+_acb_hypgeom_gamma_incomplete_integration_ctx(acb_t res, const acb_t s, const acb_t z, int upper,
+    slong prec, acb_hypgeom_gamma_ctx_struct * ctx)
+{
     acb_t t;
     int ok;
+    gamma_int_param param;
+
+    param.upper = upper;
+    param.ctx = ctx;
 
     if (!acb_is_finite(s) || !acb_is_finite(z) || acb_contains_zero(z))
         return 0;
@@ -237,9 +256,9 @@ _acb_hypgeom_gamma_incomplete_integration(acb_t res, const acb_t s, const acb_t 
     acb_init(t);
 
     if (ACB_HYPGEOM_CROSSES_CUT(z))
-        ok = _acb_hypgeom_split_at_cut(t, NULL, s, z, prec, gamma_nosplit, &upper);
+        ok = _acb_hypgeom_split_at_cut(t, NULL, s, z, prec, gamma_nosplit, &param);
     else
-        ok = gamma_nosplit(t, NULL, s, z, 0, prec, &upper);
+        ok = gamma_nosplit(t, NULL, s, z, 0, prec, &param);
 
     ok = ok && acb_is_finite(t);
     if (ok)
@@ -257,7 +276,7 @@ int
 _acb_hypgeom_gamma_incomplete_integration_bounds(mag_t M, mag_t Ds,
     const acb_t s, const acb_t z, int upper)
 {
-    gamma_ctx G;
+    gamma_plan G;
     int ok = 1;
     slong wp = 64;
 
@@ -268,7 +287,7 @@ _acb_hypgeom_gamma_incomplete_integration_bounds(mag_t M, mag_t Ds,
         wp += gamma_start_bits(s, z);
 
     if (!acb_is_finite(s) || !acb_is_finite(z) || acb_contains_zero(z) || ACB_HYPGEOM_CROSSES_CUT(z)
-        || !gamma_ctx_init(&G, s, z, 0, upper, BOUND_DROP, BOUND_TAILTOL, 1.0, wp))
+        || !gamma_plan_init(&G, s, z, 0, upper, BOUND_DROP, BOUND_TAILTOL, 1.0, wp))
         return 0;
 
     /* (the contour is planned heuristically; the bounds along it are
@@ -290,7 +309,7 @@ _acb_hypgeom_gamma_incomplete_integration_bounds(mag_t M, mag_t Ds,
     {
         mag_inf(M);
         mag_inf(Ds);
-        gamma_ctx_clear(&G);
+        gamma_plan_clear(&G);
         return 0;
     }
 
@@ -315,7 +334,7 @@ _acb_hypgeom_gamma_incomplete_integration_bounds(mag_t M, mag_t Ds,
         mag_clear(t);
     }
 
-    gamma_ctx_clear(&G);
+    gamma_plan_clear(&G);
     return ok;
 }
 
@@ -333,7 +352,7 @@ int
 _acb_hypgeom_gamma_incomplete_integration_jet(acb_ptr res, const acb_t s, const acb_t z,
     slong len, slong prec)
 {
-    gamma_ctx G;
+    gamma_plan G;
     acb_ptr T, U;
     mag_t re;
     double tol, sr, si, L;
@@ -351,7 +370,7 @@ _acb_hypgeom_gamma_incomplete_integration_jet(acb_ptr res, const acb_t s, const 
     wp = jprec + 30 + gamma_start_bits(s, z);
     tol = jprec * SD_LN2 + 12.0;
 
-    if (!gamma_ctx_init(&G, s, z, 0, 1, tol, tol, QUAD_MAXDROP, wp))
+    if (!gamma_plan_init(&G, s, z, 0, 1, tol, tol, QUAD_MAXDROP, wp))
         return 0;
 
     T = _acb_vec_init(len);
@@ -400,6 +419,6 @@ _acb_hypgeom_gamma_incomplete_integration_jet(acb_ptr res, const acb_t s, const 
     _acb_vec_clear(T, len);
     _acb_vec_clear(U, len);
     mag_clear(re);
-    gamma_ctx_clear(&G);
+    gamma_plan_clear(&G);
     return ok;
 }

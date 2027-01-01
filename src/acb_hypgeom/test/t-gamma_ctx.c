@@ -1,0 +1,128 @@
+/*
+    Copyright (C) 2026 Fredrik Johansson
+    Developed using Claude Opus 5.5
+
+    This file is part of FLINT.
+
+    FLINT is free software: you can redistribute it and/or modify it under
+    the terms of the GNU Lesser General Public License (LGPL) as published
+    by the Free Software Foundation; either version 3 of the License, or
+    (at your option) any later version.  See <https://www.gnu.org/licenses/>.
+*/
+
+#include "test_helpers.h"
+#include "acb.h"
+#include "acb_hypgeom.h"
+
+/* the evaluation with a context against the plain functions: several z
+   for one s, at precisions rising and falling from call to call */
+TEST_FUNCTION_START(acb_hypgeom_gamma_ctx, state)
+{
+    slong iter;
+
+    for (iter = 0; iter < 300 * 0.1 * flint_test_multiplier(); iter++)
+    {
+        acb_hypgeom_gamma_ctx_t ctx;
+        acb_t s, z, r1, r2, g;
+        slong k, prec;
+        int upper, regularized;
+
+        acb_init(s); acb_init(z); acb_init(r1); acb_init(r2); acb_init(g);
+
+        switch (n_randint(state, 4))
+        {
+            case 0:   /* exact, small */
+                acb_set_si(s, (slong) n_randint(state, 40) - 20);
+                arb_set_si(acb_imagref(s), (slong) n_randint(state, 3) - 1);
+                acb_mul_2exp_si(s, s, -(slong) n_randint(state, 3));
+                break;
+            case 1:   /* a ball */
+                acb_randtest(s, state, 2 + n_randint(state, 200), 4);
+                break;
+            case 2:   /* exact, large */
+                acb_set_d_d(s, (double) n_randint(state, 4000) - 2000.0 + 0.25, (double) n_randint(state, 600) - 300.0);
+                break;
+            default:
+                acb_urandom(s, state, 200);
+                acb_mul_2exp_si(s, s, n_randint(state, 6));
+                acb_get_mid(s, s);
+        }
+
+        acb_hypgeom_gamma_ctx_init(ctx, s);
+
+        /* Gamma(s) from the context */
+        prec = 2 + n_randint(state, 400);
+        acb_hypgeom_gamma_ctx_gamma(r1, ctx, prec);
+        acb_gamma(r2, s, prec);
+        if (!acb_overlaps(r1, r2))
+        {
+            flint_printf("FAIL: gamma\n\ns = "); acb_printd(s, 30);
+            flint_printf("\n\nr1 = "); acb_printd(r1, 30); flint_printf("\n\nr2 = "); acb_printd(r2, 30); flint_printf("\n\n");
+            flint_abort();
+        }
+
+        for (k = 0; k < 6; k++)
+        {
+            prec = 2 + n_randint(state, 600);
+            upper = n_randint(state, 2);
+            regularized = n_randint(state, 3);
+
+            acb_randtest(z, state, 2 + n_randint(state, 200), 4);
+            if (n_randint(state, 2))
+                acb_get_mid(z, z);
+
+            if (upper)
+            {
+                acb_hypgeom_gamma_upper_ctx(r1, ctx, z, regularized, prec);
+                acb_hypgeom_gamma_upper(r2, s, z, regularized, prec);
+            }
+            else
+            {
+                acb_hypgeom_gamma_lower_ctx(r1, ctx, z, regularized, prec);
+                acb_hypgeom_gamma_lower(r2, s, z, regularized, prec);
+            }
+
+            if (!acb_overlaps(r1, r2))
+            {
+                flint_printf("FAIL: overlap\n\n");
+                flint_printf("upper = %d, regularized = %d, prec = %wd\n\n", upper, regularized, prec);
+                flint_printf("s = "); acb_printd(s, 30); flint_printf("\n\n");
+                flint_printf("z = "); acb_printd(z, 30); flint_printf("\n\n");
+                flint_printf("r1 = "); acb_printd(r1, 30); flint_printf("\n\n");
+                flint_printf("r2 = "); acb_printd(r2, 30); flint_printf("\n\n");
+                flint_abort();
+            }
+
+            /* the context's values are those of the caller's accuracy at
+               least, up to rounding */
+            if (acb_is_finite(r2) && acb_rel_accuracy_bits(r1) < acb_rel_accuracy_bits(r2) - 10
+                && acb_rel_accuracy_bits(r2) > 10)
+            {
+                flint_printf("FAIL: accuracy\n\n");
+                flint_printf("upper = %d, regularized = %d, prec = %wd\n\n", upper, regularized, prec);
+                flint_printf("s = "); acb_printd(s, 30); flint_printf("\n\n");
+                flint_printf("z = "); acb_printd(z, 30); flint_printf("\n\n");
+                flint_printf("r1 = "); acb_printd(r1, 30); flint_printf("\n\n");
+                flint_printf("r2 = "); acb_printd(r2, 30); flint_printf("\n\n");
+                flint_abort();
+            }
+
+            /* aliasing of the result with z */
+            acb_set(g, z);
+            if (upper)
+                acb_hypgeom_gamma_upper_ctx(g, ctx, g, regularized, prec);
+            else
+                acb_hypgeom_gamma_lower_ctx(g, ctx, g, regularized, prec);
+            if (!acb_overlaps(g, r2))
+            {
+                flint_printf("FAIL: aliasing\n\n");
+                flint_abort();
+            }
+        }
+
+        acb_hypgeom_gamma_ctx_clear(ctx);
+        acb_clear(s); acb_clear(z); acb_clear(r1); acb_clear(r2); acb_clear(g);
+    }
+
+    TEST_FUNCTION_END(state);
+}

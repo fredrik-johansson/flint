@@ -321,7 +321,7 @@ mag_series_ok(const acb_t s, const acb_t z)
 
 static void
 method_series(acb_t res, const acb_t s, const acb_t z, int upper,
-    slong wp)
+    slong wp, acb_hypgeom_gamma_ctx_struct * ctx)
 {
     acb_t g;
 
@@ -362,7 +362,7 @@ method_series(acb_t res, const acb_t s, const acb_t z, int upper,
     {
         if (acb_is_finite(res))
         {
-            acb_gamma(g, s, wp);
+            _acb_hypgeom_gamma_of_s(g, s, wp, ctx);
             acb_sub(res, g, res, wp);
         }
         else
@@ -373,7 +373,7 @@ method_series(acb_t res, const acb_t s, const acb_t z, int upper,
         /* the lower series can fail where the upper series
            converges; reflect through Gamma(s) */
         acb_hypgeom_gamma_upper_nointegration(res, s, z, 0, wp);
-        acb_gamma(g, s, wp);
+        _acb_hypgeom_gamma_of_s(g, s, wp, ctx);
         acb_sub(res, g, res, wp);
     }
 
@@ -386,7 +386,7 @@ method_series(acb_t res, const acb_t s, const acb_t z, int upper,
    precision and is complementary to the series route */
 static void
 method_asymp(acb_t res, const acb_t s, const acb_t z, int upper,
-    slong wp, slong lsmall)
+    slong wp, slong lsmall, acb_hypgeom_gamma_ctx_struct * ctx)
 {
     /* (for the lower function, Gamma(s,z) is smaller than Gamma(s) by
        about lsmall bits, and needs that many fewer) */
@@ -396,7 +396,7 @@ method_asymp(acb_t res, const acb_t s, const acb_t z, int upper,
     {
         acb_t g;
         acb_init(g);
-        acb_gamma(g, s, wp);
+        _acb_hypgeom_gamma_of_s(g, s, wp, ctx);
         acb_sub(res, g, res, wp);
         acb_clear(g);
     }
@@ -422,7 +422,7 @@ static void gamma_incomplete_core(acb_t res, const acb_t s, const acb_t z, int u
         if (S->int_ok && !S->int_tried && !S->inexact && S->c_int <= (next_cost)) \
         { \
             S->int_tried = 1; \
-            if (_acb_hypgeom_gamma_incomplete_integration(S->t, S->s, S->z, S->upper, S->prec)) \
+            if (_acb_hypgeom_gamma_incomplete_integration_ctx(S->t, S->s, S->z, S->upper, S->prec, S->ctx)) \
             { \
                 S->int_done = 1; \
                 keep_best(S->best, &S->best_acc, S->t); \
@@ -444,7 +444,7 @@ static void gamma_incomplete_core(acb_t res, const acb_t s, const acb_t z, int u
         if (S->best_acc < S->accept - 8) \
         { \
             if (S->upper && mag_series_ok(S->s, S->z)) \
-                method_series(S->t, S->s, S->z, S->upper, FLINT_MIN(S->wp, S->goal + 30)); \
+                method_series(S->t, S->s, S->z, S->upper, FLINT_MIN(S->wp, S->goal + 30), S->ctx); \
             else \
                 method_nointegration(S->t, S->s, S->z, S->upper, 0, FLINT_MIN(S->wp, S->goal + 30)); \
             keep_best(S->best, &S->best_acc, S->t); \
@@ -1660,7 +1660,7 @@ series_cancellation(int upper, int by_lower, double sre, double sim, double sn,
 #define GAMMA_BB_ASYMP 0.25
 
 static void gamma_incomplete_core_u(acb_t res, const acb_t s, const acb_t z,
-    int upper, slong prec, slong uprec);
+    int upper, slong prec, slong uprec, acb_hypgeom_gamma_ctx_struct * ctx);
 
 /* (the cheapest of the other methods, for exact s and z) */
 /* log2 |Gamma(s)| - log2 |Gamma(s, z)|, with Gamma(s, z) ~ z^(s-1) e^-z
@@ -1776,7 +1776,7 @@ static void
 gamma_incomplete_core(acb_t res, const acb_t s, const acb_t z, int upper,
     slong prec)
 {
-    gamma_incomplete_core_u(res, s, z, upper, prec, prec);
+    gamma_incomplete_core_u(res, s, z, upper, prec, prec, NULL);
 }
 
 /* The state of gamma_core_u, shared by its stages */
@@ -1818,6 +1818,7 @@ typedef struct
     acb_t best, t;
     int inexact, round, series_plausible, mid_tried, int_ok, int_tried, int_done, int_first;
     int cheap_tried, lazy, easy;
+    acb_hypgeom_gamma_ctx_struct * ctx;   /* the context of s, or NULL */
 }
 gamma_state;
 
@@ -2184,12 +2185,12 @@ gamma_core_u_easy(gamma_state * S)
             if (S->inexact)
                 method_nointegration(S->res, S->s, S->z, S->upper, 0, FLINT_MIN(S->prec, S->goal) + 30);
             else
-                method_series(S->res, S->s, S->z, S->upper, p);
+                method_series(S->res, S->s, S->z, S->upper, p, S->ctx);
             S->easy = 1;
         }
         else if (S->upper && !S->inexact && S->zn >= 4.0 * (S->num + (double) S->prec + 30.0))
         {
-            method_asymp(S->res, S->s, S->z, S->upper, p, 0);
+            method_asymp(S->res, S->s, S->z, S->upper, p, 0, S->ctx);
             S->easy = 2;
         }
 
@@ -2482,7 +2483,7 @@ gamma_core_u_plan(gamma_state * S)
                 < fmin(fmin(S->c_first, S->int_ok ? S->c_int : INFINITY), cbb))
         {
             acb_init(S->t);
-            if (_acb_hypgeom_gamma_incomplete_endpoint(S->t, S->s, S->z, S->upper, S->prec + 10)
+            if (_acb_hypgeom_gamma_incomplete_endpoint_ctx(S->t, S->s, S->z, S->upper, S->prec + 10, S->ctx)
                 && acb_rel_accuracy_bits(S->t) >= S->accept)
             {
                 acb_set_round(S->res, S->t, S->prec);
@@ -2526,7 +2527,7 @@ gamma_core_u_plan(gamma_state * S)
             acb_init(S->t);
             if (_acb_hypgeom_gamma_upper_bb(S->t, S->s, S->z, bp))
             {
-                acb_gamma(g, S->s, S->prec + 10);
+                _acb_hypgeom_gamma_of_s(g, S->s, S->prec + 10, S->ctx);
                 acb_sub(g, g, S->t, S->prec + 10);
                 if (acb_rel_accuracy_bits(g) >= S->accept)
                 {
@@ -2661,12 +2662,12 @@ gamma_core_u_ladder(gamma_state * S)
                             pa = B;
                     }
 
-                    method_asymp(S->t, S->s, S->z, S->upper, AWP((S->inexact ? FLINT_MIN(S->wp, S->goal + 20) : pa) + (slong) S->aloss), S->lsm);
+                    method_asymp(S->t, S->s, S->z, S->upper, AWP((S->inexact ? FLINT_MIN(S->wp, S->goal + 20) : pa) + (slong) S->aloss), S->lsm, S->ctx);
                     asymp_done = 1;
                 }
                 else if (!S->inexact)
                 {
-                    method_series(S->t, S->s, S->z, S->upper, p0 + (slong) S->cancel);
+                    method_series(S->t, S->s, S->z, S->upper, p0 + (slong) S->cancel, S->ctx);
                     series_done = 1;
                 }
                 else
@@ -2756,7 +2757,7 @@ gamma_core_u_ladder(gamma_state * S)
                     : fmin(ACOSTR(awp), series_cost(S->sre, S->ssim, S->zn, swp, S->intpar)))))
         {
             S->int_tried = 1;
-            if (_acb_hypgeom_gamma_incomplete_integration(S->t, S->s, S->z, S->upper, S->prec))
+            if (_acb_hypgeom_gamma_incomplete_integration_ctx(S->t, S->s, S->z, S->upper, S->prec, S->ctx))
             {
                 S->int_done = 1;
                 /* (this is as good as it gets for inexact input, as a
@@ -2781,7 +2782,7 @@ gamma_core_u_ladder(gamma_state * S)
                     /* (the integration first if the series has become
                        the more expensive of the two) */
                     TRY_INTEGRATION_IF(series_cost(S->sre, S->ssim, S->zn, swp, S->intpar));
-                    method_series(S->t, S->s, S->z, S->upper, swp);
+                    method_series(S->t, S->s, S->z, S->upper, swp, S->ctx);
                     keep_best(S->best, &S->best_acc, S->t);
                     NOTE_ATTEMPT();
                 }
@@ -2791,7 +2792,7 @@ gamma_core_u_ladder(gamma_state * S)
                 /* (with exact input, not where the expansion is not
                    expected to get there, unless nothing else has) */
                 TRY_INTEGRATION_IF(ACOSTR(awp));
-                method_asymp(S->t, S->s, S->z, S->upper, awp, S->lsm);
+                method_asymp(S->t, S->s, S->z, S->upper, awp, S->lsm, S->ctx);
                 keep_best(S->best, &S->best_acc, S->t);
                 NOTE_ATTEMPT();
             }
@@ -2812,7 +2813,7 @@ gamma_core_u_ladder(gamma_state * S)
             if (S->int_ok && !S->int_tried && S->c_int <= 1.5 * (S->c_first + 150.0))
             {
                 S->int_tried = 1;
-                if (_acb_hypgeom_gamma_incomplete_integration(S->t, S->s, S->z, S->upper, S->prec))
+                if (_acb_hypgeom_gamma_incomplete_integration_ctx(S->t, S->s, S->z, S->upper, S->prec, S->ctx))
                 {
                     S->int_done = 1;
                     /* (this is as good as it gets for inexact input, as
@@ -2879,7 +2880,7 @@ gamma_core_u_fallback(gamma_state * S)
     }
 
     if (S->best_acc < S->accept && S->int_ok && !S->int_tried
-        && _acb_hypgeom_gamma_incomplete_integration(S->t, S->s, S->z, S->upper, S->prec))
+        && _acb_hypgeom_gamma_incomplete_integration_ctx(S->t, S->s, S->z, S->upper, S->prec, S->ctx))
     {
         S->int_done = 1;
         keep_best(S->best, &S->best_acc, S->t);
@@ -2913,10 +2914,11 @@ gamma_core_u_fallback(gamma_state * S)
    the regularization) */
 static void
 gamma_incomplete_core_u(acb_t res, const acb_t s, const acb_t z, int upper,
-    slong prec, slong uprec)
+    slong prec, slong uprec, acb_hypgeom_gamma_ctx_struct * ctx)
 {
     gamma_state S0, * S = &S0;
 
+    S->ctx = ctx;
     S->res = res;
     S->s = s;
     S->z = z;
@@ -2975,7 +2977,7 @@ gamma_real_case(const acb_t s, const acb_t z)
    without the complementary function and the corners */
 static void
 gamma_incomplete_x(acb_t res, const acb_t s, const acb_t z, int upper,
-    int regularized, slong prec, int plain, slong uprec)
+    int regularized, slong prec, int plain, slong uprec, acb_hypgeom_gamma_ctx_struct * ctx)
 {
     acb_t g;
     slong wp;
@@ -2984,7 +2986,7 @@ gamma_incomplete_x(acb_t res, const acb_t s, const acb_t z, int upper,
     if (res == s || res == z)
     {
         acb_init(g);
-        gamma_incomplete_x(g, s, z, upper, regularized, prec, plain, uprec);
+        gamma_incomplete_x(g, s, z, upper, regularized, prec, plain, uprec, ctx);
         acb_swap(res, g);
         acb_clear(g);
         return;
@@ -3097,7 +3099,7 @@ gamma_incomplete_x(acb_t res, const acb_t s, const acb_t z, int upper,
             slong p2 = prec + (slong) fmax(lsm, -1e9) + 30, acc, acc2;
 
             acb_init(g);
-            gamma_incomplete_x(g, s, z, !upper, 1, FLINT_MAX(p2, 32), 1, uprec);
+            gamma_incomplete_x(g, s, z, !upper, 1, FLINT_MAX(p2, 32), 1, uprec, ctx);
 
             if (acb_is_finite(g))
             {
@@ -3176,7 +3178,7 @@ gamma_incomplete_x(acb_t res, const acb_t s, const acb_t z, int upper,
     }
 
     acb_init(g);
-    gamma_incomplete_core_u(g, s, z, upper, wp, uprec);
+    gamma_incomplete_core_u(g, s, z, upper, wp, uprec, ctx);
 
     if (!acb_is_finite(g))
     {
@@ -3194,7 +3196,7 @@ gamma_incomplete_x(acb_t res, const acb_t s, const acb_t z, int upper,
     {
         acb_t rg;
         acb_init(rg);
-        acb_rgamma(rg, s, wp + large_bits(s));
+        _acb_hypgeom_rgamma_of_s(rg, s, wp + large_bits(s), ctx);
         acb_mul(res, g, rg, prec);
         acb_clear(rg);
     }
@@ -3207,7 +3209,7 @@ gamma_incomplete_x(acb_t res, const acb_t s, const acb_t z, int upper,
         acb_div(res, g, p, wp);
         if (!upper)
         {
-            acb_rgamma(p, s, wp + large_bits(s));
+            _acb_hypgeom_rgamma_of_s(p, s, wp + large_bits(s), ctx);
             acb_mul(res, res, p, wp);
         }
         acb_set_round(res, res, prec);
@@ -3225,7 +3227,7 @@ static void
 gamma_incomplete(acb_t res, const acb_t s, const acb_t z, int upper,
     int regularized, slong prec)
 {
-    gamma_incomplete_x(res, s, z, upper, regularized, prec, 0, prec);
+    gamma_incomplete_x(res, s, z, upper, regularized, prec, 0, prec, NULL);
 }
 
 void
@@ -3240,4 +3242,18 @@ acb_hypgeom_gamma_lower(acb_t res, const acb_t s, const acb_t z,
     int regularized, slong prec)
 {
     gamma_incomplete(res, s, z, 0, regularized, prec);
+}
+
+void
+acb_hypgeom_gamma_upper_ctx(acb_t res, acb_hypgeom_gamma_ctx_t ctx, const acb_t z,
+    int regularized, slong prec)
+{
+    gamma_incomplete_x(res, ctx->s, z, 1, regularized, prec, 0, prec, ctx);
+}
+
+void
+acb_hypgeom_gamma_lower_ctx(acb_t res, acb_hypgeom_gamma_ctx_t ctx, const acb_t z,
+    int regularized, slong prec)
+{
+    gamma_incomplete_x(res, ctx->s, z, 0, regularized, prec, 0, prec, ctx);
 }

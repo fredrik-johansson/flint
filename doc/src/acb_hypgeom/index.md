@@ -866,6 +866,55 @@ The same for the lower incomplete gamma function, by
 `arb_hypgeom_gamma_lower_fmpq_jet` for real $s$ and real $z > 0$.
 :::
 
+::: type
+acb_hypgeom_gamma_ctx_struct
+acb_hypgeom_gamma_ctx_t
+
+A context for evaluating $\Gamma(s,z)$ and $\gamma(s,z)$ at a fixed
+parameter $s$ and many arguments $z$. It holds a copy of $s$ and
+whatever depends on $s$ alone and is kept between evaluations; at
+present these are $\Gamma(s)$ and $1/\Gamma(s)$, computed the first
+time they are needed and again only when a higher precision is asked
+for (then with some precision to spare, so that a slowly rising
+precision does not recompute them at each call).
+:::
+
+::: function
+void acb_hypgeom_gamma_ctx_init(acb_hypgeom_gamma_ctx_t ctx, const acb_t s)
+void acb_hypgeom_gamma_ctx_clear(acb_hypgeom_gamma_ctx_t ctx)
+
+Initializes the context for the parameter `s` (which is copied), and
+clears it. Initialization does no computation.
+:::
+
+::: function
+void acb_hypgeom_gamma_ctx_gamma(acb_t res, acb_hypgeom_gamma_ctx_t ctx, slong prec)
+void acb_hypgeom_gamma_ctx_rgamma(acb_t res, acb_hypgeom_gamma_ctx_t ctx, slong prec)
+
+Sets `res` to $\Gamma(s)$, respectively $1/\Gamma(s)$, rounded to
+`prec` bits, from the value kept in the context (computing it first
+if the context has none at this precision).
+:::
+
+::: function
+void acb_hypgeom_gamma_upper_ctx(acb_t res, acb_hypgeom_gamma_ctx_t ctx, const acb_t z, int regularized, slong prec)
+void acb_hypgeom_gamma_lower_ctx(acb_t res, acb_hypgeom_gamma_ctx_t ctx, const acb_t z, int regularized, slong prec)
+
+The same as `acb_hypgeom_gamma_upper` and `acb_hypgeom_gamma_lower`
+with the parameter $s$ of the context, taking $\Gamma(s)$ and
+$1/\Gamma(s)$ from the context wherever the method chosen for $z$
+needs them (series at small $|z|$, the asymptotic expansion, the
+regularization, and the complementary function in the integration and
+bit-burst methods). The results are not always identical to those of
+the plain functions, since the values kept may have been computed at
+a higher precision, but are no less accurate.
+
+::: details
+A later version may keep more in the context: plan data, bounds of
+derivatives and series coefficients that depend on $s$ alone.
+:::
+:::
+
 ::: function
 void acb_hypgeom_beta_lower(acb_t res, const acb_t a, const acb_t b, const acb_t z, int regularized, slong prec)
 

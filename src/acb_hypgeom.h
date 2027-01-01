@@ -243,6 +243,27 @@ void acb_hypgeom_gamma_upper_fmpqi(acb_t res, const fmpqi_t s, const acb_t z, in
 void acb_hypgeom_gamma_upper_fmpqi_jet(acb_ptr res, const fmpqi_t s, const acb_t z, slong s_len, slong z_len, int regularized, slong prec);
 void acb_hypgeom_gamma_lower_fmpqi(acb_t res, const fmpqi_t s, const acb_t z, int regularized, slong prec);
 void acb_hypgeom_gamma_lower_fmpqi_jet(acb_ptr res, const fmpqi_t s, const acb_t z, slong s_len, slong z_len, int regularized, slong prec);
+
+/* Gamma(s, z) and gamma(s, z) for a fixed s and many z: the context
+   keeps what depends on s alone (so far Gamma(s) and 1 / Gamma(s)) */
+typedef struct
+{
+    acb_t s;
+    acb_t gamma;
+    acb_t rgamma;
+    slong gamma_prec;
+    slong rgamma_prec;
+}
+acb_hypgeom_gamma_ctx_struct;
+
+typedef acb_hypgeom_gamma_ctx_struct acb_hypgeom_gamma_ctx_t[1];
+
+void acb_hypgeom_gamma_ctx_init(acb_hypgeom_gamma_ctx_t ctx, const acb_t s);
+void acb_hypgeom_gamma_ctx_clear(acb_hypgeom_gamma_ctx_t ctx);
+void acb_hypgeom_gamma_ctx_gamma(acb_t res, acb_hypgeom_gamma_ctx_t ctx, slong prec);
+void acb_hypgeom_gamma_ctx_rgamma(acb_t res, acb_hypgeom_gamma_ctx_t ctx, slong prec);
+void acb_hypgeom_gamma_upper_ctx(acb_t res, acb_hypgeom_gamma_ctx_t ctx, const acb_t z, int regularized, slong prec);
+void acb_hypgeom_gamma_lower_ctx(acb_t res, acb_hypgeom_gamma_ctx_t ctx, const acb_t z, int regularized, slong prec);
 void acb_hypgeom_gamma_lower_jet(acb_ptr res, const acb_t s, const acb_t z, slong s_len, slong z_len, int regularized, slong prec);
 
 void acb_hypgeom_beta_lower(acb_t res, const acb_t a, const acb_t b, const acb_t z, int regularized, slong prec);

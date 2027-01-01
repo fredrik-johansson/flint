@@ -62,6 +62,7 @@
 #include "t-gamma_fmpqi.c"
 #include "t-gamma_incomplete_jet.c"
 #include "t-gamma_ball_inexact.c"
+#include "t-gamma_ctx.c"
 #include "t-gamma_lower.c"
 #include "t-gamma_lower_series.c"
 #include "t-gamma_stirling_sum.c"
@@ -178,6 +179,7 @@ test_struct tests[] =
     TEST_FUNCTION(acb_hypgeom_gamma_fmpqi),
     TEST_FUNCTION(acb_hypgeom_gamma_incomplete_jet),
     TEST_FUNCTION(acb_hypgeom_gamma_ball_inexact),
+    TEST_FUNCTION(acb_hypgeom_gamma_ctx),
     TEST_FUNCTION(acb_hypgeom_gamma_lower),
     TEST_FUNCTION(acb_hypgeom_gamma_lower_series),
     TEST_FUNCTION(acb_hypgeom_gamma_stirling_sum),
