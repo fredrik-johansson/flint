@@ -553,6 +553,34 @@ bessel_state;
 #define BESSEL_FINISH 2    /* the result is in res */
 #define BESSEL_RETURN 3    /* the result is in res, final */
 
+/* The accuracy at which a first result is final: for an inexact z only,
+   whose evaluation at the midpoint is cheap and nearly optimal, within
+   two bits of the target; else accept, with the slack of lazy calls */
+static slong
+bessel_accept_bits(const bessel_state * S)
+{
+    return (S->inexact && acb_is_exact(S->nu)) ? S->target - 2
+        : S->accept - (S->lazy ? LAZY_SLACK : 0);
+}
+
+/* For ball input: whether the result best is final as the image of the
+   ball, within a few bits: for an inexact z only, close to a zero of the
+   function, the radius within three bits of that of the image (by the
+   differential equation), or within four close to a zero of J or Y on
+   the real axis, where that takes no function value; for an inexact nu
+   likewise the image of its ball */
+static int
+bessel_ball_final(const bessel_state * S, int direct)
+{
+    if (!S->inexact)
+        return 0;
+    if (acb_is_exact(S->nu))
+        return _acb_hypgeom_bessel_inexact_oscillatory_enclosure_is_tight(S->best, S->kind, S->B.nr, S->B.zr, S->z, S->real_case, 5)
+            || _acb_hypgeom_bessel_inexact_ode_enclosure_is_tight(S->best, S->kind, S->scaled, S->nu, S->z, S->zn, S->real_case, 3, direct);
+    return S->best_acc > 0
+        && _acb_hypgeom_bessel_inexact_nu_enclosure_is_tight(S->best, S->kind, S->scaled, S->nu, S->z, S->num, S->zn, S->real_case, 3, direct);
+}
+
 /* the reflection formulas and the other reductions to simpler arguments (BESSEL_RETURN: res is set) */
 static int
 bessel_stage_reduce(bessel_state * S)
@@ -831,7 +859,7 @@ bessel_stage_easy(bessel_state * S)
         }
 
         if (S->easy && acb_is_finite(S->res)
-            && acb_rel_accuracy_bits(S->res) >= ((S->inexact && acb_is_exact(S->nu)) ? S->target - 2 : S->accept - (S->lazy ? LAZY_SLACK : 0)))
+            && acb_rel_accuracy_bits(S->res) >= bessel_accept_bits(S))
         {
             acb_set_round(S->res, S->res, S->prec);
             return BESSEL_FINISH;
@@ -1227,25 +1255,7 @@ bessel_stage_ladder(bessel_state * S)
                     series_done = !S->inexact;
                 }
                 _acb_hypgeom_bessel_keep_best(S->best, &S->best_acc, S->t);
-                /* (if only z is inexact, the evaluation at the midpoint
-                   is cheap and nearly optimal: less slack) */
-                if (S->best_acc >= ((S->inexact && acb_is_exact(S->nu)) ? S->target - 2 : S->accept - (S->lazy ? LAZY_SLACK : 0)))
-                    return BESSEL_DONE;
-
-                /* (an inexact z only, close to a zero of the function,
-                   say: the result is final if its radius is within
-                   three bits of that of the image of the ball; within
-                   four close to a zero of J or Y, where that takes no
-                   function value) */
-                if (S->inexact && acb_is_exact(S->nu)
-                    && (_acb_hypgeom_bessel_inexact_oscillatory_enclosure_is_tight(S->best, S->kind, S->B.nr, S->B.zr, S->z, S->real_case, 5)
-                        || _acb_hypgeom_bessel_inexact_ode_enclosure_is_tight(S->best, S->kind, S->scaled, S->nu, S->z, S->zn, S->real_case, 3, !direct)))
-                    return BESSEL_DONE;
-
-                /* (likewise for an inexact nu: the radius of the image
-                   of its ball) */
-                if (S->inexact && !acb_is_exact(S->nu) && S->best_acc > 0
-                    && _acb_hypgeom_bessel_inexact_nu_enclosure_is_tight(S->best, S->kind, S->scaled, S->nu, S->z, S->num, S->zn, S->real_case, 3, !direct))
+                if (S->best_acc >= bessel_accept_bits(S) || bessel_ball_final(S, !direct))
                     return BESSEL_DONE;
 
                 /* a near miss with exact input is a matter of guard
