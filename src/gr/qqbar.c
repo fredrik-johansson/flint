@@ -23,6 +23,7 @@
 #include "gr_generic.h"
 #include "gr_vec.h"
 #include "gr_poly.h"
+#include "gr_mpoly.h"
 #include "ca.h"
 #include "gr_tower.h"
 #include "tca.h"
@@ -1273,9 +1274,73 @@ static int
 _gr_qqbar_poly_factor(gr_ptr c, gr_vec_t fac, fmpz_vec_t mult, gr_srcptr elt,
                       int flags, gr_ctx_t ctx)
 {
+    gr_ctx_t CC, Pol;
+    slong i, j, k, n;
+    char * used;
+    int status;
+
     if (gr_ctx_is_algebraically_closed(ctx) == T_TRUE)
         return gr_generic_poly_factor_roots(c, fac, mult, elt, flags, ctx);
-    return GR_UNABLE;
+
+    /* over the real algebraic numbers: the linear factors over the complex
+       ones, those of conjugate roots multiplied together */
+    gr_ctx_init_complex_qqbar(CC);
+    status = gr_generic_poly_factor_roots(c, fac, mult, elt, flags, CC);
+    gr_ctx_clear(CC);
+
+    if (status != GR_SUCCESS)
+        return status;
+
+    gr_ctx_init_gr_poly(Pol, ctx);
+    n = fac->length;
+    used = flint_calloc(FLINT_MAX(n, 1), 1);
+
+    for (i = k = 0; i < n && status == GR_SUCCESS; i++)
+    {
+        gr_poly_struct * f = gr_vec_entry_ptr(fac, i, Pol);
+        qqbar_t t;
+
+        if (used[i])
+            continue;
+        used[i] = 1;
+
+        if (!qqbar_is_real(f->coeffs))
+        {
+            qqbar_init(t);
+            qqbar_conj(t, f->coeffs);
+            for (j = i + 1; j < n; j++)
+                if (!used[j] && qqbar_equal(t, ((gr_poly_struct *) gr_vec_entry_ptr(fac, j, Pol))->coeffs))
+                    break;
+            qqbar_clear(t);
+            if (j == n)
+            {
+                status = GR_UNABLE;
+                break;
+            }
+            used[j] = 1;
+            status |= gr_poly_mul(f, f, gr_vec_entry_ptr(fac, j, Pol), ctx);
+        }
+
+        gr_swap(gr_vec_entry_ptr(fac, k, Pol), f, Pol);
+        fmpz_swap(mult->entries + k, mult->entries + i);
+        k++;
+    }
+
+    gr_vec_set_length(fac, k, Pol);
+    fmpz_vec_set_length(mult, k);
+    flint_free(used);
+    gr_ctx_clear(Pol);
+
+    return status;
+}
+
+/* absolute factorization (gr_mpoly/factor_qqbar.c) */
+static int
+_gr_qqbar_mpoly_factor(gr_ptr c, gr_mpoly_vec_t fac, fmpz_vec_t exp,
+        const gr_mpoly_t A, int FLINT_UNUSED(flags), gr_mpoly_ctx_t ctx)
+{
+    int real_only = QQBAR_CTX(GR_MPOLY_CCTX(ctx))->real_only;
+    return _gr_mpoly_factor_reduce(c, fac, exp, A, ctx, _gr_mpoly_factor_core_qqbar, &real_only);
 }
 
 static int
@@ -1649,6 +1714,7 @@ gr_method_tab_input _qqbar_methods_input[] =
     {GR_METHOD_ACSC_PI,          (gr_funcptr) _gr_qqbar_acsc_pi},
 
     {GR_METHOD_POLY_FACTOR,      (gr_funcptr) _gr_qqbar_poly_factor},
+    {GR_METHOD_MPOLY_FACTOR,     (gr_funcptr) _gr_qqbar_mpoly_factor},
     {GR_METHOD_POLY_ROOTS,       (gr_funcptr) _gr_qqbar_poly_roots},
     {GR_METHOD_POLY_ROOTS_OTHER, (gr_funcptr) _gr_qqbar_poly_roots_other},
 

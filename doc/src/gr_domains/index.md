@@ -197,7 +197,12 @@ $\overline{\mathbb{Q}} \cap \mathbb{R}$, respectively all algebraic numbers
 $\overline{\mathbb{Q}}$, with elements of type `qqbar_struct` (a minimal
 polynomial and an isolating ball; see [`qqbar`](qqbar) and
 [the guide to qqbar](qqbar/using#gr)). Arithmetic is exact and equality is
-decidable, but the degree of results can grow quickly.
+decidable, but the degree of results can grow quickly. Univariate
+polynomials factor into linear factors, over the real algebraic numbers
+into linear and quadratic ones (the factors of conjugate roots multiplied
+together); multivariate polynomials factor absolutely (over the real
+algebraic numbers, into the products of the absolute factors with their
+complex conjugates; see `_gr_mpoly_factor_irred_qqbar`).
 :::
 
 ::: function

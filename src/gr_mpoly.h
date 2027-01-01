@@ -705,6 +705,11 @@ WARN_UNUSED_RESULT int _gr_mpoly_factor_irred_alg(gr_mpoly_vec_t Af, gr_mpoly_t 
 WARN_UNUSED_RESULT int _gr_mpoly_factor_core_alg(gr_mpoly_vec_t Af, gr_mpoly_t A, gr_mpoly_ctx_t ctx, void * data);
 WARN_UNUSED_RESULT int _gr_poly_factor_alg(gr_ptr c, gr_vec_t fac, fmpz_vec_t mult, const gr_poly_t F, const gr_mpoly_alg_ext_struct * ext, gr_ctx_t K);
 
+/* Absolute factorization over qqbar (internal); data for the core points
+   to an int, nonzero for the real algebraic numbers */
+WARN_UNUSED_RESULT int _gr_mpoly_factor_irred_qqbar(gr_mpoly_vec_t Af, gr_mpoly_t A, gr_mpoly_ctx_t ctx, int real_only);
+WARN_UNUSED_RESULT int _gr_mpoly_factor_core_qqbar(gr_mpoly_vec_t Af, gr_mpoly_t A, gr_mpoly_ctx_t ctx, void * data);
+
 /* Nested polynomial rings (gr_poly and gr_mpoly over polynomial rings),
    through the flat polynomials over the ground ring */
 slong _gr_ctx_nested_poly_nvars(gr_ctx_struct ** ground, gr_ctx_t R);

@@ -1163,6 +1163,50 @@ polynomials of moderate degree.
 :::
 
 ::: function
+int _gr_mpoly_factor_irred_qqbar(gr_mpoly_vec_t Af, gr_mpoly_t A, gr_mpoly_ctx_t ctx, int real_only)
+int _gr_mpoly_factor_core_qqbar(gr_mpoly_vec_t Af, gr_mpoly_t A, gr_mpoly_ctx_t ctx, void * data)
+
+The absolute factorization over the algebraic numbers (`qqbar`), which
+the `qqbar` rings use as the core of `gr_mpoly_factor` (for the core,
+`data` points to an `int` giving `real_only`). `A` is as for a core.
+The coefficients of `A` generate a number field $K = \mathbb{Q}(\theta)$:
+$\theta$ is built one coefficient $\alpha$ at a time, $\alpha$ being
+expressed in the current field (`qqbar_express_in_field`, verified) or
+else $\theta$ replaced by $\theta' = \theta + k \alpha$, with $\theta$
+found in $\mathbb{Q}(\theta')$ as the root of the gcd of
+$m_\theta(y)$ and $m_\alpha((\theta' - y) / k)$ when that gcd is linear.
+`A` is factored over $K$ (`gr_ctx_init_nf`, Trager's method), and each
+factor $P$ irreducible over $K$ is split absolutely. If the degrees of $P$
+in the variables and its total degree have gcd 1 (they are multiples of
+the number of absolute factors, which are conjugate), or $P$ has degree 1
+in some variable, $P$ is absolutely irreducible. Otherwise, for a variable
+$x_v$ of least degree and a random integer point $c$ of the other
+variables at which the fiber $P(x_v, c)$ is squarefree of full degree, an
+irreducible factor $q$ of the fiber over $K$ of least degree is taken; if
+it is linear, $P$ is absolutely irreducible. Otherwise $L = K(\alpha)$
+for a root $\alpha$ of $q$, with primitive element $\beta = \alpha + s
+\theta$ whose minimal polynomial is the norm of $q(y - s \theta)$ (for
+the first $s$ making it squarefree), and $\theta$ is found in $L$ as
+above. The factor $F$ of $P$ over $L$ vanishing at $(\alpha, c)$ is
+absolutely irreducible (the only absolute factor through that point, it
+is fixed by the automorphisms fixing $L$), and the absolute factors of
+$P$ are the images of $F$ under the embeddings $\beta \mapsto \beta_j$
+of $L$ which restrict to the embedding of $K$ (the Galois group over $K$
+acts transitively on the absolute factors and on the roots of $q$);
+their coefficients are computed in `qqbar` (`qqbar_evaluate_fmpq_poly`).
+With `real_only` the factors with coefficients that are not all real are
+multiplied by their complex conjugates.
+
+The cost is that of the factorization over $L$, of degree $[K :
+\mathbb{Q}] \deg q$ (a norm of total degree $[L : \mathbb{Q}]$ times
+that of $P$), and of the `qqbar` arithmetic on the coefficients of the
+absolute factors, numbers of degree up to $[L : \mathbb{Q}]$; this
+limits it to fields and factors of moderate degree. It returns
+`GR_UNABLE` if no suitable point is found among 32 tries, or where the
+factorizations over number fields do.
+:::
+
+::: function
 int gr_mpoly_factor_squarefree(gr_ptr c, gr_mpoly_vec_t fac, fmpz_vec_t exp, const gr_mpoly_t A, gr_mpoly_ctx_t ctx)
 
 Sets `c`, `fac` and `exp` to a squarefree factorization of `A`: the

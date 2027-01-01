@@ -17,6 +17,7 @@
 #include "fmpz_poly.h"
 #include "gr_vec.h"
 #include "gr_poly.h"
+#include "qqbar.h"
 #include "gr_mpoly.h"
 
 /* A = c prod fac[i]^exp[i], the factors canonical and not constant; the
@@ -101,6 +102,46 @@ _fc0_count(const gr_mpoly_t A, gr_mpoly_ctx_t ctx)
     gr_mpoly_vec_clear(fac, ctx);
     fmpz_vec_clear(exp);
     return total;
+}
+
+/* a random polynomial over qqbar with coefficients a + b gamma, gamma one
+   of a few algebraic numbers (or rational coefficients) */
+static void
+_fc0_qqbar_rand(gr_mpoly_t A, flint_rand_t state, slong len, ulong deg, gr_mpoly_ctx_t ctx)
+{
+    gr_ctx_struct * R = GR_MPOLY_CCTX(ctx);
+    qqbar_t g, t;
+    slong i, which = n_randint(state, 5);
+    ulong * e;
+
+    qqbar_init(g);
+    qqbar_init(t);
+    e = flint_malloc(GR_MPOLY_NVARS(ctx) * sizeof(ulong));
+
+    switch (which)
+    {
+        case 0: qqbar_zero(g); break;
+        case 1: qqbar_sqrt_ui(g, 2); break;
+        case 2: qqbar_i(g); break;
+        case 3: qqbar_set_ui(g, 2); qqbar_root_ui(g, g, 3); break;
+        default: qqbar_sqrt_ui(g, 3); qqbar_i(t); qqbar_add(g, g, t);
+    }
+
+    GR_MUST_SUCCEED(gr_mpoly_zero(A, ctx));
+    for (i = 0; i < len; i++)
+    {
+        slong j;
+        for (j = 0; j < GR_MPOLY_NVARS(ctx); j++)
+            e[j] = n_randint(state, deg + 1);
+        qqbar_mul_si(t, g, (slong) n_randint(state, 5) - 2);
+        qqbar_add_si(t, t, (slong) n_randint(state, 7) - 3);
+        GR_MUST_SUCCEED(gr_mpoly_set_coeff_scalar_ui(A, t, e, ctx));
+    }
+
+    (void) R;
+    flint_free(e);
+    qqbar_clear(g);
+    qqbar_clear(t);
 }
 
 TEST_FUNCTION_START(gr_mpoly_factor_char0, state)
@@ -311,6 +352,141 @@ TEST_FUNCTION_START(gr_mpoly_factor_char0, state)
         gr_heap_clear(t, Pol);
         gr_ctx_clear(Pol);
         gr_ctx_clear(K);
+    }
+
+    /* univariate over the real algebraic numbers: x^4 + 1, x^3 - 2, x^2 + 1 */
+    {
+        gr_ctx_t R, Pol;
+        gr_ptr A, c;
+        gr_vec_t fac;
+        fmpz_vec_t exp;
+        slong k;
+        static const slong expect[3] = {2, 2, 1};
+        static const char * polys[3] = {"x^4+1", "x^3-2", "x^2+1"};
+
+        gr_ctx_init_real_qqbar(R);
+        gr_ctx_init_gr_poly(Pol, R);
+        A = gr_heap_init(Pol);
+        c = gr_heap_init(Pol);
+        gr_vec_init(fac, 0, Pol);
+        fmpz_vec_init(exp, 0);
+        for (k = 0; k < 3; k++)
+        {
+            GR_MUST_SUCCEED(gr_set_str(A, polys[k], Pol));
+            if (gr_factor(c, fac, exp, A, 0, Pol) != GR_SUCCESS || fac->length != expect[k])
+            {
+                flint_printf("FAIL: real qqbar, %s\n", polys[k]);
+                flint_abort();
+            }
+        }
+        gr_vec_clear(fac, Pol);
+        fmpz_vec_clear(exp);
+        gr_heap_clear(A, Pol);
+        gr_heap_clear(c, Pol);
+        gr_ctx_clear(Pol);
+        gr_ctx_clear(R);
+    }
+
+    /* over qqbar: products of random polynomials (the factorization of
+       the product that of the factors), and products of the conjugates of
+       a polynomial over Q(sqrt(2), i), which is defined over Q */
+    for (iter = 0; iter < 10 * flint_test_multiplier(); iter++)
+    {
+        gr_ctx_t R;
+        gr_mpoly_ctx_t ctx;
+        gr_mpoly_t A, f, g;
+        slong i, n, count = 0, nvars = 2 + n_randint(state, 2);
+
+        if (n_randint(state, 4) == 0)
+            gr_ctx_init_real_qqbar(R);
+        else
+            gr_ctx_init_complex_qqbar(R);
+        gr_mpoly_ctx_init(ctx, R, nvars, mpoly_ordering_randtest(state));
+        gr_mpoly_init(A, ctx);
+        gr_mpoly_init(f, ctx);
+        gr_mpoly_init(g, ctx);
+
+        GR_MUST_SUCCEED(gr_mpoly_one(A, ctx));
+        n = 1 + n_randint(state, 2);
+        for (i = 0; i < n; i++)
+        {
+            _fc0_qqbar_rand(f, state, 2 + n_randint(state, 3), 2, ctx);
+            if (gr_mpoly_total_degree_si(f, ctx) <= 0)
+                continue;
+            if (gr_ctx_is_algebraically_closed(R) != T_TRUE)
+            {
+                /* real coefficients */
+                slong j;
+                for (j = 0; j < f->length; j++)
+                    qqbar_re((qqbar_ptr) f->coeffs + j, (qqbar_srcptr) f->coeffs + j);
+                GR_MUST_SUCCEED(gr_mpoly_combine_like_terms(f, ctx));
+                if (gr_mpoly_total_degree_si(f, ctx) <= 0)
+                    continue;
+            }
+            count += _fc0_count(f, ctx);
+            GR_MUST_SUCCEED(gr_mpoly_mul(A, A, f, ctx));
+        }
+
+        if (_fc0_count(A, ctx) != count)
+        {
+            flint_printf("FAIL: qqbar, product\n");
+            gr_ctx_println(ctx);
+            flint_printf("A = "); gr_mpoly_print_pretty(A, ctx); flint_printf("\n");
+            flint_abort();
+        }
+
+        if (gr_ctx_is_algebraically_closed(R) == T_TRUE)
+        {
+            /* f(sqrt(2), i) f(-sqrt(2), i) f(sqrt(2), -i) f(-sqrt(2), -i)
+               with f = x_0 + sqrt(2) u + i v + 1 (u, v monomials in the
+               other variables), which has 4 absolute factors */
+            slong k;
+            qqbar_t s2, im, t;
+            ulong * e = flint_calloc(nvars, sizeof(ulong));
+
+            qqbar_init(s2);
+            qqbar_init(im);
+            qqbar_init(t);
+            GR_MUST_SUCCEED(gr_mpoly_one(A, ctx));
+            for (k = 0; k < 4; k++)
+            {
+                slong j;
+                qqbar_sqrt_ui(s2, 2);
+                qqbar_i(im);
+                if (k & 1) qqbar_neg(s2, s2);
+                if (k & 2) qqbar_neg(im, im);
+                GR_MUST_SUCCEED(gr_mpoly_one(f, ctx));
+                for (j = 0; j < nvars; j++) e[j] = 0;
+                e[0] = 1 + (iter % 2);
+                qqbar_one(t);
+                GR_MUST_SUCCEED(gr_mpoly_set_coeff_scalar_ui(f, t, e, ctx));
+                for (j = 0; j < nvars; j++) e[j] = 0;
+                e[1] = 1;
+                GR_MUST_SUCCEED(gr_mpoly_set_coeff_scalar_ui(f, s2, e, ctx));
+                for (j = 0; j < nvars; j++) e[j] = 0;
+                e[nvars - 1] += 1 + (iter % 3 == 0);
+                e[1] += (iter % 3 == 1);
+                GR_MUST_SUCCEED(gr_mpoly_set_coeff_scalar_ui(f, im, e, ctx));
+                GR_MUST_SUCCEED(gr_mpoly_mul(A, A, f, ctx));
+            }
+            if (_fc0_count(A, ctx) != 4)
+            {
+                flint_printf("FAIL: qqbar, conjugates\n");
+                gr_ctx_println(ctx);
+                flint_printf("A = "); gr_mpoly_print_pretty(A, ctx); flint_printf("\n");
+                flint_abort();
+            }
+            qqbar_clear(s2);
+            qqbar_clear(im);
+            qqbar_clear(t);
+            flint_free(e);
+        }
+
+        gr_mpoly_clear(A, ctx);
+        gr_mpoly_clear(f, ctx);
+        gr_mpoly_clear(g, ctx);
+        gr_mpoly_ctx_clear(ctx);
+        gr_ctx_clear(R);
     }
 
     TEST_FUNCTION_END(state);
