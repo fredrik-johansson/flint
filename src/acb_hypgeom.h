@@ -245,7 +245,9 @@ void acb_hypgeom_gamma_lower_fmpqi(acb_t res, const fmpqi_t s, const acb_t z, in
 void acb_hypgeom_gamma_lower_fmpqi_jet(acb_ptr res, const fmpqi_t s, const acb_t z, slong s_len, slong z_len, int regularized, slong prec);
 
 /* Gamma(s, z) and gamma(s, z) for a fixed s and many z: the context
-   keeps what depends on s alone (so far Gamma(s) and 1 / Gamma(s)) */
+   keeps what depends on s alone (so far Gamma(s) and 1 / Gamma(s)); for
+   s in Q(i) given exactly (exact_q), s also as the rational q, with the
+   ball s to s_prec bits */
 typedef struct
 {
     acb_t s;
@@ -253,12 +255,16 @@ typedef struct
     acb_t rgamma;
     slong gamma_prec;
     slong rgamma_prec;
+    fmpqi_t q;
+    int exact_q;
+    slong s_prec;
 }
 acb_hypgeom_gamma_ctx_struct;
 
 typedef acb_hypgeom_gamma_ctx_struct acb_hypgeom_gamma_ctx_t[1];
 
 void acb_hypgeom_gamma_ctx_init(acb_hypgeom_gamma_ctx_t ctx, const acb_t s);
+void acb_hypgeom_gamma_ctx_init_fmpqi(acb_hypgeom_gamma_ctx_t ctx, const fmpqi_t s);
 void acb_hypgeom_gamma_ctx_clear(acb_hypgeom_gamma_ctx_t ctx);
 void acb_hypgeom_gamma_ctx_gamma(acb_t res, acb_hypgeom_gamma_ctx_t ctx, slong prec);
 void acb_hypgeom_gamma_ctx_rgamma(acb_t res, acb_hypgeom_gamma_ctx_t ctx, slong prec);

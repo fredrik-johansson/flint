@@ -11,6 +11,7 @@
 */
 
 #include "test_helpers.h"
+#include "fmpzi.h"
 #include "acb.h"
 #include "acb_hypgeom.h"
 
@@ -122,6 +123,78 @@ TEST_FUNCTION_START(acb_hypgeom_gamma_ctx, state)
 
         acb_hypgeom_gamma_ctx_clear(ctx);
         acb_clear(s); acb_clear(z); acb_clear(r1); acb_clear(r2); acb_clear(g);
+    }
+
+    /* a context of an exact s in Q(i) against s as a ball */
+    for (iter = 0; iter < 200 * 0.1 * flint_test_multiplier(); iter++)
+    {
+        acb_hypgeom_gamma_ctx_t ctx;
+        fmpqi_t q;
+        acb_t s, z, r1, r2;
+        slong k, prec;
+        int upper, regularized;
+
+        fmpqi_init(q);
+        acb_init(s); acb_init(z); acb_init(r1); acb_init(r2);
+
+        fmpz_set_si(fmpzi_realref(fmpqi_numref(q)), (slong) n_randint(state, 400) - 200);
+        if (n_randint(state, 2))
+            fmpz_set_si(fmpzi_imagref(fmpqi_numref(q)), (slong) n_randint(state, 400) - 200);
+        fmpz_set_ui(fmpqi_denref(q), 1 + n_randint(state, 40));
+        fmpqi_canonicalise(q);
+
+        acb_hypgeom_gamma_ctx_init_fmpqi(ctx, q);
+
+        for (k = 0; k < 4; k++)
+        {
+            prec = (n_randint(state, 30) == 0) ? 4096 + n_randint(state, 1000) : 2 + n_randint(state, 600);
+            upper = n_randint(state, 2);
+            regularized = n_randint(state, 3);
+
+            acb_randtest(z, state, 2 + n_randint(state, 200), 4);
+            if (n_randint(state, 2))
+                acb_get_mid(z, z);
+            if (prec > 1000)
+            {
+                /* (a z of many bits with |z| ~ 300, where the kernels take q) */
+                acb_set_d_d(z, (double) n_randint(state, 600) - 300.0, (double) n_randint(state, 600) - 300.0);
+                acb_const_pi(r1, prec);
+                acb_mul(z, z, r1, prec);
+                acb_get_mid(z, z);
+            }
+
+            arb_set_fmpz(acb_realref(s), fmpzi_realref(fmpqi_numref(q)));
+            arb_set_fmpz(acb_imagref(s), fmpzi_imagref(fmpqi_numref(q)));
+            acb_div_fmpz(s, s, fmpqi_denref(q), prec + 64);
+
+            if (upper)
+            {
+                acb_hypgeom_gamma_upper_ctx(r1, ctx, z, regularized, prec);
+                acb_hypgeom_gamma_upper(r2, s, z, regularized, prec);
+            }
+            else
+            {
+                acb_hypgeom_gamma_lower_ctx(r1, ctx, z, regularized, prec);
+                acb_hypgeom_gamma_lower(r2, s, z, regularized, prec);
+            }
+
+            if (!acb_overlaps(r1, r2)
+                || (acb_is_finite(r2) && acb_rel_accuracy_bits(r2) > 10
+                    && acb_rel_accuracy_bits(r1) < acb_rel_accuracy_bits(r2) - 10))
+            {
+                flint_printf("FAIL: fmpqi (%s)\n\n", acb_overlaps(r1, r2) ? "accuracy" : "overlap");
+                flint_printf("upper = %d, regularized = %d, prec = %wd\n\n", upper, regularized, prec);
+                flint_printf("q = "); fmpqi_print(q); flint_printf("\n\n");
+                flint_printf("z = "); acb_printd(z, 30); flint_printf("\n\n");
+                flint_printf("r1 = "); acb_printd(r1, 30); flint_printf("\n\n");
+                flint_printf("r2 = "); acb_printd(r2, 30); flint_printf("\n\n");
+                flint_abort();
+            }
+        }
+
+        acb_hypgeom_gamma_ctx_clear(ctx);
+        fmpqi_clear(q);
+        acb_clear(s); acb_clear(z); acb_clear(r1); acb_clear(r2);
     }
 
     TEST_FUNCTION_END(state);

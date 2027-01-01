@@ -284,6 +284,9 @@ void _acb_hypgeom_bessel_flags(acb_t res, int kind, int scaled, const acb_t nu, 
 int _acb_hypgeom_bessel_jy_band(acb_t res, int kind, const acb_t nu, const acb_t z, slong prec);
 int _acb_hypgeom_gamma_incomplete_integration(acb_t res, const acb_t s, const acb_t z, int upper, slong prec);
 
+/* the ball s of a context with an exact q to prec + 64 bits at least */
+void _acb_hypgeom_gamma_ctx_prepare(acb_hypgeom_gamma_ctx_struct * ctx, slong prec);
+
 /* Gamma(s) and 1 / Gamma(s), from the context ctx (or NULL) where s is its
    parameter (the pointer ctx->s), else computed (gamma_ctx.c) */
 void _acb_hypgeom_gamma_of_s(acb_t res, const acb_t s, slong prec, acb_hypgeom_gamma_ctx_struct * ctx);

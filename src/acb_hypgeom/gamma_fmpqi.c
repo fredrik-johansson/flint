@@ -876,6 +876,18 @@ gamma_incomplete_fmpqi_jet(acb_ptr res, const fmpqi_t s, const acb_t z,
         _arb_vec_clear(r, n);
         fmpq_clear(x);
     }
+    else if (n == 1)
+    {
+        /* (the general methods with s as a ball, the bit-burst kernels with
+           s as the rational, through the context) */
+        acb_hypgeom_gamma_ctx_t ctx;
+        acb_hypgeom_gamma_ctx_init_fmpqi(ctx, s);
+        if (upper)
+            acb_hypgeom_gamma_upper_ctx(res, ctx, z, regularized, prec);
+        else
+            acb_hypgeom_gamma_lower_ctx(res, ctx, z, regularized, prec);
+        acb_hypgeom_gamma_ctx_clear(ctx);
+    }
     else
     {
         acb_t sb;
@@ -883,12 +895,8 @@ gamma_incomplete_fmpqi_jet(acb_ptr res, const fmpqi_t s, const acb_t z,
         arb_set_fmpz(acb_realref(sb), fmpzi_realref(fmpqi_numref(s)));
         arb_set_fmpz(acb_imagref(sb), fmpzi_imagref(fmpqi_numref(s)));
         acb_div_fmpz(sb, sb, fmpqi_denref(s), prec + 64);
-        if (upper && n == 1)
-            acb_hypgeom_gamma_upper(res, sb, z, regularized, prec);
-        else if (upper)
+        if (upper)
             acb_hypgeom_gamma_upper_jet(res, sb, z, s_len, z_len, regularized, prec);
-        else if (n == 1)
-            acb_hypgeom_gamma_lower(res, sb, z, regularized, prec);
         else
             acb_hypgeom_gamma_lower_jet(res, sb, z, s_len, z_len, regularized, prec);
         acb_clear(sb);

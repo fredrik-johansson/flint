@@ -1819,8 +1819,41 @@ typedef struct
     int inexact, round, series_plausible, mid_tried, int_ok, int_tried, int_done, int_first;
     int cheap_tried, lazy, easy;
     acb_hypgeom_gamma_ctx_struct * ctx;   /* the context of s, or NULL */
+    const fmpqi_struct * q;   /* s exactly, from the context (or NULL) */
+    int qexact;   /* s known exactly (as q or an exact ball) and z exact */
 }
 gamma_state;
+
+/* The rational s for the bit-burst kernels: q where the context has it
+   (where s is its ball), else the exact dyadic s; its bits */
+static slong
+gamma_s_bits(const gamma_state * S)
+{
+    if (S->q != NULL)
+        return FLINT_MAX(fmpzi_bits(fmpqi_numref(S->q)), fmpz_bits(fmpqi_denref(S->q)));
+    return acb_bits(S->s);
+}
+
+static void
+gamma_s_fmpqi(fmpqi_t a, const gamma_state * S)
+{
+    if (S->q != NULL)
+        fmpqi_set(a, S->q);
+    else
+    {
+        acb_get_fmpqi_dyadic(a, S->s);
+        fmpqi_canonicalise(a);
+    }
+}
+
+static void
+gamma_s_fmpq(fmpq_t a, const gamma_state * S)
+{
+    if (S->q != NULL)
+        fmpq_set_fmpz_frac(a, fmpzi_realref(fmpqi_numref(S->q)), fmpqi_denref(S->q));
+    else
+        arf_get_fmpq(a, arb_midref(acb_realref(S->s)));
+}
 
 #define GAMMA_CONTINUE 0
 #define GAMMA_DONE 1      /* the result is in best */
@@ -1872,7 +1905,12 @@ gamma_core_u_setup(gamma_state * S)
         return GAMMA_RETURN;
     }
 
+    /* (the ball of a rational q of the context is inexact for all but the
+       bit-burst kernels, which take q: a ball at a fixed precision would
+       limit the working precision of the ladder, and its radius is
+       amplified by the cancellation of the series) */
     S->inexact = !acb_is_exact(S->s) || !acb_is_exact(S->z);
+    S->qexact = acb_is_exact(S->z) && (S->q != NULL || acb_is_exact(S->s));
 
     /* a ball z which meets the cut (-inf, 0] from both sides (unless s
        is a positive integer, for which there is no cut): no method
@@ -1970,10 +2008,10 @@ gamma_core_u_kernels(gamma_state * S)
        at 4096 bits; with 2 bits above what is accepted, as for the choice
        of the expansion below: Gamma(0, 30 pi) at 128 bits 1.84 -> 1.0
        times acb_hypgeom_gamma_upper_nointegration. */
-    if (S->upper && !S->inexact
+    if (S->upper && S->qexact
         && (S->prec >= 256 || (S->prec >= 128 && S->zn >= 20.0 && acb_is_int(S->s) && arb_is_nonpositive(acb_realref(S->s))))
         && acb_is_real(S->s) && acb_is_real(S->z)
-        && arb_is_positive(acb_realref(S->z)) && acb_bits(S->s) <= ACB_HYPGEOM_GAMMA_BB_SBITS(S->prec) && acb_bits(S->z) > 128
+        && arb_is_positive(acb_realref(S->z)) && gamma_s_bits(S) <= ACB_HYPGEOM_GAMMA_BB_SBITS(S->prec) && acb_bits(S->z) > 128
         && S->zn >= _acb_hypgeom_gamma_upper_bb_fmpq_zmin(S->s, S->prec) && S->zn < 1e15 && S->num < 1e9
         && (S->num <= 256.0 || S->zn < 0.95 * S->num) && S->goal >= S->prec
         && !isfinite(asymp_terms(arf_get_d(arb_midref(acb_realref(S->s)), ARF_RND_NEAR), 0.0, S->zn, S->accept + 2, 0.0)))
@@ -1984,7 +2022,7 @@ gamma_core_u_kernels(gamma_state * S)
 
         fmpq_init(a);
         acb_init(u);
-        arf_get_fmpq(a, arb_midref(acb_realref(S->s)));
+        gamma_s_fmpq(a, S);
         ok = _acb_hypgeom_gamma_upper_bb_fmpq(acb_realref(u), a, acb_realref(S->z), S->prec);
         if (ok)
             acb_set(S->res, u);
@@ -2013,8 +2051,8 @@ gamma_core_u_kernels(gamma_state * S)
        0.27 to 1.04 at 4096 bits, 0.27 to 0.78 at 8192 and 16384; s = 1 +
        5000i 0.66 to 0.97 at 8192, s = 1/2 + 10^4 i 0.74 to 0.78 at
        16384, but 1.25 to 1.56 at 4096. */
-    if (S->upper && !S->inexact && acb_is_real(S->z) && !arb_is_zero(acb_imagref(S->s))
-        && arb_is_positive(acb_realref(S->z)) && acb_bits(S->s) <= ACB_HYPGEOM_GAMMA_BB_CBITS(S->prec)
+    if (S->upper && S->qexact && acb_is_real(S->z) && !arb_is_zero(acb_imagref(S->s))
+        && arb_is_positive(acb_realref(S->z)) && gamma_s_bits(S) <= ACB_HYPGEOM_GAMMA_BB_CBITS(S->prec)
         && S->zn < 1e15 && S->goal >= S->prec
         && _acb_hypgeom_gamma_upper_bb_fmpqi_pays(S->num, S->zn, acb_bits(S->z), S->prec))
     {
@@ -2024,7 +2062,7 @@ gamma_core_u_kernels(gamma_state * S)
 
         fmpqi_init(a);
         acb_init(u);
-        acb_get_fmpqi_dyadic(a, S->s);
+        gamma_s_fmpqi(a, S);
         ok = _acb_hypgeom_gamma_upper_bb_fmpqi(u, a, acb_realref(S->z), S->prec);
         if (ok)
             acb_set(S->res, u);
@@ -2062,8 +2100,8 @@ gamma_core_u_kernels(gamma_state * S)
        theta), 4096 bits, theta = 2 to 3: 6.1 to 25 -> 5.1 to 9.3 ms; z =
        1000 pi e^(i theta), 8192 bits, theta = 1.5 to 3: 26 to 133 -> 16 to
        30 ms) */
-    if (!S->inexact && !acb_is_real(S->z)
-        && acb_bits(S->s) <= ACB_HYPGEOM_GAMMA_BB_CBITS(S->prec) && S->num <= 256.0 && S->prec >= 4096
+    if (S->qexact && !acb_is_real(S->z)
+        && gamma_s_bits(S) <= ACB_HYPGEOM_GAMMA_BB_CBITS(S->prec) && S->num <= 256.0 && S->prec >= 4096
         && (S->zn >= (arb_is_positive(acb_realref(S->z)) ? 600.0 : 300.0)
             || (S->upper && S->zn >= (S->prec >= 16384 ? 8.0 : 20.0) && (S->prec >= 32768 || !acb_is_real(S->s))))
         && S->zn < 0.69 * S->prec && S->goal >= S->prec
@@ -2077,8 +2115,7 @@ gamma_core_u_kernels(gamma_state * S)
 
         fmpqi_init(a);
         acb_init(u);
-        acb_get_fmpqi_dyadic(a, S->s);
-        fmpqi_canonicalise(a);
+        gamma_s_fmpqi(a, S);
         if (S->upper)
         {
             ok = _acb_hypgeom_gamma_upper_bb_cz(u, a, S->z, S->prec);
@@ -2118,8 +2155,8 @@ gamma_core_u_kernels(gamma_state * S)
        times the cost of the other methods, at 16384 bits z ~ 3, 31, 314,
        3140: 1.17, 0.93, 0.58, 0.22, at 65536 bits z ~ 3, 31: 0.86, 0.62;
        but below the |z| of the upper function 1.3 to 2.5) */
-    if (!S->upper && !S->inexact && S->prec >= 256 && acb_is_real(S->s) && acb_is_real(S->z)
-        && arb_is_positive(acb_realref(S->z)) && acb_bits(S->s) <= ACB_HYPGEOM_GAMMA_BB_SBITS(S->prec) && acb_bits(S->z) > 128
+    if (!S->upper && S->qexact && S->prec >= 256 && acb_is_real(S->s) && acb_is_real(S->z)
+        && arb_is_positive(acb_realref(S->z)) && gamma_s_bits(S) <= ACB_HYPGEOM_GAMMA_BB_SBITS(S->prec) && acb_bits(S->z) > 128
         && S->zn >= _acb_hypgeom_gamma_upper_bb_fmpq_zmin(S->s, S->prec) && S->zn < 1e15 && S->num <= 256.0
         && !(acb_is_int(S->s) && arb_is_nonpositive(acb_realref(S->s))) && S->goal >= S->prec)
     {
@@ -2129,7 +2166,7 @@ gamma_core_u_kernels(gamma_state * S)
 
         fmpq_init(a);
         acb_init(u);
-        arf_get_fmpq(a, arb_midref(acb_realref(S->s)));
+        gamma_s_fmpq(a, S);
         ok = _acb_hypgeom_gamma_lower_bb_fmpq(acb_realref(u), a, acb_realref(S->z), S->prec);
         if (ok)
             acb_set(S->res, u);
@@ -2210,10 +2247,10 @@ gamma_core_u_easy(gamma_state * S)
        0.28 ms; for |s| > 64 below the transition region (Gamma(10000.25, z)
        at 4096 bits, z ~ 0.3 s, 0.04 against 0.85 ms, but Gamma(100.25, 127)
        0.49 against 0.39 ms); from 128 bits as above */
-    if (S->upper && !S->inexact
+    if (S->upper && S->qexact
         && (S->prec >= 256 || (S->prec >= 128 && S->zn >= 20.0 && acb_is_int(S->s) && arb_is_nonpositive(acb_realref(S->s))))
         && acb_is_real(S->s) && acb_is_real(S->z)
-        && arb_is_positive(acb_realref(S->z)) && acb_bits(S->s) <= ACB_HYPGEOM_GAMMA_BB_SBITS(S->prec) && acb_bits(S->z) <= 128
+        && arb_is_positive(acb_realref(S->z)) && gamma_s_bits(S) <= ACB_HYPGEOM_GAMMA_BB_SBITS(S->prec) && acb_bits(S->z) <= 128
         && S->zn < 1e15 && S->num < 1e9 && (S->num <= 64.0 || S->zn < 0.95 * S->num) && S->goal >= S->prec)
     {
         fmpq_t a;
@@ -2222,7 +2259,7 @@ gamma_core_u_easy(gamma_state * S)
 
         fmpq_init(a);
         acb_init(u);
-        arf_get_fmpq(a, arb_midref(acb_realref(S->s)));
+        gamma_s_fmpq(a, S);
         ok = _acb_hypgeom_gamma_upper_bb_fmpq(acb_realref(u), a, acb_realref(S->z), S->prec);
         if (ok)
             acb_set(S->res, u);
@@ -2919,6 +2956,7 @@ gamma_incomplete_core_u(acb_t res, const acb_t s, const acb_t z, int upper,
     gamma_state S0, * S = &S0;
 
     S->ctx = ctx;
+    S->q = (ctx != NULL && ctx->exact_q && s == ctx->s) ? ctx->q : NULL;
     S->res = res;
     S->s = s;
     S->z = z;
@@ -3248,6 +3286,7 @@ void
 acb_hypgeom_gamma_upper_ctx(acb_t res, acb_hypgeom_gamma_ctx_t ctx, const acb_t z,
     int regularized, slong prec)
 {
+    _acb_hypgeom_gamma_ctx_prepare(ctx, prec);
     gamma_incomplete_x(res, ctx->s, z, 1, regularized, prec, 0, prec, ctx);
 }
 
@@ -3255,5 +3294,6 @@ void
 acb_hypgeom_gamma_lower_ctx(acb_t res, acb_hypgeom_gamma_ctx_t ctx, const acb_t z,
     int regularized, slong prec)
 {
+    _acb_hypgeom_gamma_ctx_prepare(ctx, prec);
     gamma_incomplete_x(res, ctx->s, z, 0, regularized, prec, 0, prec, ctx);
 }

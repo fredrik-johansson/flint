@@ -854,8 +854,10 @@ void acb_hypgeom_gamma_upper_fmpqi_jet(acb_ptr res, const fmpqi_t s, const acb_t
 
 The same as `acb_hypgeom_gamma_upper` and `acb_hypgeom_gamma_upper_jet`
 for an exact $s \in \mathbb{Q}(i)$: for real $s$ and real $z > 0$ by
-`arb_hypgeom_gamma_upper_fmpq_jet`, otherwise by the general functions
-with $s$ as a ball (exact where $s$ is dyadic).
+`arb_hypgeom_gamma_upper_fmpq_jet`, otherwise by the general functions:
+values with a context of the exact $s$ (see
+`acb_hypgeom_gamma_ctx_init_fmpqi`), jets with $s$ as a ball (exact
+where $s$ is dyadic).
 :::
 
 ::: function
@@ -881,10 +883,16 @@ precision does not recompute them at each call).
 
 ::: function
 void acb_hypgeom_gamma_ctx_init(acb_hypgeom_gamma_ctx_t ctx, const acb_t s)
+void acb_hypgeom_gamma_ctx_init_fmpqi(acb_hypgeom_gamma_ctx_t ctx, const fmpqi_t s)
 void acb_hypgeom_gamma_ctx_clear(acb_hypgeom_gamma_ctx_t ctx)
 
 Initializes the context for the parameter `s` (which is copied), and
-clears it. Initialization does no computation.
+clears it. Initialization does no computation. With an exact
+$s \in \mathbb{Q}(i)$ the context keeps $s$ both as the rational number,
+which the bit-burst methods take (as they would take a dyadic ball
+$s$), and as a ball of some 64 bits more than the precision of the
+evaluation, for the other methods; $\Gamma(s)$ is then computed by
+`acb_hypgeom_gamma_fmpqi`.
 :::
 
 ::: function
