@@ -600,7 +600,9 @@ generic functions.
   the context's lock.
 - `tca_mat_det` and `tca_mat_nonsingular_solve`: over the rational
   numbers with `fmpq_mat`; over number fields of degree $D$, LU when $D <
-  n$ (fraction-free solving when $2D \ge n$); over the towers of
+  n$ (fraction-free solving when $2D \ge n$), the determinant for $n \ge
+  12$ over a field of one proven generator by the modular determinant of
+  `gr_ctx_init_nf`; over the towers of
   transcendental generators only (such as $\mathbb{Q}(\pi, e)$), from
   $n \ge 5$ (determinant) and $n \ge 4$ (solving), with the entries as
   rational functions in the generators (the methods of

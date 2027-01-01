@@ -1269,6 +1269,7 @@ _gr_nf_mat_det_modular(gr_ptr res, const gr_mat_t A, gr_ctx_t ctx)
     nmod_poly_t Dp;
     fmpq_poly_t q;
     ulong p;
+    slong tries = 0;
     int status = GR_SUCCESS;
 
     _nf_int_init(&I, nf);
@@ -1301,6 +1302,12 @@ _gr_nf_mat_det_modular(gr_ptr res, const gr_mat_t A, gr_ctx_t ctx)
     {
         _nf_modp_struct P;
         p = n_nextprime(p, 1);
+        if (++tries > 1000 + 64 * fmpz_bits(bound))
+        {
+            /* (m not squarefree modulo any prime: not a field) */
+            status = GR_UNABLE;
+            goto cleanup;
+        }
         if (_nf_modp_init(&P, &I, p))
         {
             nmod_poly_init(Dp, p);

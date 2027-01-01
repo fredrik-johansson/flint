@@ -16,14 +16,16 @@
 /*
     Determinants and linear systems over the towers of transcendental
     generators (computed over Q(t) by fraction-free elimination over
-    Z[t]), compared with the division-free determinant and checked by
-    multiplication; matrices of random rank.
+    Z[t]) and over number fields of one generator (the modular
+    determinant of nf for large matrices), compared with the
+    division-free determinant and checked by multiplication; matrices of
+    random rank.
 */
 
 TEST_FUNCTION_START(tca_mat_transcendental, state)
 {
     gr_ctx_t QQ, K;
-    gr_ptr gens;
+    gr_ptr gens, agens;
     slong iter, ngens = 4;
 
     gr_ctx_init_fmpq(QQ);
@@ -36,15 +38,22 @@ TEST_FUNCTION_START(tca_mat_transcendental, state)
     GR_MUST_SUCCEED(gr_log(GR_ENTRY(gens, 2, K->sizeof_elem), GR_ENTRY(gens, 2, K->sizeof_elem), K));
     GR_MUST_SUCCEED(gr_add_ui(GR_ENTRY(gens, 3, K->sizeof_elem), gens, 1, K));
     GR_MUST_SUCCEED(gr_inv(GR_ENTRY(gens, 3, K->sizeof_elem), GR_ENTRY(gens, 3, K->sizeof_elem), K));
+    /* 2^(1/3), 2^(2/3) */
+    agens = gr_heap_init_vec(2, K);
+    GR_MUST_SUCCEED(gr_set_str(agens, "2^(1/3)", K));
+    GR_MUST_SUCCEED(gr_sqr(GR_ENTRY(agens, 1, K->sizeof_elem), agens, K));
 
     for (iter = 0; iter < 60 * flint_test_multiplier(); iter++)
     {
         gr_mat_t A, B, X, AX, T;
-        gr_ptr d1, d2, c;
+        gr_ptr d1, d2, c, G;
         slong n, m, i, j, k, rank, used = 1 + n_randint(state, ngens);
-        int status;
+        int status, alg = n_randint(state, 2);
 
-        n = n_randint(state, 9);
+        G = alg ? agens : gens;
+        if (alg)
+            used = 2;
+        n = alg ? n_randint(state, 15) : n_randint(state, 9);
         m = n_randint(state, 3);
         gr_mat_init(A, n, n, K);
         gr_mat_init(T, n, n, K);
@@ -63,7 +72,7 @@ TEST_FUNCTION_START(tca_mat_transcendental, state)
                 GR_MUST_SUCCEED(gr_set_si(c, (slong) n_randint(state, 7) - 3, K));
                 for (k = 0; k < used; k++)
                     if (n_randint(state, 2))
-                        GR_MUST_SUCCEED(gr_addmul_si(c, GR_ENTRY(gens, k, K->sizeof_elem), (slong) n_randint(state, 5) - 2, K));
+                        GR_MUST_SUCCEED(gr_addmul_si(c, GR_ENTRY(G, k, K->sizeof_elem), (slong) n_randint(state, 5) - 2, K));
                 GR_MUST_SUCCEED(gr_set(gr_mat_entry_ptr(T, i, j, K), c, K));
             }
         if (rank < n)
@@ -122,6 +131,7 @@ TEST_FUNCTION_START(tca_mat_transcendental, state)
     }
 
     gr_heap_clear_vec(gens, ngens, K);
+    gr_heap_clear_vec(agens, 2, K);
     gr_ctx_clear(K);
     gr_ctx_clear(QQ);
 
