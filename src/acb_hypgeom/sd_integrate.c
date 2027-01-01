@@ -1988,13 +1988,19 @@ _acb_hypgeom_sd_quad_path_cost(double bits)
 
 /* Cost of the quadrature for one piece (two descent paths) with the
    given number of bits in the arithmetic, in microseconds on a typical
-   machine: in N-fold double precision up to N = 4. */
+   machine: in N-fold double precision up to N = 4 twice the cost per path
+   (it was the cost per path: measured 66-184 us per piece at 64 and 128
+   bits; J, Y, I, K at 64 bits over the grids of orders and arguments up
+   to 500 became 0.61-0.79 of the time, by the turning-point kernel and
+   the series where they win); beyond that the fit 650 (b/256)^2.1, with
+   which the series are compared (twice the cost per path of the
+   dispatchers there, 1100 (b/256)^1.6 to 1024 bits, moved the choice
+   against the measured costs: up to 2.7x slower in some hundred cells of
+   57629 at 128 to 1024 bits). */
 double
 _acb_hypgeom_sd_quad_cost(double bits)
 {
-    static const double dcost[4] = { 30.0, 45.0, 100.0, 200.0 };
-
     if (bits <= 4 * 53)
-        return dcost[(int) ((fmax(bits, 2.0) - 1.0) / 53.0)];
+        return 2.0 * _acb_hypgeom_sd_quad_path_cost(bits);
     return 650.0 * pow(bits / 256.0, 2.1);
 }
