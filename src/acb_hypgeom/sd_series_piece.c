@@ -13,6 +13,7 @@
 /* The saddle-point series: the pieces at the saddle, at rational points and from a starting point. */
 
 #include "acb_hypgeom/sd_series_impl.h"
+#include "arb_hypgeom/impl.h"
 
 /* The series for one piece: res = the integral over the piece (in the
    order of its vertices), without the sign. */
@@ -1190,13 +1191,6 @@ sdsb_node_clear(sdsb_node * N)
     fmpz_clear(N->q);
 }
 
-static void
-sdsb_mul(fmpz_mat_t C, const fmpz_mat_t A, const fmpz_mat_t B)
-{
-    if (FLINT_MIN(FLINT_ABS(fmpz_mat_max_bits(A)), FLINT_ABS(fmpz_mat_max_bits(B))) < 12000
-        || !fmpz_mat_mul_fft_small(C, A, B))
-        fmpz_mat_mul(C, A, B);
-}
 
 /* the leaf j: k = 2j + pass */
 static void
@@ -1298,12 +1292,12 @@ sdsb_combine(sdsb_node * N1, const sdsb_node * N2)
     fmpz_mat_add(N1->rW, N1->rW, R);
 
     /* C = B2 C1 + C2 A1; A = A2 A1; B = B2 B1 */
-    sdsb_mul(P, N2->B, N1->C);
-    sdsb_mul(Q, N2->C, N1->A);
+    _arb_hypgeom_bsplit_mat_mul(P, N2->B, N1->C, 0);
+    _arb_hypgeom_bsplit_mat_mul(Q, N2->C, N1->A, 0);
     fmpz_mat_add(N1->C, P, Q);
-    sdsb_mul(P, N2->A, N1->A);
+    _arb_hypgeom_bsplit_mat_mul(P, N2->A, N1->A, 0);
     fmpz_mat_swap(N1->A, P);
-    sdsb_mul(P, N2->B, N1->B);
+    _arb_hypgeom_bsplit_mat_mul(P, N2->B, N1->B, 0);
     fmpz_mat_swap(N1->B, P);
     fmpz_mul(N1->q, N1->q, N2->q);
 

@@ -57,10 +57,8 @@
 #include "acb.h"
 #include "thread_support.h"
 #include "acb_hypgeom/sd.h"
+#include "arb_hypgeom/impl.h"
 
-#ifndef SDR_FFT_CUTOFF
-#define SDR_FFT_CUTOFF 12000
-#endif
 
 #ifndef SDR_CHUNK_MIN_LEN
 #define SDR_CHUNK_MIN_LEN 32
@@ -129,33 +127,6 @@ sdr_node_clear(sdr_node * N)
     fmpz_clear(N->q);
 }
 
-static void
-sdr_sparse_mul(fmpz_mat_t P, const fmpz_mat_t L, const fmpz_mat_t R)
-{
-    slong i, j, k, n = fmpz_mat_ncols(L);
-
-    for (i = 0; i < fmpz_mat_nrows(L); i++)
-        for (j = 0; j < fmpz_mat_ncols(R); j++)
-        {
-            fmpz * c = fmpz_mat_entry(P, i, j);
-            fmpz_zero(c);
-            for (k = 0; k < n; k++)
-            {
-                const fmpz * x = fmpz_mat_entry(L, i, k);
-                const fmpz * y = fmpz_mat_entry(R, k, j);
-                if (!fmpz_is_zero(x) && !fmpz_is_zero(y))
-                    fmpz_addmul(c, x, y);
-            }
-        }
-}
-
-static void
-sdr_mat_mul(fmpz_mat_t P, const fmpz_mat_t L, const fmpz_mat_t R)
-{
-    if (FLINT_MIN(FLINT_ABS(fmpz_mat_max_bits(L)), FLINT_ABS(fmpz_mat_max_bits(R))) < SDR_FFT_CUTOFF
-        || !fmpz_mat_mul_fft_small(P, L, R))
-        sdr_sparse_mul(P, L, R);
-}
 
 /* N1 = N2 N1 (N1 covers the earlier steps):
    T = T2 T1top, last row += q2 c1, q = q1 q2 */
@@ -170,7 +141,7 @@ sdr_combine(sdr_node * N1, const sdr_node * N2, int real)
 
     if (real)
     {
-        sdr_mat_mul(P, N2->Tr, Rr);
+        _arb_hypgeom_bsplit_mat_mul(P, N2->Tr, Rr, 1);
         for (j = 0; j < d; j++)
             fmpz_addmul(fmpz_mat_entry(P, d, j), N2->q, fmpz_mat_entry(N1->Tr, d, j));
         fmpz_mat_swap(N1->Tr, P);
@@ -190,9 +161,9 @@ sdr_combine(sdr_node * N1, const sdr_node * N2, int real)
             fmpz_mat_init(S1, d, d);
             fmpz_mat_add(S2, N2->Tr, N2->Ti);
             fmpz_mat_add(S1, Rr, Ri);
-            sdr_mat_mul(P, N2->Tr, Rr);
-            sdr_mat_mul(Q, N2->Ti, Ri);
-            sdr_mat_mul(U, S2, S1);
+            _arb_hypgeom_bsplit_mat_mul(P, N2->Tr, Rr, 1);
+            _arb_hypgeom_bsplit_mat_mul(Q, N2->Ti, Ri, 1);
+            _arb_hypgeom_bsplit_mat_mul(U, S2, S1, 1);
             fmpz_mat_sub(U, U, P);
             fmpz_mat_sub(U, U, Q);
             fmpz_mat_sub(P, P, Q);
@@ -1164,7 +1135,7 @@ sdrj_addmul(fmpz_mat_t Pr, fmpz_mat_t Pi, const fmpz_mat_t Ar, const fmpz_mat_t 
     slong d = SDR_D;
 
     fmpz_mat_init(P, d + 1, d);
-    sdr_mat_mul(P, Ar, Br);
+    _arb_hypgeom_bsplit_mat_mul(P, Ar, Br, 1);
     if (real)
     {
         fmpz_mat_add(Pr, Pr, P);
@@ -1177,8 +1148,8 @@ sdrj_addmul(fmpz_mat_t Pr, fmpz_mat_t Pi, const fmpz_mat_t Ar, const fmpz_mat_t 
     fmpz_mat_init(S1, d, d);
     fmpz_mat_add(S2, Ar, Ai);
     fmpz_mat_add(S1, Br, Bi);
-    sdr_mat_mul(Q, Ai, Bi);
-    sdr_mat_mul(U, S2, S1);
+    _arb_hypgeom_bsplit_mat_mul(Q, Ai, Bi, 1);
+    _arb_hypgeom_bsplit_mat_mul(U, S2, S1, 1);
     fmpz_mat_sub(U, U, P);
     fmpz_mat_sub(U, U, Q);
     fmpz_mat_sub(P, P, Q);

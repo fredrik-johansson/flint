@@ -14,6 +14,7 @@
 
 #include "arb_types.h"
 #include "fmpq_types.h"
+#include "fmpz_types.h"
 
 void arb_hypgeom_gamma_stirling_choose_param(int * reflect, slong * r, slong * n, const arb_t x, int use_reflect, int digamma, slong prec);
 void arb_hypgeom_gamma_stirling_inner(arb_t s, const arb_t z, slong N, slong prec);
@@ -135,6 +136,15 @@ int _arb_hypgeom_polygamma_ball(arb_t res, ulong n, const arb_t x, slong prec);
 int _arb_hypgeom_lgamma_jet_ball(arb_ptr res, const arb_t x, slong j0, slong len, slong prec);
 slong _arb_hypgeom_rising_rs_loss(double a, double b, ulong n, slong m);
 void _arb_hypgeom_log_rising_ui_jet(arb_ptr res, const arb_t x, ulong r, slong j0, slong len, slong prec);
+
+/* C = A B for the integer matrices of binary splitting: by fft_small where
+   both have at least ARB_HYPGEOM_BSPLIT_FFT_BITS bits (about where it
+   wins over the classical product for the small matrices of three-term
+   recurrences; also the threshold of the packed products of jets), else
+   classically, skipping zero entries if sparse (bsplit_mat_mul.c); C not
+   aliased with A or B */
+#define ARB_HYPGEOM_BSPLIT_FFT_BITS 12000
+void _arb_hypgeom_bsplit_mat_mul(fmpz_mat_t C, const fmpz_mat_t A, const fmpz_mat_t B, int sparse);
 
 /* f(w) = log(1 + w) - w + w^2/2 without cancellation for small |w|, in
    doubles and in balls (gamma_fmpq_saddle.c; also the saddle-point series

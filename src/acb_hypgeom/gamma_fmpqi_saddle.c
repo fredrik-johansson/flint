@@ -63,7 +63,6 @@
 #define GQS_LN2 0.69314718055994530942
 
 /* transformed products above this many bits per entry (both operands) */
-#define GQS_FFT_CUTOFF 12000
 /* exact chunk products have about this times the working precision in bits,
    with at least this many steps (the wrapping effect, as in the real case) */
 #define GQS_CHUNK_FRAC 0.5
@@ -265,7 +264,7 @@ gqs_combine(gqs_node_struct * N1, const gqs_node_struct * N2)
     b1 = gqs_node_bits(N1, 3);
     b2 = gqs_node_bits(N2, 4);
 
-    if (FLINT_MIN(b1, b2) >= GQS_FFT_CUTOFF)
+    if (FLINT_MIN(b1, b2) >= ARB_HYPGEOM_BSPLIT_FFT_BITS)
     {
         fmpz_mat_t L, R, M;
         fmpz * tmp;

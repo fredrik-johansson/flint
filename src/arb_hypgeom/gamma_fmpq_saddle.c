@@ -70,9 +70,6 @@
 
 /* below this many bits per entry, classical products skipping zeros;
    above, fft_small transformed products (each entry transformed once) */
-#ifndef GS_FFT_CUTOFF
-#define GS_FFT_CUTOFF 12000
-#endif
 
 /* ... but at least this many steps: each application of a chunk to the
    ball state propagates the radii by the absolute values of its matrix
@@ -127,27 +124,6 @@ _gs_node_clear(_gs_node_struct * N)
     fmpz_clear(N->q);
 }
 
-/* P = L R, classical, skipping zero entries */
-static void
-_gs_sparse_mul(fmpz_mat_t P, const fmpz_mat_t L, const fmpz_mat_t R)
-{
-    slong i, j, k, n = fmpz_mat_ncols(L);
-
-    for (i = 0; i < fmpz_mat_nrows(L); i++)
-        for (j = 0; j < fmpz_mat_ncols(R); j++)
-        {
-            fmpz * c = fmpz_mat_entry(P, i, j);
-            fmpz_zero(c);
-            for (k = 0; k < n; k++)
-            {
-                const fmpz * x = fmpz_mat_entry(L, i, k);
-                const fmpz * y = fmpz_mat_entry(R, k, j);
-                if (!fmpz_is_zero(x) && !fmpz_is_zero(y))
-                    fmpz_addmul(c, x, y);
-            }
-        }
-}
-
 /* N1 = N2 N1, where N1 covers the earlier steps:
    A = A2 A1, c = c2 A1 + q2 c1, q = q1 q2 */
 static void
@@ -159,12 +135,7 @@ _gs_combine(_gs_node_struct * N1, const _gs_node_struct * N2, slong d)
     fmpz_mat_init(P, d + 1, d);
     fmpz_mat_window_init(R, N1->T, 0, 0, d, d);
 
-    if (FLINT_MIN(FLINT_ABS(fmpz_mat_max_bits(N1->T)),
-                  FLINT_ABS(fmpz_mat_max_bits(N2->T))) < GS_FFT_CUTOFF
-        || !fmpz_mat_mul_fft_small(P, N2->T, R))
-    {
-        _gs_sparse_mul(P, N2->T, R);
-    }
+    _arb_hypgeom_bsplit_mat_mul(P, N2->T, R, 1);
 
     fmpz_mat_window_clear(R);
 
@@ -774,7 +745,7 @@ _arb_hypgeom_gamma_star_fmpq_p3(arb_t res, const fmpq_t x, slong prec)
 /* With the jet variable tau defined by 1/(s + eps) = (1 + tau)/s, the (P3)
    matrix of step j changes only in its first column, from x to x (1 + tau).
    The nodes are 4 x 3 matrices over Z[tau]/tau^n (row 3 the sum row) and
-   an integer denominator; above GS_FFT_CUTOFF bits the entries are packed
+   an integer denominator; above ARB_HYPGEOM_BSPLIT_FFT_BITS bits the entries are packed
    by Kronecker substitution and multiplied as integer matrices. */
 
 typedef struct
@@ -868,7 +839,7 @@ _gs_jcombine(_gs_jnode_struct * N1, const _gs_jnode_struct * N2, slong n)
     b1 = _gs_jnode_bits(N1, 3);
     b2 = _gs_jnode_bits(N2, 4);
 
-    if (FLINT_MIN(b1, b2) >= GS_FFT_CUTOFF)
+    if (FLINT_MIN(b1, b2) >= ARB_HYPGEOM_BSPLIT_FFT_BITS)
     {
         fmpz_mat_t L, R, M;
         slong w = b1 + b2 + FLINT_BIT_COUNT(3 * n) + 2;

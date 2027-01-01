@@ -135,6 +135,7 @@
 #include "fmpz_mat.h"
 #include "fmpz_vec.h"
 #include "fmpq.h"
+#include "arb_hypgeom/impl.h"
 
 #define SDC_MAXPTS 4000
 /* the steps of the tracing: SDC_HF times the scale L of the kernel plus
@@ -2099,9 +2100,7 @@ sdc_bs_combine(sdc_bs_node * N1, const sdc_bs_node * N2)
 
     fmpz_mat_init(P, d + 1, d);
     fmpz_mat_window_init(R, N1->T, 0, 0, d, d);
-    if (FLINT_MIN(FLINT_ABS(fmpz_mat_max_bits(N2->T)), FLINT_ABS(fmpz_mat_max_bits(R))) < 12000
-        || !fmpz_mat_mul_fft_small(P, N2->T, R))
-        fmpz_mat_mul(P, N2->T, R);
+    _arb_hypgeom_bsplit_mat_mul(P, N2->T, R, 0);
     for (j = 0; j < d; j++)
         fmpz_addmul(fmpz_mat_entry(P, d, j), N2->q, fmpz_mat_entry(N1->T, d, j));
     fmpz_mat_window_clear(R);
@@ -2277,9 +2276,7 @@ sdc_bsa_combine(sdc_bsa_node * N1, const sdc_bsa_node * N2)
     fmpz_mat_scalar_mul_fmpz(N1->W, N1->W, N2->dB);
     fmpz_mat_add(N1->W, N1->W, U);
 
-    if (FLINT_MIN(FLINT_ABS(fmpz_mat_max_bits(N2->A)), FLINT_ABS(fmpz_mat_max_bits(N1->A))) < 12000
-        || !fmpz_mat_mul_fft_small(V, N2->A, N1->A))
-        fmpz_mat_mul(V, N2->A, N1->A);
+    _arb_hypgeom_bsplit_mat_mul(V, N2->A, N1->A, 0);
     fmpz_mat_swap(V, N1->A);
     fmpz_mat_mul(X, N2->B, N1->B);
     fmpz_mat_swap(X, N1->B);
@@ -2393,13 +2390,6 @@ sdc_bsa_sum(arb_t S0, arb_t S1, const sdc_bs_ctx * ctx, slong K, slong prec)
     multiplications by conj(P) over the real 4 |P|^2.
 */
 
-static void
-sdcc_mat_mul_real(fmpz_mat_t C, const fmpz_mat_t A, const fmpz_mat_t B)
-{
-    if (FLINT_MIN(FLINT_ABS(fmpz_mat_max_bits(A)), FLINT_ABS(fmpz_mat_max_bits(B))) < 12000
-        || !fmpz_mat_mul_fft_small(C, A, B))
-        fmpz_mat_mul(C, A, B);
-}
 
 /* (Cr + i Ci) = (Ar + i Ai)(Br + i Bi); C not aliased with A, B */
 static void
@@ -2412,11 +2402,11 @@ sdcc_mat_mul(fmpz_mat_t Cr, fmpz_mat_t Ci, const fmpz_mat_t Ar, const fmpz_mat_t
     fmpz_mat_init(T2, fmpz_mat_nrows(Ar), fmpz_mat_ncols(Br));
     fmpz_mat_init(S1, fmpz_mat_nrows(Ar), fmpz_mat_ncols(Ar));
     fmpz_mat_init(S2, fmpz_mat_nrows(Br), fmpz_mat_ncols(Br));
-    sdcc_mat_mul_real(T1, Ar, Br);
-    sdcc_mat_mul_real(T2, Ai, Bi);
+    _arb_hypgeom_bsplit_mat_mul(T1, Ar, Br, 0);
+    _arb_hypgeom_bsplit_mat_mul(T2, Ai, Bi, 0);
     fmpz_mat_add(S1, Ar, Ai);
     fmpz_mat_add(S2, Br, Bi);
-    sdcc_mat_mul_real(Ci, S1, S2);
+    _arb_hypgeom_bsplit_mat_mul(Ci, S1, S2, 0);
     fmpz_mat_sub(Ci, Ci, T1);
     fmpz_mat_sub(Ci, Ci, T2);
     fmpz_mat_sub(Cr, T1, T2);
@@ -3126,13 +3116,6 @@ sdcj_pm_bits(const sdcj_pm_t A)
     return b;
 }
 
-static void
-sdcj_mat_mul(fmpz_mat_t C, const fmpz_mat_t A, const fmpz_mat_t B)
-{
-    if (FLINT_MIN(FLINT_ABS(fmpz_mat_max_bits(A)), FLINT_ABS(fmpz_mat_max_bits(B))) < 12000
-        || !fmpz_mat_mul_fft_small(C, A, B))
-        fmpz_mat_mul(C, A, B);
-}
 
 /* C = A B mod e^m (C not aliased) */
 static void
@@ -3156,7 +3139,7 @@ sdcj_pm_mul(sdcj_pm_t C, const sdcj_pm_t A, const sdcj_pm_t B)
             {
                 if (fmpz_mat_is_zero(A->c + i) || fmpz_mat_is_zero(B->c + k - i))
                     continue;
-                sdcj_mat_mul(T, A->c + i, B->c + k - i);
+                _arb_hypgeom_bsplit_mat_mul(T, A->c + i, B->c + k - i, 0);
                 fmpz_mat_add(C->c + k, C->c + k, T);
             }
         }
@@ -3193,7 +3176,7 @@ sdcj_pm_mul(sdcj_pm_t C, const sdcj_pm_t A, const sdcj_pm_t B)
                     fmpz_add(fmpz_mat_entry(Bp, i, j), fmpz_mat_entry(Bp, i, j), fmpz_mat_entry(B->c + k, i, j));
                 }
 
-        sdcj_mat_mul(Cp, Ap, Bp);
+        _arb_hypgeom_bsplit_mat_mul(Cp, Ap, Bp, 0);
 
         /* the coefficients as signed residues mod 2^bits */
         for (i = 0; i < r; i++)
