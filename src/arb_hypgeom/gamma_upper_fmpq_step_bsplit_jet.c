@@ -32,114 +32,7 @@
 #include "arb.h"
 #include "arb_poly.h"
 #include "arb_hypgeom.h"
-
-/* Polynomial multiplication tuned for the shapes occurring in the binary
-   splitting trees. The default algorithm selection in _arb_poly_mullow is
-   based on prec, but the coefficients at the lower levels of the tree are
-   much smaller than prec, where the classical algorithm is best; at the
-   upper levels the coefficients are large and the block algorithm wins
-   even for short series (it multiplies the integer polynomials with
-   fmpz_poly, which uses classical multiplication with fft_small
-   transforms for large coefficients: each coefficient is transformed
-   once instead of once per coefficient product). */
-static void
-arb_poly_mullow_bsplit(arb_poly_t res, const arb_poly_t A, const arb_poly_t B, slong len, slong prec)
-{
-    slong lenA, lenB, m, n, bits, cutoff;
-
-    lenA = FLINT_MIN(A->length, len);
-    lenB = FLINT_MIN(B->length, len);
-
-    if (lenA == 0 || lenB == 0)
-    {
-        arb_poly_zero(res);
-        return;
-    }
-
-    n = FLINT_MIN(lenA + lenB - 1, len);
-    m = FLINT_MIN(lenA, lenB);
-
-    if (m == 1)
-    {
-        arb_poly_mullow(res, A, B, len, prec);
-        return;
-    }
-
-    bits = FLINT_MAX(_arb_vec_bits(A->coeffs, lenA), _arb_vec_bits(B->coeffs, lenB));
-    bits = FLINT_MIN(bits, prec);
-
-    /* measured crossover between the classical and block algorithms */
-    if (m <= 3)
-        cutoff = 40000;
-    else if (m == 4)
-        cutoff = 24000;
-    else if (m <= 7)
-        cutoff = 12000;
-    else
-        cutoff = 40000 / m;
-
-    if (res == A || res == B)
-    {
-        arb_poly_t t;
-        arb_poly_init2(t, n);
-        if (bits < cutoff)
-            _arb_poly_mullow_classical(t->coeffs, A->coeffs, lenA, B->coeffs, lenB, n, prec);
-        else
-            _arb_poly_mullow_block(t->coeffs, A->coeffs, lenA, B->coeffs, lenB, n, prec);
-        _arb_poly_set_length(t, n);
-        _arb_poly_normalise(t);
-        arb_poly_swap(res, t);
-        arb_poly_clear(t);
-    }
-    else
-    {
-        arb_poly_fit_length(res, n);
-        if (bits < cutoff)
-            _arb_poly_mullow_classical(res->coeffs, A->coeffs, lenA, B->coeffs, lenB, n, prec);
-        else
-            _arb_poly_mullow_block(res->coeffs, A->coeffs, lenA, B->coeffs, lenB, n, prec);
-        _arb_poly_set_length(res, n);
-        _arb_poly_normalise(res);
-    }
-}
-
-/* res = z^(a + eps) = z^a exp(eps log(z)); logz = log(z) may be NULL */
-static void
-_arb_pow_fmpq_jet(arb_ptr res, const arb_t z, const arb_t logz, const fmpq_t a, slong len, slong prec)
-{
-    slong j;
-
-    arb_pow_fmpq(res, z, a, prec);
-
-    if (len > 1)
-    {
-        arb_t t;
-        arb_init(t);
-        if (logz == NULL)
-            arb_log(t, z, prec);
-        else
-            arb_set_round(t, logz, prec);
-        for (j = 1; j < len; j++)
-        {
-            arb_mul(res + j, res + j - 1, t, prec);
-            arb_div_ui(res + j, res + j, j, prec);
-        }
-        arb_clear(t);
-    }
-}
-
-static void
-_arb_poly_get_vec(arb_ptr res, const arb_poly_t f, slong len)
-{
-    slong j;
-    for (j = 0; j < len; j++)
-    {
-        if (j < f->length)
-            arb_set(res + j, f->coeffs + j);
-        else
-            arb_zero(res + j);
-    }
-}
+#include "arb_hypgeom/impl.h"
 
 /* bound for the coefficients of t^(a-1+eps) e^(-t) on |t - z| <= 2^Rexp */
 static void
@@ -479,35 +372,35 @@ gamma_upper_taylor_bsplit_jet(arb_poly_t A, arb_poly_t B, arb_poly_t C, arb_poly
 
         /* E = E2 A + F2 C + Q2 E */
         arb_poly_scalar_mul(E, E, Q2, prec);
-        arb_poly_mullow_bsplit(T, E2, A, len, prec);
+        _arb_hypgeom_poly_mullow_bsplit(T, E2, A, len, prec);
         arb_poly_add(E, E, T, prec);
-        arb_poly_mullow_bsplit(T, F2, C, len, prec);
+        _arb_hypgeom_poly_mullow_bsplit(T, F2, C, len, prec);
         arb_poly_add(E, E, T, prec);
 
         /* F = E2 B + F2 D + Q2 F */
         arb_poly_scalar_mul(F, F, Q2, prec);
-        arb_poly_mullow_bsplit(T, E2, B, len, prec);
+        _arb_hypgeom_poly_mullow_bsplit(T, E2, B, len, prec);
         arb_poly_add(F, F, T, prec);
-        arb_poly_mullow_bsplit(T, F2, D, len, prec);
+        _arb_hypgeom_poly_mullow_bsplit(T, F2, D, len, prec);
         arb_poly_add(F, F, T, prec);
 
         if (cont)
         {
             /* [A B; C D] = [A2 B2; C2 D2] [A B; C D] */
-            arb_poly_mullow_bsplit(T, A2, A, len, prec);
-            arb_poly_mullow_bsplit(U, B2, C, len, prec);
+            _arb_hypgeom_poly_mullow_bsplit(T, A2, A, len, prec);
+            _arb_hypgeom_poly_mullow_bsplit(U, B2, C, len, prec);
             arb_poly_add(T, T, U, prec);           /* new A */
 
-            arb_poly_mullow_bsplit(U, C2, A, len, prec);
-            arb_poly_mullow_bsplit(A, D2, C, len, prec);
+            _arb_hypgeom_poly_mullow_bsplit(U, C2, A, len, prec);
+            _arb_hypgeom_poly_mullow_bsplit(A, D2, C, len, prec);
             arb_poly_add(C, U, A, prec);           /* new C */
 
-            arb_poly_mullow_bsplit(U, A2, B, len, prec);
-            arb_poly_mullow_bsplit(A, B2, D, len, prec);
+            _arb_hypgeom_poly_mullow_bsplit(U, A2, B, len, prec);
+            _arb_hypgeom_poly_mullow_bsplit(A, B2, D, len, prec);
             arb_poly_add(U, U, A, prec);           /* new B */
 
-            arb_poly_mullow_bsplit(A, C2, B, len, prec);
-            arb_poly_mullow_bsplit(B, D2, D, len, prec);
+            _arb_hypgeom_poly_mullow_bsplit(A, C2, B, len, prec);
+            _arb_hypgeom_poly_mullow_bsplit(B, D2, D, len, prec);
             arb_poly_add(D, A, B, prec);           /* new D */
 
             arb_poly_swap(A, T);
@@ -595,12 +488,12 @@ _arb_gamma_upper_fmpq_step_bsplit_jet(arb_ptr Gz1, const fmpq_t a, const arb_t z
         gamma_upper_taylor_bsplit_jet(A, B, C, D, E, F, Q, fmpq_numref(a), fmpq_denref(a), z0, x, 0, N, 0, len, prec);
 
         /* E * Gz0 */
-        _arb_poly_get_vec(T, E, len);
+        _arb_hypgeom_poly_get_vec(T, E, len);
         _arb_poly_mullow(U, T, len, Gz0, len, len, prec);
 
         /* - F * z0^(a-1+eps) e^(-z0) */
         fmpq_sub_ui(a1, a, 1);
-        _arb_pow_fmpq_jet(T, z0, logz0, a1, len, prec);
+        _arb_hypgeom_pow_fmpq_jet(T, z0, logz0, a1, len, prec);
         _arb_vec_scalar_mul(T, T, len, expmz0, prec);
 
         if (F->length != 0)

@@ -37,8 +37,8 @@
    fmpz_poly, which uses classical multiplication with fft_small
    transforms for large coefficients: each coefficient is transformed
    once instead of once per coefficient product). */
-static void
-arb_poly_mullow_bsplit(arb_poly_t res, const arb_poly_t A, const arb_poly_t B, slong len, slong prec)
+void
+_arb_hypgeom_poly_mullow_bsplit(arb_poly_t res, const arb_poly_t A, const arb_poly_t B, slong len, slong prec)
 {
     slong lenA, lenB, m, n, bits, cutoff;
 
@@ -279,8 +279,8 @@ _mag_exp_jet_sum(mag_t res, const mag_t L, slong len)
 }
 
 /* res = z^(a + eps) = z^a exp(eps log(z)); logz = log(z) may be NULL */
-static void
-_arb_pow_fmpq_jet(arb_ptr res, const arb_t z, const arb_t logz, const fmpq_t a, slong len, slong prec)
+void
+_arb_hypgeom_pow_fmpq_jet(arb_ptr res, const arb_t z, const arb_t logz, const fmpq_t a, slong len, slong prec)
 {
     slong j;
 
@@ -303,8 +303,8 @@ _arb_pow_fmpq_jet(arb_ptr res, const arb_t z, const arb_t logz, const fmpq_t a, 
     }
 }
 
-static void
-_arb_poly_get_vec(arb_ptr res, const arb_poly_t f, slong len)
+void
+_arb_hypgeom_poly_get_vec(arb_ptr res, const arb_poly_t f, slong len)
 {
     slong j;
     for (j = 0; j < len; j++)
@@ -496,11 +496,11 @@ upper_bsplit_jet(arb_poly_t M, arb_poly_t S, arb_t Q, const fmpz_t ap, const fmp
         upper_bsplit_jet(M2, S2, Q2, ap, aq, z, m, nb, cont, len, prec);
 
         arb_poly_scalar_mul(S, S, Q2, prec);
-        arb_poly_mullow_bsplit(S2, M, S2, len, prec);
+        _arb_hypgeom_poly_mullow_bsplit(S2, M, S2, len, prec);
         arb_poly_add(S, S, S2, prec);
 
         if (cont)
-            arb_poly_mullow_bsplit(M, M, M2, len, prec);
+            _arb_hypgeom_poly_mullow_bsplit(M, M, M2, len, prec);
 
         arb_mul(Q, Q, Q2, prec);
 
@@ -534,12 +534,12 @@ _arb_hypgeom_gamma_upper_fmpq_inf_bsplit_jet(arb_ptr res, const fmpq_t a, const 
     N = FLINT_MAX(N, 0);
 
     upper_bsplit_jet(M, S, Q, fmpq_numref(a), fmpq_denref(a), z, 0, N, 0, len, prec);
-    _arb_poly_get_vec(T, S, len);
+    _arb_hypgeom_poly_get_vec(T, S, len);
     _arb_vec_scalar_div(T, T, len, Q, prec);
 
     /* z^(a-1+eps) e^(-z) */
     fmpq_sub_ui(a1, a, 1);
-    _arb_pow_fmpq_jet(U, z, logz, a1, len, prec);
+    _arb_hypgeom_pow_fmpq_jet(U, z, logz, a1, len, prec);
     arb_neg(Q, z);
     arb_exp(Q, Q, prec);
     _arb_vec_scalar_mul(U, U, len, Q, prec);
@@ -705,14 +705,14 @@ lower_bsplit_jet(arb_t M, arb_poly_t S, arb_poly_t Q, const fmpz_t ap, const fmp
         lower_bsplit_jet(M, S, Q, ap, aq, z, na, m, 1, len, prec);
         lower_bsplit_jet(M2, S2, Q2, ap, aq, z, m, nb, cont, len, prec);
 
-        arb_poly_mullow_bsplit(S, S, Q2, len, prec);
+        _arb_hypgeom_poly_mullow_bsplit(S, S, Q2, len, prec);
         arb_poly_scalar_mul(S2, S2, M, prec);
         arb_poly_add(S, S, S2, prec);
 
         if (cont)
             arb_mul(M, M, M2, prec);
 
-        arb_poly_mullow_bsplit(Q, Q, Q2, len, prec);
+        _arb_hypgeom_poly_mullow_bsplit(Q, Q, Q2, len, prec);
 
         arb_clear(M2);
         arb_poly_clear(S2);
@@ -763,7 +763,7 @@ _arb_hypgeom_gamma_lower_fmpq_0_bsplit_jet(arb_ptr res, const fmpq_t a, const ar
         _arb_poly_mullow(res, T, len, U, len, len, prec);
 
         /* z^(a+eps) e^(-z) */
-        _arb_pow_fmpq_jet(U, z, logz, a, len, prec);
+        _arb_hypgeom_pow_fmpq_jet(U, z, logz, a, len, prec);
         arb_neg(M, z);
         arb_exp(M, M, prec);
         _arb_vec_scalar_mul(U, U, len, M, prec);
@@ -1090,13 +1090,13 @@ singular_bsplit_jet(arb_t P, arb_t Q, arb_poly_t D, arb_poly_t T, slong n, const
         singular_bsplit_jet(P2, Q2, D2, T2, n, z, m, nb, cont, len, prec);
 
         /* T = Q2 T1 D2 + P1 T2 D1 */
-        arb_poly_mullow_bsplit(T, T, D2, len, prec);
+        _arb_hypgeom_poly_mullow_bsplit(T, T, D2, len, prec);
         arb_poly_scalar_mul(T, T, Q2, prec);
-        arb_poly_mullow_bsplit(T2, T2, D, len, prec);
+        _arb_hypgeom_poly_mullow_bsplit(T2, T2, D, len, prec);
         arb_poly_scalar_mul(T2, T2, P, prec);
         arb_poly_add(T, T, T2, prec);
 
-        arb_poly_mullow_bsplit(D, D, D2, len, prec);
+        _arb_hypgeom_poly_mullow_bsplit(D, D, D2, len, prec);
         arb_mul(Q, Q, Q2, prec);
 
         if (cont)
@@ -1159,7 +1159,7 @@ _arb_hypgeom_gamma_upper_singular_si_bsplit_jet(arb_ptr res, slong n, const arb_
     }
 
     fmpq_zero(c);
-    _arb_pow_fmpq_jet(U, z, logz, c, len + 1, prec);
+    _arb_hypgeom_pow_fmpq_jet(U, z, logz, c, len + 1, prec);
     _arb_vec_sub(G, G, U, len + 1, prec);
 
     /* bracket / eps, times (-1)^n / n! */
@@ -1178,7 +1178,7 @@ _arb_hypgeom_gamma_upper_singular_si_bsplit_jet(arb_ptr res, slong n, const arb_
 
         /* times z^(-n+eps) */
         fmpq_set_si(c, -n, 1);
-        _arb_pow_fmpq_jet(U, z, logz, c, len, prec);
+        _arb_hypgeom_pow_fmpq_jet(U, z, logz, c, len, prec);
         _arb_poly_mullow(res, G, len, U, len, len, prec);
         _arb_vec_sub(res, V, res, len, prec);
     }

@@ -89,6 +89,12 @@ slong _arb_hypgeom_gamma_exact_frac_bits(const arf_t x, slong prec);
 int _arb_hypgeom_gamma_bsgs_dispatch(arb_t res, const arb_t x, int kind, slong prec);
 slong _arb_hypgeom_gamma_star_p3_choose(double * rbest, double * Vbest, double s, slong bits);
 void _arb_hypgeom_gamma_star_p3_bound(mag_t res, const arb_t x, slong K, double rd, double Vd);
+/* the bound of the saddle-point series of Gamma*(s~), in doubles (its log)
+   and rigorously for s in the ball x, for all s~ = s + i t + eps with
+   |t| <= tau, |eps| <= rho (gamma_fmpq_saddle.c) */
+double _arb_hypgeom_gamma_star_p3_log_bound_d(double s, double tau, double rho, double K, double r, double V);
+void _arb_hypgeom_gamma_star_p3_bound_tau(mag_t res, const arb_t x, double taud, double rhod,
+    slong K, double rd, double Vd);
 int _arb_hypgeom_gamma_star_p3_bgs(arb_t res, const arf_t s, slong prec);
 int _arb_hypgeom_gamma_saddle_bgs(arb_t res, const arb_t x, int kind, slong prec);
 int _arb_hypgeom_gamma_saddle_bgs_dispatch(arb_t res, const arb_t x, int kind, slong prec);
@@ -129,6 +135,19 @@ int _arb_hypgeom_polygamma_ball(arb_t res, ulong n, const arb_t x, slong prec);
 int _arb_hypgeom_lgamma_jet_ball(arb_ptr res, const arb_t x, slong j0, slong len, slong prec);
 slong _arb_hypgeom_rising_rs_loss(double a, double b, ulong n, slong m);
 void _arb_hypgeom_log_rising_ui_jet(arb_ptr res, const arb_t x, ulong r, slong j0, slong len, slong prec);
+
+/* f(w) = log(1 + w) - w + w^2/2 without cancellation for small |w|, in
+   doubles and in balls (gamma_fmpq_saddle.c; also the saddle-point series
+   of Gamma for Gaussian rationals) */
+double _arb_hypgeom_log1p_m2_d(double w);
+void _arb_hypgeom_log1p_m2(arb_t res, const arb_t w, slong prec);
+
+/* shared by the jet kernels of Gamma(a + eps, z) (gamma_upper_fmpq_jet.c):
+   the product of series tuned for binary splitting trees, z^(a + eps)
+   (logz = log(z) or NULL) and the first len coefficients of f */
+void _arb_hypgeom_poly_mullow_bsplit(arb_poly_t res, const arb_poly_t A, const arb_poly_t B, slong len, slong prec);
+void _arb_hypgeom_pow_fmpq_jet(arb_ptr res, const arb_t z, const arb_t logz, const fmpq_t a, slong len, slong prec);
+void _arb_hypgeom_poly_get_vec(arb_ptr res, const arb_poly_t f, slong len);
 
 /* Gamma(s + e, z) or gamma(s + e, z) (upper = 0), regularized as in
    arb_hypgeom_gamma_upper_fmpq_jet, for a non-dyadic rational s by the

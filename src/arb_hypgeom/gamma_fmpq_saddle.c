@@ -347,8 +347,8 @@ _gs_p3_leaf(fmpz_mat_t T, fmpz_t q, slong j, const void * vctx)
 
 /* f(w) = log(1 + w) - w + w^2/2 = sum_{j>=3} (-1)^(j+1) w^j / j, without
    cancellation for small |w| */
-static double
-_gs_log1p_m2_d(double w)
+double
+_arb_hypgeom_log1p_m2_d(double w)
 {
     double t, s;
     slong j;
@@ -376,31 +376,41 @@ _gs_log1p_m2_d(double w)
    than the bound sum_{j>=3} r^j / j = r^3/3 + r^4/4 + ... for |psi_3|.
    Without cancellation, phi(c) = f(2rc + r^2)/2 - r^3 c - r^4/4 with f as
    above, and phi(1) = f(r). The perturbation eps contributes at most
-   rho |psi_3| <= rho sum_{j>=3} r^j/j = -rho f(-r), and 1/|1 + v| <= 1/(1 - r). */
+   rho |psi_3| <= rho sum_{j>=3} r^j/j = -rho f(-r), and 1/|1 + v| <= 1/(1 - r).
+   For complex s~ = s + i t + eps, |t| <= tau, |eps| <= rho (the Gaussian
+   rationals of acb_hypgeom/gamma_fmpqi_saddle.c), Re(s~ psi_3) <=
+   min(s phi + (tau + rho) c_3, A c_3) with c_3 = -f(-r) >= |psi_3| and
+   A >= |s~|. */
 static double
-_gs_p3_logM_d(double s, double r, double rho)
+_gs_p3_logM_d(double s, double tau, double A, double r, double rho)
 {
-    double c, phi_c, phi_1, a3, r2 = r * r;
+    double c, phi_c, phi_1, a3, lm, r2 = r * r;
 
     c = -(r + sqrt(r2 + 4.0)) / 4.0;
-    phi_c = 0.5 * _gs_log1p_m2_d(2 * r * c + r2) - r2 * r * c - 0.25 * r2 * r2;
-    phi_1 = _gs_log1p_m2_d(r);
-    a3 = -_gs_log1p_m2_d(-r);
+    phi_c = 0.5 * _arb_hypgeom_log1p_m2_d(2 * r * c + r2) - r2 * r * c - 0.25 * r2 * r2;
+    phi_1 = _arb_hypgeom_log1p_m2_d(r);
+    a3 = -_arb_hypgeom_log1p_m2_d(-r);
 
-    return s * FLINT_MAX(phi_c, phi_1) + rho * a3 - log1p(-r);
+    lm = s * FLINT_MAX(phi_c, phi_1) + (tau + rho) * a3;
+    if (tau != 0.0)
+        lm = FLINT_MIN(lm, A * a3);
+    return lm - log1p(-r);
 }
 
 /* log of the bound of Theorem 5.7 in double precision (for choosing
    parameters); returns +inf if the constraints fail.  With rho > 0, the
    bound for all s + eps, |eps| <= rho (Corollary 2.2 of the jets notes):
    s + rho in M, s - rho in the Gaussian and tail factors, and the factor
-   sqrt((s + rho)/(s - rho)) on E1 and E3. */
-static double
-_gs_p3_log_bound_rho_d(double s, double K, double r, double V, double rho)
+   sqrt((s + rho)/(s - rho)) on E1 and E3.  With tau > 0, for all
+   s + i t + eps, |t| <= tau, |eps| <= rho: the same with sqrt(s^2 + tau^2)
+   + rho in place of s + rho (in M as above, and the factors sqrt(A/(s - rho))
+   and sqrt(A/(2 pi))). */
+double
+_arb_hypgeom_gamma_star_p3_log_bound_d(double s, double tau, double rho, double K, double r, double V)
 {
     double W, R, R2, logM, E1, E2, E3, t1, t2, m, sp, sm, lq;
 
-    sp = s + rho;
+    sp = (tau == 0.0) ? s + rho : sqrt(s * s + tau * tau) + rho;
     sm = s - rho;
     lq = 0.5 * log(sp / sm);
     W = sqrt(sm) * V;
@@ -410,7 +420,7 @@ _gs_p3_log_bound_rho_d(double s, double K, double r, double V, double rho)
     if (!(V < r && r < 1.0 && sm * V > 1.0 && R2 > K - 1 + 1.0 && sm >= 1.0))
         return HUGE_VAL;
 
-    logM = _gs_p3_logM_d(s, r, rho);
+    logM = _gs_p3_logM_d(s, tau, sp, r, rho);
 
     E1 = logM + lgamma(K + 1) - 0.5 * K * log(2.0) - lgamma(0.5 * K + 1)
         - log1p(-V / r) - 0.5 * K * log(R2) + lq;
@@ -432,13 +442,13 @@ _gs_p3_log_bound_rho_d(double s, double K, double r, double V, double rho)
 static double
 _gs_p3_log_bound_d(double s, double K, double r, double V)
 {
-    return _gs_p3_log_bound_rho_d(s, K, r, V, 0.0);
+    return _arb_hypgeom_gamma_star_p3_log_bound_d(s, 0.0, 0.0, K, r, V);
 }
 
 /* res = f(w) = log(1 + w) - w + w^2/2, with the working precision raised
    to absorb the cancellation (about 2 log2(1/|w|) bits) */
-static void
-_gs_log1p_m2(arb_t res, const arb_t w, slong prec)
+void
+_arb_hypgeom_log1p_m2(arb_t res, const arb_t w, slong prec)
 {
     slong e, wp;
     arb_t t;
@@ -456,9 +466,11 @@ _gs_log1p_m2(arb_t res, const arb_t w, slong prec)
     arb_clear(t);
 }
 
-/* res = log M_r as in _gs_p3_logM_d, rigorously, for all s in the ball x */
+/* res = log M_r as in _gs_p3_logM_d, rigorously, for all s in the ball x
+   (A >= |s~| where taud != 0) */
 static void
-_gs_p3_logM(arb_t res, const arb_t x, const arb_t r, double rhod, slong prec)
+_gs_p3_logM(arb_t res, const arb_t x, const arb_t r, double taud, double rhod,
+    const arb_t A, slong prec)
 {
     arb_t c, r2, u, phi_c, phi_1;
 
@@ -476,7 +488,7 @@ _gs_p3_logM(arb_t res, const arb_t x, const arb_t r, double rhod, slong prec)
     arb_mul(u, r, c, prec);
     arb_mul_2exp_si(u, u, 1);
     arb_add(u, u, r2, prec);
-    _gs_log1p_m2(phi_c, u, prec);
+    _arb_hypgeom_log1p_m2(phi_c, u, prec);
     arb_mul_2exp_si(phi_c, phi_c, -1);
     arb_mul(u, r2, r, prec);
     arb_submul(phi_c, u, c, prec);
@@ -485,18 +497,29 @@ _gs_p3_logM(arb_t res, const arb_t x, const arb_t r, double rhod, slong prec)
     arb_sub(phi_c, phi_c, u, prec);
 
     /* phi_1 = f(r) */
-    _gs_log1p_m2(phi_1, r, prec);
+    _arb_hypgeom_log1p_m2(phi_1, r, prec);
 
     arb_max(phi_c, phi_c, phi_1, prec);
     arb_mul(res, phi_c, x, prec);
 
-    /* + rho sum_{j>=3} r^j/j = -rho f(-r) */
-    if (rhod != 0.0)
+    /* + (tau + rho) sum_{j>=3} r^j/j = -(tau + rho) f(-r), at most A c_3 */
+    if (rhod != 0.0 || taud != 0.0)
     {
         arb_neg(u, r);
-        _gs_log1p_m2(u, u, prec);
+        _arb_hypgeom_log1p_m2(u, u, prec);
         arb_set_d(phi_1, rhod);
+        if (taud != 0.0)
+        {
+            arb_set_d(c, taud);
+            arb_add(phi_1, phi_1, c, prec);
+        }
         arb_submul(res, u, phi_1, prec);
+        if (taud != 0.0)
+        {
+            arb_mul(phi_1, u, A, prec);
+            arb_neg(phi_1, phi_1);
+            arb_min(res, res, phi_1, prec);
+        }
     }
 
     /* - log(1 - r) */
@@ -507,10 +530,11 @@ _gs_p3_logM(arb_t res, const arb_t x, const arb_t r, double rhod, slong prec)
     arb_clear(c); arb_clear(r2); arb_clear(u); arb_clear(phi_c); arb_clear(phi_1);
 }
 
-/* the same bound, rigorously, with V, r and rho exact doubles, for all s
-   in the ball x (and all s + eps, |eps| <= rho) */
-static void
-_gs_p3_bound_rho(mag_t res, const arb_t x, slong K, double rd, double Vd, double rhod)
+/* the same bound, rigorously, with tau, V, r and rho exact doubles, for all
+   s in the ball x (and all s + i t + eps, |t| <= tau, |eps| <= rho) */
+void
+_arb_hypgeom_gamma_star_p3_bound_tau(mag_t res, const arb_t x, double taud, double rhod,
+    slong K, double rd, double Vd)
 {
     arb_t s, sp, lq, r, V, W, R2, R, logM, E1, E2, E3, t, u;
     slong prec = 64;
@@ -520,10 +544,22 @@ _gs_p3_bound_rho(mag_t res, const arb_t x, slong K, double rd, double Vd, double
     arb_init(R); arb_init(logM); arb_init(E1); arb_init(E2); arb_init(E3);
     arb_init(t); arb_init(u);
 
-    /* s - rho, s + rho, and lq = log((s + rho)/(s - rho))/2 */
+    /* s - rho, s + rho (or sqrt(s^2 + tau^2) + rho), and
+       lq = log((s + rho)/(s - rho))/2 */
     arb_set_d(t, rhod);
     arb_sub(s, x, t, prec);
-    arb_add(sp, x, t, prec);
+    if (taud == 0.0)
+    {
+        arb_add(sp, x, t, prec);
+    }
+    else
+    {
+        arb_mul(sp, x, x, prec);
+        arb_set_d(u, taud);
+        arb_addmul(sp, u, u, prec);
+        arb_sqrt(sp, sp, prec);
+        arb_add(sp, sp, t, prec);
+    }
     arb_div(lq, sp, s, prec);
     arb_log(lq, lq, prec);
     arb_mul_2exp_si(lq, lq, -1);
@@ -535,7 +571,7 @@ _gs_p3_bound_rho(mag_t res, const arb_t x, slong K, double rd, double Vd, double
     arb_sqrt(R, R2, prec);
 
     /* logM (Lemma: maximum of |g| on |v| = r) */
-    _gs_p3_logM(logM, x, r, rhod, 2 * prec);
+    _gs_p3_logM(logM, x, r, taud, rhod, sp, 2 * prec);
 
     /* E1 = logM + log((K-1)!!) - log(1 - V/r) - (K/2) log(s r^2) */
     arb_set_ui(t, K + 1); arb_hypgeom_lgamma(E1, t, prec);
@@ -603,7 +639,7 @@ _gs_p3_bound_rho(mag_t res, const arb_t x, slong K, double rd, double Vd, double
 void
 _arb_hypgeom_gamma_star_p3_bound(mag_t res, const arb_t x, slong K, double rd, double Vd)
 {
-    _gs_p3_bound_rho(res, x, K, rd, Vd, 0.0);
+    _arb_hypgeom_gamma_star_p3_bound_tau(res, x, 0.0, 0.0, K, rd, Vd);
 }
 
 static double
@@ -1034,7 +1070,7 @@ _gs_p3_jet_log_err_d(double s, double K, double r, double V, double rho)
 {
     double lb, lm;
 
-    lb = _gs_p3_log_bound_rho_d(s, K, r, V, rho);
+    lb = _arb_hypgeom_gamma_star_p3_log_bound_d(s, 0.0, rho, K, r, V);
     lm = -1.0 / (12.0 * (s - rho));
 
     if (!(lb < lm - GS_LN2))
@@ -1134,7 +1170,7 @@ _arb_hypgeom_digamma_fmpq_saddle(arb_t res, const fmpq_t x, slong prec)
         mag_t B;
         mag_init(B);
         arb_set_fmpq(t, x, 64);
-        _gs_p3_bound_rho(B, t, K, r, V, rho);
+        _arb_hypgeom_gamma_star_p3_bound_tau(B, t, 0.0, rho, K, r, V);
 
         /* 1/m = exp(1/(12 (s - rho))) */
         arb_set_d(u, rho);
