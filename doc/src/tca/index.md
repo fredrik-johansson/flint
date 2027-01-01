@@ -691,9 +691,14 @@ variable whose coefficient is a number, or with an indecomposable
 Newton polytope), or if the transcendental generators of its
 coefficients are proven independent: by their status, or together by
 Schanuel's theorem with the conditions of `_gr_tower_schanuel_independent`
-(as for $\pi$, $e$ and logarithms of algebraic numbers). Other values of
-special functions, whose independence is not recognized (it is not even
-known whether $\Gamma(1/5)$ is transcendental), otherwise lead to
+(as for $\pi$, $e$ and logarithms of algebraic numbers), or by the theorems
+of Chudnovsky and Nesterenko, which make independent the subsets of
+$\{\pi, e^{\pi\sqrt{d}}\}$ ($d > 0$ rational), $\{\pi, e^{\pi},
+\Gamma(1/4)\}$ and $\{\pi, e^{\pi\sqrt{3}}, \Gamma(1/3)\}$ (with
+$\Gamma(a)$ for any rational $a$ of denominator 4, respectively 3 or 6).
+Other values of special functions, whose independence is not recognized
+(it is not even known whether $\Gamma(1/5)$ is transcendental, or whether
+$\pi$, $e^{\pi}$ and $\Gamma(1/3)$ are independent), otherwise lead to
 `GR_UNABLE`: $x^2 + \Gamma(1/5) y^2 + 1$ is not factored, while
 $x^2 - \Gamma(1/5) y^2$ is, into linear factors. With
 the flag `GR_FACTOR_PARTIAL`, such factors are returned unproven, and a

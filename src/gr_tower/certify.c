@@ -150,14 +150,13 @@ _mark_flat(int * mark, const fmpz_mpoly_q_t x, gr_tower_flat_t F)
    is below the degree of the modulus, whose leading coefficient is
    nonzero), so that Q-linear relations are those of the coefficient
    vectors. */
+/* the argument of generator d as a reduced flat element (0 if it cannot
+   be converted) */
 static int
-_algebraic_arg(fmpz_mpoly_q_t u, slong d, gr_tower_flat_t F)
+_flat_arg(fmpz_mpoly_q_t u, slong d, gr_tower_flat_t F)
 {
     gr_tower_struct * T = F->T;
     const gr_tower_gen_struct * g = T->gens + d;
-    int * mark;
-    slong e;
-    int ok = 1;
 
     if (g->arg.mctx == NULL)
         return 0;
@@ -184,8 +183,18 @@ _algebraic_arg(fmpz_mpoly_q_t u, slong d, gr_tower_flat_t F)
     }
     if (gr_tower_flat_rationalize(u, F) != GR_SUCCESS || gr_tower_flat_reduce(u, F) != GR_SUCCESS)
         return 0;
-    if (!fmpz_mpoly_is_fmpz(fmpz_mpoly_q_denref(u), F->mctx))
-        return 0;
+    return 1;
+}
+
+/* whether the flat element u involves only algebraic generators with
+   proven moduli */
+static int
+_flat_is_algebraic(const fmpz_mpoly_q_t u, gr_tower_flat_t F)
+{
+    gr_tower_struct * T = F->T;
+    int * mark;
+    slong e;
+    int ok = 1;
 
     mark = flint_calloc(FLINT_MAX(T->num_gens, 1), sizeof(int));
     _mark_flat(mark, u, F);
@@ -194,6 +203,16 @@ _algebraic_arg(fmpz_mpoly_q_t u, slong d, gr_tower_flat_t F)
             ok = 0;
     flint_free(mark);
     return ok;
+}
+
+static int
+_algebraic_arg(fmpz_mpoly_q_t u, slong d, gr_tower_flat_t F)
+{
+    if (!_flat_arg(u, d, F))
+        return 0;
+    if (!fmpz_mpoly_is_fmpz(fmpz_mpoly_q_denref(u), F->mctx))
+        return 0;
+    return _flat_is_algebraic(u, F);
 }
 
 /* Whether the algebraic numbers u[0], ..., u[n - 1] (canonical flat
@@ -508,8 +527,8 @@ _gaussian_rational(fmpz_t a, fmpz_t b, fmpz_t c, const fmpz_mpoly_q_t u, gr_towe
     degree at least the length of z, the number of the transcendental
     generators, over each of which it is algebraic, and conversely.
 */
-int
-_gr_tower_schanuel_independent(const int * mark, gr_tower_flat_t F)
+static int
+_schanuel_independent_core(const int * mark, gr_tower_flat_t F)
 {
     gr_tower_struct * T = F->T;
     fmpz_mpoly_q_struct * U;
@@ -636,6 +655,147 @@ _gr_tower_schanuel_independent(const int * mark, gr_tower_flat_t F)
     fmpz_clear(b);
     fmpz_clear(c);
     return ok;
+}
+
+/*
+    The results of Chudnovsky and Nesterenko on values of the Gamma
+    function and of the exponential at pi sqrt(d): the transcendental
+    generators among the marked ones are proven algebraically independent
+    if they are, up to algebraic dependence, a subset of
+
+        {pi, e^{pi sqrt(d)}}          (d > 0 rational; Nesterenko 1996),
+        {pi, e^{pi}, Gamma(1/4)}      (Chudnovsky 1976, Nesterenko 1996),
+        {pi, e^{pi sqrt(3)}, Gamma(1/3)}.
+
+    The Gamma generator may be Gamma(a) for any rational a with
+    denominator 4, respectively 3 or 6 (algebraic over Q(pi, Gamma(1/4)),
+    respectively Q(pi, Gamma(1/3)), by the reflection, duplication and
+    recurrence formulas), and the exponential e^{pi w} for any real
+    algebraic w with w^2 rational, respectively w^2 a rational square, or
+    3 times a rational square.
+*/
+
+/* for an exponential generator e^{pi w} (w real algebraic, w^2 = q
+   rational, q > 0): sets q and returns 1 */
+static int
+_exp_pi_sqrt(fmpq_t q, slong d, slong dpi, gr_tower_flat_t F)
+{
+    fmpz_mpoly_q_t u, p;
+    slong vpi = GR_TOWER_FLAT_VAR_D(F, dpi);
+    int ok = 0;
+
+    fmpz_mpoly_q_init(u, F->mctx);
+    fmpz_mpoly_q_init(p, F->mctx);
+    if (_flat_arg(u, d, F))
+    {
+        /* w = u / pi, free of pi and algebraic */
+        fmpz_mpoly_q_gen(p, vpi, F->mctx);
+        fmpz_mpoly_q_div(u, u, p, F->mctx);
+        if (fmpz_mpoly_degree_si(fmpz_mpoly_q_numref(u), vpi, F->mctx) <= 0 &&
+            fmpz_mpoly_degree_si(fmpz_mpoly_q_denref(u), vpi, F->mctx) <= 0 &&
+            _flat_is_algebraic(u, F))
+        {
+            fmpz_mpoly_q_mul(u, u, u, F->mctx);
+            if (gr_tower_flat_rationalize(u, F) == GR_SUCCESS &&
+                gr_tower_flat_reduce(u, F) == GR_SUCCESS &&
+                fmpz_mpoly_q_is_fmpq(u, F->mctx))
+            {
+                fmpz_mpoly_q_get_fmpq(q, u, F->mctx);
+                ok = (fmpq_sgn(q) > 0);
+            }
+        }
+    }
+    fmpz_mpoly_q_clear(u, F->mctx);
+    fmpz_mpoly_q_clear(p, F->mctx);
+    return ok;
+}
+
+/* whether the rational q is c times a rational square */
+static int
+_times_square(const fmpq_t q, ulong c)
+{
+    fmpz_t t;
+    int res;
+
+    fmpz_init(t);
+    fmpz_mul(t, fmpq_numref(q), fmpq_denref(q));
+    if (fmpz_divisible_ui(t, c))
+    {
+        fmpz_divexact_ui(t, t, c);
+        res = fmpz_is_square(t);
+    }
+    else
+        res = 0;
+    fmpz_clear(t);
+    return res;
+}
+
+static int
+_gamma_pi_independent(const int * mark, gr_tower_flat_t F)
+{
+    gr_tower_struct * T = F->T;
+    slong d, dpi = -1, dexp = -1, dgamma = -1;
+    ulong gden = 0;
+    fmpq_t q;
+    int ok = 1;
+
+    for (d = 0; d < T->num_gens && ok; d++)
+    {
+        int k = T->gens[d].kind;
+        if (!mark[d] || k == GR_TOWER_ALGEBRAIC)
+            continue;
+        if (k == GR_TOWER_PI && dpi < 0)
+            dpi = d;
+        else if (k == GR_TOWER_EXP && dexp < 0)
+            dexp = d;
+        else if (k == GR_TOWER_GAMMA && dgamma < 0)
+            dgamma = d;
+        else
+            ok = 0;
+    }
+    if (!ok || (dexp < 0 && dgamma < 0))
+        return 0;
+
+    if (dgamma >= 0)
+    {
+        fmpz_mpoly_q_t u;
+        fmpz_mpoly_q_init(u, F->mctx);
+        fmpq_init(q);
+        if (_flat_arg(u, dgamma, F) && fmpz_mpoly_q_is_fmpq(u, F->mctx))
+        {
+            fmpz_mpoly_q_get_fmpq(q, u, F->mctx);
+            if (fmpz_equal_ui(fmpq_denref(q), 3) || fmpz_equal_ui(fmpq_denref(q), 6))
+                gden = 3;
+            else if (fmpz_equal_ui(fmpq_denref(q), 4))
+                gden = 4;
+        }
+        fmpq_clear(q);
+        fmpz_mpoly_q_clear(u, F->mctx);
+        if (gden == 0)
+            return 0;
+    }
+
+    if (dexp >= 0)
+    {
+        /* (e^{pi w} needs pi among the generators, for the flat pi) */
+        if (dpi < 0)
+            return 0;
+        fmpq_init(q);
+        ok = _exp_pi_sqrt(q, dexp, dpi, F);
+        if (ok && gden == 4)
+            ok = _times_square(q, 1);
+        else if (ok && gden == 3)
+            ok = _times_square(q, 3);
+        fmpq_clear(q);
+    }
+
+    return ok;
+}
+
+int
+_gr_tower_schanuel_independent(const int * mark, gr_tower_flat_t F)
+{
+    return _schanuel_independent_core(mark, F) || _gamma_pi_independent(mark, F);
 }
 
 /* whether every generator x involves (with the definitions, recursively)
