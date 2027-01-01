@@ -202,119 +202,66 @@ rb_scale(rb_struct * x, slong e)
         x->r = _dfloat_rad_finish(x->r + PFQ_D2_TINY);
 }
 
-static int
-_pfq_sum_d2_real(acb_t s, acb_t t, acb_srcptr a, slong p, acb_srcptr b,
-    slong q, const acb_t z, slong n, slong prec)
+static inline slong
+rb_exp(const rb_struct * x)
 {
-    rb_struct A[_ACB_HYPGEOM_PFQ_SUM_DFLOAT_MAX], B[_ACB_HYPGEOM_PFQ_SUM_DFLOAT_MAX], Z;
-    rb_struct N, U, D, u, v, w;
-    slong i, k, e, E1 = 0, E2 = 0;
+    return _d_exp(x->m.d[0]);
+}
+
+static inline int
+rb_head_zero(const rb_struct * x)
+{
+    return x->m.d[0] == 0.0;
+}
+
+/* whether |v| <= 2 rad(v) (a denominator which may vanish) */
+static inline int
+rb_small(const rb_struct * v)
+{
+    return fabs(v->m.d[0]) + fabs(v->m.d[1]) <= 2.0 * v->r;
+}
+
+static inline void
+rb_set_acb(rb_struct * z, const acb_t x)
+{
+    rb_set_arb(z, acb_realref(x));
+}
+
+/* s = U / D, t = N / D times 2^(E1 - E2) */
+static void
+rb_finish(acb_t s, acb_t t, const rb_struct * U, const rb_struct * N,
+    const rb_struct * D, slong E, slong prec)
+{
     arb_t x, y;
-
-    for (i = 0; i < p; i++)
-        rb_set_arb(A + i, acb_realref(a + i));
-    for (i = 0; i < q; i++)
-        rb_set_arb(B + i, acb_realref(b + i));
-    rb_set_arb(&Z, acb_realref(z));
-
-    if (!(Z.r <= 1e300) || (Z.m.d[0] != 0.0 && !EXP_OK(_d_exp(Z.m.d[0]))))
-        return 0;
-
-    d2_one(&N.m); N.r = 0.0;
-    d2_zero(&U.m); U.r = 0.0;
-    d2_one(&D.m); D.r = 0.0;
-
-    for (k = 0; k < n; k++)
-    {
-        double kd = (double) k;
-
-        u = Z;
-        for (i = 0; i < p; i++)
-        {
-            rb_add_k(&w, A + i, kd);
-            rb_mul(&u, &u, &w);
-        }
-
-        if (q > 0)
-        {
-            rb_add_k(&v, B + 0, kd);
-            for (i = 1; i < q; i++)
-            {
-                rb_add_k(&w, B + i, kd);
-                rb_mul(&v, &v, &w);
-            }
-        }
-        else
-        {
-            d2_one(&v.m);
-            v.r = 0.0;
-        }
-
-        if ((u.m.d[0] != 0.0 && !EXP_OK(_d_exp(u.m.d[0])))
-            || (v.m.d[0] != 0.0 && !EXP_OK(_d_exp(v.m.d[0]))))
-            return 0;
-
-        /* (an exactly vanishing factor terminates the series: the
-           remaining terms are zero, and the denominators which might
-           vanish later are not taken; as acb_hypgeom_pfq_sum_forward) */
-        if (rb_is_exact_zero(&u))
-        {
-            /* (a denominator vanishing at the same step, as for a = b =
-               -m: the forward recurrence gives an indeterminate result;
-               declined) */
-            if (fabs(v.m.d[0]) + fabs(v.m.d[1]) <= 2.0 * v.r)
-                return 0;
-
-            rb_add(&w, &U, &N);
-            U = w;
-            d2_zero(&N.m);
-            N.r = 0.0;
-            break;
-        }
-
-        rb_add(&w, &U, &N);
-        rb_mul(&U, &w, &v);
-        rb_mul(&N, &N, &u);
-        rb_mul(&D, &D, &v);
-
-        e = FLINT_MAX(_d_exp(U.m.d[0]), _d_exp(N.m.d[0]));
-        if (e > 500 || (e < -500 && e > -1022))
-        {
-            rb_scale(&N, e);
-            rb_scale(&U, e);
-            E1 += e;
-        }
-
-        e = _d_exp(D.m.d[0]);
-        if (e > 500 || (e < -500 && e > -1022))
-        {
-            rb_scale(&D, e);
-            E2 += e;
-        }
-
-        if (!(N.r <= 1e300) || !(U.r <= 1e300) || !(D.r <= 1e300))
-            return 0;
-    }
 
     arb_init(x);
     arb_init(y);
 
-    /* (U and N carry the scale 2^E1, D the scale 2^E2) */
-    rb_get_arb(y, &D, 0);
-    rb_get_arb(x, &U, 0);
+    rb_get_arb(y, D, 0);
+    rb_get_arb(x, U, 0);
     arb_div(x, x, y, prec);
-    arb_mul_2exp_si(x, x, E1 - E2);
+    arb_mul_2exp_si(x, x, E);
     acb_set_arb(s, x);
-    rb_get_arb(x, &N, 0);
+    rb_get_arb(x, N, 0);
     arb_div(x, x, y, prec);
-    arb_mul_2exp_si(x, x, E1 - E2);
+    arb_mul_2exp_si(x, x, E);
     acb_set_arb(t, x);
 
     arb_clear(x);
     arb_clear(y);
-
-    return 1;
 }
+
+#define PFQ_D2_FUNC _pfq_sum_d2_real
+#define PFQ_D2_T rb_struct
+#define PFQ_D2(op) rb_##op
+#define PFQ_D2_ONE(x) do { d2_one(&(x).m); (x).r = 0.0; } while (0)
+#define PFQ_D2_ZERO(x) do { d2_zero(&(x).m); (x).r = 0.0; } while (0)
+#include "pfq_sum_d2.inc"
+#undef PFQ_D2_FUNC
+#undef PFQ_D2_T
+#undef PFQ_D2
+#undef PFQ_D2_ONE
+#undef PFQ_D2_ZERO
 
 /* ------------------------------------------------------------------ */
 /* complex disks: d2c midpoint and radius                              */
@@ -460,112 +407,45 @@ cb_scale(cb_struct * x, slong e)
         x->r = _dfloat_rad_finish(x->r + PFQ_D2_TINY);
 }
 
-static int
-_pfq_sum_d2_complex(acb_t s, acb_t t, acb_srcptr a, slong p, acb_srcptr b,
-    slong q, const acb_t z, slong n, slong prec)
+/* whether |v| <= 2 rad(v) (a denominator which may vanish) */
+static inline int
+cb_small(const cb_struct * v)
 {
-    cb_struct A[_ACB_HYPGEOM_PFQ_SUM_DFLOAT_MAX], B[_ACB_HYPGEOM_PFQ_SUM_DFLOAT_MAX], Z;
-    cb_struct N, U, D, u, v, w;
-    slong i, k, e, E1 = 0, E2 = 0;
+    return fmax(fabs(v->m.re.d[0]), fabs(v->m.im.d[0])) <= 2.0 * v->r;
+}
+
+static void
+cb_finish(acb_t s, acb_t t, const cb_struct * U, const cb_struct * N,
+    const cb_struct * D, slong E, slong prec)
+{
     acb_t x, y;
-
-    for (i = 0; i < p; i++)
-        cb_set_acb(A + i, a + i);
-    for (i = 0; i < q; i++)
-        cb_set_acb(B + i, b + i);
-    cb_set_acb(&Z, z);
-
-    if (!(Z.r <= 1e300) || (!cb_head_zero(&Z) && !EXP_OK(cb_exp(&Z))))
-        return 0;
-
-    d2c_one(&N.m); N.r = 0.0;
-    d2c_zero(&U.m); U.r = 0.0;
-    d2c_one(&D.m); D.r = 0.0;
-
-    for (k = 0; k < n; k++)
-    {
-        double kd = (double) k;
-
-        u = Z;
-        for (i = 0; i < p; i++)
-        {
-            cb_add_k(&w, A + i, kd);
-            cb_mul(&u, &u, &w);
-        }
-
-        if (q > 0)
-        {
-            cb_add_k(&v, B + 0, kd);
-            for (i = 1; i < q; i++)
-            {
-                cb_add_k(&w, B + i, kd);
-                cb_mul(&v, &v, &w);
-            }
-        }
-        else
-        {
-            d2c_one(&v.m);
-            v.r = 0.0;
-        }
-
-        if ((!cb_head_zero(&u) && !EXP_OK(cb_exp(&u)))
-            || (!cb_head_zero(&v) && !EXP_OK(cb_exp(&v))))
-            return 0;
-
-        /* (an exactly vanishing factor terminates the series, as in
-           the real case) */
-        if (cb_is_exact_zero(&u))
-        {
-            if (fmax(fabs(v.m.re.d[0]), fabs(v.m.im.d[0])) <= 2.0 * v.r)
-                return 0;
-
-            cb_add(&w, &U, &N);
-            U = w;
-            d2c_zero(&N.m);
-            N.r = 0.0;
-            break;
-        }
-
-        cb_add(&w, &U, &N);
-        cb_mul(&U, &w, &v);
-        cb_mul(&N, &N, &u);
-        cb_mul(&D, &D, &v);
-
-        e = FLINT_MAX(cb_exp(&U), cb_exp(&N));
-        if (e > 500 || (e < -500 && e > -1022))
-        {
-            cb_scale(&N, e);
-            cb_scale(&U, e);
-            E1 += e;
-        }
-
-        e = cb_exp(&D);
-        if (e > 500 || (e < -500 && e > -1022))
-        {
-            cb_scale(&D, e);
-            E2 += e;
-        }
-
-        if (!(N.r <= 1e300) || !(U.r <= 1e300) || !(D.r <= 1e300))
-            return 0;
-    }
 
     acb_init(x);
     acb_init(y);
 
-    cb_get_acb(y, &D);
-    cb_get_acb(x, &U);
+    cb_get_acb(y, D);
+    cb_get_acb(x, U);
     acb_div(s, x, y, prec);
-    acb_mul_2exp_si(s, s, E1 - E2);
-    cb_get_acb(x, &N);
+    acb_mul_2exp_si(s, s, E);
+    cb_get_acb(x, N);
     acb_div(t, x, y, prec);
-    acb_mul_2exp_si(t, t, E1 - E2);
+    acb_mul_2exp_si(t, t, E);
 
     acb_clear(x);
     acb_clear(y);
-
-    return 1;
 }
+
+#define PFQ_D2_FUNC _pfq_sum_d2_complex
+#define PFQ_D2_T cb_struct
+#define PFQ_D2(op) cb_##op
+#define PFQ_D2_ONE(x) do { d2c_one(&(x).m); (x).r = 0.0; } while (0)
+#define PFQ_D2_ZERO(x) do { d2c_zero(&(x).m); (x).r = 0.0; } while (0)
+#include "pfq_sum_d2.inc"
+#undef PFQ_D2_FUNC
+#undef PFQ_D2_T
+#undef PFQ_D2
+#undef PFQ_D2_ONE
+#undef PFQ_D2_ZERO
 
 static int
 _acb_is_finite_small(const acb_t x, slong emax)
