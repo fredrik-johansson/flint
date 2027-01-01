@@ -52,12 +52,6 @@ _pfq_sum_wrap_bits(acb_srcptr a, slong p, acb_srcptr b, slong q, slong n)
     return 0.5 * loss * 1.4426950408889634;
 }
 
-static int
-_pfq_sum_wraps(acb_srcptr a, slong p, acb_srcptr b, slong q, slong n, slong prec)
-{
-    return _pfq_sum_wrap_bits(a, p, b, q, n) > 0.1 * prec + 30.0;
-}
-
 /* The forward recurrence in double-double arithmetic with a priori
    error bounds (pfq_sum_dfloat.c): about 106 bits, as accurate as the
    ball arithmetic up to 96 bits; 4 to 6 times faster per term, with a
@@ -110,7 +104,6 @@ _pfq_sum_bgs_ok(slong n, slong q, slong prec)
    been taken below the bounds of _pfq_sum_bgs_ok (2530 terms at 256
    bits), and the series of Gamma(1 + 200i, 100 pi e^(1.5i)) at 352 to
    384 bits took 1.5 ms against 0.32 ms at 416 bits */
-/* (see acb_hypgeom_pfq_sum) */
 static int
 _pfq_sum_bgs_complex_ok(slong n, slong prec)
 {
@@ -229,38 +222,82 @@ _pfq_ball_sum(int kernel, acb_t s, acb_t t, acb_srcptr a, slong p,
     acb_set_round(t, t, prec);
 }
 
-void
-acb_hypgeom_pfq_sum(acb_t s, acb_t t, acb_srcptr a, slong p,
-    acb_srcptr b, slong q, const acb_t z, slong n, slong prec)
+/* The choice of the kernel, one for both entry points.  The plan holds
+   what the choice depends on, computed once; a kernel that declines its
+   input (dfloat, nfloat and bgs may) is marked and the choice made again
+   without it. */
+#define PFQ_KERNEL_DFLOAT 4
+#define PFQ_KERNEL_NFLOAT 5
+#define PFQ_KERNEL_BGS 6
+
+typedef struct
 {
-    int shortpar;
+    slong p;
+    slong q;
+    slong n;
+    slong prec;
+    int shortpar;       /* short parameters, from 128 bits */
+    int zshort;         /* z (1/z for the sum in 1/z) short: binary splitting */
+    int b01complex;     /* p = 0, q = 1 with a complex b */
+    int invz;           /* the sum in 1/z (acb_hypgeom_pfq_sum_invz) */
+    double wrap;        /* _pfq_sum_wrap_bits */
+}
+pfq_sum_plan;
 
-    if (PFQ_SUM_DFLOAT(n, prec) && acb_hypgeom_pfq_sum_dfloat(s, t, a, p, b, q, z, n, prec))
-        return;
+/* fast multipoint evaluation, where bgs is not taken */
+#define PFQ_FME_OK(n, prec) ((prec) >= 1500 && (n) >= 30 + 100000 / ((prec) - 1000))
 
-    shortpar = (prec >= 128) && _pfq_short_params(a, p, b, q, prec);
+static void
+_pfq_sum_plan_init(pfq_sum_plan * P, acb_srcptr a, slong p, acb_srcptr b,
+    slong q, const acb_t z, const acb_t zinv, slong n, slong prec)
+{
+    P->p = p;
+    P->q = q;
+    P->n = n;
+    P->prec = prec;
+    P->shortpar = (prec >= 128) && _pfq_short_params(a, p, b, q, prec);
+    P->zshort = 0;
+    P->wrap = 0.0;
+    P->b01complex = (p == 0 && q == 1 && !arb_is_zero(acb_imagref(b)));
+    P->invz = (zinv != NULL);
 
-    if (!shortpar && _pfq_sum_bgs_ok(n, q, prec)
-        && _pfq_bgs(s, t, a, p, b, q, z, n, prec))
-        return;
-
-    if (PFQ_SUM_NFLOAT(n, prec, prec > 192 && shortpar)
-        && _pfq_nfloat(s, t, a, p, b, q, z, n, prec))
-        return;
-
-    if (n > 4 && shortpar)
+    if (n > 4 && P->shortpar)
     {
-        if (prec >= 256 && acb_bits(z) < prec * 0.01)
-            _pfq_ball_sum(PFQ_KERNEL_BS, s, t, a, p, b, q, z, NULL, n, prec);
-        else if (_pfq_sum_wraps(a, p, b, q, n, prec))
+        P->zshort = prec >= 256 && acb_bits(zinv != NULL ? zinv : z) < prec * 0.01;
+        P->wrap = _pfq_sum_wrap_bits(a, p, b, q, n);
+    }
+}
+
+#define DECLINED(k) (declined & (1 << (k)))
+
+static int
+_pfq_sum_choose(const pfq_sum_plan * P, int declined)
+{
+    slong n = P->n, p = P->p, q = P->q, prec = P->prec;
+
+    if (!DECLINED(PFQ_KERNEL_DFLOAT) && PFQ_SUM_DFLOAT(n, prec))
+        return PFQ_KERNEL_DFLOAT;
+
+    if (!DECLINED(PFQ_KERNEL_BGS) && !P->shortpar && _pfq_sum_bgs_ok(n, q, prec))
+        return PFQ_KERNEL_BGS;
+
+    if (!DECLINED(PFQ_KERNEL_NFLOAT) && PFQ_SUM_NFLOAT(n, prec, prec > 192 && P->shortpar))
+        return PFQ_KERNEL_NFLOAT;
+
+    if (n > 4 && P->shortpar)
+    {
+        if (P->zshort)
+            return PFQ_KERNEL_BS;
+
+        if (P->wrap > 0.1 * prec + 30.0)
         {
-            if (_pfq_sum_bgs_wraps_ok(n, p, q, prec) && _pfq_bgs(s, t, a, p, b, q, z, n, prec))
-                return;
-            else if (prec >= 1500 && n >= 30 + 100000 / (prec - 1000))
-                _pfq_ball_sum(PFQ_KERNEL_FME, s, t, a, p, b, q, z, NULL, n, prec);
-            else
-                _pfq_ball_sum(PFQ_KERNEL_BS, s, t, a, p, b, q, z, NULL, n, prec);
+            if (!DECLINED(PFQ_KERNEL_BGS) && _pfq_sum_bgs_wraps_ok(n, p, q, prec))
+                return PFQ_KERNEL_BGS;
+            if (PFQ_FME_OK(n, prec))
+                return PFQ_KERNEL_FME;
+            return PFQ_KERNEL_BS;
         }
+
         /* (sums of z^k / (b)_k with a complex b and a z of full length,
            as for the incomplete gamma function of complex s: baby-step
            giant-step takes 0.45 to 0.9 of the time of rectangular
@@ -273,10 +310,9 @@ acb_hypgeom_pfq_sum(acb_t s, acb_t t, acb_srcptr a, slong p,
            short and start again.  Not with a real b, where it takes 1.1
            to 1.5 of the time; not with further parameters, as for 0F1 (b,
            1), 0.85 to 1.4, or for 1F2, 0.7 to 1.1) */
-        else if (p == 0 && q == 1 && n >= 100
-                    && !arb_is_zero(acb_imagref(b))
-                    && _pfq_bgs(s, t, a, p, b, q, z, n, prec))
-            return;
+        if (!DECLINED(PFQ_KERNEL_BGS) && P->b01complex && n >= 100)
+            return PFQ_KERNEL_BGS;
+
         /* (likewise with up to three parameters, some complex: from 256
            terms 0.7 to 0.93 of the time of rectangular splitting at 256
            to 1024 bits for 1F1(s, s + 1, -z), the series of Gamma(s, z)
@@ -289,75 +325,75 @@ acb_hypgeom_pfq_sum(acb_t s, acb_t t, acb_srcptr a, slong p,
            to 94 at 256 bits (s = 1 + 1.5i to -1/2 + 30i), 9 to 230 with
            arg z = 2.5 and |z| ~ 9 to 314 at 2048 and 4096 bits: Gamma(1/4
            + 7i, 30 pi e^(2.5i)) at 256 bits lost 54 bits there and took a
-           second attempt) */
-        else if (p + q <= 3 && _pfq_sum_bgs_complex_ok(n, prec)
-                    && _pfq_sum_wrap_bits(a, p, b, q, n) > 0.0
-                    && _pfq_bgs(s, t, a, p, b, q, z, n, prec))
+           second attempt.  Not for the sums in 1/z, the asymptotic
+           series 2F0(a, a - b + 1; -1/z) of U: with complex a it took 1.1
+           to 1.55 of the time of rectangular splitting at 512 to 2048
+           bits, |z| = 300 to 3000, Im(a) = 3, and as much for Im(a) = 30,
+           as accurate to the precision) */
+        if (!DECLINED(PFQ_KERNEL_BGS) && p + q <= 3 && !P->invz
+            && _pfq_sum_bgs_complex_ok(n, prec) && P->wrap > 0.0)
+            return PFQ_KERNEL_BGS;
+
+        return PFQ_KERNEL_RS;
+    }
+
+    if (PFQ_FME_OK(n, prec))
+        return PFQ_KERNEL_FME;
+
+    /* With inexact complex numbers, prefer binary splitting
+       as it reduces the wrapping effect. */
+    return (n > 8) ? PFQ_KERNEL_BS : PFQ_KERNEL_FORWARD;
+}
+
+static void
+_pfq_sum_main(acb_t s, acb_t t, acb_srcptr a, slong p, acb_srcptr b, slong q,
+    const acb_t z, const acb_t zinv, slong n, slong prec)
+{
+    pfq_sum_plan P;
+    int k, declined = 0;
+
+    _pfq_sum_plan_init(&P, a, p, b, q, z, zinv, n, prec);
+
+    while (1)
+    {
+        k = _pfq_sum_choose(&P, declined);
+
+        if (k == PFQ_KERNEL_DFLOAT)
+        {
+            if (acb_hypgeom_pfq_sum_dfloat(s, t, a, p, b, q, z, n, prec))
+                return;
+        }
+        else if (k == PFQ_KERNEL_NFLOAT)
+        {
+            if (_pfq_nfloat(s, t, a, p, b, q, z, n, prec))
+                return;
+        }
+        else if (k == PFQ_KERNEL_BGS)
+        {
+            if (_pfq_bgs(s, t, a, p, b, q, z, n, prec))
+                return;
+        }
+        else
+        {
+            _pfq_ball_sum(k, s, t, a, p, b, q, z,
+                (k == PFQ_KERNEL_BS) ? zinv : NULL, n, prec);
             return;
-        else
-            _pfq_ball_sum(PFQ_KERNEL_RS, s, t, a, p, b, q, z, NULL, n, prec);
+        }
+
+        declined |= (1 << k);
     }
-    else if (prec >= 1500 && n >= 30 + 100000 / (prec - 1000))
-    {
-        _pfq_ball_sum(PFQ_KERNEL_FME, s, t, a, p, b, q, z, NULL, n, prec);
-    }
-    else
-    {
-        /* With inexact complex numbers, prefer binary splitting
-           as it reduces the wrapping effect. */
-        if (n > 8)
-            _pfq_ball_sum(PFQ_KERNEL_BS, s, t, a, p, b, q, z, NULL, n, prec);
-        else
-            _pfq_ball_sum(PFQ_KERNEL_FORWARD, s, t, a, p, b, q, z, NULL, n, prec);
-    }
+}
+
+void
+acb_hypgeom_pfq_sum(acb_t s, acb_t t, acb_srcptr a, slong p,
+    acb_srcptr b, slong q, const acb_t z, slong n, slong prec)
+{
+    _pfq_sum_main(s, t, a, p, b, q, z, NULL, n, prec);
 }
 
 void
 acb_hypgeom_pfq_sum_invz(acb_t s, acb_t t, acb_srcptr a, slong p,
     acb_srcptr b, slong q, const acb_t z, const acb_t zinv, slong n, slong prec)
 {
-    int shortpar;
-
-    if (PFQ_SUM_DFLOAT(n, prec) && acb_hypgeom_pfq_sum_dfloat(s, t, a, p, b, q, z, n, prec))
-        return;
-
-    shortpar = (prec >= 128) && _pfq_short_params(a, p, b, q, prec);
-
-    if (!shortpar && _pfq_sum_bgs_ok(n, q, prec)
-        && _pfq_bgs(s, t, a, p, b, q, z, n, prec))
-        return;
-
-    if (PFQ_SUM_NFLOAT(n, prec, prec > 192 && shortpar)
-        && _pfq_nfloat(s, t, a, p, b, q, z, n, prec))
-        return;
-
-    if (n > 4 && shortpar)
-    {
-        if (prec >= 256 && acb_bits(zinv) < prec * 0.01)
-            _pfq_ball_sum(PFQ_KERNEL_BS, s, t, a, p, b, q, z, zinv, n, prec);
-        else if (_pfq_sum_wraps(a, p, b, q, n, prec))
-        {
-            if (_pfq_sum_bgs_wraps_ok(n, p, q, prec) && _pfq_bgs(s, t, a, p, b, q, z, n, prec))
-                return;
-            else if (prec >= 1500 && n >= 30 + 100000 / (prec - 1000))
-                _pfq_ball_sum(PFQ_KERNEL_FME, s, t, a, p, b, q, z, NULL, n, prec);
-            else
-                _pfq_ball_sum(PFQ_KERNEL_BS, s, t, a, p, b, q, z, zinv, n, prec);
-        }
-        else
-            _pfq_ball_sum(PFQ_KERNEL_RS, s, t, a, p, b, q, z, NULL, n, prec);
-    }
-    else if (prec >= 1500 && n >= 30 + 100000 / (prec - 1000))
-    {
-        _pfq_ball_sum(PFQ_KERNEL_FME, s, t, a, p, b, q, z, NULL, n, prec);
-    }
-    else
-    {
-        /* With inexact complex numbers, binary splitting
-           as it reduces the wrapping effect. */
-        if (n > 8)
-            _pfq_ball_sum(PFQ_KERNEL_BS, s, t, a, p, b, q, z, zinv, n, prec);
-        else
-            _pfq_ball_sum(PFQ_KERNEL_FORWARD, s, t, a, p, b, q, z, NULL, n, prec);
-    }
+    _pfq_sum_main(s, t, a, p, b, q, z, zinv, n, prec);
 }

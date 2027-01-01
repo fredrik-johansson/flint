@@ -2064,22 +2064,15 @@ The outputs must not alias the inputs. No truncation error is added.
 - `acb_hypgeom_pfq_sum_fme` uses baby-step giant-step summation with
   fast multipoint evaluation of the matrix polynomials, for $p, q \le
   3$ (otherwise it falls back to the forward recurrence).
-- `acb_hypgeom_pfq_sum` uses `acb_hypgeom_pfq_sum_dfloat` (below) if
-  $n \ge 6$ and $\mathit{prec} \le 96$; for parameters with many bits,
-  `acb_hypgeom_pfq_sum_bgs` (below) if $\mathit{prec} \ge 256$ and $n \ge
-  30 + 160 (640 / \mathit{prec})^3$ (and $n \ge 60$ for $q = 0$); `acb_hypgeom_pfq_sum_nfloat`
-  if $n \ge 6$ and $96 < \mathit{prec} \le 192$, or $\mathit{prec} \le
-  640$ for parameters with many bits; each where it applies; otherwise
-  rectangular splitting if $n > 4$, $\mathit{prec}
-  \ge 128$ and the parameters have few bits (and binary splitting if
-  in addition $\mathit{prec} \ge 256$ and $z$ has fewer than
-  $\mathit{prec}/100$ bits, or if the parameters are complex and large
-  enough for the radii of rectangular splitting to grow; there
-  `acb_hypgeom_pfq_sum_bgs` first, under the same condition as above),
-  fast multipoint evaluation
-  from 1500 bits when $n \ge 30 + 100000/(\mathit{prec} - 1000)$, and
-  otherwise binary splitting for $n > 8$ and the forward recurrence
-  for $n \le 8$.
+- `acb_hypgeom_pfq_sum` chooses among these and
+  `acb_hypgeom_pfq_sum_dfloat`, `acb_hypgeom_pfq_sum_nfloat` and
+  `acb_hypgeom_pfq_sum_bgs` (below) by the precision, the number of
+  terms, the bit lengths of the parameters and of $z$, and the loss to
+  the growth of complex error bounds in rectangular splitting and the
+  forward recurrence; each algorithm gets the guard bits it needs, so
+  that, beyond the propagated radii of the input, $s$ and $t$ have an
+  error of about $2^{-\mathit{prec}} \max_{k \le n} |T(k)|$ whichever
+  is used. The choice is an implementation detail and may change.
 :::
 :::
 
