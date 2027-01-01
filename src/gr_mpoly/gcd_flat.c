@@ -2333,6 +2333,43 @@ _gr_fmpz_mpoly_q_poly_gcd(gr_ptr G, slong * lenG, gr_srcptr A, slong lenA,
 /* towers of gr_poly_quotient fields over Q and Q(t)                        */
 /* ------------------------------------------------------------------------ */
 
+/*
+    Towers of several steps: the setup of the images (the powers of a
+    primitive element, D^3 operations per prime and point) does not pay
+    for small polynomials, whose Euclidean algorithm over the tower needs
+    few operations (the refinements of towers of degree 240 by gcds of
+    quadratics and linears were found among the tests): the modular
+    algorithm is used when len(A) len(B) >= D (or k = 1) and len(B) >= 3.
+*/
+int
+_gr_mpoly_flat_gcd_tower_suits(slong k, slong D, slong lenA, slong lenB)
+{
+    if (!_gr_mpoly_flat_gcd_cutoffs)
+        return 1;
+    if (FLINT_MIN(lenA, lenB) <= 2)
+        return 0;
+    if (k <= 1)
+        return 1;
+    return (double) lenA * (double) lenB >= (double) D;
+}
+
+/* the degree and the number of steps of the gr_poly_quotient tower K */
+static slong
+_tower_degree(slong * k, gr_ctx_t K)
+{
+    gr_ctx_struct * L = K;
+    slong D = 1;
+    *k = 0;
+    while (L->which_ring == GR_CTX_GR_POLY_QUOTIENT)
+    {
+        if (D < WORD_MAX / 1024)
+            D *= FLINT_MAX(gr_poly_quotient_ctx_degree(L), 1);
+        (*k)++;
+        L = gr_poly_quotient_ctx_base(L);
+    }
+    return D;
+}
+
 /* the degree of the gr_poly_quotient tower K over Q, or -1 if its base
    field is not Q */
 static slong
@@ -2356,9 +2393,11 @@ _gcd_core_tower(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
 {
     gr_mpoly_flat_field_struct FF;
     slong D = _tower_degree_over_Q(GR_MPOLY_CCTX(ctx));
+    slong k, Dk = _tower_degree(&k, GR_MPOLY_CCTX(ctx));
     int status = GR_UNABLE;
 
-    if (D < 0 || _gr_mpoly_gcd_flat_suits(D, A->length, B->length))
+    if ((D < 0 || _gr_mpoly_gcd_flat_suits(D, A->length, B->length)) &&
+        _gr_mpoly_flat_gcd_tower_suits(k, Dk, A->length, B->length))
     {
         status = _gr_mpoly_flat_field_init(&FF, GR_MPOLY_CCTX(ctx), GR_MPOLY_NVARS(ctx));
         if (status == GR_SUCCESS)
@@ -2392,7 +2431,10 @@ _tower_modular_applies(gr_ctx_t K)
 static int
 _tower_poly_gcd_suits(gr_ctx_t K, slong lenA, slong lenB)
 {
-    slong D = _tower_degree_over_Q(K);
+    slong D = _tower_degree_over_Q(K), k, Dk;
+    Dk = _tower_degree(&k, K);
+    if (!_gr_mpoly_flat_gcd_tower_suits(k, Dk, lenA, lenB))
+        return 0;
     return D < 0 || _gr_poly_gcd_flat_suits(D, lenA, lenB);
 }
 

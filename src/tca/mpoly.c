@@ -1892,7 +1892,8 @@ _tca_gcd_core(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
     if (U != NULL)
     {
         _tca_ref(U);
-        if (_ff_init_ext(&FF, U, GR_MPOLY_NVARS(Actx), NULL, ctx, 1) == GR_SUCCESS)
+        if (_gr_mpoly_flat_gcd_tower_suits(U->T->length, gr_tower_degree(U->T), A->length, B->length) &&
+            _ff_init_ext(&FF, U, GR_MPOLY_NVARS(Actx), NULL, ctx, 1) == GR_SUCCESS)
         {
             status = _gr_mpoly_gcd_flat(G, Abar, Bbar, A, B, Actx, &FF);
             _ff_clear(&FF);
@@ -1930,8 +1931,9 @@ _tca_poly_gcd_modular_suits(gr_tower_flat_struct * U, slong lenA, slong lenB)
 {
     slong D = gr_tower_degree(U->T), r = U->T->num_trans;
 
-    (void) lenA;
     if (r >= 2)
+        return 0;
+    if (!_gr_mpoly_flat_gcd_tower_suits(U->T->length, D, lenA, lenB))
         return 0;
     if (!_gr_mpoly_flat_gcd_cutoffs)
         return 1;
