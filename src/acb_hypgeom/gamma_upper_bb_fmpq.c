@@ -215,6 +215,59 @@ _acb_hypgeom_gamma_jet_regularized_bits(double s, double z, slong len,
     return 10 + (slong) (2 * len * (2.0 + log2(1.0 + fabs(log(z))) + log2(1.0 + fabs(s))));
 }
 
+/* The Taylor steps of Gamma(a + e, z) (len >= 1 coefficients): G0 =
+   the value at z0 (the truncation of z to start_bits bits) goes to the
+   truncations of z of doubling lengths and then to z, adding the
+   differences Gamma(a, z_1) - Gamma(a, z_0) (to the tolerance tol);
+   logz0 = log(z0) for jets; z0 and logz0 are overwritten. */
+static void
+gamma_bb_fmpq_steps(arb_ptr G0, const fmpq_t a, arb_t z0, arb_t logz0, const arb_t z,
+    const mag_t tol, slong start_bits, slong len, slong wp)
+{
+    arb_ptr G1;
+    arb_t z1, e0, t;
+    slong bits;
+
+    if (arb_equal(z0, z))
+        return;
+
+    G1 = _arb_vec_init(len);
+    arb_init(z1); arb_init(e0); arb_init(t);
+
+    arb_neg(e0, z0);
+    arb_exp(e0, e0, wp);
+
+    for (bits = 2 * start_bits; bits < wp / 8 && !arb_equal(z0, z); bits *= 2)
+    {
+        bbr_trunc(z1, z, bits);
+        if (arb_equal(z1, z0))
+            continue;
+        if (len == 1)
+            _arb_gamma_upper_fmpq_step_bsplit(G1, a, z0, z1, G0, e0, tol, wp);
+        else
+            _arb_gamma_upper_fmpq_step_bsplit_jet(G1, a, z0, logz0, z1, G0, e0, tol, len, wp);
+        arb_sub(t, z0, z1, wp);
+        arb_exp(t, t, wp);
+        arb_mul(e0, e0, t, wp);
+        _arb_vec_swap(G0, G1, len);
+        arb_swap(z0, z1);
+        if (len > 1)
+            arb_log(logz0, z0, wp);
+    }
+
+    if (!arb_equal(z0, z))
+    {
+        if (len == 1)
+            _arb_gamma_upper_fmpq_step_bsplit(G1, a, z0, z, G0, e0, tol, wp);
+        else
+            _arb_gamma_upper_fmpq_step_bsplit_jet(G1, a, z0, logz0, z, G0, e0, tol, len, wp);
+        _arb_vec_swap(G0, G1, len);
+    }
+
+    _arb_vec_clear(G1, len);
+    arb_clear(z1); arb_clear(e0); arb_clear(t);
+}
+
 /*
     Gamma(a + e, z) (the jet in e of length len >= 1) for rational a and
     exact real z > 0 by the bit-burst algorithm: the start at the
@@ -231,9 +284,9 @@ _acb_hypgeom_gamma_jet_regularized_bits(double s, double z, slong len,
 static int
 gamma_upper_bb_fmpq(arb_ptr res, const fmpq_t a, const arb_t z, slong len, slong prec)
 {
-    slong start_bits, bits, wp, wpl, N, k, margin;
-    arb_ptr G0, G1, Ga;
-    arb_t z0, z1, e0, t, logz0;
+    slong start_bits, wp, wpl, N, k, margin;
+    arb_ptr G0, Ga;
+    arb_t z0, t, logz0;
     mag_t err, tol;
     double m, zd, ad, lz;
     int singular, ok = 0;
@@ -269,9 +322,8 @@ gamma_upper_bb_fmpq(arb_ptr res, const fmpq_t a, const arb_t z, slong len, slong
         return 0;
 
     G0 = _arb_vec_init(len);
-    G1 = _arb_vec_init(len);
     Ga = _arb_vec_init(len + 1);
-    arb_init(z0); arb_init(z1); arb_init(e0); arb_init(t); arb_init(logz0);
+    arb_init(z0); arb_init(t); arb_init(logz0);
     mag_init(err); mag_init(tol);
     fmpq_init(one);
 
@@ -433,38 +485,7 @@ gamma_upper_bb_fmpq(arb_ptr res, const fmpq_t a, const arb_t z, slong len, slong
     if (!_arb_vec_is_finite(G0, len))
         goto cleanup;
 
-    if (!arb_equal(z0, z))
-    {
-        arb_neg(e0, z0);
-        arb_exp(e0, e0, wp);
-    }
-
-    for (bits = 2 * start_bits; bits < wp / 8 && !arb_equal(z0, z); bits *= 2)
-    {
-        bbr_trunc(z1, z, bits);
-        if (arb_equal(z1, z0))
-            continue;
-        if (len == 1)
-            _arb_gamma_upper_fmpq_step_bsplit(G1, a, z0, z1, G0, e0, tol, wp);
-        else
-            _arb_gamma_upper_fmpq_step_bsplit_jet(G1, a, z0, logz0, z1, G0, e0, tol, len, wp);
-        arb_sub(t, z0, z1, wp);
-        arb_exp(t, t, wp);
-        arb_mul(e0, e0, t, wp);
-        _arb_vec_swap(G0, G1, len);
-        arb_swap(z0, z1);
-        if (len > 1)
-            arb_log(logz0, z0, wp);
-    }
-
-    if (!arb_equal(z0, z))
-    {
-        if (len == 1)
-            _arb_gamma_upper_fmpq_step_bsplit(G1, a, z0, z, G0, e0, tol, wp);
-        else
-            _arb_gamma_upper_fmpq_step_bsplit_jet(G1, a, z0, logz0, z, G0, e0, tol, len, wp);
-        _arb_vec_swap(G0, G1, len);
-    }
+    gamma_bb_fmpq_steps(G0, a, z0, logz0, z, tol, start_bits, len, wp);
 
     ok = _arb_vec_is_finite(G0, len);
     for (k = 0; k < len && ok; k++)
@@ -475,9 +496,8 @@ gamma_upper_bb_fmpq(arb_ptr res, const fmpq_t a, const arb_t z, slong len, slong
 
 cleanup:
     _arb_vec_clear(G0, len);
-    _arb_vec_clear(G1, len);
     _arb_vec_clear(Ga, len + 1);
-    arb_clear(z0); arb_clear(z1); arb_clear(e0); arb_clear(t); arb_clear(logz0);
+    arb_clear(z0); arb_clear(t); arb_clear(logz0);
     mag_clear(err); mag_clear(tol);
     fmpq_clear(one);
     return ok;
@@ -513,9 +533,9 @@ int
 _acb_hypgeom_gamma_lower_bb_fmpq_jet(arb_ptr res, const fmpq_t a, const arb_t z,
     slong len, slong prec)
 {
-    slong start_bits, bits, wp, N, k, margin;
-    arb_ptr G0, G1, U;
-    arb_t z0, z1, e0, t, logz0;
+    slong start_bits, wp, N, k, margin;
+    arb_ptr G0, U;
+    arb_t z0, logz0;
     mag_t err, tol;
     double mu, ml, zd, lz;
     int ok = 0;
@@ -536,9 +556,8 @@ _acb_hypgeom_gamma_lower_bb_fmpq_jet(arb_ptr res, const fmpq_t a, const arb_t z,
         return 0;
 
     G0 = _arb_vec_init(len);
-    G1 = _arb_vec_init(len);
     U = _arb_vec_init(len);
-    arb_init(z0); arb_init(z1); arb_init(e0); arb_init(t); arb_init(logz0);
+    arb_init(z0); arb_init(logz0);
     mag_init(err); mag_init(tol);
 
     /* the sizes of Gamma(a, z) and gamma(a, z) at 64 bits */
@@ -618,39 +637,7 @@ _acb_hypgeom_gamma_lower_bb_fmpq_jet(arb_ptr res, const fmpq_t a, const arb_t z,
 
         /* -gamma(a, z_0) into the steps of Gamma(a, z) */
         _arb_vec_neg(G0, G0, len);
-
-        if (!arb_equal(z0, z))
-        {
-            arb_neg(e0, z0);
-            arb_exp(e0, e0, wp);
-        }
-
-        for (bits = 2 * start_bits; bits < wp / 8 && !arb_equal(z0, z); bits *= 2)
-        {
-            bbr_trunc(z1, z, bits);
-            if (arb_equal(z1, z0))
-                continue;
-            if (len == 1)
-                _arb_gamma_upper_fmpq_step_bsplit(G1, a, z0, z1, G0, e0, tol, wp);
-            else
-                _arb_gamma_upper_fmpq_step_bsplit_jet(G1, a, z0, logz0, z1, G0, e0, tol, len, wp);
-            arb_sub(t, z0, z1, wp);
-            arb_exp(t, t, wp);
-            arb_mul(e0, e0, t, wp);
-            _arb_vec_swap(G0, G1, len);
-            arb_swap(z0, z1);
-            arb_log(logz0, z0, wp);
-        }
-
-        if (!arb_equal(z0, z))
-        {
-            if (len == 1)
-                _arb_gamma_upper_fmpq_step_bsplit(G1, a, z0, z, G0, e0, tol, wp);
-            else
-                _arb_gamma_upper_fmpq_step_bsplit_jet(G1, a, z0, logz0, z, G0, e0, tol, len, wp);
-            _arb_vec_swap(G0, G1, len);
-        }
-
+        gamma_bb_fmpq_steps(G0, a, z0, logz0, z, tol, start_bits, len, wp);
         _arb_vec_neg(G0, G0, len);
     }
 
@@ -663,9 +650,8 @@ _acb_hypgeom_gamma_lower_bb_fmpq_jet(arb_ptr res, const fmpq_t a, const arb_t z,
 
 cleanup:
     _arb_vec_clear(G0, len);
-    _arb_vec_clear(G1, len);
     _arb_vec_clear(U, len);
-    arb_clear(z0); arb_clear(z1); arb_clear(e0); arb_clear(t); arb_clear(logz0);
+    arb_clear(z0); arb_clear(logz0);
     mag_clear(err); mag_clear(tol);
     return ok;
 }
