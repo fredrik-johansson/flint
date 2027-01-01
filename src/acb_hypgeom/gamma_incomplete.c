@@ -48,6 +48,7 @@
 #include "acb_hypgeom.h"
 #include "acb_hypgeom/sd.h"
 #include "acb_hypgeom/impl.h"
+#include "arb_hypgeom/impl.h"
 
 /* the number of bits of s if it is large: acb_gamma and acb_pow lose
    them for complex s */
@@ -759,6 +760,42 @@ gamma_upper_bound30(arb_t g, const arb_t x, const arb_t y)
     acb_clear(v);
 }
 
+/* The simplest rational c in the ball x (an inexact real ball with
+   relative radius below 2^-64), if its numerator and denominator have
+   at most 48 bits and it is not dyadic (a dyadic centre is the
+   midpoint route's own case) */
+static int
+_gamma_rational_centre(fmpq_t c, const arb_t x)
+{
+    arf_t lo, hi;
+    fmpq_t a, b;
+    int ok;
+
+    if (arb_is_exact(x) || !arb_is_finite(x)
+        || arf_cmpabs_2exp_si(arb_midref(x), 48) >= 0
+        || arf_cmpabs_2exp_si(arb_midref(x), -48) <= 0
+        || mag_cmp_2exp_si(arb_radref(x), arf_abs_bound_lt_2exp_si(arb_midref(x)) - 64) > 0)
+        return 0;
+
+    arf_init(lo); arf_init(hi);
+    fmpq_init(a); fmpq_init(b);
+
+    arb_get_lbound_arf(lo, x, ARF_PREC_EXACT);
+    arb_get_ubound_arf(hi, x, ARF_PREC_EXACT);
+    arf_get_fmpq(a, lo);
+    arf_get_fmpq(b, hi);
+    fmpq_simplest_between(c, a, b);
+
+    ok = fmpz_bits(fmpq_numref(c)) <= 48 && fmpz_bits(fmpq_denref(c)) <= 48
+        && !fmpz_is_pm1(fmpq_denref(c))
+        && fmpz_val2(fmpq_denref(c)) != fmpz_bits(fmpq_denref(c)) - 1;
+
+    arf_clear(lo); arf_clear(hi);
+    fmpq_clear(a); fmpq_clear(b);
+
+    return ok;
+}
+
 static int
 midpoint_route_cauchy(acb_t res, const acb_t s, const acb_t z, int upper,
     double num, double zn, slong mprec)
@@ -770,7 +807,9 @@ midpoint_route_cauchy(acb_t res, const acb_t s, const acb_t z, int upper,
     double Rd;
     slong k = 12;
     int status = 0;
-    int ok, second = 0;
+    int ok, second = 0, rat = 0;
+    fmpq_t c;
+    mag_t rc;
 
     acb_indeterminate(res);
 
@@ -782,6 +821,8 @@ midpoint_route_cauchy(acb_t res, const acb_t s, const acb_t z, int upper,
     acb_init(sm); acb_init(sb); acb_init(w); acb_init(dd);
     arb_init(x); arb_init(y); arb_init(g);
     arf_init(xl); arf_init(smax); arf_init(smin); arf_init(e);
+    fmpq_init(c);
+    mag_init(rc);
 
     acb_get_mid(sm, s);
 
@@ -792,13 +833,36 @@ midpoint_route_cauchy(acb_t res, const acb_t s, const acb_t z, int upper,
     if (ok)
         mag_set_ui_2exp_si(R, 1, (slong) floor(log2(Rd)));
     enclosure_rad(r, s);
+
+    /* For a real s and z: the centre at the simplest rational c in the
+       ball (as 1/3 for an s = 1/3 of a ball at prec bits), where the
+       value costs as much as for an exact rational s (the series with
+       the rational parameter, the real kernels), not as for a long
+       dyadic s: Gamma(1/3 +- 2^-prec, 3 pi) took 3.1, 5.4, 8.5 times
+       Gamma(1/3, 3 pi) at 1024, 4096, 16384 bits.  The ball s is in the
+       disk of radius r + |c - m| about c, and the disk of radius R about
+       c in the one of radius R + |c - m| about m.  (From 512 bits: at
+       128 and 256 it cost up to 1.35 times the midpoint.) */
+    if (ok && acb_is_real(s) && acb_is_real(z) && mprec >= 512)
+    {
+        rat = _gamma_rational_centre(c, acb_realref(s));
+        if (rat)
+        {
+            arb_set_fmpq(x, c, mprec + 64);
+            arb_sub(x, x, acb_realref(sm), mprec + 64);
+            arb_get_mag(rc, x);
+            mag_add(r, r, rc);
+        }
+    }
+
     mag_mul_2exp_si(t, r, 2);
     ok = ok && (mag_cmp(t, R) <= 0);
 
     /* the disk, in a box */
     acb_set(sb, sm);
-    arb_add_error_mag(acb_realref(sb), R);
-    arb_add_error_mag(acb_imagref(sb), R);
+    mag_add(t, R, rc);
+    arb_add_error_mag(acb_realref(sb), t);
+    arb_add_error_mag(acb_imagref(sb), t);
     arb_get_lbound_arf(smin, acb_realref(sb), 30);
     arb_get_ubound_arf(smax, acb_realref(sb), 30);
     arb_get_lbound_arf(xl, acb_realref(z), 30);
@@ -877,7 +941,22 @@ midpoint_route_cauchy(acb_t res, const acb_t s, const acb_t z, int upper,
 
     if (ok)
     {
-        gamma_incomplete_core(res, sm, z, upper, mprec);
+        if (rat)
+        {
+            rat = _arb_hypgeom_gamma_incomplete_fmpq_fast(x, c, acb_realref(z), 1, 1, 0, upper, mprec);
+            if (rat)
+                acb_set_arb(res, x);
+            else
+            {
+                /* (back to the midpoint) */
+                mag_sub(r, r, rc);
+                enclosure_rad(r, s);
+                mag_zero(rc);
+            }
+        }
+
+        if (!rat)
+            gamma_incomplete_core(res, sm, z, upper, mprec);
 
         /* the step: see bessel.c */
         if (acb_is_finite(res))
@@ -915,7 +994,14 @@ midpoint_route_cauchy(acb_t res, const acb_t s, const acb_t z, int upper,
             arb_add_arf(acb_realref(w), acb_realref(sm), e, wp2);
             arb_set(acb_imagref(w), acb_imagref(sm));
             acb_get_mid(w, w);
-            acb_sub(dd, w, sm, wp2);
+            if (rat)
+            {
+                acb_zero(dd);
+                arb_set_fmpq(acb_realref(dd), c, wp2);
+                acb_sub(dd, w, dd, wp2);
+            }
+            else
+                acb_sub(dd, w, sm, wp2);
             acb_get_mag(h, dd);
             acb_get_mag_lower(hlo, dd);
             mag_mul_2exp_si(t, R, -2);
@@ -984,6 +1070,8 @@ midpoint_route_cauchy(acb_t res, const acb_t s, const acb_t z, int upper,
     acb_clear(sm); acb_clear(sb); acb_clear(w); acb_clear(dd);
     arb_clear(x); arb_clear(y); arb_clear(g);
     arf_clear(xl); arf_clear(smax); arf_clear(smin); arf_clear(e);
+    fmpq_clear(c);
+    mag_clear(rc);
     return status;
 }
 

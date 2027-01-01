@@ -159,5 +159,49 @@ TEST_FUNCTION_START(arb_hypgeom_gamma_upper_rational, state)
         acb_clear(sc); acb_clear(zc);
     }
 
+    /* a ball s containing a short rational (the rational centre of
+       the midpoint route, from 512 bits): against the rational s */
+    for (iter = 0; iter < 30 * 0.1 * flint_test_multiplier(); iter++)
+    {
+        fmpq_t q;
+        arb_t sb, z, r1, r2;
+        slong prec = 512 + n_randint(state, 1500);
+        int upper = n_randint(state, 2), regularized = n_randint(state, 3);
+
+        fmpq_init(q);
+        arb_init(sb); arb_init(z); arb_init(r1); arb_init(r2);
+
+        fmpq_set_si(q, 1 + n_randint(state, 100), 3 + n_randint(state, 50));
+        arb_set_fmpq(sb, q, prec);
+        if (n_randint(state, 2))
+            mag_mul_2exp_si(arb_radref(sb), arb_radref(sb), n_randint(state, prec / 2));
+        arb_set_ui(z, 1 + n_randint(state, 60));
+        arb_div_ui(z, z, 1 + n_randint(state, 8), prec);
+
+        if (upper)
+        {
+            arb_hypgeom_gamma_upper(r1, sb, z, regularized, prec);
+            arb_hypgeom_gamma_upper_fmpq(r2, q, z, regularized, prec);
+        }
+        else
+        {
+            arb_hypgeom_gamma_lower(r1, sb, z, regularized, prec);
+            arb_hypgeom_gamma_lower_fmpq(r2, q, z, regularized, prec);
+        }
+
+        /* (r1 contains r2 as the ball s contains q) */
+        if (!arb_contains(r1, r2) && arb_rel_accuracy_bits(r2) > arb_rel_accuracy_bits(r1))
+        {
+            flint_printf("FAIL (ball s)\n\n");
+            flint_printf("q = "); fmpq_print(q); flint_printf(", prec = %wd, upper = %d, regularized = %d\n\n", prec, upper, regularized);
+            flint_printf("r1 = "); arb_printd(r1, 30); flint_printf("\n\n");
+            flint_printf("r2 = "); arb_printd(r2, 30); flint_printf("\n\n");
+            flint_abort();
+        }
+
+        fmpq_clear(q);
+        arb_clear(sb); arb_clear(z); arb_clear(r1); arb_clear(r2);
+    }
+
     TEST_FUNCTION_END(state);
 }

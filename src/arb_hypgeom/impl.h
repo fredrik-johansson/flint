@@ -130,4 +130,11 @@ int _arb_hypgeom_lgamma_jet_ball(arb_ptr res, const arb_t x, slong j0, slong len
 slong _arb_hypgeom_rising_rs_loss(double a, double b, ulong n, slong m);
 void _arb_hypgeom_log_rising_ui_jet(arb_ptr res, const arb_t x, ulong r, slong j0, slong len, slong prec);
 
+/* Gamma(s + e, z) or gamma(s + e, z) (upper = 0), regularized as in
+   arb_hypgeom_gamma_upper_fmpq_jet, for a non-dyadic rational s by the
+   series with the rational parameter or the real bit-burst kernels;
+   returns 0 (res unset) where neither applies (gamma_upper_rational.c) */
+int _arb_hypgeom_gamma_incomplete_fmpq_fast(arb_ptr res, const fmpq_t s, const arb_t z,
+    slong s_len, slong z_len, int regularized, int upper, slong prec);
+
 #endif

@@ -304,17 +304,18 @@ gamma_rational_series(arb_t res, const fmpq_t s, const arb_t z, int upper, int r
     mag_clear(m);
 }
 
-static void
-gamma_incomplete_rational_jet(arb_ptr res, const fmpq_t s, const arb_t z,
+/* the routes above for a non-dyadic s (values and jets in s); returns 0,
+   without setting res, where neither applies */
+int
+_arb_hypgeom_gamma_incomplete_fmpq_fast(arb_ptr res, const fmpq_t s, const arb_t z,
     slong s_len, slong z_len, int regularized, int upper, slong prec)
 {
-    arb_t sb, zm;
-    slong n = s_len * z_len;
+    arb_t zm;
 
-    if (s_len <= 0 || z_len <= 0)
-        return;
+    if (s_len <= 0 || z_len <= 0 || fmpq_is_dyadic(s))
+        return 0;
 
-    if (!fmpq_is_dyadic(s) && s_len == 1 && z_len == 1 && gamma_rational_series_use(s, z, prec))
+    if (s_len == 1 && z_len == 1 && gamma_rational_series_use(s, z, prec))
     {
         arb_init(zm);
         arb_get_mid_arb(zm, z);
@@ -343,10 +344,10 @@ gamma_incomplete_rational_jet(arb_ptr res, const fmpq_t s, const arb_t z,
         }
         arb_set_round(res, res, prec);
         arb_clear(zm);
-        return;
+        return 1;
     }
 
-    if (!fmpq_is_dyadic(s) && z_len == 1 && gamma_upper_rational_use_bb(s, z, s_len, upper, prec)
+    if (z_len == 1 && gamma_upper_rational_use_bb(s, z, s_len, upper, prec)
         && (upper || !(fmpz_is_one(fmpq_denref(s)) && fmpz_sgn(fmpq_numref(s)) <= 0)))
     {
         int ok;
@@ -390,8 +391,24 @@ gamma_incomplete_rational_jet(arb_ptr res, const fmpq_t s, const arb_t z,
 
         arb_clear(zm);
         if (ok)
-            return;
+            return 1;
     }
+
+    return 0;
+}
+
+static void
+gamma_incomplete_rational_jet(arb_ptr res, const fmpq_t s, const arb_t z,
+    slong s_len, slong z_len, int regularized, int upper, slong prec)
+{
+    arb_t sb;
+    slong n = s_len * z_len;
+
+    if (s_len <= 0 || z_len <= 0)
+        return;
+
+    if (_arb_hypgeom_gamma_incomplete_fmpq_fast(res, s, z, s_len, z_len, regularized, upper, prec))
+        return;
 
     arb_init(sb);
     arb_set_fmpq(sb, s, prec + 64);
