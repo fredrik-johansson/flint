@@ -41,6 +41,7 @@
 #include "t-unlimited.c"
 #include "t-mpoly.c"
 #include "t-gcd_modular.c"
+#include "t-mat_transcendental.c"
 
 /* Array of test functions ***************************************************/
 
@@ -70,7 +71,8 @@ test_struct tests[] =
     TEST_FUNCTION(tca_factored),
     TEST_FUNCTION(tca_unlimited),
     TEST_FUNCTION(tca_mpoly),
-    TEST_FUNCTION(tca_gcd_modular)
+    TEST_FUNCTION(tca_gcd_modular),
+    TEST_FUNCTION(tca_mat_transcendental)
 };
 
 /* main function *************************************************************/

@@ -598,6 +598,15 @@ generic functions.
 - Operations on rational elements, and on dense elements of the same
   field (with rational scalars), take lock-free paths; the others hold
   the context's lock.
+- `tca_mat_det` and `tca_mat_nonsingular_solve`: over the rational
+  numbers with `fmpq_mat`; over number fields of degree $D$, LU when $D <
+  n$ (fraction-free solving when $2D \ge n$); over the towers of
+  transcendental generators only (such as $\mathbb{Q}(\pi, e)$), from
+  $n \ge 5$ (determinant) and $n \ge 4$ (solving), with the entries as
+  rational functions in the generators (the methods of
+  `gr_ctx_init_fmpz_mpoly_q`: fraction-free elimination over
+  $\mathbb{Z}[t]$); otherwise the division-free Berkowitz algorithm,
+  respectively LU.
 :::
 
 ## Factorization of polynomials {#factorization}

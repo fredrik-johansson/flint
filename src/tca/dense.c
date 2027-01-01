@@ -271,6 +271,202 @@ _tca_mat_field_degree(const gr_mat_t A, gr_ctx_t ctx, int * rational)
     return D;
 }
 
+/*
+    Linear algebra over the towers of transcendental generators only
+    (Q(t_1, ..., t_r): pi, e, logarithms, ...): the entries as rational
+    functions over Z in the t_j, with the methods of the fields
+    gr_ctx_init_fmpz_mpoly_q (fraction-free elimination over Z[t], with
+    the rows scaled by the lcms of their denominators), which avoid the
+    normalization of every intermediate rational function by a gcd.
+    Measured (small random entries): det 30 x 30 over Q(pi) 0.21 s (the
+    Berkowitz algorithm) -> 21 ms, over Q(pi, e) 1.9 s -> 0.66 s; solve
+    30 x 30 over Q(pi) 0.37 s (LU) -> 28 ms, over Q(pi, e) 10 s -> 1.2 s;
+    from n = 5 (det) and n = 4 (solve).
+*/
+typedef struct
+{
+    gr_tower_flat_struct * U;
+    gr_ctx_struct Q[1];
+    slong * fmap;       /* variable of U->mctx -> variable of Q (-1: none) */
+    slong * zmap;       /* variable of Q -> variable of U->mctx */
+}
+_tca_qt_struct;
+
+/* sets up S for the entries e[0], ..., e[n - 1], returning 0 if their
+   common tower has algebraic generators (or none at all) */
+static int
+_tca_qt_init(_tca_qt_struct * S, tca_struct * const * e, slong n, gr_ctx_t ctx)
+{
+    gr_tower_flat_struct * U = _tca_common_vec(e, n, ctx);
+    slong r, j;
+
+    if (U == NULL || U == CA_CTX(ctx)->trivial)
+        return 0;
+    gr_tower_flat_ensure(U);
+    if (U->T->length != 0 || U->T->num_trans < 1)
+        return 0;
+
+    r = U->T->num_trans;
+    S->U = U;
+    gr_ctx_init_fmpz_mpoly_q(S->Q, r, ORD_LEX);
+    S->fmap = flint_malloc(FLINT_MAX(U->cap, 1) * sizeof(slong));
+    S->zmap = flint_malloc(r * sizeof(slong));
+    for (j = 0; j < U->cap; j++)
+        S->fmap[j] = -1;
+    for (j = 1; j <= r; j++)
+    {
+        S->fmap[GR_TOWER_FLAT_TVAR(U, j)] = j - 1;
+        S->zmap[j - 1] = GR_TOWER_FLAT_TVAR(U, j);
+    }
+    return 1;
+}
+
+static void
+_tca_qt_clear(_tca_qt_struct * S)
+{
+    gr_ctx_clear(S->Q);
+    flint_free(S->fmap);
+    flint_free(S->zmap);
+}
+
+/* y (in Q) = x */
+static int
+_tca_qt_get(fmpz_mpoly_q_t y, tca_t x, _tca_qt_struct * S, gr_ctx_t ctx)
+{
+    gr_tower_flat_struct * U = S->U;
+    fmpz_mpoly_ctx_struct * qctx = gr_ctx_fmpz_mpoly_q_mctx(S->Q);
+    fmpz_mpoly_q_t t;
+    int status;
+
+    fmpz_mpoly_q_init(t, U->mctx);
+    status = _tca_get_in(t, x, U, ctx);
+    if (status == GR_SUCCESS)
+    {
+        fmpz_mpoly_compose_fmpz_mpoly_gen(fmpz_mpoly_q_numref(y), fmpz_mpoly_q_numref(t), S->fmap, U->mctx, qctx);
+        fmpz_mpoly_compose_fmpz_mpoly_gen(fmpz_mpoly_q_denref(y), fmpz_mpoly_q_denref(t), S->fmap, U->mctx, qctx);
+        if (fmpz_mpoly_is_zero(fmpz_mpoly_q_denref(y), qctx))
+            status = GR_UNABLE;
+        else
+            fmpz_mpoly_q_canonicalise(y, qctx);
+    }
+    fmpz_mpoly_q_clear(t, U->mctx);
+    return status;
+}
+
+/* res = y (in Q) as an element of U */
+static int
+_tca_qt_set(tca_t res, const fmpz_mpoly_q_t y, _tca_qt_struct * S, gr_ctx_t ctx)
+{
+    gr_tower_flat_struct * U = S->U;
+    fmpz_mpoly_ctx_struct * qctx = gr_ctx_fmpz_mpoly_q_mctx(S->Q);
+    fmpz_mpoly_q_t t;
+    int status = GR_SUCCESS;
+
+    gr_tower_flat_ensure(U);
+    fmpz_mpoly_q_init(t, U->mctx);
+    fmpz_mpoly_compose_fmpz_mpoly_gen(fmpz_mpoly_q_numref(t), fmpz_mpoly_q_numref(y), S->zmap, qctx, U->mctx);
+    fmpz_mpoly_compose_fmpz_mpoly_gen(fmpz_mpoly_q_denref(t), fmpz_mpoly_q_denref(y), S->zmap, qctx, U->mctx);
+    fmpz_mpoly_q_canonicalise(t, U->mctx);
+    _tca_install(res, U, t, ctx);
+    res->reduced_version = 0;
+    fmpz_mpoly_q_clear(t, U->mctx);
+    return status;
+}
+
+/* M (over Q) = A, with the common tower of the entries of A and B */
+static int
+_tca_mat_qt(gr_mat_t M, gr_mat_t N, _tca_qt_struct * S, const gr_mat_t A, const gr_mat_t B, gr_ctx_t ctx)
+{
+    slong r = A->r, c = A->c, cb = (B == NULL) ? 0 : B->c, i, j, len = r * (c + cb);
+    tca_struct ** e;
+    int status = GR_SUCCESS;
+
+    if (len == 0)
+        return GR_UNABLE;
+
+    e = flint_malloc(sizeof(tca_struct *) * len);
+    for (i = 0; i < r; i++)
+        for (j = 0; j < c + cb; j++)
+            e[i * (c + cb) + j] = (tca_struct *) ((j < c) ? gr_mat_entry_srcptr(A, i, j, ctx) : gr_mat_entry_srcptr(B, i, j - c, ctx));
+    if (!_tca_qt_init(S, e, len, ctx))
+    {
+        flint_free(e);
+        return GR_UNABLE;
+    }
+    flint_free(e);
+
+    gr_mat_init(M, r, c, S->Q);
+    if (N != NULL)
+        gr_mat_init(N, r, cb, S->Q);
+    for (i = 0; i < r && status == GR_SUCCESS; i++)
+        for (j = 0; j < c + cb && status == GR_SUCCESS; j++)
+        {
+            if (j < c)
+                status = _tca_qt_get(gr_mat_entry_ptr(M, i, j, S->Q), (tca_struct *) gr_mat_entry_srcptr(A, i, j, ctx), S, ctx);
+            else
+                status = _tca_qt_get(gr_mat_entry_ptr(N, i, j - c, S->Q), (tca_struct *) gr_mat_entry_srcptr(B, i, j - c, ctx), S, ctx);
+        }
+
+    if (status != GR_SUCCESS)
+    {
+        gr_mat_clear(M, S->Q);
+        if (N != NULL)
+            gr_mat_clear(N, S->Q);
+        _tca_qt_clear(S);
+    }
+    return status;
+}
+
+/* (the sizes from which Q(t) is used, measured) */
+#define TCA_MAT_QT_DET_CUTOFF 5
+#define TCA_MAT_QT_SOLVE_CUTOFF 4
+
+static int
+_tca_mat_det_qt(tca_t res, const gr_mat_t A, gr_ctx_t ctx)
+{
+    _tca_qt_struct S;
+    gr_mat_t M;
+    fmpz_mpoly_q_t d;
+    int status;
+
+    status = _tca_mat_qt(M, NULL, &S, A, NULL, ctx);
+    if (status != GR_SUCCESS)
+        return status;
+
+    fmpz_mpoly_q_init(d, gr_ctx_fmpz_mpoly_q_mctx(S.Q));
+    status = gr_mat_det(d, M, S.Q);
+    if (status == GR_SUCCESS)
+        status = _tca_qt_set(res, d, &S, ctx);
+    fmpz_mpoly_q_clear(d, gr_ctx_fmpz_mpoly_q_mctx(S.Q));
+    gr_mat_clear(M, S.Q);
+    _tca_qt_clear(&S);
+    return status;
+}
+
+static int
+_tca_mat_nonsingular_solve_qt(gr_mat_t X, const gr_mat_t A, const gr_mat_t B, gr_ctx_t ctx)
+{
+    _tca_qt_struct S;
+    gr_mat_t M, N, Y;
+    slong i, j;
+    int status;
+
+    status = _tca_mat_qt(M, N, &S, A, B, ctx);
+    if (status != GR_SUCCESS)
+        return status;
+
+    gr_mat_init(Y, B->r, B->c, S.Q);
+    status = gr_mat_nonsingular_solve(Y, M, N, S.Q);
+    for (i = 0; i < B->r && status == GR_SUCCESS; i++)
+        for (j = 0; j < B->c && status == GR_SUCCESS; j++)
+            status = _tca_qt_set(gr_mat_entry_ptr(X, i, j, ctx), gr_mat_entry_srcptr(Y, i, j, S.Q), &S, ctx);
+    gr_mat_clear(Y, S.Q);
+    gr_mat_clear(M, S.Q);
+    gr_mat_clear(N, S.Q);
+    _tca_qt_clear(&S);
+    return status;
+}
+
 int
 _tca_mat_det(tca_t res, const gr_mat_t A, gr_ctx_t ctx)
 {
@@ -313,6 +509,14 @@ _tca_mat_det(tca_t res, const gr_mat_t A, gr_ctx_t ctx)
     if (D >= 1 && D < n)
         return gr_mat_det_lu(res, A, ctx);
 
+    /* (towers of transcendental generators only) */
+    if (n >= TCA_MAT_QT_DET_CUTOFF)
+    {
+        int status = _tca_mat_det_qt(res, A, ctx);
+        if (status != GR_UNABLE)
+            return status;
+    }
+
     /* (otherwise division-free: with transcendental generators, LU
        accumulates denominators) */
     return gr_mat_det_berkowitz(res, A, ctx);
@@ -328,6 +532,15 @@ _tca_mat_nonsingular_solve(gr_mat_t X, const gr_mat_t A, const gr_mat_t B, gr_ct
 
     if (D >= 1 && 2 * D >= n)
         return gr_mat_nonsingular_solve_fflu(X, A, B, ctx);
+
+    /* (towers of transcendental generators only; the inputs are read
+       before X is written) */
+    if (D < 1 && !rational && n >= TCA_MAT_QT_SOLVE_CUTOFF)
+    {
+        int status = _tca_mat_nonsingular_solve_qt(X, A, B, ctx);
+        if (status != GR_UNABLE)
+            return status;
+    }
 
     return gr_mat_nonsingular_solve_lu(X, A, B, ctx);
 }
