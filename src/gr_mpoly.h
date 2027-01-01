@@ -687,6 +687,8 @@ WARN_UNUSED_RESULT int _gr_mpoly_zip_master_poly(gr_ptr p, gr_srcptr w, slong n,
 WARN_UNUSED_RESULT int _gr_mpoly_zip_tvand_solve(gr_ptr x, gr_srcptr w, gr_srcptr b, gr_srcptr p, slong n, gr_ctx_t cctx);
 
 WARN_UNUSED_RESULT int gr_mpoly_resultant(gr_mpoly_t R, const gr_mpoly_t A, const gr_mpoly_t B, slong var, gr_mpoly_ctx_t ctx);
+WARN_UNUSED_RESULT int gr_mpoly_resultant_kronecker(gr_mpoly_t R, const gr_mpoly_t A, const gr_mpoly_t B, slong var, gr_mpoly_ctx_t ctx);
+WARN_UNUSED_RESULT int _gr_mpoly_resultant_kronecker(gr_mpoly_t R, const gr_mpoly_t A, const gr_mpoly_t B, slong var, int check_cutoff, gr_mpoly_ctx_t ctx);
 
 /* Factorization over a simple algebraic extension K = F[t]/(m) of a
    field F (internal): conversions between elements of K and polynomials

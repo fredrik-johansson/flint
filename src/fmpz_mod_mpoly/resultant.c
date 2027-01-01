@@ -1,5 +1,5 @@
 /*
-    Copyright (C) 2021 Daniel Schultz
+    Copyright (C) 2027 Fredrik Johansson
 
     This file is part of FLINT.
 
@@ -10,23 +10,17 @@
 */
 
 #include "fmpz_mod_mpoly.h"
+#include "gr_mpoly.h"
 
 int fmpz_mod_mpoly_resultant(fmpz_mod_mpoly_t R, const fmpz_mod_mpoly_t A,
            const fmpz_mod_mpoly_t B, slong var, const fmpz_mod_mpoly_ctx_t ctx)
 {
-    int success;
-    fmpz_mod_mpoly_univar_t Ax, Bx;
+    gr_ctx_t cctx;
+    gr_mpoly_ctx_t gctx;
 
-    fmpz_mod_mpoly_univar_init(Ax, ctx);
-    fmpz_mod_mpoly_univar_init(Bx, ctx);
+    _gr_mpoly_ctx_view_fmpz_mod_mpoly(gctx, cctx, ctx);
+    GR_MUST_SUCCEED(gr_ctx_set_is_field(cctx, T_TRUE));
 
-    fmpz_mod_mpoly_to_univar(Ax, A, var, ctx);
-    fmpz_mod_mpoly_to_univar(Bx, B, var, ctx);
-
-    success = fmpz_mod_mpoly_univar_resultant(R, Ax, Bx, ctx);
-
-    fmpz_mod_mpoly_univar_clear(Ax, ctx);
-    fmpz_mod_mpoly_univar_clear(Bx, ctx);
-
-    return success;
+    return gr_mpoly_resultant((gr_mpoly_struct *) R, (const gr_mpoly_struct *) A,
+                        (const gr_mpoly_struct *) B, var, gctx) == GR_SUCCESS;
 }

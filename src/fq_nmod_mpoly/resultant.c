@@ -1,5 +1,5 @@
 /*
-    Copyright (C) 2021 Daniel Schultz
+    Copyright (C) 2027 Fredrik Johansson
 
     This file is part of FLINT.
 
@@ -9,24 +9,43 @@
     (at your option) any later version.  See <https://www.gnu.org/licenses/>.
 */
 
+#include "fq_nmod.h"
 #include "fq_nmod_mpoly.h"
+#include "gr_mpoly.h"
 
 int fq_nmod_mpoly_resultant(fq_nmod_mpoly_t R, const fq_nmod_mpoly_t A,
            const fq_nmod_mpoly_t B, slong var, const fq_nmod_mpoly_ctx_t ctx)
 {
-    int success;
-    fq_nmod_mpoly_univar_t Ax, Bx;
+    gr_ctx_t cctx;
+    gr_mpoly_ctx_t gctx;
+    slong d = fq_nmod_ctx_degree(ctx->fqctx);
+    gr_mpoly_t a, b;
+    const gr_mpoly_struct * ap, * bp;
+    int status;
 
-    fq_nmod_mpoly_univar_init(Ax, ctx);
-    fq_nmod_mpoly_univar_init(Bx, ctx);
+    _gr_mpoly_ctx_view_fq_nmod_mpoly(gctx, cctx, ctx);
 
-    fq_nmod_mpoly_to_univar(Ax, A, var, ctx);
-    fq_nmod_mpoly_to_univar(Bx, B, var, ctx);
+    /* R is converted in place; an input aliased with it is read there */
+    _gr_mpoly_from_fq_nmod_mpoly_inplace(R, 1, d);
 
-    success = fq_nmod_mpoly_univar_resultant(R, Ax, Bx, ctx);
+    if ((const void *) A == (const void *) R)
+        ap = (const gr_mpoly_struct *) R;
+    else
+    {
+        _gr_mpoly_shallow_from_fq_nmod_mpoly(a, A, d);
+        ap = a;
+    }
 
-    fq_nmod_mpoly_univar_clear(Ax, ctx);
-    fq_nmod_mpoly_univar_clear(Bx, ctx);
+    if ((const void *) B == (const void *) R)
+        bp = (const gr_mpoly_struct *) R;
+    else
+    {
+        _gr_mpoly_shallow_from_fq_nmod_mpoly(b, B, d);
+        bp = b;
+    }
 
-    return success;
+    status = gr_mpoly_resultant((gr_mpoly_struct *) R, ap, bp, var, gctx);
+    _gr_mpoly_to_fq_nmod_mpoly_inplace(R, 1, d);
+
+    return status == GR_SUCCESS;
 }

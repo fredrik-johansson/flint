@@ -11,22 +11,10 @@
 */
 
 #include <math.h>
-#include "nmod_vec.h"
 #include "n_poly.h"
 #include "mpoly.h"
 #include "nmod_mpoly.h"
-
-/* The variables other than the one eliminated are packed into one variable t
-   by Kronecker substitution (mpoly/resultant_kronecker.c), and the resultant
-   is taken over (t, y) by the bivariate resultant _n_bpoly_mod_resultant_len,
-   with whichever algorithm it picks for these sizes, threaded or not as it
-   decides. The dense form holds lenA times tlenA entries for A, and the
-   resultant needs npoints evaluation points, one per coefficient of its
-   dense box; these bound what the conversion can cost. They are also what
-   keeps the size arithmetic from overflowing, which is why the comparisons
-   are made in double. */
-#define BIVARIATE_MAX_AREA 4294967296.0     /* 2^32 */
-#define BIVARIATE_MAX_POINTS 4294967296.0
+#include "gr_mpoly.h"
 
 /* A sparse input expands into a box far larger than itself. Below
    BIVARIATE_FREE_AREA entries that does not matter, the box being small
@@ -114,166 +102,30 @@ _nmod_mpoly_resultant_kronecker_cutoff(const mpoly_resultant_kronecker_t K,
                             FLINT_MIN(K->lenA, K->lenB), (slong) K->npoints);
 }
 
-/* the coefficients of A in the dense form of K, which are polynomials in t
-   indexed by the degree in y */
-static void
-_nmod_mpoly_kronecker_pack(n_bpoly_t Ab, const nmod_mpoly_t A, slong len,
-          int isB, const mpoly_resultant_kronecker_t K,
-          const nmod_mpoly_ctx_t ctx)
-{
-    slong i, * ey, * et, * tlen;
-
-    ey = (slong *) flint_malloc((2*A->length + len)*sizeof(slong));
-    et = ey + A->length;
-    tlen = et + A->length;
-
-    mpoly_resultant_kronecker_pack(ey, et, A->exps, A->length, A->bits, isB,
-                                                               K, ctx->minfo);
-    for (i = 0; i < len; i++)
-        tlen[i] = 0;
-    for (i = 0; i < A->length; i++)
-        tlen[ey[i]] = FLINT_MAX(tlen[ey[i]], et[i] + 1);
-
-    n_bpoly_fit_length(Ab, len);
-    for (i = 0; i < len; i++)
-    {
-        n_poly_fit_length(Ab->coeffs + i, tlen[i]);
-        _nmod_vec_zero(Ab->coeffs[i].coeffs, tlen[i]);
-        Ab->coeffs[i].length = tlen[i];
-    }
-    Ab->length = len;
-
-    for (i = 0; i < A->length; i++)
-        Ab->coeffs[ey[i]].coeffs[et[i]] = A->coeffs[i];
-
-    flint_free(ey);
-}
-
-static void
-_nmod_mpoly_kronecker_unpack(nmod_mpoly_t R, const n_poly_t r,
-          const mpoly_resultant_kronecker_t K, const nmod_mpoly_ctx_t ctx)
-{
-    slong i, k, N, len;
-
-    len = 0;
-    for (i = 0; i < r->length; i++)
-        len += (r->coeffs[i] != 0);
-
-    nmod_mpoly_fit_length_reset_bits(R, len, K->Rbits, ctx);
-    N = mpoly_words_per_exp(K->Rbits, ctx->minfo);
-
-    k = 0;
-    for (i = 0; i < r->length; i++)
-    {
-        if (r->coeffs[i] == 0)
-            continue;
-
-        R->coeffs[k] = r->coeffs[i];
-        mpoly_resultant_kronecker_unpack(R->exps + N*k, i, K, ctx->minfo);
-        k++;
-    }
-
-    R->length = len;
-    nmod_mpoly_sort_terms(R, ctx);
-}
-
-/* res_var(A, B) through Kronecker substitution and the dense bivariate
-   algorithm. Returns 0, leaving R untouched, when the substitution does not
-   apply, when the sizes are beyond the limits above, when check_cutoff is
-   set and the dense algorithm is not expected to be faster, or when the
-   field is too small for the number of evaluation points. */
-static int
-_nmod_mpoly_resultant_kronecker(nmod_mpoly_t R, const nmod_mpoly_t A,
-           const nmod_mpoly_t B, slong var, int check_cutoff,
-           const nmod_mpoly_ctx_t ctx)
-{
-    mpoly_resultant_kronecker_t K;
-    n_bpoly_t Ab, Bb;
-    n_poly_t res;
-    int success = 0;
-
-    if (A->length == 0 || B->length == 0)
-        return 0;
-
-    mpoly_resultant_kronecker_init(K, ctx->minfo->nvars);
-
-    if (!mpoly_resultant_kronecker_set(K, A->exps, A->length, A->bits,
-                       B->exps, B->length, B->bits, var,
-                       BIVARIATE_MAX_POINTS, ctx->minfo))
-        goto cleanup_K;
-
-    if ((double) K->lenA * K->tlenA > BIVARIATE_MAX_AREA ||
-        (double) K->lenB * K->tlenB > BIVARIATE_MAX_AREA)
-        goto cleanup_K;
-
-    if (check_cutoff &&
-        !_nmod_mpoly_resultant_kronecker_cutoff(K, A->length, B->length))
-        goto cleanup_K;
-
-    n_bpoly_init(Ab);
-    n_bpoly_init(Bb);
-    n_poly_init(res);
-
-    _nmod_mpoly_kronecker_pack(Ab, A, K->lenA, 0, K, ctx);
-    _nmod_mpoly_kronecker_pack(Bb, B, K->lenB, 1, K, ctx);
-
-    /* the box of the resultant is smaller than the bound the bivariate
-       algorithm reads off the degrees in t when the bounds of K are of
-       weight above 0 */
-    if (K->lenA >= K->lenB)
-    {
-        success = _n_bpoly_mod_resultant_len(res, Ab->coeffs, K->lenA,
-                          Bb->coeffs, K->lenB, (slong) K->npoints, ctx->mod);
-    }
-    else
-    {
-        success = _n_bpoly_mod_resultant_len(res, Bb->coeffs, K->lenB,
-                          Ab->coeffs, K->lenA, (slong) K->npoints, ctx->mod);
-
-        /* res(A, B) = (-1)^(deg A deg B) res(B, A) */
-        if (success && ((K->lenA | K->lenB) & 1) == 0)
-            _nmod_vec_neg(res->coeffs, res->coeffs, res->length, ctx->mod);
-    }
-
-    if (success)
-        _nmod_mpoly_kronecker_unpack(R, res, K, ctx);
-
-    n_poly_clear(res);
-    n_bpoly_clear(Ab);
-    n_bpoly_clear(Bb);
-
-cleanup_K:
-
-    mpoly_resultant_kronecker_clear(K);
-
-    return success;
-}
-
 int nmod_mpoly_resultant_kronecker(nmod_mpoly_t R, const nmod_mpoly_t A,
            const nmod_mpoly_t B, slong var, const nmod_mpoly_ctx_t ctx)
 {
-    return _nmod_mpoly_resultant_kronecker(R, A, B, var, 0, ctx);
+    gr_ctx_t cctx;
+    gr_mpoly_ctx_t gctx;
+
+    _gr_mpoly_ctx_view_nmod_mpoly(gctx, cctx, ctx);
+    GR_MUST_SUCCEED(gr_ctx_set_is_field(cctx, T_TRUE));
+
+    return gr_mpoly_resultant_kronecker((gr_mpoly_struct *) R,
+                (const gr_mpoly_struct *) A, (const gr_mpoly_struct *) B,
+                var, gctx) == GR_SUCCESS;
 }
 
 int nmod_mpoly_resultant(nmod_mpoly_t R, const nmod_mpoly_t A,
            const nmod_mpoly_t B, slong var, const nmod_mpoly_ctx_t ctx)
 {
-    int success;
-    nmod_mpoly_univar_t Ax, Bx;
+    gr_ctx_t cctx;
+    gr_mpoly_ctx_t gctx;
 
-    if (_nmod_mpoly_resultant_kronecker(R, A, B, var, 1, ctx))
-        return 1;
+    _gr_mpoly_ctx_view_nmod_mpoly(gctx, cctx, ctx);
+    GR_MUST_SUCCEED(gr_ctx_set_is_field(cctx, T_TRUE));
 
-    nmod_mpoly_univar_init(Ax, ctx);
-    nmod_mpoly_univar_init(Bx, ctx);
-
-    nmod_mpoly_to_univar(Ax, A, var, ctx);
-    nmod_mpoly_to_univar(Bx, B, var, ctx);
-
-    success = nmod_mpoly_univar_resultant(R, Ax, Bx, ctx);
-
-    nmod_mpoly_univar_clear(Ax, ctx);
-    nmod_mpoly_univar_clear(Bx, ctx);
-
-    return success;
+    return gr_mpoly_resultant((gr_mpoly_struct *) R,
+                (const gr_mpoly_struct *) A, (const gr_mpoly_struct *) B,
+                var, gctx) == GR_SUCCESS;
 }

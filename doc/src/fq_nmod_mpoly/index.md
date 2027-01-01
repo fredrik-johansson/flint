@@ -689,11 +689,21 @@ substitutions $e \mapsto (e - \mathit{shift})/\mathit{stride}$ and $e
 
 ::: function
 int fq_nmod_mpoly_resultant(fq_nmod_mpoly_t R, const fq_nmod_mpoly_t A, const fq_nmod_mpoly_t B, slong var, const fq_nmod_mpoly_ctx_t ctx)
+
+Sets `R` to the resultant of `A` and `B` with respect to the variable of
+index `var`. Returns 1 for success. This is a wrapper of
+`gr_mpoly_resultant`: when the inputs are large enough, the resultant is
+computed by Kronecker substitution, evaluation and interpolation (see
+`gr_mpoly_resultant_kronecker`); otherwise by the subresultant algorithm
+of Ducos [@Duc2000].
+:::
+
+::: function
 int fq_nmod_mpoly_discriminant(fq_nmod_mpoly_t R, const fq_nmod_mpoly_t A, slong var, const fq_nmod_mpoly_ctx_t ctx)
 
-Set `R` to the resultant of `A` and `B`, or the discriminant of `A`, with
-respect to the variable of index `var`, by the subresultant algorithm of
-Ducos [@Duc2000]. Return 1 for success.
+Sets `R` to the discriminant of `A` with respect to the variable of index
+`var`, by the subresultant algorithm of Ducos [@Duc2000]. Returns 1 for
+success.
 :::
 
 ## Univariate representation {#univar}

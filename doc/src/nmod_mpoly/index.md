@@ -905,7 +905,8 @@ index `var`, that is, the determinant of their Sylvester matrix as
 polynomials in that variable. Returns 1 for success. The modulus must be
 prime. When the inputs are of sufficient size, the resultant is computed
 by `nmod_mpoly_resultant_kronecker`; otherwise by the subresultant
-algorithm of Ducos on the univariate forms.
+algorithm of Ducos on the univariate forms. This is a wrapper of
+`gr_mpoly_resultant`.
 :::
 
 ::: function

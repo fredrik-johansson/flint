@@ -697,11 +697,21 @@ substitutions $e \mapsto (e - \mathit{shift})/\mathit{stride}$ and $e
 
 ::: function
 int fmpz_mod_mpoly_resultant(fmpz_mod_mpoly_t R, const fmpz_mod_mpoly_t A, const fmpz_mod_mpoly_t B, slong var, const fmpz_mod_mpoly_ctx_t ctx)
+
+Sets `R` to the resultant of `A` and `B` with respect to the variable of
+index `var`. Returns 1 for success. The modulus must be prime. This is a wrapper of
+`gr_mpoly_resultant`: when the inputs are large enough, the resultant is
+computed by Kronecker substitution, evaluation and interpolation (see
+`gr_mpoly_resultant_kronecker`); otherwise by the subresultant algorithm
+of Ducos [@Duc2000].
+:::
+
+::: function
 int fmpz_mod_mpoly_discriminant(fmpz_mod_mpoly_t R, const fmpz_mod_mpoly_t A, slong var, const fmpz_mod_mpoly_ctx_t ctx)
 
-Set `R` to the resultant of `A` and `B`, or the discriminant of `A`, with
-respect to the variable of index `var`, by the subresultant algorithm of
-Ducos [@Duc2000]. Return 1 for success. The modulus must be prime.
+Sets `R` to the discriminant of `A` with respect to the variable of index
+`var`, by the subresultant algorithm of Ducos [@Duc2000]. Returns 1 for
+success. The modulus must be prime.
 :::
 
 ## Univariate representation {#univar}
