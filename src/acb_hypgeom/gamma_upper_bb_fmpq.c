@@ -215,22 +215,45 @@ _acb_hypgeom_gamma_jet_regularized_bits(double s, double z, slong len,
     return 10 + (slong) (2 * len * (2.0 + log2(1.0 + fabs(log(z))) + log2(1.0 + fabs(s))));
 }
 
-int
-_acb_hypgeom_gamma_upper_bb_fmpq(arb_t res, const fmpq_t a, const arb_t z, slong prec)
+/*
+    Gamma(a + e, z) (the jet in e of length len >= 1) for rational a and
+    exact real z > 0 by the bit-burst algorithm: the start at the
+    truncation z_0 of z (the expansion at infinity, the series at 0 as
+    Gamma(a) - gamma(a, z_0), the singular series for nonpositive integer
+    a, or for values the continued fraction), then Taylor steps to the
+    truncations of z of doubling lengths (gamma_upper_fmpq_step_bsplit.c
+    and its jet twin, as in acb_dirichlet/l_fmpq_afe_jet.c).  The
+    tolerance is absolute, relative to the size of Gamma(a, z_0), with a
+    margin for the jet coefficients, which are about log(z)^k / k! times
+    smaller; the accuracy of each coefficient is checked.  Returns 0 if
+    not applicable or short of the precision.
+*/
+static int
+gamma_upper_bb_fmpq(arb_ptr res, const fmpq_t a, const arb_t z, slong len, slong prec)
 {
-    slong start_bits, bits, wp, wpl, N;
-    arb_t z0, z1, G0, G1, e0, t;
+    slong start_bits, bits, wp, wpl, N, k, margin;
+    arb_ptr G0, G1, Ga;
+    arb_t z0, z1, e0, t, logz0;
     mag_t err, tol;
-    double m, zd, ad;
+    double m, zd, ad, lz;
     int singular, ok = 0;
+    fmpq_t one;
+
+    if (len < 1)
+        return 0;
 
     if (!arb_is_exact(z) || !arb_is_positive(z)
         || arf_cmpabs_2exp_si(arb_midref(z), 60) >= 0
         || arf_cmpabs_2exp_si(arb_midref(z), -60) <= 0)
         return 0;
-
+    /* (for jets, |a| up to 64 prec beyond 256: the start at z ~ |a| takes
+       some |a| terms, Gamma(4.5 10^8 + e, ~ 5 10^8) at 623 bits, len 4,
+       more than 10 minutes; Gamma(10000.25 + e, 0.8 s) at 1024 bits 2.2 ms
+       against 4.3 ms, and at 2048 bits for s = 100000.25, z = 0.9 s 9.6
+       against 19 ms, but from z ~ s 1.5 to 4 times slower: see gjet) */
     if (fmpz_bits(fmpq_numref(a)) > ACB_HYPGEOM_GAMMA_BB_SBITS(prec) || fmpz_bits(fmpq_denref(a)) > ACB_HYPGEOM_GAMMA_BB_SBITS(prec)
-        || fabs(fmpq_get_d(a)) > 1e9)
+        || fabs(fmpq_get_d(a)) > 1e9
+        || (len > 1 && fabs(fmpq_get_d(a)) > 256.0 && fabs(fmpq_get_d(a)) > 64.0 * prec))
         return 0;
 
     singular = fmpz_is_one(fmpq_denref(a)) && fmpz_sgn(fmpq_numref(a)) <= 0;
@@ -245,16 +268,22 @@ _acb_hypgeom_gamma_upper_bb_fmpq(arb_t res, const fmpq_t a, const arb_t z, slong
         && arf_get_d(arb_midref(z), ARF_RND_NEAR) < 2.0 * fabs(fmpq_get_d(a)) + prec)
         return 0;
 
-    arb_init(z0); arb_init(z1); arb_init(G0); arb_init(G1); arb_init(e0);
-    arb_init(t);
+    G0 = _arb_vec_init(len);
+    G1 = _arb_vec_init(len);
+    Ga = _arb_vec_init(len + 1);
+    arb_init(z0); arb_init(z1); arb_init(e0); arb_init(t); arb_init(logz0);
     mag_init(err); mag_init(tol);
+    fmpq_init(one);
 
-    /* (32 bits where the start is the series at 0 with its cancellation
-       of about z / log 2 bits, z ~ prec / 16 to prec / 2: 10 to 15
-       percent less than with 64; 64 elsewhere, from 0.75 to 1.2 times
-       the cost with 32 or 128) */
+    /* (values: 32 bits where the start is the series at 0 with its
+       cancellation of about z / log 2 bits, z ~ prec / 16 to prec / 2: 10
+       to 15 percent less than with 64; 64 elsewhere, from 0.75 to 1.2
+       times the cost with 32 or 128; jets: 32) */
     zd = arf_get_d(arb_midref(z), ARF_RND_NEAR);
-    start_bits = (prec >= 2048 && zd >= prec / 16.0 && zd <= prec / 2.0) ? 32 : 64;
+    if (len == 1)
+        start_bits = (prec >= 2048 && zd >= prec / 16.0 && zd <= prec / 2.0) ? 32 : 64;
+    else
+        start_bits = 32;
     while (arf_cmpabs_2exp_si(arb_midref(z), -start_bits / 4) < 0)
         start_bits *= 2;
     bbr_trunc(z0, z, start_bits);
@@ -292,38 +321,66 @@ _acb_hypgeom_gamma_upper_bb_fmpq(arb_t res, const fmpq_t a, const arb_t z, slong
         m = (double) arf_abs_bound_lt_2exp_si(arb_midref(t)) - 2.0;
     }
 
-    wp = prec + 10;
+    /* (jets: log(z)^k / k! at most (e |log z| / k)^k, and the jet
+       coefficients of Gamma(a + e) for the lower function) */
+    if (len == 1)
+    {
+        margin = 0;
+    }
+    else
+    {
+        lz = fabs(log(zd));
+        margin = 4 * len + 10;
+        for (k = 1; k < len; k++)
+            margin = FLINT_MAX(margin, (slong) (k * fmax(0.0, -log2(fmax(2.718281828 * (lz + 1.0) / k, 1e-300)))) + 4 * len + 10);
+    }
+
+    wp = prec + 10 + margin;
     mag_set_ui_2exp_si(tol, 1, (slong) m - wp);
+    wpl = wp;
+
+    if (len > 1)
+        arb_log(logz0, z0, wp);
 
     /* (not the terminating expansion of a positive integer a far beyond
        z: its a terms grow first; Gamma(4456448, 18.75) at 348 bits took
        0.4 s by it, the series at z 21 terms) */
     if (fmpz_is_one(fmpq_denref(a)) && fmpz_sgn(fmpq_numref(a)) > 0 && ad > zd + 2.0 * wp + 100.0)
         N = -1;
-    else
+    else if (len == 1)
         N = _arb_hypgeom_gamma_upper_fmpq_inf_choose_N(err, a, z0, tol);
+    else
+        N = _arb_hypgeom_gamma_upper_fmpq_inf_choose_N_jet(err, a, z0, tol, len);
+
     if (N != -1)
     {
-        _arb_hypgeom_gamma_upper_fmpq_inf_bsplit(G0, a, z0, N, wp);
-        arb_add_error_mag(G0, err);
+        if (len == 1)
+            _arb_hypgeom_gamma_upper_fmpq_inf_bsplit(G0, a, z0, N, wp);
+        else
+            _arb_hypgeom_gamma_upper_fmpq_inf_bsplit_jet(G0, a, z0, logz0, N, len, wp);
+        for (k = 0; k < len; k++)
+            arb_add_error_mag(G0 + k, err);
     }
     else
     {
-        /* the series at 0 or, where it needs more than twice as many
-           terms, the continued fraction (gamma_upper_cf_fmpq.c; its steps,
-           2 x 2 matrices, cost about twice the terms: at 4096 bits,
+        /* the series at 0 or, for values where it needs more than twice as
+           many terms, the continued fraction (gamma_upper_cf_fmpq.c; its
+           steps, 2 x 2 matrices, cost about twice the terms: at 4096 bits,
            Gamma(1/2, 1229) 0.40 against 0.81 ms, Gamma(1/2, 300) 1.1
            against 0.30 ms, Gamma(-1, 1000) 0.44 against 3.7 ms by the
            general code) */
-        slong Ncf = (ad < 100.0) ? _acb_hypgeom_gamma_upper_cf_steps(zd, wp) : 0;
+        slong Ncf = (len == 1 && ad < 100.0) ? _acb_hypgeom_gamma_upper_cf_steps(zd, wp) : 0;
         slong n = singular ? -fmpz_get_si(fmpq_numref(a)) : 0;
 
-        if (singular)
-            N = _arb_hypgeom_gamma_upper_singular_si_choose_N(err, n, z0, tol);
-        else
-            N = _arb_hypgeom_gamma_lower_fmpq_0_choose_N(err, a, z0, tol);
+        if (len == 1)
+        {
+            if (singular)
+                N = _arb_hypgeom_gamma_upper_singular_si_choose_N(err, n, z0, tol);
+            else
+                N = _arb_hypgeom_gamma_lower_fmpq_0_choose_N(err, a, z0, tol);
+        }
 
-        if (Ncf > 0 && 2 * Ncf < N && _acb_hypgeom_gamma_upper_cf_fmpq(G0, a, z0, wp))
+        if (len == 1 && Ncf > 0 && 2 * Ncf < N && _acb_hypgeom_gamma_upper_cf_fmpq(G0, a, z0, wp))
         {
         }
         else if (singular)
@@ -331,8 +388,20 @@ _acb_hypgeom_gamma_upper_bb_fmpq(arb_t res, const fmpq_t a, const arb_t z, slong
             /* the terms of the series of the limit grow to about z^n e^z / n!
                against the result of size e^-z z^(a-1) */
             wpl = wp + (slong) fmax(0.0, (zd + ad * log(zd)) * 1.4426950408889634 - m);
-            _arb_hypgeom_gamma_upper_singular_si_bsplit(G0, n, z0, N, wpl);
-            arb_add_error_mag(G0, err);
+            if (len == 1)
+            {
+                _arb_hypgeom_gamma_upper_singular_si_bsplit(G0, n, z0, N, wpl);
+            }
+            else
+            {
+                arb_log(logz0, z0, wpl);
+                fmpq_one(one);
+                _arb_hypgeom_gamma_fmpq_jet(Ga, one, len + 1, wpl);
+                N = _arb_hypgeom_gamma_upper_singular_si_choose_N_jet(err, n, z0, tol, len);
+                _arb_hypgeom_gamma_upper_singular_si_bsplit_jet(G0, n, z0, logz0, N, Ga, len, wpl);
+            }
+            for (k = 0; k < len; k++)
+                arb_add_error_mag(G0 + k, err);
         }
         else
         {
@@ -341,194 +410,24 @@ _acb_hypgeom_gamma_upper_bb_fmpq(arb_t res, const fmpq_t a, const arb_t z, slong
             if (!arb_is_finite(t) || arb_contains_zero(t))
                 goto cleanup;
             wpl = wp + FLINT_MAX(0, arf_abs_bound_lt_2exp_si(arb_midref(t)) - (slong) m);
-            _arb_hypgeom_gamma_lower_fmpq_0_bsplit(G0, a, z0, N, wpl);
-            arb_add_error_mag(G0, err);
-            gamma_jet_cached(t, a, 1, wpl);
-            arb_sub(G0, t, G0, wp);
+            if (len == 1)
+            {
+                _arb_hypgeom_gamma_lower_fmpq_0_bsplit(G0, a, z0, N, wpl);
+                arb_add_error_mag(G0, err);
+                gamma_jet_cached(t, a, 1, wpl);
+                arb_sub(G0, t, G0, wp);
+            }
+            else
+            {
+                arb_log(logz0, z0, wpl);
+                gamma_jet_cached(Ga, a, len, wpl);
+                N = _arb_hypgeom_gamma_lower_fmpq_0_choose_N_jet(err, a, z0, tol, len);
+                _arb_hypgeom_gamma_lower_fmpq_0_bsplit_jet(G0, a, z0, logz0, N, len, wpl);
+                for (k = 0; k < len; k++)
+                    arb_add_error_mag(G0 + k, err);
+                _arb_vec_sub(G0, Ga, G0, len, wp);
+            }
         }
-    }
-
-    if (!arb_is_finite(G0))
-        goto cleanup;
-
-    if (!arb_equal(z0, z))
-    {
-        arb_neg(e0, z0);
-        arb_exp(e0, e0, wp);
-    }
-
-    for (bits = 2 * start_bits; bits < wp / 8 && !arb_equal(z0, z); bits *= 2)
-    {
-        bbr_trunc(z1, z, bits);
-        if (arb_equal(z1, z0))
-            continue;
-        _arb_gamma_upper_fmpq_step_bsplit(G1, a, z0, z1, G0, e0, tol, wp);
-        arb_sub(t, z0, z1, wp);
-        arb_exp(t, t, wp);
-        arb_mul(e0, e0, t, wp);
-        arb_swap(G0, G1);
-        arb_swap(z0, z1);
-    }
-
-    if (!arb_equal(z0, z))
-    {
-        _arb_gamma_upper_fmpq_step_bsplit(G1, a, z0, z, G0, e0, tol, wp);
-        arb_swap(G0, G1);
-    }
-
-    if (arb_is_finite(G0) && arb_rel_accuracy_bits(G0) >= prec - 2)
-    {
-        arb_set_round(res, G0, prec);
-        ok = 1;
-    }
-
-cleanup:
-    arb_clear(z0); arb_clear(z1); arb_clear(G0); arb_clear(G1); arb_clear(e0);
-    arb_clear(t);
-    mag_clear(err); mag_clear(tol);
-    return ok;
-}
-
-/*
-    The jets in a: Gamma(a + e, z), e as a series of length len, by the
-    same steps with the jet kernels of arb_hypgeom
-    (_arb_gamma_upper_fmpq_step_bsplit_jet etc., as in
-    acb_dirichlet/l_fmpq_afe_jet.c), from the start at the truncation of
-    z to 32 bits.  The tolerance is absolute, relative to the size of
-    Gamma(a, z_0), with the margin for the coefficients, which are about
-    log(z)^k / k! times smaller; the accuracy of each coefficient is
-    checked.
-*/
-int
-_acb_hypgeom_gamma_upper_bb_fmpq_jet(arb_ptr res, const fmpq_t a, const arb_t z,
-    slong len, slong prec)
-{
-    slong start_bits, bits, wp, wpl, N, k, margin;
-    arb_ptr G0, G1, Ga;
-    arb_t z0, z1, e0, t, logz0;
-    mag_t err, tol;
-    double m, zd, ad, lz;
-    int singular, ok = 0;
-    fmpq_t one;
-
-    if (len < 1)
-        return 0;
-    if (len == 1)
-        return _acb_hypgeom_gamma_upper_bb_fmpq(res, a, z, prec);
-
-    if (!arb_is_exact(z) || !arb_is_positive(z)
-        || arf_cmpabs_2exp_si(arb_midref(z), 60) >= 0
-        || arf_cmpabs_2exp_si(arb_midref(z), -60) <= 0)
-        return 0;
-    /* (|a| up to 64 prec beyond 256: the start at z ~ |a| takes some |a|
-       terms, Gamma(4.5 10^8 + e, ~ 5 10^8) at 623 bits, len 4, more than
-       10 minutes; Gamma(10000.25 + e, 0.8 s) at 1024 bits 2.2 ms against
-       4.3 ms, and at 2048 bits for s = 100000.25, z = 0.9 s 9.6 against
-       19 ms, but from z ~ s 1.5 to 4 times slower: see gjet) */
-    if (fmpz_bits(fmpq_numref(a)) > ACB_HYPGEOM_GAMMA_BB_SBITS(prec) || fmpz_bits(fmpq_denref(a)) > ACB_HYPGEOM_GAMMA_BB_SBITS(prec)
-        || fabs(fmpq_get_d(a)) > 1e9
-        || (fabs(fmpq_get_d(a)) > 256.0 && fabs(fmpq_get_d(a)) > 64.0 * prec))
-        return 0;
-    /* (as for the values) */
-    if (fmpq_get_d(a) < -256.0
-        && arf_get_d(arb_midref(z), ARF_RND_NEAR) < 2.0 * fabs(fmpq_get_d(a)) + prec)
-        return 0;
-
-    singular = fmpz_is_one(fmpq_denref(a)) && fmpz_sgn(fmpq_numref(a)) <= 0;
-    if (singular && fmpz_cmp_si(fmpq_numref(a), -1000000) < 0)
-        return 0;
-
-    G0 = _arb_vec_init(len);
-    G1 = _arb_vec_init(len);
-    Ga = _arb_vec_init(len + 1);
-    arb_init(z0); arb_init(z1); arb_init(e0); arb_init(t); arb_init(logz0);
-    mag_init(err); mag_init(tol);
-    fmpq_init(one);
-
-    start_bits = 32;
-    while (arf_cmpabs_2exp_si(arb_midref(z), -start_bits / 4) < 0)
-        start_bits *= 2;
-    bbr_trunc(z0, z, start_bits);
-    if (arb_is_zero(z0))
-        goto cleanup;
-
-    /* the size of Gamma(a, z_0): for z_0 >= max(8, 2 |a| + 2), z_0^(a-1)
-       e^(-z_0) within a factor 1 + 2 |a - 1| / z_0 (DLMF 8.11(ii)),
-       which saves the evaluation at 64 bits (Gamma(0, 25.6) at 256 bits
-       see above); else that evaluation */
-    zd = arf_get_d(arb_midref(z0), ARF_RND_NEAR);
-    ad = fmpq_get_d(a);
-    if (zd >= 8.0 && zd >= 2.0 * fabs(ad) + 2.0)
-    {
-        m = ((ad - 1.0) * log(zd) - zd) * 1.4426950408889634 - 4.0;
-    }
-    else
-    {
-        arb_set_fmpq(t, a, 64);
-        {
-            acb_t u, v;
-            acb_init(u); acb_init(v);
-            acb_set_arb(u, t);
-            acb_set_arb(v, z0);
-            acb_hypgeom_gamma_upper(u, u, v, 0, 64);
-            arb_set(t, acb_realref(u));
-            ok = acb_is_real(u) && arb_is_finite(t) && !arb_contains_zero(t);
-            acb_clear(u); acb_clear(v);
-        }
-        if (!ok)
-            goto cleanup;
-        ok = 0;
-        m = (double) arf_abs_bound_lt_2exp_si(arb_midref(t)) - 2.0;
-    }
-    lz = fabs(log(zd));
-
-    /* (log(z)^k / k! at most (e |log z| / k)^k, and the jet coefficients of
-       Gamma(a + e) for the lower function) */
-    margin = 4 * len + 10;
-    for (k = 1; k < len; k++)
-        margin = FLINT_MAX(margin, (slong) (k * fmax(0.0, -log2(fmax(2.718281828 * (lz + 1.0) / k, 1e-300)))) + 4 * len + 10);
-
-    wp = prec + 10 + margin;
-    mag_set_ui_2exp_si(tol, 1, (slong) m - wp);
-    wpl = wp;
-
-    arb_log(logz0, z0, wp);
-
-    if (fmpz_is_one(fmpq_denref(a)) && fmpz_sgn(fmpq_numref(a)) > 0 && ad > zd + 2.0 * wp + 100.0)
-        N = -1;
-    else
-        N = _arb_hypgeom_gamma_upper_fmpq_inf_choose_N_jet(err, a, z0, tol, len);
-    if (N != -1)
-    {
-        _arb_hypgeom_gamma_upper_fmpq_inf_bsplit_jet(G0, a, z0, logz0, N, len, wp);
-        for (k = 0; k < len; k++)
-            arb_add_error_mag(G0 + k, err);
-    }
-    else if (singular)
-    {
-        slong n = -fmpz_get_si(fmpq_numref(a));
-        wpl = wp + (slong) fmax(0.0, (zd + ad * log(zd)) * 1.4426950408889634 - m);
-        arb_log(logz0, z0, wpl);
-        fmpq_one(one);
-        _arb_hypgeom_gamma_fmpq_jet(Ga, one, len + 1, wpl);
-        N = _arb_hypgeom_gamma_upper_singular_si_choose_N_jet(err, n, z0, tol, len);
-        _arb_hypgeom_gamma_upper_singular_si_bsplit_jet(G0, n, z0, logz0, N, Ga, len, wpl);
-        for (k = 0; k < len; k++)
-            arb_add_error_mag(G0 + k, err);
-    }
-    else
-    {
-        arb_gamma_fmpq(t, a, 64);
-        if (!arb_is_finite(t) || arb_contains_zero(t))
-            goto cleanup;
-        wpl = wp + FLINT_MAX(0, arf_abs_bound_lt_2exp_si(arb_midref(t)) - (slong) m);
-        arb_log(logz0, z0, wpl);
-        gamma_jet_cached(Ga, a, len, wpl);
-        N = _arb_hypgeom_gamma_lower_fmpq_0_choose_N_jet(err, a, z0, tol, len);
-        _arb_hypgeom_gamma_lower_fmpq_0_bsplit_jet(G0, a, z0, logz0, N, len, wpl);
-        for (k = 0; k < len; k++)
-            arb_add_error_mag(G0 + k, err);
-        _arb_vec_sub(G0, Ga, G0, len, wp);
     }
 
     if (!_arb_vec_is_finite(G0, len))
@@ -545,18 +444,25 @@ _acb_hypgeom_gamma_upper_bb_fmpq_jet(arb_ptr res, const fmpq_t a, const arb_t z,
         bbr_trunc(z1, z, bits);
         if (arb_equal(z1, z0))
             continue;
-        _arb_gamma_upper_fmpq_step_bsplit_jet(G1, a, z0, logz0, z1, G0, e0, tol, len, wp);
+        if (len == 1)
+            _arb_gamma_upper_fmpq_step_bsplit(G1, a, z0, z1, G0, e0, tol, wp);
+        else
+            _arb_gamma_upper_fmpq_step_bsplit_jet(G1, a, z0, logz0, z1, G0, e0, tol, len, wp);
         arb_sub(t, z0, z1, wp);
         arb_exp(t, t, wp);
         arb_mul(e0, e0, t, wp);
         _arb_vec_swap(G0, G1, len);
         arb_swap(z0, z1);
-        arb_log(logz0, z0, wp);
+        if (len > 1)
+            arb_log(logz0, z0, wp);
     }
 
     if (!arb_equal(z0, z))
     {
-        _arb_gamma_upper_fmpq_step_bsplit_jet(G1, a, z0, logz0, z, G0, e0, tol, len, wp);
+        if (len == 1)
+            _arb_gamma_upper_fmpq_step_bsplit(G1, a, z0, z, G0, e0, tol, wp);
+        else
+            _arb_gamma_upper_fmpq_step_bsplit_jet(G1, a, z0, logz0, z, G0, e0, tol, len, wp);
         _arb_vec_swap(G0, G1, len);
     }
 
@@ -575,6 +481,19 @@ cleanup:
     mag_clear(err); mag_clear(tol);
     fmpq_clear(one);
     return ok;
+}
+
+int
+_acb_hypgeom_gamma_upper_bb_fmpq(arb_t res, const fmpq_t a, const arb_t z, slong prec)
+{
+    return gamma_upper_bb_fmpq(res, a, z, 1, prec);
+}
+
+int
+_acb_hypgeom_gamma_upper_bb_fmpq_jet(arb_ptr res, const fmpq_t a, const arb_t z,
+    slong len, slong prec)
+{
+    return gamma_upper_bb_fmpq(res, a, z, len, prec);
 }
 
 /*
