@@ -1222,6 +1222,69 @@ irreducible factors over $K_0$ (by Gauss's lemma). `GR_UNABLE` is
 returned for exponents of more than one word, or when
 `fmpz_mpoly_factor` fails. The cost is that of the factorization over
 $\mathbb{Z}$ in $n + r$ variables.
+
+The same functions factor over a tower $K = K_k \supset \cdots \supset K_1
+\supset K_0$ of fields $K_j = K_{j-1}[a_j]/(m_j)$ (`gr_poly_quotient`
+contexts whose moduli are declared irreducible with `gr_ctx_set_is_field`,
+so that `gr_ctx_is_field` gives `T_TRUE`) over $K_0 = \mathbb{Q}$ or
+$K_0 = \mathbb{Q}(t_1, \ldots, t_r)$, and are the methods
+`GR_METHOD_MPOLY_FACTOR` and `GR_METHOD_POLY_FACTOR` of the
+`gr_poly_quotient` contexts (which fall back on the generic versions,
+for example over finite fields, when the context is not such a tower).
+After the reductions of `_gr_mpoly_factor_reduce` (and, in one variable,
+the squarefree factorization), the irreducible factors are found by
+Trager's method as in `_gr_mpoly_factor_irred_alg`, but with the
+computations over $K_0$ done over $\mathbb{Z}$: an element of $K$ is a
+polynomial in $a_k, \ldots, a_1$ over $K_0$, and a polynomial $A$ over
+$K$ becomes, with its denominators cleared, a polynomial over
+$\mathbb{Z}$ in $x, a, t$ (the flat polynomial). For a variable $x_v$ of
+least positive degree and shifts $\theta = \sum_j s_j a_j$ (zero, then
+small combinations), the norm of $A(x_v - \theta)$ down to $K_0$ is the
+iterated resultant with the flat moduli $M_k, \ldots, M_1$
+(`fmpz_mpoly_resultant`); once it is squarefree in $x$ (prime to its
+derivative in $x_v$ up to factors in $t$ alone), its irreducible factors
+$N_i$ over $\mathbb{Z}$ involving $x$ give the irreducible factors
+$\gcd(A(x_v - \theta), N_i)(x_v + \theta)$ of $A$ over $K$, the gcds
+being those of `gr_mpoly_gcd` over $K$. `GR_UNABLE` is returned when
+none of the first 16 shifts gives a squarefree norm. The norm has total
+degree $[K : K_0]$ times that of $A$; the gcds over nested quotient
+fields of rational function fields are slow (the generic algorithms, with
+inversions through the nested fields), which limits this to small
+towers and polynomials.
+:::
+
+::: function
+int _gr_mpoly_flat_field_init(gr_mpoly_flat_field_struct * FF, gr_ctx_t K, slong n)
+void _gr_mpoly_flat_field_clear(gr_mpoly_flat_field_struct * FF)
+int _gr_mpoly_flat_field_unflat_elem(gr_ptr res, const fmpz_mpoly_struct * p, slong j, gr_mpoly_flat_field_struct * FF)
+int _gr_mpoly_factor_irred_flat(gr_mpoly_vec_t Af, const gr_mpoly_t A, gr_mpoly_ctx_t ctx, gr_mpoly_flat_field_struct * FF)
+int _gr_mpoly_factor_irred_tower(gr_mpoly_vec_t Af, const gr_mpoly_t A, gr_mpoly_ctx_t ctx)
+int _gr_mpoly_factor_core_tower(gr_mpoly_vec_t Af, gr_mpoly_t A, gr_mpoly_ctx_t ctx, void * data)
+slong _gr_mpoly_tower_depth(gr_ctx_t K)
+
+The machinery of the above (internal). A *flat field* `FF`
+(`gr_mpoly_flat_field_struct`) describes a field $K = K_0(a_1, \ldots,
+a_k)$, $K_0 = \mathbb{Q}(t_1, \ldots, t_r)$, for polynomials in $n$
+variables: the flat ring $\mathbb{Z}[x_1, \ldots, x_n, a_k, \ldots, a_1,
+t_1, \ldots, t_r]$ (the context `FF->Z`, lex), the flat moduli `FF->M`
+(the minimal polynomial of $a_j$ over $K_{j-1}$, a polynomial in $a_j,
+\ldots, a_1, t$ with its denominators cleared), and the conversions
+`FF->flat(P, A, ctx, FF)`, setting $P$ to $u A$ for some unit $u$ of $K$,
+and `FF->unflat(A, ctx, P, FF)`, setting $A$ to the image of $P$ in
+$K[x]$ (not made canonical). The coefficient ring of `ctx` is any
+representation of $K$ in which the gcds are computed. `_gr_mpoly_flat_field_init`
+sets up the flat field of a tower of `gr_poly_quotient` contexts over $K_0$
+(`GR_UNABLE` if `K` is not one, or not known to be a field), and
+`_gr_mpoly_flat_field_unflat_elem` converts a polynomial in $a_j, \ldots,
+a_1, t$ to an element of $K_j$; the tca fields make their own flat
+fields (with other conversions) over the towers of their elements.
+`_gr_mpoly_factor_irred_flat` sets `Af` to the irreducible factors over
+$K$, made canonical, of `A` (squarefree and primitive in each variable, in
+any number of variables), by Trager's method as above (over $K_0$ itself,
+$k = 0$, by `fmpz_mpoly_factor`); `_gr_mpoly_factor_irred_tower` and the
+core `_gr_mpoly_factor_core_tower` do this for the tower of the
+coefficient ring. `_gr_mpoly_tower_depth` returns the number $k$ of steps
+of the tower `K` over $K_0$, or $-1$ if `K` is not such a tower.
 :::
 
 ::: function

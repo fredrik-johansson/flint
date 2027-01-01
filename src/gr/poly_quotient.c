@@ -42,6 +42,7 @@
 #include "gr_poly.h"
 #include "gr_mat.h"
 #include "gr_generic.h"
+#include "gr_mpoly.h"
 
 #if FLINT_USES_PTHREAD
 #include <pthread.h>
@@ -1455,6 +1456,8 @@ gr_method_tab_input _gr_poly_quotient_methods_input[] =
     {GR_METHOD_INV,             (gr_funcptr) _gr_poly_quotient_inv},
     {GR_METHOD_IS_INVERTIBLE,   (gr_funcptr) _gr_poly_quotient_is_invertible},
     {GR_METHOD_DIV,             (gr_funcptr) _gr_poly_quotient_div},
+    {GR_METHOD_POLY_FACTOR,     (gr_funcptr) _gr_poly_quotient_poly_factor},
+    {GR_METHOD_MPOLY_FACTOR,    (gr_funcptr) _gr_poly_quotient_mpoly_factor},
     {0,                         (gr_funcptr) NULL},
 };
 

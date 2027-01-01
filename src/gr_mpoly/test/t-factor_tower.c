@@ -206,6 +206,24 @@ _ft_count_str(const char * s, gr_ctx_t K)
     return n;
 }
 
+/* K = B[a]/(a^2 - c) or B[a]/(a^3 - c) (c given as a string over B), a field */
+static void
+_ft_quotient(gr_ctx_t K, gr_ctx_t B, slong d, const char * c, const char * name)
+{
+    gr_poly_t m;
+    gr_ptr u = gr_heap_init(B);
+    gr_poly_init(m, B);
+    GR_MUST_SUCCEED(gr_poly_set_coeff_si(m, d, 1, B));
+    GR_MUST_SUCCEED(gr_set_str(u, c, B));
+    GR_MUST_SUCCEED(gr_neg(u, u, B));
+    GR_MUST_SUCCEED(gr_poly_set_coeff_scalar(m, 0, u, B));
+    gr_ctx_init_gr_poly_quotient(K, B, m);
+    GR_MUST_SUCCEED(gr_ctx_set_is_field(K, T_TRUE));
+    GR_MUST_SUCCEED(gr_ctx_set_gen_name(K, name));
+    gr_poly_clear(m, B);
+    gr_heap_clear(u, B);
+}
+
 TEST_FUNCTION_START(gr_mpoly_factor_tower, state)
 {
     slong iter;
@@ -258,6 +276,84 @@ TEST_FUNCTION_START(gr_mpoly_factor_tower, state)
         gr_heap_clear(c, Pol);
         gr_ctx_clear(Pol);
         gr_ctx_clear(K);
+    }
+
+    /* over Q(t)[a]/(a^2 - t), Q[a]/(a^3 - 2) and Q(t)[a]/(a^2 - t) */
+    for (iter = 0; iter < 6 * flint_test_multiplier(); iter++)
+    {
+        gr_ctx_t B, K;
+        const char * tv[] = {"t"};
+
+        if (iter % 2 == 0)
+        {
+            gr_ctx_init_fmpz_mpoly_q(B, 1, ORD_LEX);
+            GR_MUST_SUCCEED(gr_ctx_set_gen_names(B, tv));
+            _ft_quotient(K, B, 2, "t", "a");
+        }
+        else
+        {
+            gr_ctx_init_fmpq(B);
+            _ft_quotient(K, B, 3, "2", "a");
+        }
+        _ft_products(state, K, 2, 3, 2);
+        gr_ctx_clear(K);
+        gr_ctx_clear(B);
+    }
+
+    /* known factorizations over towers: Q(t, u)(sqrt(t)), Q(sqrt(2), sqrt(3)),
+       Q(t, u)(sqrt(t), sqrt(u)) */
+    {
+        gr_ctx_t B, K1, K2, Q, L1, L2, Pol;
+        const char * tv[] = {"t", "u"};
+        gr_ptr f, c;
+        gr_vec_t fac;
+        fmpz_vec_t exp;
+
+        gr_ctx_init_fmpz_mpoly_q(B, 2, ORD_LEX);
+        GR_MUST_SUCCEED(gr_ctx_set_gen_names(B, tv));
+        _ft_quotient(K1, B, 2, "t", "a");
+        _ft_quotient(K2, K1, 2, "u", "b");
+        gr_ctx_init_fmpq(Q);
+        _ft_quotient(L1, Q, 2, "2", "a");
+        _ft_quotient(L2, L1, 2, "3", "b");
+
+        if (_ft_count_str("x^2 - t*y^2", K1) != 2 ||
+            _ft_count_str("(x^2 - t*y^2) * (x^2 - u*y^2) * (x + a*y + 1)", K1) != 4 ||
+            _ft_count_str("x^2 - t*u*y^2", K2) != 2 ||
+            _ft_count_str("x^2 - (t + u + 2*a*b)*y^2", K2) != 2 ||
+            _ft_count_str("x^2 - 6*y^2", L2) != 2 ||
+            _ft_count_str("x^4 - 10*x^2*y^2 + y^4", L2) != 4 ||
+            _ft_count_str("x^2 - 5*y^2", L2) != 1)
+        {
+            flint_printf("FAIL: known factorizations over towers\n");
+            flint_abort();
+        }
+
+        /* univariate: the minimal polynomial of sqrt(2) + sqrt(3) */
+        gr_ctx_init_gr_poly(Pol, L2);
+        GR_MUST_SUCCEED(gr_ctx_set_gen_name(Pol, "x"));
+        f = gr_heap_init(Pol);
+        c = gr_heap_init(Pol);
+        gr_vec_init(fac, 0, Pol);
+        fmpz_vec_init(exp, 0);
+        GR_MUST_SUCCEED(gr_set_str(f, "(x^4 - 10*x^2 + 1) * (x^2 - 7)", Pol));
+        if (gr_factor(c, fac, exp, f, 0, Pol) != GR_SUCCESS || fac->length != 5)
+        {
+            flint_printf("FAIL: univariate over Q(sqrt(2), sqrt(3))\n");
+            flint_abort();
+        }
+        gr_vec_clear(fac, Pol);
+        fmpz_vec_clear(exp);
+        gr_heap_clear(f, Pol);
+        gr_heap_clear(c, Pol);
+        gr_ctx_clear(Pol);
+
+        gr_ctx_clear(L2);
+        gr_ctx_clear(L1);
+        gr_ctx_clear(Q);
+        gr_ctx_clear(K2);
+        gr_ctx_clear(K1);
+        gr_ctx_clear(B);
     }
 
     TEST_FUNCTION_END(state);
