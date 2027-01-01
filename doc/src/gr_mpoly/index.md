@@ -1207,6 +1207,24 @@ factorizations over number fields do.
 :::
 
 ::: function
+int gr_mpoly_factor_tower(gr_ptr c, gr_mpoly_vec_t fac, fmpz_vec_t exp, const gr_mpoly_t A, int flags, gr_mpoly_ctx_t ctx)
+int gr_poly_factor_tower(gr_ptr c, gr_vec_t fac, fmpz_vec_t mult, const gr_poly_t F, int flags, gr_ctx_t K)
+
+The factorization (with the conventions of `gr_mpoly_factor`, respectively
+of `GR_METHOD_POLY_FACTOR`) over the rational function field
+$K_0 = \mathbb{Q}(t_1, \ldots, t_r)$ (`gr_ctx_init_fmpz_mpoly_q`), which
+uses them as its methods `GR_METHOD_MPOLY_FACTOR` and
+`GR_METHOD_POLY_FACTOR`. The denominators of the coefficients are
+cleared, giving a polynomial over $\mathbb{Z}$ in $x_1, \ldots, x_n, t_1,
+\ldots, t_r$, which is factored by `fmpz_mpoly_factor`; the factors in
+the $t_i$ alone are units, and the others, made monic over $K_0$, are the
+irreducible factors over $K_0$ (by Gauss's lemma). `GR_UNABLE` is
+returned for exponents of more than one word, or when
+`fmpz_mpoly_factor` fails. The cost is that of the factorization over
+$\mathbb{Z}$ in $n + r$ variables.
+:::
+
+::: function
 int gr_mpoly_factor_squarefree(gr_ptr c, gr_mpoly_vec_t fac, fmpz_vec_t exp, const gr_mpoly_t A, gr_mpoly_ctx_t ctx)
 
 Sets `c`, `fac` and `exp` to a squarefree factorization of `A`: the

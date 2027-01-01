@@ -11,14 +11,16 @@
 
 /* Include functions *********************************************************/
 
-/* (before gr.h, for gr_ctx_init_nf) */
+/* (before gr.h, for gr_ctx_init_nf and gr_ctx_init_fmpz_mpoly_q) */
 #include "fmpq_poly.h"
+#include "fmpz_mpoly_q.h"
 
 #include "t-add_sub.c"
 #include "t-compose.c"
 #include "t-content_vars.c"
 #include "t-factor.c"
 #include "t-factor_char0.c"
+#include "t-factor_tower.c"
 #include "t-gcd.c"
 #include "t-gen.c"
 #include "t-get_coeff_vars_ui.c"
@@ -64,6 +66,7 @@ test_struct tests[] =
     TEST_FUNCTION(gr_mpoly_content_vars),
     TEST_FUNCTION(gr_mpoly_factor),
     TEST_FUNCTION(gr_mpoly_factor_char0),
+    TEST_FUNCTION(gr_mpoly_factor_tower),
     TEST_FUNCTION(gr_mpoly_gcd),
     TEST_FUNCTION(gr_mpoly_gen),
     TEST_FUNCTION(gr_mpoly_get_coeff_vars_ui),
