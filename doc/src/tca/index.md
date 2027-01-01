@@ -629,7 +629,8 @@ are proven irreducible; its field $L = \mathbb{Q}(t)(a_1, \ldots, a_k)$
 is described by the flat polynomials over $\mathbb{Z}$ of the elements
 and the moduli of the steps (see `_gr_mpoly_factor_irred_flat`). The
 factor is factored over $L$ by Trager's method, with the norms computed
-over $\mathbb{Z}$ and the gcds over the `tca` field. Each factor $P$
+over $\mathbb{Z}$ and the gcds modular over $L$ (`_gr_mpoly_gcd_flat`,
+checked by division over the `tca` field). Each factor $P$
 irreducible over $L$ is then split absolutely, unless a cheap
 certificate shows that it is absolutely irreducible: degree 1 in some
 variable; the degrees of $P$ in its variables and its total degree
@@ -661,10 +662,10 @@ on their total degrees (the options
 `GR_TOWER_OPT_MPOLY_FACTOR_DEGREE_LIMIT`, 48 by default, over $L$, and
 `GR_TOWER_OPT_MPOLY_SPLIT_DEGREE_LIMIT`, 24, over the extensions
 $L(b)$; doubled with each round of the unlimited mode), or when the
-factorizations and gcds return it. The cost is dominated by the gcds
-over the extensions, those of the Trager steps and those of the root
-finding of the fibers over the towers, which limits the absolute
-splitting to polynomials and extensions of small degree.
+factorizations and gcds return it. With the modular gcds, the cost is
+dominated by the norms (resultants over $\mathbb{Z}$) and their
+factorizations by `fmpz_mpoly_factor`, which limits the absolute
+splitting to polynomials and extensions of moderate degree.
 
 The factorization is proven. The formal arithmetic of a tower computes
 over the field of its generators as formal symbols, which is the field
@@ -690,6 +691,30 @@ exactly `A`.
 When the root finding of `tca_poly_factor` fails, the univariate
 factorization is done in the same way, the polynomial being viewed as
 a polynomial in one variable.
+:::
+
+## GCD of polynomials {#gcd}
+
+::: function
+int tca_mpoly_gcd_cofactors(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar, const gr_mpoly_t A, const gr_mpoly_t B, gr_mpoly_ctx_t ctx)
+int _tca_poly_gcd(gr_ptr G, slong * lenG, gr_srcptr A, slong lenA, gr_srcptr B, slong lenB, gr_ctx_t ctx)
+
+The gcd methods `GR_METHOD_MPOLY_GCD` (called by `gr_mpoly_gcd` and
+`gr_mpoly_gcd_cofactors`, with their conventions; declared in `tca.h`
+when `gr_mpoly.h` is included before it) and `GR_METHOD_POLY_GCD`
+(called by `gr_poly_gcd`) of the `tca` fields. After the reductions of
+`_gr_mpoly_gcd_cofactors_reduce`, the coefficients are brought to one
+tower, restricted to the generators they involve, and the gcd is
+computed by the modular algorithm `_gr_mpoly_gcd_flat` over its flat
+field $\mathbb{Q}(t)(a_1, \ldots, a_k)$: images modulo primes and at
+random values of the transcendental generator, over the finite fields
+of the factors of the reduced moduli, reconstructed and checked by
+division over the `tca` field. The algebraic steps need not be proven
+irreducible (a gcd found over a reducible step is the gcd over each of
+its factors, as in dynamic evaluation). Where this does not apply (more
+than one transcendental generator in the tower, a failure, or small
+inputs over number fields), the generic algorithms are used: Brown's
+algorithm over the field, respectively the subresultant algorithm.
 :::
 
 ## Elementary functions, parts and rounding {#elementary}

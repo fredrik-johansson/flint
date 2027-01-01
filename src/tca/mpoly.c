@@ -391,7 +391,7 @@ _ff_clear(gr_mpoly_flat_field_struct * FF)
 /* the flat field of the tower U (whose algebraic steps are proven) for
    polynomials in n variables */
 static int
-_ff_init(gr_mpoly_flat_field_struct * FF, gr_tower_flat_struct * U, slong n, int * stale, gr_ctx_t ctx)
+_ff_init_ext(gr_mpoly_flat_field_struct * FF, gr_tower_flat_struct * U, slong n, int * stale, gr_ctx_t ctx, int dynamic)
 {
     gr_tower_struct * T = U->T;
     _tca_snap_struct * S;
@@ -399,7 +399,10 @@ _ff_init(gr_mpoly_flat_field_struct * FF, gr_tower_flat_struct * U, slong n, int
     int status;
 
     gr_tower_flat_ensure(U);
-    status = _gr_mpoly_flat_field_init(FF, gr_tower_field(T), n);
+    if (dynamic)
+        status = _gr_mpoly_flat_field_init_dynamic(FF, gr_tower_field(T), n);
+    else
+        status = _gr_mpoly_flat_field_init(FF, gr_tower_field(T), n);
     if (status != GR_SUCCESS)
         return status;
 
@@ -442,6 +445,12 @@ _ff_init(gr_mpoly_flat_field_struct * FF, gr_tower_flat_struct * U, slong n, int
     return GR_SUCCESS;
 }
 
+static int
+_ff_init(gr_mpoly_flat_field_struct * FF, gr_tower_flat_struct * U, slong n, int * stale, gr_ctx_t ctx)
+{
+    return _ff_init_ext(FF, U, n, stale, ctx, 0);
+}
+
 /* whether the algebraic steps of T are proven, attempting proofs */
 static int
 _prove_steps(gr_tower_t T)
@@ -470,8 +479,9 @@ _prove_steps(gr_tower_t T)
     proven. NULL on failure.
 */
 static gr_tower_flat_struct *
-_coeff_tower(const tca_struct * coeffs, slong len, gr_ctx_t ctx)
+_coeff_tower2(const tca_struct * coeffs1, slong len1, const tca_struct * coeffs2, slong len2, int prove, gr_ctx_t ctx)
 {
+    slong len = len1 + len2;
     tca_ctx_struct * L = CA_CTX(ctx);
     gr_tower_flat_struct * U;
     slong i, lu, need = 0;
@@ -484,7 +494,7 @@ _coeff_tower(const tca_struct * coeffs, slong len, gr_ctx_t ctx)
     lu = 0;
     for (i = 0; i < len; i++)
     {
-        tca_struct * c = _tca_flat_view(coeffs + i);
+        tca_struct * c = _tca_flat_view((i < len1) ? coeffs1 + i : coeffs2 + (i - len1));
         if (U == NULL)
         {
             U = c->F;
@@ -510,7 +520,7 @@ _coeff_tower(const tca_struct * coeffs, slong len, gr_ctx_t ctx)
     fmpz_mpoly_q_init(t, U->mctx);
     for (i = 0; i < len && status == GR_SUCCESS; i++)
     {
-        tca_struct * c = _tca_flat_view(coeffs + i);
+        tca_struct * c = _tca_flat_view((i < len1) ? coeffs1 + i : coeffs2 + (i - len1));
         if (c->F == U)
             fmpz_mpoly_q_set(t, &c->elem.flat.data, U->mctx);
         else
@@ -544,10 +554,16 @@ _coeff_tower(const tca_struct * coeffs, slong len, gr_ctx_t ctx)
         return NULL;
 
     /* (the proofs may refine the steps in place) */
-    if (!_prove_steps(U->T))
+    if (prove && !_prove_steps(U->T))
         return NULL;
 
     return U;
+}
+
+static gr_tower_flat_struct *
+_coeff_tower(const tca_struct * coeffs, slong len, gr_ctx_t ctx)
+{
+    return _coeff_tower2(coeffs, len, NULL, 0, 1, ctx);
 }
 
 /* the gcd of the degrees of P in each variable and of its total degree */
@@ -1782,5 +1798,95 @@ _tca_poly_factor_absolute(gr_ptr c, gr_vec_t fac, fmpz_vec_t mult, const gr_poly
     gr_poly_vec_clear(sqf, ctx);
     gr_mpoly_ctx_clear(ctx1);
     gr_ctx_clear(pctx);
+    return status;
+}
+
+/*
+    Gcds over the tca fields: modular (_gr_mpoly_gcd_flat) over the flat
+    field of the tower of the coefficients. Its steps need not be proven:
+    the result is checked by division, and when a modulus is reducible, a
+    gcd found is the gcd over each of the fields of the product (the gcd
+    of dynamic evaluation). Otherwise the generic algorithms.
+*/
+static int
+_tca_gcd_core(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
+            const gr_mpoly_t A, const gr_mpoly_t B,
+            const gr_mpoly_gcd_limits_struct * L, gr_mpoly_ctx_t Actx, void * data)
+{
+    gr_ctx_struct * ctx = GR_MPOLY_CCTX(Actx);
+    gr_tower_flat_struct * U;
+    gr_mpoly_flat_field_struct FF;
+    int status = GR_UNABLE;
+
+    /* (the tower is referenced while in use: a tower made for the
+       coefficients in which no element is left is then collected) */
+    _tca_lock(ctx);
+    U = _coeff_tower2(A->coeffs, A->length, B->coeffs, B->length, 0, ctx);
+    if (U != NULL)
+    {
+        _tca_ref(U);
+        if (_ff_init_ext(&FF, U, GR_MPOLY_NVARS(Actx), NULL, ctx, 1) == GR_SUCCESS)
+        {
+            status = _gr_mpoly_gcd_flat(G, Abar, Bbar, A, B, Actx, &FF);
+            _ff_clear(&FF);
+        }
+        _tca_unref(CA_CTX(ctx), U);
+    }
+    _tca_unlock(ctx);
+
+    if (status == GR_UNABLE)
+        status = _gr_mpoly_gcd_core_default(G, Abar, Bbar, A, B, L, Actx, data);
+
+    return status;
+}
+
+int
+tca_mpoly_gcd_cofactors(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
+        const gr_mpoly_t A, const gr_mpoly_t B, gr_mpoly_ctx_t Actx)
+{
+    return _gr_mpoly_gcd_cofactors_reduce(G, Abar, Bbar, A, B, Actx, _tca_gcd_core, NULL);
+}
+
+int
+_tca_poly_gcd(gr_ptr G, slong * lenG, gr_srcptr A, slong lenA, gr_srcptr B, slong lenB, gr_ctx_t ctx)
+{
+    int status = GR_UNABLE;
+
+    if (lenB >= 2)
+    {
+        gr_tower_flat_struct * U;
+        gr_mpoly_flat_field_struct FF;
+
+        _tca_lock(ctx);
+        U = _coeff_tower2(A, lenA, B, lenB, 0, ctx);
+        if (U != NULL)
+            _tca_ref(U);
+        if (U != NULL && _ff_init_ext(&FF, U, 1, NULL, ctx, 1) == GR_SUCCESS)
+        {
+            gr_poly_t a, b, g;
+
+            /* (shallow copies of the inputs) */
+            a->coeffs = (gr_ptr) A;
+            a->length = a->alloc = lenA;
+            b->coeffs = (gr_ptr) B;
+            b->length = b->alloc = lenB;
+            gr_poly_init(g, ctx);
+            status = _gr_poly_gcd_flat(g, a, b, ctx, &FF);
+            if (status == GR_SUCCESS)
+            {
+                _gr_vec_swap(G, g->coeffs, g->length, ctx);
+                *lenG = g->length;
+            }
+            gr_poly_clear(g, ctx);
+            _ff_clear(&FF);
+        }
+        if (U != NULL)
+            _tca_unref(CA_CTX(ctx), U);
+        _tca_unlock(ctx);
+    }
+
+    if (status == GR_UNABLE)
+        status = _gr_poly_gcd_subresultant(G, lenG, A, lenA, B, lenB, ctx);
+
     return status;
 }

@@ -210,6 +210,8 @@ int tca_get_qqbar(qqbar_t res, const tca_t x, gr_ctx_t ctx);
 #ifdef GR_MPOLY_H
 /* factorization of multivariate polynomials (absolute: over the field) */
 int tca_mpoly_factor(gr_ptr c, gr_mpoly_vec_t fac, fmpz_vec_t exp, const gr_mpoly_t A, int flags, gr_mpoly_ctx_t ctx);
+int tca_mpoly_gcd_cofactors(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar, const gr_mpoly_t A, const gr_mpoly_t B, gr_mpoly_ctx_t ctx);
+int _tca_poly_gcd(gr_ptr G, slong * lenG, gr_srcptr A, slong lenA, gr_srcptr B, slong lenB, gr_ctx_t ctx);
 #endif
 
 /* Elementary functions of the tca field, through exp, log and sqrt;
