@@ -242,6 +242,7 @@ typedef struct
     int invz;           /* the sum in 1/z (acb_hypgeom_pfq_sum_invz) */
     int rsexact_cz;     /* rational parameters for rs, complex z */
     double wrap;        /* _pfq_sum_wrap_bits */
+    int realpar;        /* real parameters */
 }
 pfq_sum_plan;
 
@@ -261,6 +262,7 @@ _pfq_sum_plan_init(pfq_sum_plan * P, acb_srcptr a, slong p, acb_srcptr b,
     P->wrap = 0.0;
     P->b01complex = (p == 0 && q == 1 && !arb_is_zero(acb_imagref(b)));
     P->invz = (zinv != NULL);
+    P->realpar = _acb_vec_is_real(a, p) && _acb_vec_is_real(b, q);
     P->rsexact_cz = (prec > 96 && prec <= 192 && n >= 6
         && !arb_is_zero(acb_imagref(z))
         && _acb_hypgeom_pfq_sum_rs_exact_params(a, p, b, q, n));
@@ -343,6 +345,13 @@ _pfq_sum_choose(const pfq_sum_plan * P, int declined)
         if (!DECLINED(PFQ_KERNEL_BGS) && p + q <= 3 && !P->invz
             && _pfq_sum_bgs_complex_ok(n, prec) && P->wrap > 0.0)
             return PFQ_KERNEL_BGS;
+
+        /* (short complex parameters, where rectangular splitting has no
+           rational parameters: nfloat up to 512 bits; 0F1 with b = 11.25 +
+           3.5i, 60 terms, 256 to 512 bits 21 to 38 against 42 to 47 us,
+           as accurate; at 768 bits 71 against 50) */
+        if (!P->realpar && !DECLINED(PFQ_KERNEL_NFLOAT) && n >= 6 && prec <= 512)
+            return PFQ_KERNEL_NFLOAT;
 
         return PFQ_KERNEL_RS;
     }
