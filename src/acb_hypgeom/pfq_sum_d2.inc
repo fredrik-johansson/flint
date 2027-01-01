@@ -25,6 +25,7 @@ PFQ_D2_FUNC(acb_t s, acb_t t, acb_srcptr a, slong p, acb_srcptr b,
     PFQ_D2_T A[_ACB_HYPGEOM_PFQ_SUM_DFLOAT_MAX], B[_ACB_HYPGEOM_PFQ_SUM_DFLOAT_MAX], Z;
     PFQ_D2_T N, U, D, u, v, w;
     slong i, k, e, E1 = 0, E2 = 0;
+    int tpole = 0;
 
     for (i = 0; i < p; i++)
         PFQ_D2(set_acb)(A + i, a + i);
@@ -85,6 +86,19 @@ PFQ_D2_FUNC(acb_t s, acb_t t, acb_srcptr a, slong p, acb_srcptr b,
             break;
         }
 
+        /* (a denominator which may vanish: at the last step only the
+           next term has the pole, which is then indeterminate; before,
+           declined) */
+        if (PFQ_D2(small)(&v))
+        {
+            if (k < n - 1)
+                return 0;
+            PFQ_D2(add)(&w, &U, &N);
+            U = w;
+            tpole = 1;
+            break;
+        }
+
         PFQ_D2(add)(&w, &U, &N);
         PFQ_D2(mul)(&U, &w, &v);
         PFQ_D2(mul)(&N, &N, &u);
@@ -111,6 +125,8 @@ PFQ_D2_FUNC(acb_t s, acb_t t, acb_srcptr a, slong p, acb_srcptr b,
 
     /* (U and N carry the scale 2^E1, D the scale 2^E2) */
     PFQ_D2(finish)(s, t, &U, &N, &D, E1 - E2, prec);
+    if (tpole)
+        acb_indeterminate(t);
 
     return 1;
 }

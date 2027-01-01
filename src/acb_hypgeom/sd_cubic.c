@@ -1080,7 +1080,8 @@ _acb_hypgeom_sd_cubic_clear(sdc_plan * pl)
        |s_e|^k e^(C') G(0),         (|s_e| + t)^k <= |s_e|^k e^(k t / |s_e|),
    times e^(Re q(s_e) + C), with G(j) = int t^j e^(-(|c|_eff/2) t^3) dt
    = Gamma((j+1)/3) / (3 (|c|_eff/2)^((j+1)/3)) and C' the C of a1 + k/|s_e|
-   (in place of e^C; a1 + k/|s_e| is clamped at 0, not a1). */
+   (in place of e^C; a1 + k/|s_e| is clamped at 0, not a1); times |d| and
+   max(1, |d|)^k for d, rounded from a unit vector. */
 static void
 sdc_ray_C_arb(arb_t C, const arb_t a1, const arb_t a2, const arb_t ac)
 {
@@ -1177,7 +1178,9 @@ sdc_ray_bound(mag_t res, const acb_t lin, const acb_t A, const acb_t c, cd se, c
 
     /* 2^k (|s_e|^k G(0) + G(k)) e^C */
     sdc_ray_C_arb(C, a1, a2, ac);
-    arb_set_d(z, cd_abs(se) * (1.0 + 1e-14));      /* |s_e| from above */
+    acb_abs(z, s, 64);                              /* |s_e| from above */
+    arb_get_ubound_arf(arb_midref(z), z, 64);
+    mag_zero(arb_radref(z));
     arb_pow_ui(x, z, k, 64);
     arb_mul(y, g0, x, 64);
     if (k > 0)
@@ -1214,7 +1217,9 @@ sdc_ray_bound(mag_t res, const acb_t lin, const acb_t A, const acb_t c, cd se, c
         arb_get_ubound_arf(arb_midref(a2b), acb_realref(t), 64);
         if (arb_is_negative(a2b))
             arb_zero(a2b);
-        arb_set_d(zl, cd_abs(se) * (1.0 - 1e-14));   /* |s_e| from below */
+        acb_abs(zl, s, 64);                          /* |s_e| from below */
+        arb_get_lbound_arf(arb_midref(zl), zl, 64);
+        mag_zero(arb_radref(zl));
         arb_set_si(x, k);
         arb_div(x, x, zl, 64);
         arb_add(x, x, a1u, 64);
@@ -1231,6 +1236,18 @@ sdc_ray_bound(mag_t res, const acb_t lin, const acb_t A, const acb_t c, cd se, c
         if (arb_is_finite(C) && (!arb_is_finite(y) || arf_cmpabs(arb_midref(C), arb_midref(y)) < 0))
             arb_set(y, C);
         arb_clear(zl); arb_clear(a2b);
+    }
+
+    /* (d rounded from a unit vector: |ds| = |d| dt, and |s_e + t d|^k <=
+       max(1, |d|)^k (|s_e| + t)^k) */
+    acb_abs(x, dd, 64);
+    arb_get_ubound_arf(arb_midref(x), x, 64);
+    mag_zero(arb_radref(x));
+    arb_mul(y, y, x, 64);
+    if (k > 0 && arf_cmp_si(arb_midref(x), 1) > 0)
+    {
+        arb_pow_ui(x, x, k, 64);
+        arb_mul(y, y, x, 64);
     }
 
     arb_get_mag(res, y);
@@ -1256,6 +1273,42 @@ cleanup:
    the balls and a lower bound of |f1 - f0| over the balls.  (This was in
    double precision with slacks for the rounding, as for the plan.)  Also
    certifies the valley index of the final ray, which the moments use. */
+
+/* rk = r^K and dv = 1 - V/r from below, V the largest |s| on Gamma_V
+   (its vertices; from above); 0 if V >= r */
+static int
+sdc_e1_factors(mag_t rk, mag_t dv, const sdc_plan * pl, int side)
+{
+    mag_t V, t;
+    acb_t s;
+    slong i;
+    int ok;
+
+    mag_init(V);
+    mag_init(t);
+    acb_init(s);
+
+    mag_zero(V);
+    for (i = 0; i <= pl->iW[side]; i++)
+    {
+        arb_set_d(acb_realref(s), pl->path[side][i].re);
+        arb_set_d(acb_imagref(s), pl->path[side][i].im);
+        acb_get_mag(t, s);
+        mag_max(V, V, t);
+    }
+
+    mag_set_d_lower(rk, pl->r);
+    mag_div(t, V, rk);                 /* V / r from above */
+    mag_one(dv);
+    mag_sub_lower(dv, dv, t);
+    ok = mag_is_finite(t) && !mag_is_zero(dv);
+    mag_pow_ui_lower(rk, rk, pl->K);
+
+    mag_clear(V);
+    mag_clear(t);
+    acb_clear(s);
+    return ok;
+}
 
 /* res = e^x from above, for the ball x */
 static void
@@ -2084,6 +2137,8 @@ sdc_rec_init(_arb_hypgeom_bsplit_rec_struct * rec, int complex,
     rec->ctx = ctx;
     rec->state_prec = NULL;
     rec->pctx = NULL;
+    rec->m = 1;
+    rec->leaf_jet = NULL;
 }
 
 /* the sum over the leaves [0, n) from X = e_0, or (2 dl, 1, 0, ...) in
@@ -3372,10 +3427,10 @@ _acb_hypgeom_sd_cubic_sum(acb_t S, mag_t err, const sdc_plan * pl, const acb_t A
 {
     acb_t c, t, lin;
     arb_t lm, x;
-    mag_t e1, in, out0, outK, rk, f;
+    mag_t e1, in, out0, outK, rk, f, dv;
     slong K = pl->K, wp;
-    double r = pl->r, V;
-    int side, i, ok = 0, airy = pl->airy && dl != NULL;
+    double r = pl->r;
+    int side, ok = 0, airy = pl->airy && dl != NULL;
 
     if (pl->airy && dl == NULL)
         return 0;
@@ -3385,6 +3440,7 @@ _acb_hypgeom_sd_cubic_sum(acb_t S, mag_t err, const sdc_plan * pl, const acb_t A
         acb_mul_2exp_si(lin, dl, 1);
     arb_init(lm); arb_init(x);
     mag_init(e1); mag_init(in); mag_init(out0); mag_init(outK); mag_init(rk); mag_init(f);
+    mag_init(dv);
 
     acb_mul_2exp_si(c, nu, 2);
     acb_div_ui(c, c, 3, 64);
@@ -3441,37 +3497,17 @@ _acb_hypgeom_sd_cubic_sum(acb_t S, mag_t err, const sdc_plan * pl, const acb_t A
     mag_zero(err);
     for (side = 0; side < 2; side++)
     {
-        int iW = pl->iW[side];
-
-        /* (V: the largest |s| on Gamma_V) */
-        V = 0.0;
-        for (i = 0; i <= iW; i++)
-            V = fmax(V, cd_abs(pl->path[side][i]) * (1.0 + 1e-14));
-        if (!(V < r))
-            goto cleanup;
-
         if (!sdc_path_bounds(in, out0, outK, pl, side, airy ? lin : NULL, A, c, K))
             goto cleanup;
 
-        /* r^-K */
-        mag_set_d_lower(rk, r * (1.0 - 1e-15));
-        mag_pow_ui_lower(rk, rk, K);
+        /* r^K and 1 - V/r from below (V: the largest |s| on Gamma_V) */
+        if (!sdc_e1_factors(rk, dv, pl, side))
+            goto cleanup;
 
         /* E1 = M r^-K / (1 - V/r) in */
         mag_div(e1, in, rk);
         mag_mul(e1, e1, f);
-        {
-            mag_t d;
-            mag_init(d);
-            mag_set_d_lower(d, 1.0 - V / r - 1e-15);
-            if (mag_is_zero(d))
-            {
-                mag_clear(d);
-                goto cleanup;
-            }
-            mag_div(e1, e1, d);
-            mag_clear(d);
-        }
+        mag_div(e1, e1, dv);
         mag_add(err, err, e1);
 
         /* E3 = M K (out0 + r^-K outK) */
@@ -3488,6 +3524,7 @@ cleanup:
     acb_clear(c); acb_clear(t); acb_clear(lin);
     arb_clear(lm); arb_clear(x);
     mag_clear(e1); mag_clear(in); mag_clear(out0); mag_clear(outK); mag_clear(rk); mag_clear(f);
+    mag_clear(dv);
     return ok;
 }
 
@@ -3511,9 +3548,9 @@ _acb_hypgeom_sd_cubic_sum_jet(acb_ptr S, mag_t err, const sdc_plan * pl, const a
 {
     acb_t c, lin;
     arb_t lm, y;
-    mag_t e1, in, out0, outK, rk, f;
-    slong K = pl->K, i;
-    double r = pl->r, V;
+    mag_t e1, in, out0, outK, rk, f, dv;
+    slong K = pl->K;
+    double r = pl->r;
     int side, ok = 0, airy = pl->airy && dl != NULL;
 
     if (pl->airy && dl == NULL)
@@ -3524,6 +3561,7 @@ _acb_hypgeom_sd_cubic_sum_jet(acb_ptr S, mag_t err, const sdc_plan * pl, const a
     acb_init(c); acb_init(lin);
     arb_init(lm); arb_init(y);
     mag_init(e1); mag_init(in); mag_init(out0); mag_init(outK); mag_init(rk); mag_init(f);
+    mag_init(dv);
 
     if (airy)
         acb_mul_2exp_si(lin, dl, 1);
@@ -3593,34 +3631,15 @@ bounds:
     mag_zero(err);
     for (side = 0; side < 2; side++)
     {
-        int iW = pl->iW[side];
-
-        V = 0.0;
-        for (i = 0; i <= iW; i++)
-            V = fmax(V, cd_abs(pl->path[side][i]) * (1.0 + 1e-14));
-        if (!(V < r))
-            goto cleanup;
-
         if (!sdc_path_bounds(in, out0, outK, pl, side, airy ? lin : NULL, A, c, K))
             goto cleanup;
 
-        mag_set_d_lower(rk, r * (1.0 - 1e-15));
-        mag_pow_ui_lower(rk, rk, K);
+        if (!sdc_e1_factors(rk, dv, pl, side))
+            goto cleanup;
 
         mag_div(e1, in, rk);
         mag_mul(e1, e1, f);
-        {
-            mag_t d;
-            mag_init(d);
-            mag_set_d_lower(d, 1.0 - V / r - 1e-15);
-            if (mag_is_zero(d))
-            {
-                mag_clear(d);
-                goto cleanup;
-            }
-            mag_div(e1, e1, d);
-            mag_clear(d);
-        }
+        mag_div(e1, e1, dv);
         mag_add(err, err, e1);
 
         mag_div(outK, outK, rk);
@@ -3636,5 +3655,6 @@ cleanup:
     acb_clear(c); acb_clear(lin);
     arb_clear(lm); arb_clear(y);
     mag_clear(e1); mag_clear(in); mag_clear(out0); mag_clear(outK); mag_clear(rk); mag_clear(f);
+    mag_clear(dv);
     return ok;
 }

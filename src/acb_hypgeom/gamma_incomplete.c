@@ -378,9 +378,11 @@ method_series(acb_t res, const acb_t s, const acb_t z, int upper,
             acb_sub(res, g, res, wp);
         }
         acb_clear(g);
-        fmpq_clear(sq);
         if (acb_is_finite(res))
+        {
+            fmpq_clear(sq);
             return;
+        }
     }
     fmpq_clear(sq);
 
@@ -3179,6 +3181,16 @@ gamma_incomplete_x(acb_t res, const acb_t s, const acb_t z, int upper,
     {
         method_nointegration(res, s, z, upper, regularized, prec);
         goto finish;
+    }
+
+    /* gamma(s, z) has its poles at the nonpositive integers s: without
+       the search through the methods (gamma(-3, 7.34) took 1 s at 4096
+       bits to give nan) */
+    if (!upper && regularized == 0 && acb_is_exact(s) && acb_is_int(s)
+        && arb_is_nonpositive(acb_realref(s)))
+    {
+        acb_indeterminate(res);
+        return;
     }
 
     /* P(s, z) = 1 and gamma*(s, z) = z^-s at a nonpositive integer s

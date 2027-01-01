@@ -100,7 +100,7 @@ _acb_hypgeom_bessel_ctx_rgamma1(acb_t res, acb_hypgeom_bessel_ctx_struct * ctx, 
        order costs about as much as the sum of the series: Y_nu(z),
        nu ~ 2^18 (11 + 3i) / 8, z ~ nu + 2 nu^(1/3), at 10^5 bits took
        two) */
-    if (g->rgamma_prec < wp && h->rgamma_prec >= wp && acb_is_exact(nu) && !acb_is_zero(nu))
+    if (g->rgamma_prec < wp && h->rgamma_prec >= wp && acb_is_exact(nu) && !acb_is_int(nu))
     {
         acb_t u;
         acb_init(u);

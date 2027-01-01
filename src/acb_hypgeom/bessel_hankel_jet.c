@@ -89,8 +89,12 @@ hankel_jet(acb_ptr res, int which, const acb_t nu, const acb_t z,
         acb_mul_onei(u, u);
         if (which == 1)
             acb_neg(u, u);                 /* -+pi i / 2 */
-        acb_mul(c, u, nu, prec);
-        acb_exp(c, c, prec);
+        /* (by exp(pi i x), x = -+nu/2, reduced without the loss of
+           log2 |nu| bits of pi nu at the precision) */
+        acb_mul_2exp_si(c, nu, -1);
+        if (which == 1)
+            acb_neg(c, c);
+        acb_exp_pi_i(c, c, prec);
         acb_const_pi(w, prec);
         acb_div(c, c, w, prec);
         acb_mul_2exp_si(c, c, 1);

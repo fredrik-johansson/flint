@@ -454,7 +454,7 @@ _acb_hypgeom_pfq_sum_nfloat(acb_t s, acb_t t, acb_srcptr a, slong p,
     _pfqn_val *A, *B, *Z, *N, *U, *D, *u, *v, *w;
     nfloat_ptr data, t1, t2;
     slong i, k, nv, P, sz;
-    int status = GR_SUCCESS, real;
+    int status = GR_SUCCESS, real, tpole = 0;
     acb_t x, y;
 
     if (p > _ACB_HYPGEOM_PFQ_SUM_DFLOAT_MAX || q > _ACB_HYPGEOM_PFQ_SUM_DFLOAT_MAX
@@ -582,6 +582,25 @@ _acb_hypgeom_pfq_sum_nfloat(acb_t s, acb_t t, acb_srcptr a, slong p,
             break;
         }
 
+        /* (a denominator which may vanish: at the last step only the
+           next term has the pole, which is then indeterminate; before,
+           declined) */
+        if (_val_may_contain_zero(v, &C))
+        {
+            if (k < n - 1)
+            {
+                status = GR_UNABLE;
+                break;
+            }
+            status |= _val_add(w, U, N, &C);
+            status |= nfloat_set(U->re, w->re, ctx);
+            status |= nfloat_set(U->im, w->im, ctx);
+            U->rho = w->rho;
+            U->er = w->er;
+            tpole = 1;
+            break;
+        }
+
         status |= _val_add(w, U, N, &C);
         status |= _val_mul(U, w, v, &C, t1, t2);
         status |= _val_mul(N, N, u, &C, t1, t2);
@@ -600,6 +619,8 @@ _acb_hypgeom_pfq_sum_nfloat(acb_t s, acb_t t, acb_srcptr a, slong p,
         acb_div(s, x, y, prec);
         status |= _val_get_acb(x, N, &C);
         acb_div(t, x, y, prec);
+        if (tpole)
+            acb_indeterminate(t);
         acb_clear(x);
         acb_clear(y);
     }

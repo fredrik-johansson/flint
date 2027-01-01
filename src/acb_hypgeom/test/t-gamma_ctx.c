@@ -201,5 +201,50 @@ TEST_FUNCTION_START(acb_hypgeom_gamma_ctx, state)
         acb_clear(s); acb_clear(z); acb_clear(r1); acb_clear(r2);
     }
 
+    /* rationals with long parts (the rational series over the
+       context's ball, where a non-finite result had cleared the
+       rational twice), near the nonpositive integers */
+    for (iter = 0; iter < 100 * 0.1 * flint_test_multiplier(); iter++)
+    {
+        fmpqi_t q;
+        acb_t s, z, r1, r2;
+        slong prec, e;
+
+        fmpqi_init(q);
+        acb_init(s); acb_init(z); acb_init(r1); acb_init(r2);
+
+        e = 62 + n_randint(state, 140);
+        prec = 64 + n_randint(state, 300);
+        fmpz_one(fmpqi_denref(q));
+        fmpz_mul_2exp(fmpqi_denref(q), fmpqi_denref(q), e);
+        fmpz_add_ui(fmpqi_denref(q), fmpqi_denref(q), 1 + n_randint(state, 100));
+        fmpz_mul_si(fmpzi_realref(fmpqi_numref(q)), fmpqi_denref(q), -(slong) n_randint(state, 30));
+        fmpz_add_si(fmpzi_realref(fmpqi_numref(q)), fmpzi_realref(fmpqi_numref(q)), n_randint(state, 2) ? 1 : -1);
+        fmpqi_canonicalise(q);
+        acb_one(z);
+        acb_mul_2exp_si(z, z, -(slong) n_randint(state, 80));
+        if (n_randint(state, 2))
+            acb_mul_si(z, z, 3 + n_randint(state, 100), prec);
+
+        acb_hypgeom_gamma_upper_fmpqi(r1, q, z, n_randint(state, 3), prec);
+        arb_set_fmpz(acb_realref(s), fmpzi_realref(fmpqi_numref(q)));
+        acb_div_fmpz(s, s, fmpqi_denref(q), 2 * prec + e + 200);
+        acb_hypgeom_gamma_upper_nointegration(r2, s, z, 0, 2 * prec + e + 200);
+        acb_hypgeom_gamma_upper_fmpqi(r1, q, z, 0, prec);
+
+        if (!acb_overlaps(r1, r2))
+        {
+            flint_printf("FAIL: long rationals near the poles\n\n");
+            flint_printf("q = "); fmpqi_print(q); flint_printf("\n\n");
+            flint_printf("z = "); acb_printd(z, 20); flint_printf("\n\n");
+            flint_printf("r1 = "); acb_printd(r1, 20); flint_printf("\n\n");
+            flint_printf("r2 = "); acb_printd(r2, 20); flint_printf("\n\n");
+            flint_abort();
+        }
+
+        fmpqi_clear(q);
+        acb_clear(s); acb_clear(z); acb_clear(r1); acb_clear(r2);
+    }
+
     TEST_FUNCTION_END(state);
 }

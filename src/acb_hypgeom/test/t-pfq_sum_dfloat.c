@@ -188,6 +188,50 @@ TEST_FUNCTION_START(_acb_hypgeom_pfq_sum_dfloat, state)
         acb_clear(t2);
     }
 
+    /* A terminating sum whose last denominator vanishes (only the next
+       term has the pole): s finite, equal to the forward recurrence, in
+       dfloat and nfloat; the sum of the singular case of Gamma(-n, z),
+       which had given nan + 0i */
+    for (iter = 0; iter < 200 * 0.1 * flint_test_multiplier(); iter++)
+    {
+        acb_struct a[1], b[2];
+        acb_t z, s1, s2, t1, t2;
+        slong n, prec, kern;
+        int ok;
+
+        acb_init(a); acb_init(b); acb_init(b + 1);
+        acb_init(z); acb_init(s1); acb_init(s2); acb_init(t1); acb_init(t2);
+
+        n = 6 + n_randint(state, 40);
+        acb_set_si(a, -n - (slong) n_randint(state, 3));
+        acb_set_si(b, 1 - n);
+        acb_one(b + 1);
+        arb_set_d(acb_realref(z), (double) n_randint(state, 400) / 16.0 - 12.5);
+        arb_set_d(acb_imagref(z), n_randint(state, 2) ? (double) n_randint(state, 400) / 16.0 - 12.5 : 0.0);
+
+        for (kern = 0; kern < 2; kern++)
+        {
+            prec = (kern == 0) ? 64 : 128 + n_randint(state, 64);
+            if (kern == 0)
+                ok = _acb_hypgeom_pfq_sum_dfloat(s1, t1, a, 1, b, 2, z, n, prec);
+            else
+                ok = _acb_hypgeom_pfq_sum_nfloat(s1, t1, a, 1, b, 2, z, n, prec);
+            acb_hypgeom_pfq_sum_forward(s2, t2, a, 1, b, 2, z, n, prec + 64);
+
+            if (ok && (!acb_is_finite(s1) || !acb_overlaps(s1, s2)))
+            {
+                flint_printf("FAIL: terminating sum with a vanishing last denominator (%wd)\n\n", kern);
+                flint_printf("n = %wd, z = ", n); acb_printn(z, 30, 0); flint_printf("\n\n");
+                flint_printf("s1 = "); acb_printn(s1, 30, 0); flint_printf("\n\n");
+                flint_printf("s2 = "); acb_printn(s2, 30, 0); flint_printf("\n\n");
+                flint_abort();
+            }
+        }
+
+        acb_clear(a); acb_clear(b); acb_clear(b + 1);
+        acb_clear(z); acb_clear(s1); acb_clear(s2); acb_clear(t1); acb_clear(t2);
+    }
+
     /* (where the double-double arithmetic is available) */
     if (used == 0 && dfloat_is_supported())
     {

@@ -1606,6 +1606,8 @@ sdt_bs_sum(acb_t S, const sdt_bs_ctx * ctx, slong K, slong prec)
     rec.ctx = ctx;
     rec.state_prec = NULL;
     rec.pctx = NULL;
+    rec.m = 1;
+    rec.leaf_jet = NULL;
     _arb_hypgeom_bsplit_rec_eval_acb(X, S, &rec, K, prec);
 
     _acb_vec_clear(X, 3);

@@ -354,7 +354,7 @@ bsr_chunk_len(slong * lb, const _arb_hypgeom_bsplit_rec_struct * rec, slong l, s
 
     *lb = bsr_leaf_bits(rec, l);
     len = chunk_bits / *lb;
-    len = FLINT_MAX(len, rec->chunk_min);
+    len = FLINT_MAX(len, FLINT_MAX(rec->chunk_min, 1));
     return FLINT_MIN(len, N - l);
 }
 
@@ -893,11 +893,11 @@ bsrj_chunk_len(slong * lb, const _arb_hypgeom_bsplit_rec_struct * rec, slong l, 
 
     *lb = bsrj_leaf_bits(rec, l);
     len = chunk_bits / *lb;
-    len = FLINT_MAX(len, rec->chunk_min);
+    len = FLINT_MAX(len, FLINT_MAX(rec->chunk_min, 1));
     len = FLINT_MIN(len, N - l);
     *lb = FLINT_MAX(*lb, bsrj_leaf_bits(rec, l + len - 1));
     len = chunk_bits / *lb;
-    len = FLINT_MAX(len, rec->chunk_min);
+    len = FLINT_MAX(len, FLINT_MAX(rec->chunk_min, 1));
     return FLINT_MIN(len, N - l);
 }
 

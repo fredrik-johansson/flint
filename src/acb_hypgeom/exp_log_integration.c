@@ -1433,6 +1433,9 @@ cleanup:
     return res;
 }
 
+static int cel_avoids_cut(const acb_t al, const acb_t be, const acb_t t0, const acb_t d, int ray,
+    int from_zero, int to_zero, slong prec);
+
 /* The cell [u, v] (exact numbers): bounded, integrated or bisected.
    Returns 0 on failure. */
 static int
@@ -1576,6 +1579,16 @@ cel_cell(cel_ctx * ctx, const acb_t u, const acb_t v, int depth, int chord)
                 mag_t t;
 
                 arb_init(x); arb_init(y); acb_init(w); mag_init(t);
+
+                /* (the bound of the term holds for its principal branch,
+                   which the integrand is on the cell only if the cell
+                   stays off its cut: cel_bound skips the term) */
+                acb_mul_2exp_si(w, h, 1);
+                if (!cel_avoids_cut(K->al + i, K->be + i, u, w, 0, 0, 0, ctx->bprec))
+                {
+                    arb_clear(x); arb_clear(y); acb_clear(w); mag_clear(t);
+                    break;
+                }
 
                 cel_bound(M, K, ctx->c, m, h, 0.0, i, ctx->bprec);
                 acb_mul(w, K->be + i, m, ctx->bprec);
@@ -4268,6 +4281,11 @@ cel_stage_integrate(cel_state * S)
                 for (jj = 0; jj < S->m && S->ok; jj++)
                     if (!acb_is_zero(S->mu + jj))
                         S->ok = cel_avoids_cut(S->tal + jj, S->bbe + jj, q, dq, 0, 0, jj == S->keyj, wp);
+                /* (|w|^Re(mu) <= X^Re(mu) for |w| <= X needs Re(mu) >= 0
+                   for the whole ball, which the route took from the
+                   midpoint) */
+                if (S->ok && !arb_is_nonnegative(acb_realref(S->mu + S->keyj)))
+                    S->ok = 0;
                 if (S->ok)
                 {
                     acb_add(mm, pz, q, wp);

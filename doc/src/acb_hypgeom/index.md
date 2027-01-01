@@ -879,6 +879,10 @@ present these are $\Gamma(s)$ and $1/\Gamma(s)$, computed the first
 time they are needed and again only when a higher precision is asked
 for (then with some precision to spare, so that a slowly rising
 precision does not recompute them at each call).
+
+The evaluation functions update the context, which is therefore not
+safe to use from several threads at once; each thread should use its
+own context.
 :::
 
 ::: function
@@ -1476,7 +1480,8 @@ copy of $\nu$ and whatever depends on $\nu$ alone and is kept between
 evaluations; at present these are $1/\Gamma(1+\nu)$, $1/\Gamma(1-\nu)$
 and $\Gamma(1+\nu)$ (in the contexts of the incomplete gamma function
 for $s = 1 \pm \nu$, see `acb_hypgeom_gamma_ctx_t`), which the
-convergent series need.
+convergent series need. As there, the evaluation functions update the
+context, which must not be shared between threads.
 :::
 
 ::: function
