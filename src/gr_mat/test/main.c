@@ -26,6 +26,7 @@
 #include "t-det_berkowitz.c"
 #include "t-det_cofactor.c"
 #include "t-det_fflu.c"
+#include "t-det_solve_fields.c"
 #include "t-det_lu.c"
 #include "t-diagonalization.c"
 #include "t-exp.c"
@@ -99,6 +100,7 @@ test_struct tests[] =
     TEST_FUNCTION(gr_mat_det_berkowitz),
     TEST_FUNCTION(gr_mat_det_cofactor),
     TEST_FUNCTION(gr_mat_det_fflu),
+    TEST_FUNCTION(gr_mat_det_solve_fields),
     TEST_FUNCTION(gr_mat_det_lu),
     TEST_FUNCTION(gr_mat_diagonalization),
     TEST_FUNCTION(gr_mat_exp),
