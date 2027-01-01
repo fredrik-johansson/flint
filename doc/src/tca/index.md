@@ -720,9 +720,14 @@ computed by the modular algorithm `_gr_mpoly_gcd_flat` over its flat
 field $\mathbb{Q}(t)(a_1, \ldots, a_k)$: images modulo primes and at
 random values of the transcendental generator, over the finite fields
 of the factors of the reduced moduli, reconstructed and checked by
-division over the `tca` field. The algebraic steps need not be proven
-irreducible (a gcd found over a reducible step is the gcd over each of
-its factors, as in dynamic evaluation). Where this does not apply (more
+division over the `tca` field. The result is proven, also when an
+algebraic step is not proven irreducible: the images are taken over all
+the factors of the reduced moduli, including those of the field of the
+numbers, and are used only when their leading monomials agree, so that a
+candidate dividing both inputs over the field has the leading monomial of
+their gcd and is the gcd (over a reducible step whose factors give
+different gcds, the images are discarded and the generic algorithms are
+used instead). Where this does not apply (more
 than one transcendental generator in the tower, a failure, rational
 coefficients, or small inputs), the generic algorithms are used:
 Brown's algorithm over the field, respectively the subresultant

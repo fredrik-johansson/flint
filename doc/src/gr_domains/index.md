@@ -108,7 +108,8 @@ void _gr_ctx_init_fmpz_mod_from_ref(gr_ctx_t ctx, const void * fmod_ctx)
 
 Initialises `ctx` to $\Z/n\Z$ using an existing `fmpz_mod_ctx_t`, which is
 not copied and must outlive `ctx`. Used by `fmpz_mod_poly` and related
-modules to call generic algorithms.
+modules to call generic algorithms. Such a context must not be passed to `gr_ctx_clear`, which would clear
+and free the referenced context; it needs no clearing.
 :::
 
 ## Finite fields {#finite-fields}
@@ -139,7 +140,8 @@ void _gr_ctx_init_fq_zech_from_ref(gr_ctx_t ctx, const void * fq_zech_ctx)
 
 Initialise `ctx` to the finite field described by an existing
 `fq_ctx_t`, `fq_nmod_ctx_t` or `fq_zech_ctx_t`, which is not copied and
-must outlive `ctx`. The constructors with a given modulus
+must outlive `ctx`. Such a context must not be passed to `gr_ctx_clear`, which would clear
+and free the referenced context; it needs no clearing. The constructors with a given modulus
 (`gr_ctx_init_fq_nmod_modulus_nmod_poly` and similar) are documented in
 the finite field modules.
 :::
@@ -159,7 +161,8 @@ Kronecker substitution. The kernel methods for multivariate polynomials
 call [`fq_nmod_mpoly`](fq_nmod_mpoly) (see [](gr_mpoly#kernels)); an
 `fq_nmod_mpoly_struct` is a `gr_mpoly_struct` over this ring, except that
 its `coeffs_alloc` counts words. The second constructor borrows an
-existing `fq_nmod_ctx_t`, as `_gr_ctx_init_fq_nmod_from_ref` does, and
+existing `fq_nmod_ctx_t`, as `_gr_ctx_init_fq_nmod_from_ref` does (and
+is not cleared either), and
 elements convert to and from the `fq_nmod` ring of the same field with
 `gr_set_other`.
 :::
@@ -207,7 +210,8 @@ $d$ and leading coefficient $c$, and $b = c a$, an integral element:
 void _gr_ctx_init_nf_from_ref(gr_ctx_t ctx, const void * nfctx)
 
 Initialises `ctx` to the number field described by an existing `nf_t`,
-which is not copied and must outlive `ctx`.
+which is not copied and must outlive `ctx`. Such a context must not be passed to `gr_ctx_clear`, which would clear
+and free the referenced context; it needs no clearing.
 :::
 
 ::: function

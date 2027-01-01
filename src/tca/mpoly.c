@@ -1864,10 +1864,13 @@ _tca_mpoly_gcd_small(const tca_struct * A, slong lenA, const tca_struct * B, slo
 
 /*
     Gcds over the tca fields: modular (_gr_mpoly_gcd_flat) over the flat
-    field of the tower of the coefficients. Its steps need not be proven:
-    the result is checked by division, and when a modulus is reducible, a
-    gcd found is the gcd over each of the fields of the product (the gcd
-    of dynamic evaluation). Otherwise the generic algorithms.
+    field of the tower of the coefficients. Its steps need not be proven
+    irreducible: the images are taken over every factor of the reduced
+    moduli, among which are those of the field of the numbers, their
+    leading monomials must agree, and the result is checked by division
+    over the tca field, so that it is the gcd over that field (when the
+    factors disagree, the images are discarded and the generic algorithms
+    are used in the end). Otherwise the generic algorithms.
 */
 static int
 _tca_gcd_core(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
@@ -1992,6 +1995,8 @@ _tca_poly_gcd(gr_ptr G, slong * lenG, gr_srcptr A, slong lenA, gr_srcptr B, slon
             {
                 _gr_vec_swap(G, g->coeffs, g->length, ctx);
                 *lenG = g->length;
+                /* (g now holds the old entries of G) */
+                g->length = 0;
             }
             gr_poly_clear(g, ctx);
             _ff_clear(&FF);

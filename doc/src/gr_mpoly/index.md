@@ -1080,9 +1080,13 @@ It returns `GR_UNABLE` when no verified gcd is found within a bound on
 the number of primes (which grows with the sizes of the inputs and
 moduli and the degree $D$) or after four failed checks, and for more
 than one variable $t$; a context of `FF` with $k = 0$ uses
-`fmpz_mpoly_gcd` directly. The moduli need not be irreducible: when
-they are not, a gcd found and checked is the gcd over each field of the
-product (that of dynamic evaluation). Images over the factors of $R$
+`fmpz_mpoly_gcd` directly. The moduli need not be irreducible: every
+image is over all the factors of the reduced moduli, whose gcds must
+have the same leading monomial, and the moduli reduced modulo $p$ must be
+squarefree (so that the images of the factors of the field $L$ itself
+are good when the leading coefficients do not vanish). The leading
+monomial of an image is then at least that of the gcd over $L$, and a
+candidate which divides `A` and `B` over $L$ is their gcd over $L$. Images over the factors of $R$
 never invert a zero divisor, so reducible moduli modulo $p$ (at every
 prime, for example for $\mathbb{Q}(\sqrt{2}, \sqrt{3})$) need no special
 treatment.

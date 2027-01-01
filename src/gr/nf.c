@@ -839,6 +839,8 @@ _gr_nf_poly_gcd(gr_ptr G, slong * lenG, gr_srcptr A, slong lenA,
         {
             _gr_vec_swap(G, g->coeffs, g->length, ctx);
             *lenG = g->length;
+            /* (g now holds the old entries of G) */
+            g->length = 0;
         }
         gr_poly_clear(g, ctx);
         _gr_mpoly_flat_field_clear(&FF);

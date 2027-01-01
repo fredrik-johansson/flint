@@ -227,6 +227,156 @@ TEST_FUNCTION_START(tca_gcd_modular, state)
         gr_ctx_clear(K);
     }
 
+    /* a step assumed irreducible which is not: the roots r of x^4 + 4 pi^4
+       = (x^2 + 2 pi x + 2 pi^2)(x^2 - 2 pi x + 2 pi^2), adjoined as a
+       dynamic step of degree 4 (the factoring degree limit of the root
+       finding being low); the gcds of A = y^2 + 2 pi y + 2 pi^2 and
+       B = (y - r)(y + 1) (y - r times x + 1 in two variables) are those over the field
+       of r, whichever factor r is a root of */
+    {
+        gr_ctx_t C, Pol;
+        gr_mpoly_ctx_t ctx;
+        gr_mpoly_t A, B, G, E, X, Y, T;
+        gr_poly_t a, b, g, e;
+        gr_ptr pi, r, t;
+        gr_vec_t roots;
+        fmpz_vec_t mult;
+        slong k;
+
+        _gr_mpoly_flat_gcd_cutoffs = 0;
+        gr_ctx_init_tca(C, QQ, 0);
+        GR_MUST_SUCCEED(tca_ctx_set_option(C, GR_TOWER_OPT_ROOTS_FACTOR_DEGREE_LIMIT, 1));
+        gr_ctx_init_gr_poly(Pol, C);
+        GR_TMP_INIT3(pi, r, t, C);
+        gr_vec_init(roots, 0, C);
+        fmpz_vec_init(mult, 0);
+
+        GR_MUST_SUCCEED(gr_pi(pi, C));
+        {
+            gr_poly_t p;
+            gr_poly_init(p, C);
+            GR_MUST_SUCCEED(gr_pow_ui(t, pi, 4, C));
+            GR_MUST_SUCCEED(gr_mul_ui(t, t, 4, C));
+            GR_MUST_SUCCEED(gr_poly_set_coeff_si(p, 4, 1, C));
+            GR_MUST_SUCCEED(gr_poly_set_coeff_scalar(p, 0, t, C));
+            GR_MUST_SUCCEED(gr_poly_roots(roots, mult, p, 0, C));
+            gr_poly_clear(p, C);
+        }
+        if (roots->length != 4)
+        {
+            flint_printf("FAIL: roots of x^4 + 4 pi^4\n");
+            flint_abort();
+        }
+        GR_MUST_SUCCEED(tca_ctx_set_option(C, GR_TOWER_OPT_ROOTS_FACTOR_DEGREE_LIMIT,
+            gr_tower_option_default(GR_TOWER_OPT_ROOTS_FACTOR_DEGREE_LIMIT)));
+
+        gr_mpoly_ctx_init(ctx, C, 2, ORD_LEX);
+        gr_mpoly_init(A, ctx); gr_mpoly_init(B, ctx); gr_mpoly_init(G, ctx);
+        gr_mpoly_init(E, ctx); gr_mpoly_init(X, ctx); gr_mpoly_init(Y, ctx);
+        gr_mpoly_init(T, ctx);
+        gr_poly_init(a, C); gr_poly_init(b, C); gr_poly_init(g, C); gr_poly_init(e, C);
+
+        for (k = 0; k < 4; k++)
+        {
+            truth_t in1;
+
+            GR_MUST_SUCCEED(gr_set(r, gr_vec_entry_ptr(roots, k, C), C));
+
+            /* whether r is a root of the first factor */
+            /* one variable */
+            GR_MUST_SUCCEED(gr_mul(t, pi, pi, C));
+            GR_MUST_SUCCEED(gr_mul_ui(t, t, 2, C));
+            GR_MUST_SUCCEED(gr_poly_set_coeff_scalar(a, 0, t, C));
+            GR_MUST_SUCCEED(gr_mul_ui(t, pi, 2, C));
+            GR_MUST_SUCCEED(gr_poly_set_coeff_scalar(a, 1, t, C));
+            GR_MUST_SUCCEED(gr_poly_set_coeff_si(a, 2, 1, C));
+            GR_MUST_SUCCEED(gr_neg(t, r, C));
+            GR_MUST_SUCCEED(gr_poly_zero(b, C));
+            GR_MUST_SUCCEED(gr_poly_set_coeff_scalar(b, 0, t, C));
+            GR_MUST_SUCCEED(gr_poly_set_coeff_si(b, 1, 1, C));
+            GR_MUST_SUCCEED(gr_poly_set(e, b, C));
+            {
+                /* b = (y - r)(y + 1) */
+                gr_poly_t u;
+                gr_poly_init(u, C);
+                GR_MUST_SUCCEED(gr_poly_set_coeff_si(u, 0, 1, C));
+                GR_MUST_SUCCEED(gr_poly_set_coeff_si(u, 1, 1, C));
+                GR_MUST_SUCCEED(gr_poly_mul(b, b, u, C));
+                gr_poly_clear(u, C);
+            }
+            GR_MUST_SUCCEED(gr_poly_gcd(g, a, b, C));
+            /* t = r^2 + 2 pi r + 2 pi^2 */
+            {
+                gr_ptr u;
+                GR_TMP_INIT(u, C);
+                GR_MUST_SUCCEED(gr_mul(t, r, r, C));
+                GR_MUST_SUCCEED(gr_mul(u, pi, r, C));
+                GR_MUST_SUCCEED(gr_mul_ui(u, u, 2, C));
+                GR_MUST_SUCCEED(gr_add(t, t, u, C));
+                GR_MUST_SUCCEED(gr_mul(u, pi, pi, C));
+                GR_MUST_SUCCEED(gr_mul_ui(u, u, 2, C));
+                GR_MUST_SUCCEED(gr_add(t, t, u, C));
+                GR_TMP_CLEAR(u, C);
+            }
+            in1 = gr_is_zero(t, C);
+            if (in1 == T_UNKNOWN)
+            {
+                flint_printf("FAIL: zero test\n");
+                flint_abort();
+            }
+
+            if (in1 != T_TRUE)
+                GR_MUST_SUCCEED(gr_poly_one(e, C));
+            if (gr_poly_equal(g, e, C) != T_TRUE)
+            {
+                flint_printf("FAIL: gcd over a reducible step (root %wd)\n", k);
+                flint_abort();
+            }
+
+            /* two variables: A (x + 1), B (x + 1) */
+            GR_MUST_SUCCEED(gr_mpoly_gen(X, 0, ctx));
+            GR_MUST_SUCCEED(gr_mpoly_gen(Y, 1, ctx));
+            GR_MUST_SUCCEED(gr_mpoly_mul(A, Y, Y, ctx));
+            GR_MUST_SUCCEED(gr_mul_ui(t, pi, 2, C));
+            GR_MUST_SUCCEED(gr_mpoly_mul_scalar(T, Y, t, ctx));
+            GR_MUST_SUCCEED(gr_mpoly_add(A, A, T, ctx));
+            GR_MUST_SUCCEED(gr_mul(t, pi, pi, C));
+            GR_MUST_SUCCEED(gr_mul_ui(t, t, 2, C));
+            GR_MUST_SUCCEED(gr_mpoly_set_scalar(T, t, ctx));
+            GR_MUST_SUCCEED(gr_mpoly_add(A, A, T, ctx));
+            GR_MUST_SUCCEED(gr_mpoly_set_scalar(T, r, ctx));
+            GR_MUST_SUCCEED(gr_mpoly_sub(B, Y, T, ctx));
+            GR_MUST_SUCCEED(gr_mpoly_one(T, ctx));
+            GR_MUST_SUCCEED(gr_mpoly_add(T, X, T, ctx));
+            if (in1 == T_TRUE)
+                GR_MUST_SUCCEED(gr_mpoly_mul(E, B, T, ctx));
+            else
+                GR_MUST_SUCCEED(gr_mpoly_set(E, T, ctx));
+            GR_MUST_SUCCEED(gr_mpoly_mul(A, A, T, ctx));
+            GR_MUST_SUCCEED(gr_mpoly_mul(B, B, T, ctx));
+            GR_MUST_SUCCEED(gr_mpoly_gcd(G, A, B, ctx));
+            if (gr_mpoly_equal(G, E, ctx) != T_TRUE)
+            {
+                flint_printf("FAIL: bivariate gcd over a reducible step (root %wd)\n", k);
+                flint_printf("G = "); gr_mpoly_print_pretty(G, ctx); flint_printf("\n");
+                flint_printf("E = "); gr_mpoly_print_pretty(E, ctx); flint_printf("\n");
+                flint_abort();
+            }
+        }
+
+        gr_mpoly_clear(A, ctx); gr_mpoly_clear(B, ctx); gr_mpoly_clear(G, ctx);
+        gr_mpoly_clear(E, ctx); gr_mpoly_clear(X, ctx); gr_mpoly_clear(Y, ctx);
+        gr_mpoly_clear(T, ctx);
+        gr_poly_clear(a, C); gr_poly_clear(b, C); gr_poly_clear(g, C); gr_poly_clear(e, C);
+        gr_mpoly_ctx_clear(ctx);
+        gr_vec_clear(roots, C);
+        fmpz_vec_clear(mult);
+        GR_TMP_CLEAR3(pi, r, t, C);
+        gr_ctx_clear(Pol);
+        gr_ctx_clear(C);
+        _gr_mpoly_flat_gcd_cutoffs = 1;
+    }
+
     gr_ctx_clear(QQ);
 
     TEST_FUNCTION_END(state);
