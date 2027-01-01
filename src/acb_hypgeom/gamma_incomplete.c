@@ -757,16 +757,23 @@ gamma_upper_bound30(arb_t g, const arb_t x, const arb_t y)
     acb_clear(v);
 }
 
-/* The simplest rational c in the ball x (an inexact real ball with
-   relative radius below 2^-64), if its numerator and denominator have
-   at most 48 bits and it is not dyadic (a dyadic centre is the
-   midpoint route's own case) */
+/* A rational c = u/v in the ball x (an inexact real ball with relative
+   radius below 2^-64) with |u|, v < 2^48 and v not a power of two (a
+   dyadic centre is the midpoint route's own case), if there is one: the
+   first convergent of the continued fraction of the midpoint, rounded
+   to 160 bits, that lies in the ball (a rational with v < 2^48 in a ball
+   this narrow is a convergent: |x - u/v| < 1/(2 v^2)), with the
+   expansion stopped at v >= 2^48.  (The simplest rational between the
+   end points, fmpq_simplest_between, runs to denominators of half the
+   precision when there is none: 36 us at 1024 bits, 0.5 ms at 16384,
+   against 0.3 us here.) */
 static int
 _gamma_rational_centre(fmpq_t c, const arb_t x)
 {
-    arf_t lo, hi;
-    fmpq_t a, b;
-    int ok;
+    arf_t m;
+    fmpz_t a, b, q, p0, p1, q0, q1, t;
+    slong e, k;
+    int found = 0;
 
     if (arb_is_exact(x) || !arb_is_finite(x)
         || arf_cmpabs_2exp_si(arb_midref(x), 48) >= 0
@@ -774,23 +781,61 @@ _gamma_rational_centre(fmpq_t c, const arb_t x)
         || mag_cmp_2exp_si(arb_radref(x), arf_abs_bound_lt_2exp_si(arb_midref(x)) - 64) > 0)
         return 0;
 
-    arf_init(lo); arf_init(hi);
-    fmpq_init(a); fmpq_init(b);
+    arf_init(m);
+    fmpz_init(a); fmpz_init(b); fmpz_init(q);
+    fmpz_init(p0); fmpz_init(p1); fmpz_init(q0); fmpz_init(q1); fmpz_init(t);
 
-    arb_get_lbound_arf(lo, x, ARF_PREC_EXACT);
-    arb_get_ubound_arf(hi, x, ARF_PREC_EXACT);
-    arf_get_fmpq(a, lo);
-    arf_get_fmpq(b, hi);
-    fmpq_simplest_between(c, a, b);
+    /* m = a / b = a / 2^e */
+    arf_set_round(m, arb_midref(x), 160, ARF_RND_NEAR);
+    arf_get_fmpz_2exp(a, q, m);
+    e = fmpz_get_si(q);
+    if (e >= 0)
+    {
+        fmpz_mul_2exp(a, a, e);
+        fmpz_one(b);
+    }
+    else
+    {
+        fmpz_one(b);
+        fmpz_mul_2exp(b, b, -e);
+    }
 
-    ok = fmpz_bits(fmpq_numref(c)) <= 48 && fmpz_bits(fmpq_denref(c)) <= 48
-        && !fmpz_is_pm1(fmpq_denref(c))
-        && fmpz_val2(fmpq_denref(c)) != fmpz_bits(fmpq_denref(c)) - 1;
+    /* convergents p_k / q_k: p_{-1} = 1, q_{-1} = 0, p_{-2} = 0, q_{-2} = 1 */
+    fmpz_zero(p0); fmpz_one(q0);
+    fmpz_one(p1); fmpz_zero(q1);
 
-    arf_clear(lo); arf_clear(hi);
-    fmpq_clear(a); fmpq_clear(b);
+    for (k = 0; k < 200 && !fmpz_is_zero(b); k++)
+    {
+        fmpz_fdiv_qr(q, t, a, b);
+        fmpz_swap(a, b);
+        fmpz_swap(b, t);
 
-    return ok;
+        /* (p0, p1) = (p1, q p1 + p0), likewise q */
+        fmpz_addmul(p0, q, p1);
+        fmpz_swap(p0, p1);
+        fmpz_addmul(q0, q, q1);
+        fmpz_swap(q0, q1);
+
+        if (fmpz_bits(q1) > 48 || fmpz_bits(p1) > 48)
+            break;
+
+        if (!fmpz_is_one(q1) && fmpz_val2(q1) != fmpz_bits(q1) - 1)
+        {
+            fmpz_set(fmpq_numref(c), p1);
+            fmpz_set(fmpq_denref(c), q1);
+            if (arb_contains_fmpq(x, c))
+            {
+                found = 1;
+                break;
+            }
+        }
+    }
+
+    arf_clear(m);
+    fmpz_clear(a); fmpz_clear(b); fmpz_clear(q);
+    fmpz_clear(p0); fmpz_clear(p1); fmpz_clear(q0); fmpz_clear(q1); fmpz_clear(t);
+
+    return found;
 }
 
 static int
