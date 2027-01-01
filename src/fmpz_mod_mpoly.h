@@ -579,11 +579,6 @@ void fmpz_mod_mpoly_derivative(fmpz_mod_mpoly_t A,
 
 /* Evaluation ****************************************************************/
 
-void _fmpz_mod_mpoly_eval_all_fmpz_mod(fmpz_t eval,
-                        const fmpz * Acoeffs, const ulong * Aexps, slong Alen,
-                            flint_bitcnt_t Abits, const fmpz * alphas,
-                            const mpoly_ctx_t mctx, const fmpz_mod_ctx_t fctx);
-
 void fmpz_mod_mpoly_evaluate_all_fmpz(fmpz_t eval,
                             const fmpz_mod_mpoly_t A, fmpz * const * alphas,
                                                const fmpz_mod_mpoly_ctx_t ctx);
@@ -898,7 +893,6 @@ void _fmpz_mod_mpoly_init_dense_mock(fmpz_mod_poly_t D,
 
 void mpoly_void_ring_init_fmpz_mod_mpoly_ctx(mpoly_void_ring_t R,
                                               const fmpz_mod_mpoly_ctx_t ctx);
-
 
 void _fmpz_mod_mpoly_set_nmod_mpoly(fmpz_mod_mpoly_t A,
                         const fmpz_mod_mpoly_ctx_t ctx, const nmod_mpoly_t nA,

@@ -775,9 +775,9 @@ larger than roughly `WORD_MAX`$/16$ (see `_fmpz_pow_ui_is_not_feasible`).
 ::: function
 int fmpz_mpoly_evaluate_all_fmpz(fmpz_t ev, const fmpz_mpoly_t A, fmpz * const * vals, const fmpz_mpoly_ctx_t ctx)
 
-Sets `ev` to $A(\mathit{vals}[0], \ldots, \mathit{vals}[n-1])$. The powers
-of each value are computed by repeated squaring once, and each term is
-evaluated with them. Returns 1 for success and 0 for failure.
+Sets `ev` to $A(\mathit{vals}[0], \ldots, \mathit{vals}[n-1])$, with
+`gr_mpoly_evaluate`. Returns 1 for success, and 0 if the powers of the
+values would be too large to compute.
 :::
 
 ::: function
@@ -785,7 +785,8 @@ ulong fmpz_mpoly_evaluate_all_nmod(const fmpz_mpoly_t A, const ulong * alphas, c
 void fmpz_mpoly_evaluate_all_fmpz_mod(fmpz_t ev, const fmpz_mpoly_t A, const fmpz * alphas, const fmpz_mpoly_ctx_t ctx, const fmpz_mod_ctx_t fpctx)
 
 Return or set the value of $A \bmod n$ at the point `alphas`, whose
-entries must be reduced modulo the modulus $n$ of `fpctx`.
+entries must be reduced modulo the modulus $n$ of `fpctx`. The coefficients
+are reduced and the value found with `gr_mpoly_evaluate`.
 :::
 
 ::: function

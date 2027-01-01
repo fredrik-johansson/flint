@@ -54,32 +54,6 @@ _shallow(gr_ptr d, gr_srcptr s, slong sz)
     }
 }
 
-/* evaluation of A at alpha, variable by variable */
-static int
-_eval_all(gr_ptr res, const gr_mpoly_t A, gr_srcptr alpha, gr_mpoly_ctx_t ctx)
-{
-    gr_ctx_struct * cctx = GR_MPOLY_CCTX(ctx);
-    slong i, nvars = GR_MPOLY_NVARS(ctx), sz = cctx->sizeof_elem;
-    gr_mpoly_t T;
-    int status = GR_SUCCESS;
-
-    gr_mpoly_init(T, ctx);
-    status |= gr_mpoly_set(T, A, ctx);
-    for (i = 0; i < nvars && status == GR_SUCCESS; i++)
-        status |= gr_mpoly_evaluate_one(T, T, i, GR_ENTRY(alpha, i, sz), ctx);
-
-    if (status == GR_SUCCESS)
-    {
-        if (T->length == 0)
-            status |= gr_zero(res, cctx);
-        else
-            status |= gr_set(res, T->coeffs, cctx);
-    }
-
-    gr_mpoly_clear(T, ctx);
-    return status;
-}
-
 /* whether some of 3 count random values of A are not squares */
 static int
 _is_proved_not_square_eval(const gr_mpoly_t A, slong count,
@@ -103,7 +77,7 @@ _is_proved_not_square_eval(const gr_mpoly_t A, slong count,
         if (status != GR_SUCCESS)
             break;
 
-        if (_eval_all(v, A, alpha, ctx) != GR_SUCCESS)
+        if (gr_mpoly_evaluate(v, A, alpha, ctx) != GR_SUCCESS)
             break;
 
         proved = (gr_is_square(v, cctx) == T_FALSE);

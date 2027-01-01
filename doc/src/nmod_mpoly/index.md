@@ -609,7 +609,8 @@ divisible by $p$ disappear.
 ulong nmod_mpoly_evaluate_all_ui(const nmod_mpoly_t A, const ulong * vals, const nmod_mpoly_ctx_t ctx)
 
 Returns the value of `A` at the point whose coordinates are the entries of
-`vals`, one per variable, which must be reduced modulo $n$.
+`vals`, one per variable, which must be reduced modulo $n$. This is a
+wrapper of `gr_mpoly_evaluate`.
 :::
 
 ::: function

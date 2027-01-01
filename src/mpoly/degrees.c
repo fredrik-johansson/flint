@@ -98,6 +98,15 @@ void mpoly_degrees_si(
 
     TMP_START;
 
+    if (bits <= FLINT_BITS)
+    {
+        ulong * max_ui = (ulong *) TMP_ALLOC(mctx->nfields*sizeof(ulong));
+        mpoly_max_fields_ui_sp(max_ui, poly_exps, len, bits, mctx);
+        mpoly_get_monomial_ui_unpacked_ui((ulong *) user_degs, max_ui, mctx);
+        TMP_END;
+        return;
+    }
+
     max_fields = (fmpz *) TMP_ALLOC(mctx->nfields*sizeof(fmpz));
     for (i = 0; i < mctx->nfields; i++)
         fmpz_init(max_fields + i);

@@ -815,6 +815,7 @@ WARN_UNUSED_RESULT int gr_mpoly_content_vars(gr_mpoly_t g, const gr_mpoly_t A, c
 /* Evaluation */
 
 WARN_UNUSED_RESULT int gr_mpoly_evaluate_one(gr_mpoly_t A, const gr_mpoly_t B, slong var, gr_srcptr val, gr_mpoly_ctx_t ctx);
+WARN_UNUSED_RESULT int gr_mpoly_evaluate(gr_ptr res, const gr_mpoly_t A, gr_srcptr vals, gr_mpoly_ctx_t ctx);
 
 /* The same for univariates whose coefficients have the single-alloc
    layout (fmpz_mpoly_univar_struct, fq_zech_mpoly_univar_struct). The

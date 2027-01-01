@@ -1324,6 +1324,20 @@ elements multiplied in with a single vector product. `A` and `B` may
 alias.
 :::
 
+::: function
+int gr_mpoly_evaluate(gr_ptr res, const gr_mpoly_t A, gr_srcptr vals, gr_mpoly_ctx_t ctx)
+
+Sets `res` to the value of `A` at the point whose coordinates are the
+`nvars` entries of the vector `vals`. The coefficient ring must be
+commutative. With one variable, and no large gaps between the exponents,
+this is Horner's rule. Otherwise the monomials are evaluated from a table
+of powers of each value (for exponents below twice the length, unless the
+degree in that variable is much larger) and from the powers
+$v^{2^i}$, and combined with the coefficients by vector dot products; a
+polynomial with at most four terms is evaluated with direct powers.
+`res` may alias an entry of `vals`.
+:::
+
 ## Composition {#composition}
 
 ::: function

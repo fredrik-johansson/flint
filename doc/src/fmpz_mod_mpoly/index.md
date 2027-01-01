@@ -489,7 +489,8 @@ Sets `A` to the derivative of `B` with respect to the variable of index
 void fmpz_mod_mpoly_evaluate_all_fmpz(fmpz_t eval, const fmpz_mod_mpoly_t A, fmpz * const * alphas, const fmpz_mod_mpoly_ctx_t ctx)
 
 Sets `eval` to the value of `A` at the point with coordinates
-`alphas[0]`, `alphas[1]`, ... (one per variable).
+`alphas[0]`, `alphas[1]`, ... (one per variable). This is a wrapper of
+`gr_mpoly_evaluate`.
 :::
 
 ::: function
@@ -908,13 +909,6 @@ void _fmpz_mod_mpoly_set_coeff_fmpz_fmpz(fmpz_mod_mpoly_t A, const fmpz_t c, con
 Radix sort of the terms `left` to `right - 1` (coefficients and exponent
 arrays given explicitly), appending a term with undefined coefficient, and
 setting a coefficient given an array of `fmpz` exponents.
-:::
-
-::: function
-void _fmpz_mod_mpoly_eval_all_fmpz_mod(fmpz_t eval, const fmpz * Acoeffs, const ulong * Aexps, slong Alen, flint_bitcnt_t Abits, const fmpz * alphas, const mpoly_ctx_t mctx, const fmpz_mod_ctx_t fctx)
-
-Evaluation of term arrays at a point, and substitution of monomials by a
-matrix acting on the exponent vectors.
 :::
 
 ::: function

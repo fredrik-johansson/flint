@@ -566,11 +566,6 @@ void fq_nmod_mpoly_evaluate_one_fq_nmod(fq_nmod_mpoly_t A,
                     const fq_nmod_mpoly_t B, slong var, const fq_nmod_t val,
                                                 const fq_nmod_mpoly_ctx_t ctx);
 
-void _fq_nmod_mpoly_eval_all_fq_nmod(fq_nmod_t ev,
-                  const ulong * Acoeffs, const ulong * Aexps, slong Alen,
-                       flint_bitcnt_t Abits, fq_nmod_struct * const * alphas,
-                            const mpoly_ctx_t mctx, const fq_nmod_ctx_t fqctx);
-
 void fq_nmod_mpoly_evaluate_all_fq_nmod(fq_nmod_t ev, const fq_nmod_mpoly_t A,
                  fq_nmod_struct * const * vals, const fq_nmod_mpoly_ctx_t ctx);
 
@@ -778,7 +773,6 @@ int fq_nmod_mpolyl_gcd_hensel_smprime(
     const fq_nmod_mpoly_t A,
     const fq_nmod_mpoly_t B,
     const fq_nmod_mpoly_ctx_t ctx);
-
 
 void fq_nmod_mpoly_pow_rmul(fq_nmod_mpoly_t A, const fq_nmod_mpoly_t B,
                                        ulong k, const fq_nmod_mpoly_ctx_t ctx);
