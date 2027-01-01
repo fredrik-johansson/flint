@@ -284,6 +284,19 @@ void _acb_hypgeom_bessel_flags(acb_t res, int kind, int scaled, const acb_t nu, 
 int _acb_hypgeom_bessel_jy_band(acb_t res, int kind, const acb_t nu, const acb_t z, slong prec);
 int _acb_hypgeom_gamma_incomplete_integration(acb_t res, const acb_t s, const acb_t z, int upper, slong prec);
 
+/* acb_hypgeom_pfq_direct (n = -1) with the balls a, b of the rational
+   parameters aq, bq, by the sums with rational parameters (pfq_direct.c) */
+void _acb_hypgeom_pfq_direct_fmpq(acb_t res, acb_srcptr a, const fmpq * aq, slong p,
+    acb_srcptr b, const fmpq * bq, slong q, const acb_t z, slong prec);
+
+/* acb_hypgeom_u_asymp with a = b the ball of the rational aq, and
+   acb_hypgeom_gamma_upper_asymp with s the ball of the rational sq, by
+   the sums with the rational parameter (u_asymp.c, gamma_upper.c) */
+void _acb_hypgeom_u_asymp_fmpq(acb_t res, const acb_t a, const fmpq_t aq,
+    const acb_t z, slong n, slong prec);
+void _acb_hypgeom_gamma_upper_asymp_fmpq(acb_t res, const acb_t s, const fmpq_t sq,
+    const acb_t z, int regularized, slong prec);
+
 /* the ball s of a context with an exact q to prec + 64 bits at least */
 void _acb_hypgeom_gamma_ctx_prepare(acb_hypgeom_gamma_ctx_struct * ctx, slong prec);
 

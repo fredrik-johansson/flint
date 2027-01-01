@@ -249,6 +249,8 @@ _acb_hypgeom_gamma_incomplete_integration_ctx(acb_t res, const acb_t s, const ac
 
     param.upper = upper;
     param.ctx = ctx;
+    if (ctx != NULL && ctx->exact_q && s == ctx->s)
+        _acb_hypgeom_gamma_ctx_prepare(ctx, prec + 20);
 
     if (!acb_is_finite(s) || !acb_is_finite(z) || acb_contains_zero(z))
         return 0;

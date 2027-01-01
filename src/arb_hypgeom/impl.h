@@ -200,6 +200,13 @@ void _arb_hypgeom_poly_get_vec(arb_ptr res, const arb_poly_t f, slong len);
    arb_hypgeom_gamma_upper_fmpq_jet, for a non-dyadic rational s by the
    series with the rational parameter or the real bit-burst kernels;
    returns 0 (res unset) where neither applies (gamma_upper_rational.c) */
+/* Gamma(s, z) (upper) or gamma(s, z) for rational 0 < s <= 256 and exact
+   z > 0 up to min(0.6 prec, 8 sqrt(prec)) by the series with the
+   rational parameter, where _use says it applies (gamma_upper_rational.c;
+   regularized: P or Q directly) */
+int _arb_hypgeom_gamma_rational_series_use(const fmpq_t s, const arb_t z, slong prec);
+void _arb_hypgeom_gamma_rational_series(arb_t res, const fmpq_t s, const arb_t z, int upper, int regularized, slong prec);
+
 int _arb_hypgeom_gamma_incomplete_fmpq_fast(arb_ptr res, const fmpq_t s, const arb_t z,
     slong s_len, slong z_len, int regularized, int upper, slong prec);
 

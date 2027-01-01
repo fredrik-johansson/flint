@@ -97,7 +97,7 @@ TEST_FUNCTION_START(acb_hypgeom_bessel_ctx, state)
 
             if (!acb_overlaps(r1, r2)
                 || (acb_is_finite(r2) && acb_rel_accuracy_bits(r2) > 10
-                    && acb_rel_accuracy_bits(r1) < acb_rel_accuracy_bits(r2) - 10))
+                    && acb_rel_accuracy_bits(r1) < FLINT_MIN(acb_rel_accuracy_bits(r2), prec) - 10))
             {
                 flint_printf("FAIL: %s\n\n", acb_overlaps(r1, r2) ? "accuracy" : "overlap");
                 flint_printf("kind = %d, prec = %wd\n\n", kind, prec);

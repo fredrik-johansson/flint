@@ -14,6 +14,7 @@
 #include "fmpq.h"
 #include "arb.h"
 #include "arb_poly.h"
+#include "fmpzi.h"
 #include "acb.h"
 #include "arb_hypgeom.h"
 #include "acb_hypgeom.h"
@@ -203,8 +204,8 @@ regularize(arb_ptr res, const fmpq_t s, const arb_t z, slong len, int regularize
    2048, 700 at 4096, 1000 at 16384); the same route that a dyadic s
    takes (Gamma(1/4, 3 pi) had cost 0.35 to 0.5 of Gamma(1/3, 3 pi)).
    For an exact z > 0; returns 0 if it does not apply. */
-static int
-gamma_rational_series_use(const fmpq_t s, const arb_t z, slong prec)
+int
+_arb_hypgeom_gamma_rational_series_use(const fmpq_t s, const arb_t z, slong prec)
 {
     double zd, sd;
 
@@ -220,8 +221,8 @@ gamma_rational_series_use(const fmpq_t s, const arb_t z, slong prec)
     return sd <= 256.0 && zd <= FLINT_MIN(0.6 * prec, 8.0 * sqrt((double) prec));
 }
 
-static void
-gamma_rational_series(arb_t res, const fmpq_t s, const arb_t z, int upper, int regularized, slong prec)
+void
+_arb_hypgeom_gamma_rational_series(arb_t res, const fmpq_t s, const arb_t z, int upper, int regularized, slong prec)
 {
     double zd, sd, lS, loss, lt;
     slong wp, N;
@@ -315,11 +316,11 @@ _arb_hypgeom_gamma_incomplete_fmpq_fast(arb_ptr res, const fmpq_t s, const arb_t
     if (s_len <= 0 || z_len <= 0 || fmpq_is_dyadic(s))
         return 0;
 
-    if (s_len == 1 && z_len == 1 && gamma_rational_series_use(s, z, prec))
+    if (s_len == 1 && z_len == 1 && _arb_hypgeom_gamma_rational_series_use(s, z, prec))
     {
         arb_init(zm);
         arb_get_mid_arb(zm, z);
-        gamma_rational_series(res, s, zm, upper, regularized == 1, prec + (regularized == 1 ? 0 : 10));
+        _arb_hypgeom_gamma_rational_series(res, s, zm, upper, regularized == 1, prec + (regularized == 1 ? 0 : 10));
         if (regularized == 1)
         {
             /* (the error of z: d/dz P = -d/dz Q = z^(s-1) e^(-z) / Gamma(s)) */
@@ -400,6 +401,36 @@ gamma_incomplete_rational_jet(arb_ptr res, const fmpq_t s, const arb_t z,
 
     if (_arb_hypgeom_gamma_incomplete_fmpq_fast(res, s, z, s_len, z_len, regularized, upper, prec))
         return;
+
+    /* (values: the general methods with the exact s through the context,
+       whose bit-burst kernels, series and expansion take the rational) */
+    if (n == 1)
+    {
+        acb_hypgeom_gamma_ctx_t ctx;
+        fmpqi_t q;
+        acb_t u, w;
+
+        fmpqi_init(q);
+        acb_init(u);
+        acb_init(w);
+        fmpz_set(fmpzi_realref(fmpqi_numref(q)), fmpq_numref(s));
+        fmpz_set(fmpqi_denref(q), fmpq_denref(s));
+        acb_set_arb(w, z);
+        acb_hypgeom_gamma_ctx_init_fmpqi(ctx, q);
+        if (upper)
+            acb_hypgeom_gamma_upper_ctx(u, ctx, w, regularized, prec);
+        else
+            acb_hypgeom_gamma_lower_ctx(u, ctx, w, regularized, prec);
+        if (acb_is_real(u))
+            arb_set(res, acb_realref(u));
+        else
+            arb_indeterminate(res);
+        acb_hypgeom_gamma_ctx_clear(ctx);
+        fmpqi_clear(q);
+        acb_clear(u);
+        acb_clear(w);
+        return;
+    }
 
     arb_init(sb);
     arb_set_fmpq(sb, s, prec + 64);

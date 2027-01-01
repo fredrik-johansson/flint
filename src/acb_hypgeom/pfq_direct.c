@@ -9,15 +9,50 @@
     (at your option) any later version.  See <https://www.gnu.org/licenses/>.
 */
 
+#include "fmpq.h"
 #include "acb.h"
+#include "arb_hypgeom.h"
 #include "acb_hypgeom.h"
 #include "acb_hypgeom/impl.h"
 
+/* the sum of the first n terms with the rational parameters aq, bq (of
+   which a, b are the balls), and in t the next term, as a bound */
+static void
+_pfq_sum_fmpq(acb_t s, acb_t t, acb_srcptr a, const fmpq * aq, slong p,
+    acb_srcptr b, const fmpq * bq, slong q, const acb_t z, slong n, slong prec)
+{
+    acb_t u;
+    slong i;
+
+    if (arb_is_zero(acb_imagref(z)))
+    {
+        arb_hypgeom_sum_fmpq_arb_rs(acb_realref(s), aq, p, bq, q, acb_realref(z), 0, n, prec);
+        arb_zero(acb_imagref(s));
+    }
+    else
+        _acb_hypgeom_sum_fmpq_acb_rs(s, aq, p, bq, q, z, 0, n, prec);
+
+    acb_init(u);
+    acb_pow_ui(t, z, n, MAG_BITS + 30);
+    for (i = 0; i < p; i++)
+    {
+        acb_rising_ui(u, a + i, n, MAG_BITS + 30);
+        acb_mul(t, t, u, MAG_BITS + 30);
+    }
+    for (i = 0; i < q; i++)
+    {
+        acb_rising_ui(u, b + i, n, MAG_BITS + 30);
+        acb_div(t, t, u, MAG_BITS + 30);
+    }
+    acb_clear(u);
+}
+
 /* n terms of the series with the tail bound; C0 is the bound of
-   acb_hypgeom_pfq_bound_factor for n terms, or NULL */
+   acb_hypgeom_pfq_bound_factor for n terms, or NULL; with rational
+   parameters aq, bq (the balls a, b for the bounds) or NULL */
 static void
 _acb_hypgeom_pfq_direct_bound(acb_t res, acb_srcptr a, slong p, acb_srcptr b, slong q,
-    const acb_t z, slong n, const mag_t C0, slong prec)
+    const acb_t z, slong n, const mag_t C0, slong prec, const fmpq * aq, const fmpq * bq)
 {
     acb_t s, t;
     mag_t err, C;
@@ -87,7 +122,10 @@ _acb_hypgeom_pfq_direct_bound(acb_t res, acb_srcptr a, slong p, acb_srcptr b, sl
         }
     }
 
-    acb_hypgeom_pfq_sum(s, t, a, p, b, q, z, n, prec);
+    if (bq != NULL && n >= 2 && !terminates)
+        _pfq_sum_fmpq(s, t, a, aq, p, b, bq, q, z, n, prec);
+    else
+        acb_hypgeom_pfq_sum(s, t, a, p, b, q, z, n, prec);
 
     if (!acb_is_zero(t))
     {
@@ -125,7 +163,24 @@ _acb_hypgeom_pfq_direct_max(acb_t res, acb_srcptr a, slong p, acb_srcptr b, slon
 
     mag_init(C);
     n = _acb_hypgeom_pfq_choose_n_bound(C, &have_bound, a, p, b, q, z, prec, n_max);
-    _acb_hypgeom_pfq_direct_bound(res, a, p, b, q, z, n, have_bound ? C : NULL, prec);
+    _acb_hypgeom_pfq_direct_bound(res, a, p, b, q, z, n, have_bound ? C : NULL, prec, NULL, NULL);
+    mag_clear(C);
+}
+
+/* acb_hypgeom_pfq_direct with n = -1 where the parameters a, b are the
+   balls of the rational numbers aq, bq (bq not NULL; q >= 1): the
+   sum with the rational parameters */
+void
+_acb_hypgeom_pfq_direct_fmpq(acb_t res, acb_srcptr a, const fmpq * aq, slong p,
+    acb_srcptr b, const fmpq * bq, slong q, const acb_t z, slong prec)
+{
+    mag_t C;
+    slong n;
+    int have_bound;
+
+    mag_init(C);
+    n = _acb_hypgeom_pfq_choose_n_bound(C, &have_bound, a, p, b, q, z, prec, FLINT_MIN(WORD_MAX / 2, 50 + 10 * prec));
+    _acb_hypgeom_pfq_direct_bound(res, a, p, b, q, z, n, have_bound ? C : NULL, prec, aq, bq);
     mag_clear(C);
 }
 
@@ -136,5 +191,5 @@ acb_hypgeom_pfq_direct(acb_t res, acb_srcptr a, slong p, acb_srcptr b, slong q,
     if (n < 0)
         _acb_hypgeom_pfq_direct_max(res, a, p, b, q, z, prec, FLINT_MIN(WORD_MAX / 2, 50 + 10 * prec));
     else
-        _acb_hypgeom_pfq_direct_bound(res, a, p, b, q, z, n, NULL, prec);
+        _acb_hypgeom_pfq_direct_bound(res, a, p, b, q, z, n, NULL, prec, NULL, NULL);
 }

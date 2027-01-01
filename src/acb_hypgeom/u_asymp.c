@@ -9,7 +9,9 @@
     (at your option) any later version.  See <https://www.gnu.org/licenses/>.
 */
 
+#include "fmpq.h"
 #include "acb.h"
+#include "arb_hypgeom.h"
 #include "acb_hypgeom.h"
 #include "acb_hypgeom/impl.h"
 
@@ -292,7 +294,54 @@ acb_is_nonpositive_int(const acb_t x)
     return acb_is_int(x) && arf_sgn(arb_midref(acb_realref(x))) <= 0;
 }
 
+/* the sum of the first n terms of 2F0(a; ; w), w = -1/z, with the
+   rational a = aq (a is its ball), and in t a bound for the next term */
+static void
+u_asymp_sum_fmpq(acb_t s, acb_t t, const acb_t a, const fmpq_t aq, const acb_t z, slong n, slong prec)
+{
+    acb_t mz;
+
+    acb_init(mz);
+    acb_neg(mz, z);
+
+    if (arb_is_zero(acb_imagref(z)))
+    {
+        arb_hypgeom_sum_fmpq_arb_rs(acb_realref(s), aq, 1, NULL, 0, acb_realref(mz), 1, n, prec);
+        arb_zero(acb_imagref(s));
+    }
+    else
+        _acb_hypgeom_sum_fmpq_acb_rs(s, aq, 1, NULL, 0, mz, 1, n, prec);
+
+    /* |(a)_n / z^n|, for the bound of the error */
+    acb_rising_ui(t, a, n, MAG_BITS + 30);
+    acb_pow_ui(mz, mz, n, MAG_BITS + 30);
+    acb_div(t, t, mz, MAG_BITS + 30);
+
+    acb_clear(mz);
+}
+
+static void
+u_asymp(acb_t res, const acb_t a, const acb_t b, const fmpq * aq,
+    const acb_t z, slong n, slong prec);
+
 void acb_hypgeom_u_asymp(acb_t res, const acb_t a, const acb_t b,
+    const acb_t z, slong n, slong prec)
+{
+    u_asymp(res, a, b, NULL, z, n, prec);
+}
+
+/* with a = b the ball of the rational aq (by the sums with rational
+   parameters: the ball a would go to the kernels for inexact
+   parameters) */
+void
+_acb_hypgeom_u_asymp_fmpq(acb_t res, const acb_t a, const fmpq_t aq,
+    const acb_t z, slong n, slong prec)
+{
+    u_asymp(res, a, a, aq, z, n, prec);
+}
+
+static void
+u_asymp(acb_t res, const acb_t a, const acb_t b, const fmpq * aq,
     const acb_t z, slong n, slong prec)
 {
     acb_struct aa[3];
@@ -442,7 +491,10 @@ void acb_hypgeom_u_asymp(acb_t res, const acb_t a, const acb_t b,
                 }
             }
 
-            acb_hypgeom_pfq_sum_invz(s, t, aa, p, aa + p, q, w, winv, n, prec);
+            if (aq != NULL && a == b && n >= 2 && !is_terminating)
+                u_asymp_sum_fmpq(s, t, a, aq, z, n, prec);
+            else
+                acb_hypgeom_pfq_sum_invz(s, t, aa, p, aa + p, q, w, winv, n, prec);
 
             /* add error bound, if not terminating */
             if (!(is_terminating && n == n_terminating))

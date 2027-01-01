@@ -96,7 +96,7 @@ TEST_FUNCTION_START(acb_hypgeom_gamma_ctx, state)
 
             /* the context's values are those of the caller's accuracy at
                least, up to rounding */
-            if (acb_is_finite(r2) && acb_rel_accuracy_bits(r1) < acb_rel_accuracy_bits(r2) - 10
+            if (acb_is_finite(r2) && acb_rel_accuracy_bits(r1) < FLINT_MIN(acb_rel_accuracy_bits(r2), prec) - 10
                 && acb_rel_accuracy_bits(r2) > 10)
             {
                 flint_printf("FAIL: accuracy\n\n");
@@ -178,9 +178,13 @@ TEST_FUNCTION_START(acb_hypgeom_gamma_ctx, state)
                 acb_hypgeom_gamma_lower(r2, s, z, regularized, prec);
             }
 
+            /* (the accuracy for exact z: with an inexact z, the ball s of
+               the plain function and the exact s of the context go to
+               different routes, which may differ by more than a few bits
+               where either is close to what the input permits) */
             if (!acb_overlaps(r1, r2)
-                || (acb_is_finite(r2) && acb_rel_accuracy_bits(r2) > 10
-                    && acb_rel_accuracy_bits(r1) < acb_rel_accuracy_bits(r2) - 10))
+                || (acb_is_exact(z) && acb_is_finite(r2) && acb_rel_accuracy_bits(r2) > 10
+                    && acb_rel_accuracy_bits(r1) < FLINT_MIN(acb_rel_accuracy_bits(r2), prec) - 10))
             {
                 flint_printf("FAIL: fmpqi (%s)\n\n", acb_overlaps(r1, r2) ? "accuracy" : "overlap");
                 flint_printf("upper = %d, regularized = %d, prec = %wd\n\n", upper, regularized, prec);

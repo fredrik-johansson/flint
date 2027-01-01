@@ -243,7 +243,7 @@ upper_by_lower_series(const acb_t s)
    e^(Re z).  The form with the smaller cancellation is used (see
    series_cancellation for the working precision this takes). */
 static void
-lower_series(acb_t res, const acb_t s, const acb_t z, slong wp)
+lower_series(acb_t res, const acb_t s, const acb_t z, slong wp, const fmpq * sq)
 {
     acb_t s1, w, t;
     double zre, zim, zn, sn, ex;
@@ -270,7 +270,16 @@ lower_series(acb_t res, const acb_t s, const acb_t z, slong wp)
     if (kummer)
     {
         /* sum of z^k / (s+1)_k */
-        acb_hypgeom_pfq_direct(t, NULL, 0, s1, 1, z, -1, wp);
+        if (sq != NULL)
+        {
+            fmpq_t b1;
+            fmpq_init(b1);
+            fmpq_add_ui(b1, sq, 1);
+            _acb_hypgeom_pfq_direct_fmpq(t, NULL, NULL, 0, s1, b1, 1, z, wp);
+            fmpq_clear(b1);
+        }
+        else
+            acb_hypgeom_pfq_direct(t, NULL, 0, s1, 1, z, -1, wp);
         acb_neg(w, z);
         acb_exp(w, w, pwp);
         acb_mul(t, t, w, wp);
@@ -283,7 +292,19 @@ lower_series(acb_t res, const acb_t s, const acb_t z, slong wp)
         acb_init(bb + 1);
         acb_one(bb + 1);
         acb_neg(w, z);
-        acb_hypgeom_pfq_direct(t, s, 1, bb, 2, w, -1, wp);
+        if (sq != NULL)
+        {
+            fmpq bq[2];
+            fmpq_init(bq);
+            fmpq_init(bq + 1);
+            fmpq_add_ui(bq, sq, 1);
+            fmpq_one(bq + 1);
+            _acb_hypgeom_pfq_direct_fmpq(t, s, sq, 1, bb, bq, 2, w, wp);
+            fmpq_clear(bq);
+            fmpq_clear(bq + 1);
+        }
+        else
+            acb_hypgeom_pfq_direct(t, s, 1, bb, 2, w, -1, wp);
         acb_clear(bb + 1);
     }
 
@@ -319,11 +340,49 @@ mag_series_ok(const acb_t s, const acb_t z)
     return ok;
 }
 
+/* the real non-integer rational s of the context whose ball s is, or 0 */
+static int
+ctx_real_fmpq(fmpq_t a, const acb_t s, const acb_hypgeom_gamma_ctx_struct * ctx)
+{
+    if (ctx != NULL && ctx->exact_q && s == ctx->s && fmpqi_is_real(ctx->q)
+        && !fmpz_is_one(fmpqi_denref(ctx->q)))
+    {
+        fmpq_set_fmpz_frac(a, fmpzi_realref(fmpqi_numref(ctx->q)), fmpqi_denref(ctx->q));
+        return 1;
+    }
+    return 0;
+}
+
 static void
 method_series(acb_t res, const acb_t s, const acb_t z, int upper,
     slong wp, acb_hypgeom_gamma_ctx_struct * ctx)
 {
     acb_t g;
+    fmpq_t sq;
+    int rat;
+
+    /* (for s the ball of a real rational of the context: the series with
+       the rational parameters, the upper function as Gamma(s) minus the
+       lower one; the ball to the working precision) */
+    if (ctx != NULL && ctx->exact_q && s == ctx->s)
+        _acb_hypgeom_gamma_ctx_prepare(ctx, wp);
+    fmpq_init(sq);
+    rat = ctx_real_fmpq(sq, s, ctx);
+    if (rat)
+    {
+        acb_init(g);
+        lower_series(res, s, z, wp, sq);
+        if (upper && acb_is_finite(res))
+        {
+            _acb_hypgeom_gamma_of_s(g, s, wp, ctx);
+            acb_sub(res, g, res, wp);
+        }
+        acb_clear(g);
+        fmpq_clear(sq);
+        if (acb_is_finite(res))
+            return;
+    }
+    fmpq_clear(sq);
 
     /* (for Re(s) < 1 and inexact input, the series for the lower
        function and Gamma(s) as well where |s| >= 4 |z| + 16: the terms
@@ -356,7 +415,7 @@ method_series(acb_t res, const acb_t s, const acb_t z, int upper,
     }
 
     acb_init(g);
-    lower_series(res, s, z, wp);
+    lower_series(res, s, z, wp, NULL);
 
     if (upper)
     {
@@ -389,9 +448,21 @@ method_asymp(acb_t res, const acb_t s, const acb_t z, int upper,
     slong wp, slong lsmall, acb_hypgeom_gamma_ctx_struct * ctx)
 {
     /* (for the lower function, Gamma(s,z) is smaller than Gamma(s) by
-       about lsmall bits, and needs that many fewer) */
-    acb_hypgeom_gamma_upper_asymp(res, s, z, 0,
-        upper ? wp : FLINT_MAX(32, wp - lsmall + 10));
+       about lsmall bits, and needs that many fewer; for s the ball of a
+       real rational of the context, the sum with the rational parameter) */
+    slong awp = upper ? wp : FLINT_MAX(32, wp - lsmall + 10);
+
+    if (ctx != NULL && ctx->exact_q && s == ctx->s)
+        _acb_hypgeom_gamma_ctx_prepare(ctx, wp);
+
+    fmpq_t a;
+
+    fmpq_init(a);
+    if (ctx_real_fmpq(a, s, ctx))
+        _acb_hypgeom_gamma_upper_asymp_fmpq(res, s, a, z, 0, awp);
+    else
+        acb_hypgeom_gamma_upper_asymp(res, s, z, 0, awp);
+    fmpq_clear(a);
     if (!upper)
     {
         acb_t g;
@@ -449,7 +520,7 @@ static void gamma_incomplete_core(acb_t res, const acb_t s, const acb_t z, int u
                 method_nointegration(S->t, S->s, S->z, S->upper, 0, FLINT_MIN(S->wp, S->goal + 30)); \
             keep_best(S->best, &S->best_acc, S->t); \
         } \
-        if (S->best_acc < S->accept - 8 && !acb_is_exact(S->s) && !S->cheap_tried) \
+        if (S->best_acc < S->accept - 8 && !S->sexact && !S->cheap_tried) \
         { \
             S->cheap_tried = 1; \
             midpoint_route_cauchy(S->t, S->s, S->z, S->upper, S->num, S->zn, \
@@ -1820,12 +1891,21 @@ typedef struct
     int cheap_tried, lazy, easy;
     acb_hypgeom_gamma_ctx_struct * ctx;   /* the context of s, or NULL */
     const fmpqi_struct * q;   /* s exactly, from the context (or NULL) */
+    int sexact;   /* s exact, or the ball of q (refreshed to the working precision) */
     int qexact;   /* s known exactly (as q or an exact ball) and z exact */
 }
 gamma_state;
 
 /* The rational s for the bit-burst kernels: q where the context has it
    (where s is its ball), else the exact dyadic s; its bits */
+/* the ball of q to wp + 64 bits at least (before an attempt at wp) */
+static void
+gamma_s_prepare(gamma_state * S, slong wp)
+{
+    if (S->q != NULL)
+        _acb_hypgeom_gamma_ctx_prepare(S->ctx, wp);
+}
+
 static slong
 gamma_s_bits(const gamma_state * S)
 {
@@ -1905,12 +1985,13 @@ gamma_core_u_setup(gamma_state * S)
         return GAMMA_RETURN;
     }
 
-    /* (the ball of a rational q of the context is inexact for all but the
-       bit-burst kernels, which take q: a ball at a fixed precision would
-       limit the working precision of the ladder, and its radius is
-       amplified by the cancellation of the series) */
-    S->inexact = !acb_is_exact(S->s) || !acb_is_exact(S->z);
-    S->qexact = acb_is_exact(S->z) && (S->q != NULL || acb_is_exact(S->s));
+    /* (the ball of a rational q of the context counts as exact: the
+       bit-burst kernels take q, the series and the expansion the rational
+       parameter for a real q, and the ball is refreshed to the working
+       precision of each attempt, see gamma_s_prepare) */
+    S->sexact = acb_is_exact(S->s) || S->q != NULL;
+    S->inexact = !S->sexact || !acb_is_exact(S->z);
+    S->qexact = !S->inexact;
 
     /* a ball z which meets the cut (-inf, 0] from both sides (unless s
        is a positive integer, for which there is no cut): no method
@@ -1989,6 +2070,34 @@ gamma_core_u_kernels(gamma_state * S)
             }
             arb_clear(a); arb_clear(u); arb_clear(e);
         }
+    }
+
+    /* Real rational 0 < s <= 256 (exact or the rational of the context),
+       exact real z > 0 up to min(0.6 prec, 8 sqrt(prec)): the series with
+       the rational parameter (_arb_hypgeom_gamma_rational_series), as for
+       the rational functions of arb_hypgeom, from 512 bits (s = 1/4 to
+       200.5, z = 0.7 to 420: 0.87 of the time at 512 bits, 0.84 at 1024,
+       0.82 at 4096 and 16384, 0.37 to 0.6 near z ~ 140 and from 16384 bits
+       z ~ 40; at 64 bits 1.3, at 256 1.0, and below 1024 bits 1.05 to 1.3
+       for s >= 64, z < 0.3 s) */
+    if (S->qexact && S->prec >= 512 && acb_is_real(S->s) && acb_is_real(S->z) && arb_is_positive(acb_realref(S->z))
+        && S->num <= 256.0 && !(S->prec <= 1024 && S->num >= 64.0 && S->zn < 0.3 * S->num)
+        && S->goal >= S->prec && gamma_s_bits(S) <= 64)
+    {
+        fmpq_t a;
+        int ok = 0;
+
+        fmpq_init(a);
+        gamma_s_fmpq(a, S);
+        if (fmpz_sgn(fmpq_numref(a)) > 0 && _arb_hypgeom_gamma_rational_series_use(a, acb_realref(S->z), S->prec))
+        {
+            _arb_hypgeom_gamma_rational_series(acb_realref(S->res), a, acb_realref(S->z), S->upper, 0, S->prec);
+            arb_zero(acb_imagref(S->res));
+            ok = acb_is_finite(S->res) && acb_rel_accuracy_bits(S->res) >= S->accept;
+        }
+        fmpq_clear(a);
+        if (ok)
+            return GAMMA_RETURN;
     }
 
     /* Real rational s of few bits and exact real z > 0 of many bits:
@@ -2232,7 +2341,7 @@ gamma_core_u_easy(gamma_state * S)
         }
 
         if (S->easy && acb_is_finite(S->res)
-            && acb_rel_accuracy_bits(S->res) >= ((S->inexact && acb_is_exact(S->s)) ? S->target - 2 : S->accept - (S->lazy ? LAZY_SLACK : 0)))
+            && acb_rel_accuracy_bits(S->res) >= ((S->inexact && S->sexact) ? S->target - 2 : S->accept - (S->lazy ? LAZY_SLACK : 0)))
         {
             acb_set_round(S->res, S->res, S->prec);
             return GAMMA_RETURN;
@@ -2535,7 +2644,7 @@ gamma_core_u_plan(gamma_state * S)
        bit-burst algorithm from a point of few bits close to z, where
        it is expected to be cheaper than the other methods.  (Its cost
        is nearly independent of s and z, see GAMMA_BB_COST.) */
-    if (S->upper && S->prec >= GAMMA_BB_PREC && !S->inexact
+    if (S->upper && S->prec >= GAMMA_BB_PREC && !S->inexact && acb_is_exact(S->s)
         && acb_bits(S->s) <= S->prec / 256 && acb_bits(S->z) >= 256
         && GAMMA_BB_COST(S->prec) < fmin(S->asymp_first ? GAMMA_BB_ASYMP * S->c_first : S->c_first,
                                       S->int_ok ? S->c_int : INFINITY)
@@ -2545,7 +2654,7 @@ gamma_core_u_plan(gamma_state * S)
        Gamma(s, z) is small against Gamma(s) by lsmall >= 0 bits (|z| >
        Re s, Re z > 0) and needs that many fewer: gamma(10.25, 10^4 (1 +
        pi 2^-10)) at 10^5 bits, 0.72 s by the series, 0.3 s this way. */
-    if (!S->upper && S->prec >= GAMMA_BB_PREC && !S->inexact
+    if (!S->upper && S->prec >= GAMMA_BB_PREC && !S->inexact && acb_is_exact(S->s)
         && acb_bits(S->s) <= S->prec / 256 && acb_bits(S->z) >= 256
         && S->zn > S->sre + 1.0 && S->sre >= 1.0 && S->sre < 1e15 && S->zn < 1e15
         && arf_sgn(arb_midref(acb_realref(S->z))) > 0)
@@ -2584,7 +2693,7 @@ gamma_core_u_plan(gamma_state * S)
        bits, 2.1 -> 0.35 s.  With a margin of 2 against the series, whose
        estimate is high where its terms decrease fast (z ~ 2^-12 s complex
        at 10^5 bits 0.35 s, 1.0 s this way). */
-    if (!S->upper && S->prec >= GAMMA_BB_PREC && !S->inexact
+    if (!S->upper && S->prec >= GAMMA_BB_PREC && !S->inexact && acb_is_exact(S->s)
         && acb_bits(S->s) <= S->prec / 256 && acb_bits(S->z) >= 256
         && S->zn <= 1.25 * S->num && S->sre >= 1.0
         && 2.0 * GAMMA_BB_COST(S->prec) < fmin(S->asymp_first ? GAMMA_BB_ASYMP * S->c_first : S->c_first,
@@ -2633,6 +2742,7 @@ gamma_core_u_ladder(gamma_state * S)
         slong iter_start_acc = S->best_acc, awp, swp;
 
         S->need_wp = WORD_MAX;
+        gamma_s_prepare(S, FLINT_MAX(S->wp + (slong) S->aloss, S->wp + (slong) S->cancel) + S->prec / 16 + 40);
 
         /* the cheaper of the series and the expansion comes first; the
            expansion with guard bits for its cancellation, and the
@@ -2657,10 +2767,10 @@ gamma_core_u_ladder(gamma_state * S)
                it cannot take the bit-burst kernels; Gamma(1/4 +- 2^-258,
                30 pi) at 256 bits 7.4 times the exact s, Gamma(1/4 +-
                2^-66, pi) at 64 bits 5.1 -> 2.5) */
-            int narrow_s = S->inexact && !acb_is_exact(S->s) && acb_is_exact(S->z)
+            int narrow_s = S->inexact && !S->sexact && acb_is_exact(S->z)
                 && S->acc_in >= S->prec - 64 && arb_is_positive(acb_realref(S->z));
 
-            if (S->easy || !(S->inexact && (acb_is_exact(S->s) || narrow_s) && S->cancel >= 4.0 && !S->asymp_ok))
+            if (S->easy || !(S->inexact && (S->sexact || narrow_s) && S->cancel >= 4.0 && !S->asymp_ok))
             {
                 /* (guard bits for the rounding errors: a few more at
                    high precision, where the sums are longer) */
@@ -2712,7 +2822,7 @@ gamma_core_u_ladder(gamma_state * S)
                 keep_best(S->best, &S->best_acc, S->t);
                 /* (if only z is inexact, the evaluation at the midpoint
                    is cheap and nearly optimal: less slack) */
-                if (S->best_acc >= ((S->inexact && acb_is_exact(S->s)) ? S->target - 2 : S->accept - (S->lazy ? LAZY_SLACK : 0)))
+                if (S->best_acc >= ((S->inexact && S->sexact) ? S->target - 2 : S->accept - (S->lazy ? LAZY_SLACK : 0)))
                     return GAMMA_DONE;
 
                 /* a near miss with exact input is a matter of guard
@@ -2728,7 +2838,7 @@ gamma_core_u_ladder(gamma_state * S)
 
             /* inexact z only: the evaluation at the midpoint with the
                derivative in closed form is cheap and nearly optimal */
-            if (S->inexact && acb_is_exact(S->s))
+            if (S->inexact && S->sexact)
             {
                 int status = gamma_incomplete_midpoint(S->t, S->s, S->z, S->upper,
                                 (S->acc_in < S->prec - 30) ? S->acc_in + 30 : S->prec);
@@ -2747,7 +2857,7 @@ gamma_core_u_ladder(gamma_state * S)
            evaluations with an exact s, unless the integration on the
            input balls costs less (the evaluations cost more than
            estimated for complex arguments) */
-        if (S->inexact && !acb_is_exact(S->s) && !S->int_first && !S->cheap_tried)
+        if (S->inexact && !S->sexact && !S->int_first && !S->cheap_tried)
         {
             int ds, dx;
             slong mprec = (S->acc_in < S->prec - 30) ? S->acc_in + 30 : S->prec;
@@ -2957,6 +3067,7 @@ gamma_incomplete_core_u(acb_t res, const acb_t s, const acb_t z, int upper,
 
     S->ctx = ctx;
     S->q = (ctx != NULL && ctx->exact_q && s == ctx->s) ? ctx->q : NULL;
+    gamma_s_prepare(S, 2 * prec + 64);
     S->res = res;
     S->s = s;
     S->z = z;
@@ -3020,6 +3131,8 @@ gamma_incomplete_x(acb_t res, const acb_t s, const acb_t z, int upper,
     acb_t g;
     slong wp;
     int real_case;
+    /* (s exact, or the ball of the rational of the context) */
+    int sexact = acb_is_exact(s) || (ctx != NULL && ctx->exact_q && s == ctx->s);
 
     if (res == s || res == z)
     {
@@ -3132,7 +3245,7 @@ gamma_incomplete_x(acb_t res, const acb_t s, const acb_t z, int upper,
            classical implementation below, which costs less than the
            other one on the balls: P(s, z) at s, z = 1000 (1 +/- 2^-33325)
            took 124 ms instead of 47 at 33333 bits.) */
-        if (lsm < -3.0 && (acb_is_exact(s) || lsm + lsum < -3.0))
+        if (lsm < -3.0 && (sexact || lsm + lsum < -3.0))
         {
             slong p2 = prec + (slong) fmax(lsm, -1e9) + 30, acc, acc2;
 
@@ -3167,7 +3280,7 @@ gamma_incomplete_x(acb_t res, const acb_t s, const acb_t z, int upper,
        bits, for real s and z > 0 where the function is monotone, the
        corners of the box (for wide boxes: see gamma_incomplete_core),
        where Gamma(s,z) and Gamma(s) are not taken on the same ball. */
-    if (!plain && regularized && !acb_is_exact(s))
+    if (!plain && regularized && !sexact)
     {
         int ds, dx, mono;
         slong acc0, acc;

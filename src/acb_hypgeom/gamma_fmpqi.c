@@ -859,7 +859,7 @@ gamma_incomplete_fmpqi_jet(acb_ptr res, const fmpqi_t s, const acb_t z,
         }
     }
 
-    if (fmpqi_is_real(s) && arb_is_zero(acb_imagref(z)) && arb_is_positive(acb_realref(z)))
+    if (fmpqi_is_real(s) && arb_is_zero(acb_imagref(z)) && arb_is_positive(acb_realref(z)) && n != 1)
     {
         fmpq_t x;
         arb_ptr r;

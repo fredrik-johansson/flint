@@ -12,12 +12,33 @@
 */
 
 #include "acb.h"
+#include "fmpq.h"
 #include "arb_hypgeom.h"
 #include "acb_hypgeom.h"
 #include "acb_hypgeom/impl.h"
 
+static void
+gamma_upper_asymp(acb_t res, const acb_t s, const fmpq * sq,
+        const acb_t z, int regularized, slong prec);
+
 void
 acb_hypgeom_gamma_upper_asymp(acb_t res, const acb_t s,
+        const acb_t z, int regularized, slong prec)
+{
+    gamma_upper_asymp(res, s, NULL, z, regularized, prec);
+}
+
+/* the same where s is the ball of the rational sq (the sum with the
+   rational parameter 1 - sq) */
+void
+_acb_hypgeom_gamma_upper_asymp_fmpq(acb_t res, const acb_t s, const fmpq_t sq,
+        const acb_t z, int regularized, slong prec)
+{
+    gamma_upper_asymp(res, s, sq, z, regularized, prec);
+}
+
+static void
+gamma_upper_asymp(acb_t res, const acb_t s, const fmpq * sq,
         const acb_t z, int regularized, slong prec)
 {
     acb_t t, u;
@@ -40,7 +61,17 @@ acb_hypgeom_gamma_upper_asymp(acb_t res, const acb_t s,
     acb_sub_ui(t, s, 1, wp);
     acb_neg(t, t);
 
-    acb_hypgeom_u_asymp(u, t, t, z, -1, prec);
+    if (sq != NULL)
+    {
+        fmpq_t a;
+        fmpq_init(a);
+        fmpq_sub_ui(a, sq, 1);
+        fmpq_neg(a, a);
+        _acb_hypgeom_u_asymp_fmpq(u, t, a, z, -1, prec);
+        fmpq_clear(a);
+    }
+    else
+        acb_hypgeom_u_asymp(u, t, t, z, -1, prec);
 
     if (regularized == 2)
     {
