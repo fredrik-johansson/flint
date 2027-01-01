@@ -15,6 +15,7 @@
 #include "acb.h"
 #include "acb_hypgeom.h"
 #include "arb_hypgeom.h"
+#include "impl.h"
 
 /* the parameter as a rational number if it is exact, real and short,
    and not a pole of the terms (a nonpositive integer > -n among the b) */
@@ -43,6 +44,43 @@ _pfq_param_fmpq(fmpq_t r, const acb_t c, int lower, slong n)
     if (lower && fmpz_is_one(fmpq_denref(r)) && fmpz_sgn(fmpq_numref(r)) < 0
         && fmpz_cmp_si(fmpq_numref(r), -n) > 0)
         return 0;
+
+    return 1;
+}
+
+/* whether _pfq_param_fmpq accepts every parameter (without the
+   conversions) */
+int
+_acb_hypgeom_pfq_sum_rs_exact_params(acb_srcptr a, slong p, acb_srcptr b,
+    slong q, slong n)
+{
+    slong i;
+
+    if (n < 2 || p + q > 8)
+        return 0;
+
+    for (i = 0; i < p + q; i++)
+    {
+        const acb_struct * c = (i < p) ? a + i : b + (i - p);
+        const arf_struct * m = arb_midref(acb_realref(c));
+
+        if (!acb_is_exact(c) || !arb_is_zero(acb_imagref(c)))
+            return 0;
+
+        if (arf_is_zero(m))
+        {
+            if (i >= p)
+                return 0;
+            continue;
+        }
+
+        if (!arf_is_finite(m) || arf_bits(m) > 128
+            || arf_cmpabs_2exp_si(m, 128) >= 0 || !arf_is_int_2exp_si(m, -128))
+            return 0;
+
+        if (i >= p && arf_is_int(m) && arf_sgn(m) < 0 && arf_cmp_si(m, -n) > 0)
+            return 0;
+    }
 
     return 1;
 }
@@ -116,15 +154,17 @@ _pfq_rising_abs_mag(mag_t res, const fmpq_t c, slong n, int lower)
     fmpz_clear(m);
 }
 
-/* With real parameters that are short rational numbers and a real z,
-   the sum by arb_hypgeom_sum_fmpq_arb_rs, which forms exact integer block
-   numerators and divides once per block: about a third of the time
-   below (0F1 with 60 to 2000 terms at 128 to 8000 bits, as accurate;
-   real data had been summed in complex arithmetic with a division per
-   term: J_1000.25(900) at 128 bits spends its time there, two sums of
-   650 and 680 terms at 670 and 750 bits), and the bound for the next
-   term from the rising factorials at low precision.  Returns 0 if it
-   does not apply. */
+/* With real parameters that are short rational numbers, the sum by
+   arb_hypgeom_sum_fmpq_arb_rs (_acb_hypgeom_sum_fmpq_acb_rs for a
+   complex z), which forms exact integer block numerators and divides
+   once per block: about a third of the time below with a real z (0F1
+   with 60 to 2000 terms at 128 to 8000 bits, as accurate; real data had
+   been summed in complex arithmetic with a division per term:
+   J_1000.25(900) at 128 bits spends its time there, two sums of 650 and
+   680 terms at 670 and 750 bits), 0.35 to 0.7 with a complex z (0F1 and
+   1F1 with 60 to 1500 terms at 128 to 4096 bits), and the bound for the
+   next term from the rising factorials at low precision.  Returns 0 if
+   it does not apply. */
 static int
 _acb_hypgeom_pfq_sum_rs_fmpq(acb_t res, acb_t term, acb_srcptr a, slong p,
     acb_srcptr b, slong q, const acb_t z, slong n, slong prec)
@@ -134,7 +174,7 @@ _acb_hypgeom_pfq_sum_rs_fmpq(acb_t res, acb_t term, acb_srcptr a, slong p,
     int ok = 1;
     mag_t B, C;
 
-    if (n < 2 || p + q > 8 || !arb_is_zero(acb_imagref(z)))
+    if (n < 2 || p + q > 8)
         return 0;
 
     c = _fmpq_vec_init(p + q);
@@ -148,7 +188,7 @@ _acb_hypgeom_pfq_sum_rs_fmpq(acb_t res, acb_t term, acb_srcptr a, slong p,
         mag_init(C);
 
         /* |z|^n prod |(a_i)_n| / prod |(b_i)_n| */
-        arb_get_mag(B, acb_realref(z));
+        acb_get_mag(B, z);
         mag_pow_ui(B, B, n);
         for (i = 0; i < p + q; i++)
         {
@@ -161,12 +201,22 @@ _acb_hypgeom_pfq_sum_rs_fmpq(acb_t res, acb_t term, acb_srcptr a, slong p,
                 mag_div(B, B, C);
         }
 
-        arb_hypgeom_sum_fmpq_arb_rs(acb_realref(res), c, p, c + p, q,
-            acb_realref(z), 0, n, prec);
-        arb_zero(acb_imagref(res));
+        if (arb_is_zero(acb_imagref(z)))
+        {
+            arb_hypgeom_sum_fmpq_arb_rs(acb_realref(res), c, p, c + p, q,
+                acb_realref(z), 0, n, prec);
+            arb_zero(acb_imagref(res));
+        }
+        else
+        {
+            _acb_hypgeom_sum_fmpq_acb_rs(res, c, p, c + p, q, z, 0, n, prec);
+        }
 
         acb_zero(term);
-        arb_add_error_mag(acb_realref(term), B);
+        if (arb_is_zero(acb_imagref(z)))
+            arb_add_error_mag(acb_realref(term), B);
+        else
+            acb_add_error_mag(term, B);
 
         mag_clear(B);
         mag_clear(C);

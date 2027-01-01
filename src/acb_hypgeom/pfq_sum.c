@@ -240,6 +240,7 @@ typedef struct
     int zshort;         /* z (1/z for the sum in 1/z) short: binary splitting */
     int b01complex;     /* p = 0, q = 1 with a complex b */
     int invz;           /* the sum in 1/z (acb_hypgeom_pfq_sum_invz) */
+    int rsexact_cz;     /* rational parameters for rs, complex z */
     double wrap;        /* _pfq_sum_wrap_bits */
 }
 pfq_sum_plan;
@@ -260,6 +261,9 @@ _pfq_sum_plan_init(pfq_sum_plan * P, acb_srcptr a, slong p, acb_srcptr b,
     P->wrap = 0.0;
     P->b01complex = (p == 0 && q == 1 && !arb_is_zero(acb_imagref(b)));
     P->invz = (zinv != NULL);
+    P->rsexact_cz = (prec > 96 && prec <= 192 && n >= 6
+        && !arb_is_zero(acb_imagref(z))
+        && _acb_hypgeom_pfq_sum_rs_exact_params(a, p, b, q, n));
 
     if (n > 4 && P->shortpar)
     {
@@ -280,6 +284,12 @@ _pfq_sum_choose(const pfq_sum_plan * P, int declined)
 
     if (!DECLINED(PFQ_KERNEL_BGS) && !P->shortpar && _pfq_sum_bgs_ok(n, q, prec))
         return PFQ_KERNEL_BGS;
+
+    /* (rectangular splitting with rational parameters and a complex z,
+       _acb_hypgeom_sum_fmpq_acb_rs: 0.45 to 0.7 of the time of nfloat
+       at 128 to 192 bits, 0F1 and 1F1 with 60 to 1500 terms) */
+    if (P->rsexact_cz)
+        return PFQ_KERNEL_RS;
 
     if (!DECLINED(PFQ_KERNEL_NFLOAT) && PFQ_SUM_NFLOAT(n, prec, prec > 192 && P->shortpar))
         return PFQ_KERNEL_NFLOAT;

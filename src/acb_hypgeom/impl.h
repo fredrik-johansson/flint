@@ -476,6 +476,16 @@ int _acb_hypgeom_pfq_jet_rs(acb_ptr res, acb_srcptr a, acb_srcptr alpha, slong p
 int _acb_hypgeom_pfq_jet_rs_sum(acb_ptr res, acb_srcptr a, acb_srcptr alpha, slong p,
     acb_srcptr b, acb_srcptr beta, slong q, const acb_t w, slong n, slong m, slong prec);
 
+/* whether acb_hypgeom_pfq_sum_rs takes the sum with rational parameters
+   (exact, real, short; no pole among the first n terms) */
+int _acb_hypgeom_pfq_sum_rs_exact_params(acb_srcptr a, slong p, acb_srcptr b,
+    slong q, slong n);
+
+/* arb_hypgeom_sum_fmpq_arb_rs with a complex z (sum_fmpq_acb_rs.c) */
+void _acb_hypgeom_sum_fmpq_acb_rs(acb_t res, const fmpq * a, slong alen,
+    const fmpq * b, slong blen, const acb_t z, int reciprocal, slong N,
+    slong prec);
+
 /* sum_(k<n) t_k(e) mod e^m, t_0 = 1, t_(k+1) = t_k w / (b + k + beta e),
    exact b, beta, w, by baby-step giant-step (pfq_sum_bgs.c); no tail; 0
    if not applicable */
