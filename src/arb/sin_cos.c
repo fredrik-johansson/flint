@@ -723,6 +723,13 @@ _arb_sin_cos(arb_t zsin, arb_t zcos, const arf_t x, const mag_t xrad, int pi, sl
         prec = FLINT_MIN(prec, 20 - radexp);
     prec = FLINT_MAX(prec, 2);
 
+    /* (but not below what the kernel needs for the magnitude of x, which
+       it takes up to MAGLIM(prec) <= maglim: a narrow ball far out, as x
+       ~ 2^115428 with a radius 2^-12520 at 127954 bits, had been passed at
+       12540 bits) */
+    if (!pi && exp > MAGLIM(prec))
+        prec = (exp + 3) / 4;
+
     /* the derivatives from the bounds on the other function (the outputs
        may alias x: the radius copied) */
     {

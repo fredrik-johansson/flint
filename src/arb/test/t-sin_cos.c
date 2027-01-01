@@ -201,5 +201,36 @@ TEST_FUNCTION_START(arb_sin_cos, state)
         mag_clear(allow);
     }
 
+    /* a narrow ball far out: the precision lowered to the accuracy of
+       the input must still cover the magnitude of the argument */
+    {
+        arb_t a, s, c, am, s2, c2;
+        slong prec = 20000;
+
+        arb_init(a); arb_init(s); arb_init(c);
+        arb_init(am); arb_init(s2); arb_init(c2);
+
+        arb_set_ui(a, 3);
+        arb_div_ui(a, a, 7, prec);
+        arb_mul_2exp_si(a, a, 70000);
+        mag_set_ui_2exp_si(arb_radref(a), 1, -3000);
+
+        arb_sin_cos(s, c, a, prec);
+        arb_get_mid_arb(am, a);
+        arb_sin_cos(s2, c2, am, 2 * prec);
+
+        if (!arb_overlaps(s, s2) || !arb_overlaps(c, c2)
+            || arb_rel_accuracy_bits(s) < 2500 || arb_rel_accuracy_bits(c) < 2500)
+        {
+            flint_printf("FAIL: narrow ball far out\n\n");
+            flint_printf("s = "); arb_printd(s, 30); flint_printf("\n\n");
+            flint_printf("c = "); arb_printd(c, 30); flint_printf("\n\n");
+            flint_abort();
+        }
+
+        arb_clear(a); arb_clear(s); arb_clear(c);
+        arb_clear(am); arb_clear(s2); arb_clear(c2);
+    }
+
     TEST_FUNCTION_END(state);
 }
