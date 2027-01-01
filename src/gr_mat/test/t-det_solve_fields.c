@@ -64,7 +64,7 @@ TEST_FUNCTION_START(gr_mat_det_solve_fields, state)
             fmpq_poly_clear(m);
         }
 
-        n = n_randint(state, (which <= 1) ? 7 : 12);
+        n = n_randint(state, (which <= 1) ? 7 : ((iter % 4 == 0) ? 20 : 12));
         c = n_randint(state, 3);
 
         gr_mat_init(A, n, n, ctx);
