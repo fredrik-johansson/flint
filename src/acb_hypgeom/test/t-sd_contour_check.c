@@ -16,8 +16,8 @@
 #include "acb_hypgeom.h"
 #include "acb_hypgeom/sd.h"
 
-/* The planned contours as chains (_sd_contour_check, sd_bound.c): every
-   contour that _sd_plan returns runs from its start to its end, with
+/* The planned contours as chains (_acb_hypgeom_sd_contour_check, sd_bound.c): every
+   contour that _acb_hypgeom_sd_plan returns runs from its start to its end, with
    exact joins, for the Bessel-type kernel between two valleys and for
    the kernel of the incomplete gamma function from a starting point,
    with parameters of moderate size, with frames forced, and with large
@@ -97,11 +97,11 @@ TEST_FUNCTION_START(acb_hypgeom_sd_contour_check, state)
             b = sd_end_make(n_randint(state, 2) ? SD_PLUS : SD_LINEAR, 0);
         }
 
-        if (_sd_problem_init_frames(&P, alpha, sym, nu, sym ? NULL : start, tol, tol, 16.0, frames))
+        if (_acb_hypgeom_sd_problem_init_frames(&P, alpha, sym, nu, sym ? NULL : start, tol, tol, 16.0, frames))
         {
-            _sd_work_init(&W, &P);
+            _acb_hypgeom_sd_work_init(&W, &P);
 
-            if (_sd_plan(&C, &W, &P, a, b, n_randint(state, 2)))
+            if (_acb_hypgeom_sd_plan(&C, &W, &P, a, b, n_randint(state, 2)))
             {
                 nplan++;
                 nstart += !sym;
@@ -111,7 +111,7 @@ TEST_FUNCTION_START(acb_hypgeom_sd_contour_check, state)
                     geom |= C.piece[i].geom;
                 ngeom += geom;
 
-                if (!_sd_contour_check(&C, &P, &W, a, b))
+                if (!_acb_hypgeom_sd_contour_check(&C, &P, &W, a, b))
                 {
                     flint_printf("FAIL: planned contour rejected\n");
                     flint_printf("sym = %d, ends (%d, %d), (%d, %d), npieces = %d\n",
@@ -131,7 +131,7 @@ TEST_FUNCTION_START(acb_hypgeom_sd_contour_check, state)
                 }
                 else
                     b2 = sd_end_make(SD_PLUS, 0);
-                if (_sd_contour_check(&C, &P, &W, a, b2))
+                if (_acb_hypgeom_sd_contour_check(&C, &P, &W, a, b2))
                 {
                     flint_printf("FAIL: accepted with the end (%d, %d) for (%d, %d)\n",
                         b2.type, b2.k, b.type, b.k);
@@ -142,7 +142,7 @@ TEST_FUNCTION_START(acb_hypgeom_sd_contour_check, state)
                 D = C;
                 i = n_randint(state, C.npieces);
                 D.piece[i].sign = -D.piece[i].sign;
-                if (_sd_contour_check(&D, &P, &W, a, b))
+                if (_acb_hypgeom_sd_contour_check(&D, &P, &W, a, b))
                 {
                     flint_printf("FAIL: accepted with the piece %d reversed\n", i);
                     flint_abort();
@@ -156,7 +156,7 @@ TEST_FUNCTION_START(acb_hypgeom_sd_contour_check, state)
                     for (j = i; j + 1 < D.npieces; j++)
                         D.piece[j] = D.piece[j + 1];
                     D.npieces--;
-                    if (_sd_contour_check(&D, &P, &W, a, b))
+                    if (_acb_hypgeom_sd_contour_check(&D, &P, &W, a, b))
                     {
                         flint_printf("FAIL: accepted without the piece %d\n", i);
                         flint_abort();
@@ -180,7 +180,7 @@ TEST_FUNCTION_START(acb_hypgeom_sd_contour_check, state)
                         pc->pts = pts;
                         finite = 1;
                         njoin++;
-                        if (_sd_contour_check(&D, &P, &W, a, b))
+                        if (_acb_hypgeom_sd_contour_check(&D, &P, &W, a, b))
                         {
                             flint_printf("FAIL: accepted with the join of the piece %d moved\n", i);
                             flint_abort();
@@ -189,10 +189,10 @@ TEST_FUNCTION_START(acb_hypgeom_sd_contour_check, state)
                     }
                 }
 
-                _sd_contour_clear(&C);
+                _acb_hypgeom_sd_contour_clear(&C);
             }
 
-            _sd_work_clear(&W);
+            _acb_hypgeom_sd_work_clear(&W);
         }
 
         acb_clear(alpha); acb_clear(nu); acb_clear(start);

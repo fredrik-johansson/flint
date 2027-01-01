@@ -99,7 +99,7 @@ sds_fmpq_cmul(fmpq_t rr, fmpq_t ri, const fmpq_t x, const fmpq_t y, const fmpq_t
    carries in every step).  Also wt = w~, At = A, dlt = delta (balls)
    and ct = phi(w~) = A - nu w~.  Returns 0 if |delta| > SDS_RAT_DELTA. */
 int
-_sd_series_rational_point(acb_t wt, acb_t At, acb_t dlt, acb_t ct, fmpzi_t a, fmpzi_t n,
+_acb_hypgeom_sd_series_rational_point(acb_t wt, acb_t At, acb_t dlt, acb_t ct, fmpzi_t a, fmpzi_t n,
     fmpzi_t cc, fmpz_t D, const acb_t alpha, const acb_t nu, const acb_t ws, slong wp)
 {
     acb_t z, t;
@@ -325,7 +325,7 @@ sds_sup_S1(mag_t sigma, const mag_t aAmax, const mag_t aAmin, const mag_t anumax
    dA >= |A(p) - A(m)|, dnu >= |nu(p) - nu(m)|): the least over a few
    radii r of sigma(r) (dA + dnu) / r */
 void
-_sd_series_inexact_tau(mag_t tau, const acb_t Am, const acb_t nm, const mag_t dA, const mag_t dnu, slong K)
+_acb_hypgeom_sd_series_inexact_tau(mag_t tau, const acb_t Am, const acb_t nm, const mag_t dA, const mag_t dnu, slong K)
 {
     mag_t alo, ahi, anu, r, hi, lo, nhi, sig, t;
     int i;
@@ -362,7 +362,7 @@ _sd_series_inexact_tau(mag_t tau, const acb_t Am, const acb_t nm, const mag_t dA
 }
 
 int
-_sd_series_piece(acb_t res, const sds_plan * pl, const sd_problem * P, const sd_piece * pc,
+_acb_hypgeom_sd_series_piece(acb_t res, const sds_plan * pl, const sd_problem * P, const sd_piece * pc,
     const acb_t alpha, const acb_t nu, slong prec, slong wp)
 {
     acb_t w, A, c, S, b1, e, t, W, dlt, am, nm, wb, Ab, cb, b1b, eb, G;
@@ -371,7 +371,7 @@ _sd_series_piece(acb_t res, const sds_plan * pl, const sd_problem * P, const sd_
     cd dir, phi, d1, d2, ws, wsr;
     fmpzi_t ra, rn, rc;
     fmpz_t rD;
-    int ok = 0, side, mid = _sd_series_mid(P, pc), rat = 0;
+    int ok = 0, side, mid = _acb_hypgeom_sd_series_mid(P, pc), rat = 0;
     int inexact = !acb_is_exact(alpha) || !acb_is_exact(nu);
     slong bp = P->big ? P->bprec : 64;
 
@@ -384,14 +384,14 @@ _sd_series_piece(acb_t res, const sds_plan * pl, const sd_problem * P, const sd_
     fmpzi_init(ra); fmpzi_init(rn); fmpzi_init(rc);
     fmpz_init(rD);
 
-    _sd_phi(&phi, &d1, &d2, P, pc->fr, pc->pts[mid]);
-    d2 = _sd_series_mid_d2(&ws, &wsr, P, pc, mid, pl->lower);
+    _acb_hypgeom_sd_phi(&phi, &d1, &d2, P, pc->fr, pc->pts[mid]);
+    d2 = _acb_hypgeom_sd_series_mid_d2(&ws, &wsr, P, pc, mid, pl->lower);
 
     /* the cubic kernel (exact parameters): e^c 2 (S +- E1 + E3) and the rest */
     if (pl->cub != NULL)
     {
         /* (the precision raised by the bits lost in the sums, estimated
-           by _sd_series_prepare; the saddle and A to the same precision) */
+           by _acb_hypgeom_sd_series_prepare; the saddle and A to the same precision) */
         slong loss = pl->cub->loss;
 
         if (loss > 4 * wp + 1000)
@@ -400,7 +400,7 @@ _sd_series_piece(acb_t res, const sds_plan * pl, const sd_problem * P, const sd_
         {
             /* at the turning point w = pi i k: A = 0, c = -pi i k nu,
                dl = (-1)^k 2 alpha - nu (exact) */
-            slong k = pl->cub->turn_k, wq = wp + loss + 30 + _sd_series_param_bits(P);
+            slong k = pl->cub->turn_k, wq = wp + loss + 30 + _acb_hypgeom_sd_series_param_bits(P);
 
             acb_zero(w);
             arb_const_pi(acb_imagref(w), wq);
@@ -412,14 +412,14 @@ _sd_series_piece(acb_t res, const sds_plan * pl, const sd_problem * P, const sd_
             if (k & 1)
                 acb_neg(dlt, dlt);
             acb_sub(dlt, dlt, nu, wp + loss + 30);
-            if (!_sd_cubic_sum(S, err, pl->cub, A, nu, dlt, wp + loss))
+            if (!_acb_hypgeom_sd_cubic_sum(S, err, pl->cub, A, nu, dlt, wp + loss))
                 goto cleanup;
         }
         else
         {
-            if (!_sd_series_saddle_sym(w, A, c, alpha, P->sym, nu, ws, d2, wp + loss + 30))
+            if (!_acb_hypgeom_sd_series_saddle_sym(w, A, c, alpha, P->sym, nu, ws, d2, wp + loss + 30))
                 goto cleanup;
-            if (!_sd_cubic_sum(S, err, pl->cub, A, nu, NULL, wp + loss))
+            if (!_acb_hypgeom_sd_cubic_sum(S, err, pl->cub, A, nu, NULL, wp + loss))
                 goto cleanup;
         }
         acb_add_error_mag(S, err);
@@ -435,7 +435,7 @@ _sd_series_piece(acb_t res, const sds_plan * pl, const sd_problem * P, const sd_
             acb_add(W, w, t, bp);
             /* (the tolerance relative to e^c: at the turning point, moved
                to e^(phi(w_0)) as in the plan) */
-            if (!_sd_series_bound_rest(e1, P, pc, alpha, nu, W, c, pl->j[side], side,
+            if (!_acb_hypgeom_sd_series_bound_rest(e1, P, pc, alpha, nu, W, c, pl->j[side], side,
                     pl->cub->turn ? pl->cub->logtol : pl->logtol))
                 goto cleanup;
             mag_add(err, err, e1);
@@ -453,12 +453,12 @@ _sd_series_piece(acb_t res, const sds_plan * pl, const sd_problem * P, const sd_
     acb_get_mid(am, alpha);
     acb_get_mid(nm, nu);
 
-    if (!_sd_series_saddle_sym(w, A, c, am, P->sym, nm, ws, d2, wp + 30))
+    if (!_acb_hypgeom_sd_series_saddle_sym(w, A, c, am, P->sym, nm, ws, d2, wp + 30))
         goto cleanup;
 
     if (inexact)
     {
-        if (!_sd_series_saddle_sym(wb, Ab, cb, alpha, P->sym, nu, ws, d2,
+        if (!_acb_hypgeom_sd_series_saddle_sym(wb, Ab, cb, alpha, P->sym, nu, ws, d2,
                 FLINT_MAX(bp, 64) + 30))
             goto cleanup;
     }
@@ -470,13 +470,13 @@ _sd_series_piece(acb_t res, const sds_plan * pl, const sd_problem * P, const sd_
     {
         acb_t t2;
         acb_init(t2);
-        rat = _sd_series_rational_point(t2, A, dlt, c, ra, rn, rc, rD, alpha, nu, w, wp + 30);
+        rat = _acb_hypgeom_sd_series_rational_point(t2, A, dlt, c, ra, rn, rc, rD, alpha, nu, w, wp + 30);
         if (rat)
             acb_swap(w, t2);
         else
         {
             /* (back to the saddle) */
-            if (!_sd_series_saddle_sym(w, A, c, alpha, P->sym, nu, ws, d2, wp + 30))
+            if (!_acb_hypgeom_sd_series_saddle_sym(w, A, c, alpha, P->sym, nu, ws, d2, wp + 30))
             {
                 acb_clear(t2);
                 goto cleanup;
@@ -534,16 +534,16 @@ _sd_series_piece(acb_t res, const sds_plan * pl, const sd_problem * P, const sd_
 
     /* the normalized series and its truncation error */
     if (rat)
-        _sd_series_sum_rational(S, ra, rn, rc, rD, pl->K,
+        _acb_hypgeom_sd_series_sum_rational(S, ra, rn, rc, rD, pl->K,
             FLINT_MIN(wp, prec + 14 + 2 * (slong) FLINT_BIT_COUNT(pl->K)), pl->rat == 2);
     else
-        _sd_series_sum(S, A, nm, pl->K, FLINT_MIN(wp, prec + 14 + 2 * (slong) FLINT_BIT_COUNT(pl->K)));
+        _acb_hypgeom_sd_series_sum(S, A, nm, pl->K, FLINT_MIN(wp, prec + 14 + 2 * (slong) FLINT_BIT_COUNT(pl->K)));
     if (!acb_is_finite(S))
         goto cleanup;
 
     if (!inexact)
     {
-        if (!_sd_series_bound_trunc(err, A, nu, rat ? dlt : NULL, pl->K, pl->r, pl->V))
+        if (!_acb_hypgeom_sd_series_bound_trunc(err, A, nu, rat ? dlt : NULL, pl->K, pl->r, pl->V))
             goto cleanup;
         acb_add_error_mag(S, err);
 
@@ -574,7 +574,7 @@ _sd_series_piece(acb_t res, const sds_plan * pl, const sd_problem * P, const sd_
 
         /* S_K(p) in S_K(m) +- tau */
         mag_hypot(dnu, arb_radref(acb_realref(nu)), arb_radref(acb_imagref(nu)));
-        _sd_series_inexact_tau(tau, A, nm, dA, dnu, pl->K);
+        _acb_hypgeom_sd_series_inexact_tau(tau, A, nm, dA, dnu, pl->K);
         acb_add_error_mag(S, tau);
 
         /* times b_1(m) sqrt(pi) e^(Gamma_b), Gamma_b = -(A(p) - A(m)) / (2 A)
@@ -589,7 +589,7 @@ _sd_series_piece(acb_t res, const sds_plan * pl, const sd_problem * P, const sd_
         acb_mul(S, S, t, wp);
 
         /* + b_1(p) sqrt(pi) eps_1, with E1 + E3 on the balls */
-        if (!_sd_series_bound_trunc(err, Ab, nu, NULL, pl->K, pl->r, pl->V))
+        if (!_acb_hypgeom_sd_series_bound_trunc(err, Ab, nu, NULL, pl->K, pl->r, pl->V))
         {
             mag_clear(dA); mag_clear(dnu);
             acb_clear(g); acb_clear(h);
@@ -625,7 +625,7 @@ _sd_series_piece(acb_t res, const sds_plan * pl, const sd_problem * P, const sd_
         acb_mul_2exp_si(t, t, 1);
         acb_add(W, inexact ? wb : w, t, bp);
 
-        if (!_sd_series_bound_rest(e1, P, pc, alpha, nu, W, inexact ? cb : c, pl->j[side], side, pl->logtol))
+        if (!_acb_hypgeom_sd_series_bound_rest(e1, P, pc, alpha, nu, W, inexact ? cb : c, pl->j[side], side, pl->logtol))
             goto cleanup;
         mag_add(err, err, e1);
     }
@@ -686,7 +686,7 @@ cleanup:
     path to the foot, and the part along the line within the whole line) and the Taylor polynomial beyond d V (sum_(k<K)
     (t/r)^k <= K max(1, (t/r)^K)).  R is the integral of |e^(phi - c)|
     from W = w_s + 2 atanh(d V) to a vertex of the planned polygon and
-    along it to the valley (_sd_series_bound_rest).  V >= t_0 when the start
+    along it to the valley (_acb_hypgeom_sd_series_bound_rest).  V >= t_0 when the start
     lies ahead of the saddle on the way to the valley.
 */
 
@@ -720,25 +720,25 @@ sds_start_log_bound(const void * vctx, double K, double r, double V)
     if (!(V > 0.0 && v1 < r && r < 1.0))
         return HUGE_VAL;
 
-    lM = _sd_series_logM(c->aA * (1.0 - SDS_SLACK), c->anu * (1.0 + SDS_SLACK), 0.0, r);
+    lM = _acb_hypgeom_sd_series_logM(c->aA * (1.0 - SDS_SLACK), c->anu * (1.0 + SDS_SLACK), 0.0, r);
     lr = log(r);
     lg = lgamma((K + 1.0) / 2.0) - (K + 1.0) / 2.0 * log(lam);
     e1 = lg;
     if (c->y0 != 0.0)
-        e1 = _sd_logaddexp(e1, log(fabs(c->y0)) + K * log(c->as0) + lam * (c->y0 * c->y0 - c->t0 * c->t0));
+        e1 = _acb_hypgeom_sd_logaddexp(e1, log(fabs(c->y0)) + K * log(c->as0) + lam * (c->y0 * c->y0 - c->t0 * c->t0));
     e1 += lM - K * lr - log1p(-v1 / r);
-    e3 = lM + log(K) + _sd_logaddexp(-lam * V * V - log(2.0 * lam * V), -K * lr + lg - log(2.0));
+    e3 = lM + log(K) + _acb_hypgeom_sd_logaddexp(-lam * V * V - log(2.0 * lam * V), -K * lr + lg - log(2.0));
 
     /* the rest beyond W (estimate, as sds_log_rest on one side) */
     sV = cd_scale(c->d, V);
     q = cd_sub(cd_make(1.0, 0.0), cd_mul(sV, sV));
-    rest = _sd_series_P(c->A, c->nu, sV).re + log(2.0 / cd_abs(q)) - log(4.0 * c->aA * V);
+    rest = _acb_hypgeom_sd_series_P(c->A, c->nu, sV).re + log(2.0 / cd_abs(q)) - log(4.0 * c->aA * V);
 
-    return _sd_logaddexp(log(2.0) + _sd_logaddexp(e1, e3), rest);
+    return _acb_hypgeom_sd_logaddexp(log(2.0) + _acb_hypgeom_sd_logaddexp(e1, e3), rest);
 }
 
 int
-_sd_series_prepare_start(sds_plan * pl, const sd_problem * P, const sd_piece * pc, double logL,
+_acb_hypgeom_sd_series_prepare_start(sds_plan * pl, const sd_problem * P, const sd_piece * pc, double logL,
     slong prec, slong wp, double maxcost)
 {
     cd z, A, ws, u0, s0, e, d, cs, off, pd = cd_make(0.0, 0.0), pd1 = cd_make(0.0, 0.0);
@@ -754,7 +754,7 @@ _sd_series_prepare_start(sds_plan * pl, const sd_problem * P, const sd_piece * p
         return 0;
 
     /* (not at a precision where even two terms cost more than the quadrature) */
-    if (2.0 * _sd_series_cost0(2, wp, 0) + 100.0 > maxcost)
+    if (2.0 * _acb_hypgeom_sd_series_cost0(2, wp, 0) + 100.0 > maxcost)
         return 0;
 
     /* the saddle e^(w_s) = nu / alpha nearest to the start (by Im w) */
@@ -781,7 +781,7 @@ _sd_series_prepare_start(sds_plan * pl, const sd_problem * P, const sd_piece * p
     if (P->big)
     {
         acb_t t, u, v, wsx;
-        slong xp = 2 * _sd_series_param_bits(P) + 128;
+        slong xp = 2 * _acb_hypgeom_sd_series_param_bits(P) + 128;
         double kk;
 
         if (!pc->fr->rel || P->xstart == NULL)
@@ -795,18 +795,18 @@ _sd_series_prepare_start(sds_plan * pl, const sd_problem * P, const sd_piece * p
         acb_mul_onei(u, u);
         acb_mul_si(u, u, 2 * (slong) kk, xp);
         acb_add(wsx, wsx, u, xp);
-        ws = _sd_series_acb_get_cd2(wsx);
+        ws = _acb_hypgeom_sd_series_acb_get_cd2(wsx);
         acb_sub(u, P->xstart, wsx, xp);
-        u0 = _sd_series_acb_get_cd2(u);
+        u0 = _acb_hypgeom_sd_series_acb_get_cd2(u);
         acb_sub(v, &pc->fr->base, wsx, xp);
-        off = _sd_series_acb_get_cd2(v);
+        off = _acb_hypgeom_sd_series_acb_get_cd2(v);
         /* phi'(w_0) = alpha z - nu, phi(w_0) - c = alpha z - nu - nu u_0 */
         acb_exp(t, P->xstart, xp);
         acb_mul(t, t, P->xal, xp);
         acb_sub(t, t, P->xnu, xp);
-        pd1 = _sd_series_acb_get_cd2(t);
+        pd1 = _acb_hypgeom_sd_series_acb_get_cd2(t);
         acb_submul(t, P->xnu, u, xp);
-        pd = _sd_series_acb_get_cd2(t);
+        pd = _acb_hypgeom_sd_series_acb_get_cd2(t);
         acb_clear(t); acb_clear(u); acb_clear(v); acb_clear(wsx);
         if (!(cd_abs(u0) < 1e300) || !(cd_abs(off) < 1e300) || !(cd_abs(pd) < 1e300))
             return 0;
@@ -815,7 +815,7 @@ _sd_series_prepare_start(sds_plan * pl, const sd_problem * P, const sd_piece * p
     /* s_0 = tanh(u_0 / 2) = (e^u0 - 1) / (e^u0 + 1) */
     if (!(cd_abs(u0) < 3.0))
         return 0;
-    s0 = _sd_series_tanh_half(u0);
+    s0 = _acb_hypgeom_sd_series_tanh_half(u0);
     as0 = cd_abs(s0);
     if (!(as0 < 0.9))
         return 0;
@@ -832,7 +832,7 @@ _sd_series_prepare_start(sds_plan * pl, const sd_problem * P, const sd_piece * p
             if (cd_abs(cd_add(pc->pts[k], off)) <= 1.0)
                 kb = k;
         uk = cd_add(pc->pts[kb], off);
-        sk = _sd_series_tanh_half(uk);
+        sk = _acb_hypgeom_sd_series_tanh_half(uk);
         proj = e.re * (sk.re - s0.re) + e.im * (sk.im - s0.im);
         d = (proj >= 0.0) ? e : cd_neg(e);
     }
@@ -852,12 +852,12 @@ _sd_series_prepare_start(sds_plan * pl, const sd_problem * P, const sd_piece * p
         }
         else
         {
-            _sd_phi(&phi, &d1, &d2, P, pc->fr, P->start);   /* (no frames) */
+            _acb_hypgeom_sd_phi(&phi, &d1, &d2, P, pc->fr, P->start);   /* (no frames) */
             phi = cd_sub(phi, cs);
         }
         lead = phi.re - log(cd_abs(d1) + 2.0 * sqrt(lam));
         if (t0 * sqrt(lam) <= 1.0)
-            lead = _sd_logaddexp(lead, log(2.0) + 0.5 * log(SD_PI / lam));
+            lead = _acb_hypgeom_sd_logaddexp(lead, log(2.0) + 0.5 * log(SD_PI / lam));
     }
 
     /* (logL relative to e^c; with frames, logL and the reference value
@@ -880,7 +880,7 @@ _sd_series_prepare_start(sds_plan * pl, const sd_problem * P, const sd_piece * p
     if (!(ctx.vmin < 0.99 * Vmax))
         return 0;
 
-    pl->K = _sd_series_choose(&r, &V, sds_start_log_bound, &ctx,
+    pl->K = _acb_hypgeom_sd_series_choose(&r, &V, sds_start_log_bound, &ctx,
         4.0 / 3.0 * P->anu, 2.0 * aA, 4.0 * aA, Vmax, pl->logtol, 8 * pl->prec + 200);
     if (pl->K == 0)
         return 0;
@@ -898,9 +898,9 @@ _sd_series_prepare_start(sds_plan * pl, const sd_problem * P, const sd_piece * p
     pl->loss = 0;
     if (t0 * sqrt(lam) > 1.0)
     {
-        double lr0 = _sd_series_P(A, P->nu, s0).re - cd_mul(cd_scale(A, 2.0), cd_mul(s0, s0)).re
+        double lr0 = _acb_hypgeom_sd_series_P(A, P->nu, s0).re - cd_mul(cd_scale(A, 2.0), cd_mul(s0, s0)).re
             - log(cd_abs(cd_sub(cd_make(1.0, 0.0), cd_mul(s0, s0))));
-        double lm0 = _sd_series_logM(aA, P->anu, 0.0, fmin(as0 * 1.01, 0.97));
+        double lm0 = _acb_hypgeom_sd_series_logM(aA, P->anu, 0.0, fmin(as0 * 1.01, 0.97));
         if (lm0 - lr0 > 0.0)
             pl->loss = (slong) ((lm0 - lr0) / SD_LN2) + 2;
     }
@@ -924,7 +924,7 @@ _sd_series_prepare_start(sds_plan * pl, const sd_problem * P, const sd_piece * p
        error function and the bounds) */
     {
         double w0 = wp - (prec - pl->prec), w1 = w0 + pl->loss;
-        pl->cost = 2.0 * _sd_series_cost0(pl->K, w0, 0) * (w1 / w0) * (w1 / w0) + 100.0;
+        pl->cost = 2.0 * _acb_hypgeom_sd_series_cost0(pl->K, w0, 0) * (w1 / w0) * (w1 / w0) + 100.0;
     }
     if (pl->cost > maxcost)
         return 0;
@@ -966,7 +966,7 @@ _sd_series_prepare_start(sds_plan * pl, const sd_problem * P, const sd_piece * p
             wq = cd_add(W, cd_scale(cd_sub(b, W), i / 8.0));
             /* (in the frame of the piece: relative to its base w_0,
                with phi(w_0) - c = pd; without frames, w absolute) */
-            _sd_phi(&phi, &d1, &d2, P, pc->fr, cd_sub(wq, off));
+            _acb_hypgeom_sd_phi(&phi, &d1, &d2, P, pc->fr, cd_sub(wq, off));
             hi = fmax(hi, P->big ? phi.re + pd.re : phi.re - cs.re);
         }
         /* (with frames, the segment can be as short as 2^-250) */
@@ -979,11 +979,11 @@ _sd_series_prepare_start(sds_plan * pl, const sd_problem * P, const sd_piece * p
 }
 
 /* a quick estimate of the cost of the series for the piece from a
-   starting point (_sd_series_prepare_start) at |s_0| from a saddle with |A| = |nu|
+   starting point (_acb_hypgeom_sd_series_prepare_start) at |s_0| from a saddle with |A| = |nu|
    (the kernel alpha e^w - nu w): K from the bound of a real model problem
    with the start ahead of the saddle; infinite if it does not apply */
 double
-_sd_series_cost_start(double absA, double as0, slong prec)
+_acb_hypgeom_sd_series_cost_start(double absA, double as0, slong prec)
 {
     sds_start_ctx ctx;
     double lam = 2.0 * absA, lead, target, r, V, loss = 0.0, w0, w1;
@@ -1000,27 +1000,27 @@ _sd_series_cost_start(double absA, double as0, slong prec)
     ctx.A = ctx.nu = cd_make(-absA, 0.0);
     ctx.d = cd_make(1.0, 0.0);
 
-    lead = log(2.0) + _sd_logaddexp(0.5 * log(SD_PI / lam), -lam * as0 * as0 - log(2.0 * lam * as0 + 2.0 * sqrt(lam)));
+    lead = log(2.0) + _acb_hypgeom_sd_logaddexp(0.5 * log(SD_PI / lam), -lam * as0 * as0 - log(2.0 * lam * as0 + 2.0 * sqrt(lam)));
     target = lead - (prec + 8.0) * SD_LN2 - log(8.0);
-    K = _sd_series_choose(&r, &V, sds_start_log_bound, &ctx,
+    K = _acb_hypgeom_sd_series_choose(&r, &V, sds_start_log_bound, &ctx,
         4.0 / 3.0 * absA, 2.0 * absA, 4.0 * absA, 0.9, target, 8 * prec + 200);
     if (K == 0)
         return INFINITY;
 
-    /* (the loss of a start ahead of the saddle, see _sd_series_prepare_start) */
+    /* (the loss of a start ahead of the saddle, see _acb_hypgeom_sd_series_prepare_start) */
     if (as0 * sqrt(lam) > 1.0)
-        loss = (_sd_series_logM(absA, absA, 0.0, fmin(as0 * 1.01, 0.97)) + 4.0 / 3.0 * absA * as0 * as0 * as0) / SD_LN2;
+        loss = (_acb_hypgeom_sd_series_logM(absA, absA, 0.0, fmin(as0 * 1.01, 0.97)) + 4.0 / 3.0 * absA * as0 * as0 * as0) / SD_LN2;
     if (loss > prec / 8 + 10)
         return INFINITY;
 
     w0 = prec + 40.0;
     w1 = w0 + loss;
-    return 2.0 * _sd_series_cost0(K, w0, 0) * (w1 / w0) * (w1 / w0) + 100.0;
+    return 2.0 * _acb_hypgeom_sd_series_cost0(K, w0, 0) * (w1 / w0) * (w1 / w0) + 100.0;
 }
 
 /* rigorous: |E| of the comment above */
 int
-_sd_series_bound_start(mag_t err, const acb_t A, const acb_t nu, const acb_t s0, const acb_t d,
+_acb_hypgeom_sd_series_bound_start(mag_t err, const acb_t A, const acb_t nu, const acb_t s0, const acb_t d,
     slong K, double r, double V)
 {
     arb_t R, Vb, q, logM, t, u, lam, lg, t0, y0, v1, E1, E3, a;
@@ -1594,7 +1594,7 @@ sds_sum_start(acb_t S, const acb_t A, const acb_t nu, const acb_t s0, const fmpq
 
 /* The integral over the piece from the starting point: res = e^c (2 (S +- E) +- R) */
 int
-_sd_series_piece_start(acb_t res, const sds_plan * pl, const sd_problem * P, const sd_piece * pc,
+_acb_hypgeom_sd_series_piece_start(acb_t res, const sds_plan * pl, const sd_problem * P, const sd_piece * pc,
     const acb_t alpha, const acb_t nu, slong prec, slong wp)
 {
     acb_t w, A, c, s0, d, kappa, S, t, W, w0m;
@@ -1608,7 +1608,7 @@ _sd_series_piece_start(acb_t res, const sds_plan * pl, const sd_problem * P, con
     arb_init(u);
     mag_init(err); mag_init(e1);
 
-    if (!_sd_series_saddle_sym(w, A, c, alpha, 0, nu, pl->ws, P->nu, wp + pl->loss + 30))
+    if (!_acb_hypgeom_sd_series_saddle_sym(w, A, c, alpha, 0, nu, pl->ws, P->nu, wp + pl->loss + 30))
         goto cleanup;
 
     /* s_0 = tanh((w_0 - w_s) / 2) at the midpoint w_0 of the start (the
@@ -1694,7 +1694,7 @@ _sd_series_piece_start(acb_t res, const sds_plan * pl, const sd_problem * P, con
     if (!acb_is_finite(S))
         goto cleanup;
 
-    if (!_sd_series_bound_start(err, A, nu, s0, d, pl->K, pl->r, pl->V))
+    if (!_acb_hypgeom_sd_series_bound_start(err, A, nu, s0, d, pl->K, pl->r, pl->V))
         goto cleanup;
     acb_add_error_mag(S, err);
     acb_mul_2exp_si(S, S, 1);
@@ -1705,7 +1705,7 @@ _sd_series_piece_start(acb_t res, const sds_plan * pl, const sd_problem * P, con
     acb_atanh(t, t, bp);
     acb_mul_2exp_si(t, t, 1);
     acb_add(W, w, t, bp);
-    if (!_sd_series_bound_rest(e1, P, pc, alpha, nu, W, c, pl->j[1], 1, pl->logtol))
+    if (!_acb_hypgeom_sd_series_bound_rest(e1, P, pc, alpha, nu, W, c, pl->j[1], 1, pl->logtol))
         goto cleanup;
     acb_add_error_mag(S, e1);
 
@@ -1716,7 +1716,7 @@ _sd_series_piece_start(acb_t res, const sds_plan * pl, const sd_problem * P, con
         mag_hypot(rr, arb_radref(acb_realref(P->xstart)), arb_radref(acb_imagref(P->xstart)));
         if (!mag_is_zero(rr))
         {
-            _sd_bound_disk(e1, alpha, 0, nu, w0m, rr, c, bp);
+            _acb_hypgeom_sd_bound_disk(e1, alpha, 0, nu, w0m, rr, c, bp);
             mag_mul(e1, e1, rr);
             acb_add_error_mag(S, e1);
         }

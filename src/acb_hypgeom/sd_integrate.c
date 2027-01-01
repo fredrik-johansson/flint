@@ -46,10 +46,10 @@
     the rules in ball arithmetic with the input balls as parameters (so
     that the result encloses the integral on the whole input balls),
     the errors of the rules from the bound above with M computed by
-    _sd_bound_disk, and the parts of the polygons where the integrand is
+    _acb_hypgeom_sd_bound_disk, and the parts of the polygons where the integrand is
     estimated to be below the tolerance and the tails beyond the
-    polygons, which are not integrated, by _sd_bound_segment and
-    _sd_bound_tail (sd_bound.c, in arb and mag arithmetic).  The
+    polygons, which are not integrated, by _acb_hypgeom_sd_bound_segment and
+    _acb_hypgeom_sd_bound_tail (sd_bound.c, in arb and mag arithmetic).  The
     tolerance is relaxed to what the input balls permit.
 
     A finite starting point (a ball) is joined to its double
@@ -72,7 +72,7 @@
     bounds are computed from the exact points and reference values as
     before, at a higher precision.
 
-    Jets in nu (_sd_integrate_pieces_jet).  With nu = nu_0 + e, the
+    Jets in nu (_acb_hypgeom_sd_integrate_pieces_jet).  With nu = nu_0 + e, the
     integrand is exp(phi(w; nu_0)) e^(-e w): the rule is applied to it
     coefficientwise in e (the term of each node times (-w)^j / j!, in
     acb arithmetic), which gives the Taylor coefficients of the rule as
@@ -201,7 +201,7 @@ typedef struct
     sdq_params par[4];
     int par_set[4];
     void * scratch;
-    /* jets in nu (_sd_integrate_pieces_jet): the length (0 for values),
+    /* jets in nu (_acb_hypgeom_sd_integrate_pieces_jet): the length (0 for values),
        and nu for the bounds, the disk |e| <= r_e around nu (nu itself
        for values) */
     slong jm;
@@ -229,16 +229,16 @@ sdq_choose(double * Xbest, double * nreq, const sdq_ctx * ctx, cd m, double ah, 
     double am = cd_abs(cd_add(F->w0, m)), A, B, D, base, bestn = INFINITY;
     int ix, i;
 
-    _sd_phi(&phi, &d1, &d2, P, F, m);
+    _acb_hypgeom_sd_phi(&phi, &d1, &d2, P, F, m);
     A = cd_abs(d2);
-    B = cd_abs(_sd_phi3(P, F, m, d1));
+    B = cd_abs(_acb_hypgeom_sd_phi3(P, F, m, d1));
     D = cd_abs(d1);
     base = phi.re - top + log(64.0 / 15.0) + log(ah) - logtol + P->rnu * am;
     /* (the rounding of the estimate) */
     if (!F->rel)
         base += 64.0 * SD_EPS * (P->anu * am + fabs(top) + 1.0);
     else
-        base += 4.0 * _sd_margin(P, F, m) + 64.0 * SD_EPS * (fabs(top) + 1.0);
+        base += 4.0 * _acb_hypgeom_sd_margin(P, F, m) + 64.0 * SD_EPS * (fabs(top) + 1.0);
 
     for (ix = 0; ix < (int) (sizeof(Xs) / sizeof(double)); ix++)
     {
@@ -252,8 +252,8 @@ sdq_choose(double * Xbest, double * nreq, const sdq_ctx * ctx, cd m, double ah, 
         sh = sinh(0.5 * R);
         chm1 = 2.0 * sh * sh;
         shmr = (R < 0.5) ? R * R * R * 0.17 : sinh(R) - R;
-        size = _sd_size(F, m.re - R, m.re + R);
-        ball = _sd_ball(F, m.re - R, m.re + R);
+        size = _acb_hypgeom_sd_size(F, m.re - R, m.re + R);
+        ball = _acb_hypgeom_sd_ball(F, m.re - R, m.re + R);
         /* (the rounding of the estimate: of the terms of phi, or in a
            frame with rel = 1 of those of its variation) */
         if (!F->rel)
@@ -320,7 +320,7 @@ sdq_gl_error(mag_t err, const sdq_ctx * ctx, const acb_t c, const acb_t m,
         mag_set_d(R, X);
         mag_mul(R, R, ah);
         mag_add(R, R, r0);
-        _sd_bound_disk(M, ctx->alpha, ctx->sym, ctx->bnu, m, R, c, ctx->P->bprec);
+        _acb_hypgeom_sd_bound_disk(M, ctx->alpha, ctx->sym, ctx->bnu, m, R, c, ctx->P->bprec);
         _acb_calc_gl_error_bound(err, M, ah, X, n);
     }
 
@@ -486,7 +486,7 @@ sdq_min_bits(const sdq_ctx * ctx, cd w)
 
     /* (the terms of the exponent in the frame) */
     if (F->rel)
-        sz = _sd_relsize(F, w) + ctx->cabs + 2.0;
+        sz = _acb_hypgeom_sd_relsize(F, w) + ctx->cabs + 2.0;
 
     if (!(sz < 1e300))
         return 1100.0;
@@ -509,7 +509,7 @@ sdq_node_acb(acb_t t, const sdq_acb_work * W, slong k, acb_t w, acb_t e, arb_ptr
         xd = -xd;
 
     wd = cd_add(W->md, cd_scale(W->hd, xd));
-    _sd_phi(&phi, &d1, &d2, ctx->P, ctx->F, wd);
+    _acb_hypgeom_sd_phi(&phi, &d1, &d2, ctx->P, ctx->F, wd);
     p = W->wp + (slong) fmax(fmin((phi.re - W->top - ctx->lref) / SD_LN2 + 2.0, 0.0), -1e9);
     p = FLINT_MAX(p, 32);
     q = (slong) sdq_min_bits(ctx, wd);
@@ -908,7 +908,7 @@ sdq_start_chord(acb_ptr res, mag_t D, sdq_ctx * ctx, const sd_piece * pc, double
     mag_init(ah);
 
     /* the largest half-length */
-    _sd_piece_vertex(b, pc, 0);
+    _acb_hypgeom_sd_piece_vertex(b, pc, 0);
     acb_sub(cc, ctx->start, b, ctx->P->bprec);
     acb_get_mag(ah, cc);
     mag_mul_2exp_si(ah, ah, -1);
@@ -936,7 +936,7 @@ sdq_start_chord(acb_ptr res, mag_t D, sdq_ctx * ctx, const sd_piece * pc, double
                 sdq_chord_acb(res, ctx, cc, pc->top, a, v, pc->pts[0], pc->pts[0], gi);
                 acb_clear(v);
             }
-            _sd_piece_c(cc, pc);
+            _acb_hypgeom_sd_piece_c(cc, pc);
             sdq_gl_error(err, ctx, cc, b, ah, ah, X, sdq_steps[gi]);
             mag_add(D, D, err);
             ok = 1;
@@ -990,25 +990,25 @@ sdq_split(acb_ptr res, mag_t D, sdq_ctx * ctx, const sd_piece * pc, cd a, cd b,
 
     /* (the size of the integrand at the ends and the midpoint, for the
        precision of the chord) */
-    _sd_phi(&phi, &d1, &d2, P, pc->fr, a);
+    _acb_hypgeom_sd_phi(&phi, &d1, &d2, P, pc->fr, a);
     lmax = phi.re - top;
-    _sd_phi(&phi, &d1, &d2, P, pc->fr, b);
+    _acb_hypgeom_sd_phi(&phi, &d1, &d2, P, pc->fr, b);
     lmax = fmax(lmax, phi.re - top);
-    _sd_phi(&phi, &d1, &d2, P, pc->fr, md);
+    _acb_hypgeom_sd_phi(&phi, &d1, &d2, P, pc->fr, md);
     lmax = fmax(lmax, phi.re - top);
 
     sdq_chord_ab(res, ctx, pc, a, b, 0, gi, lmax);
 
     acb_init(c); acb_init(m); acb_init(hb);
     mag_init(ah); mag_init(err); mag_init(zero);
-    _sd_piece_c(c, pc);
+    _acb_hypgeom_sd_piece_c(c, pc);
     acb_set_d_d(m, a.re, a.im);
     acb_set_d_d(hb, b.re, b.im);
     acb_sub(hb, hb, m, P->bprec);
     acb_mul_2exp_si(hb, hb, -1);
     acb_get_mag(ah, hb);
     acb_add(m, m, hb, P->bprec);
-    /* (in absolute terms in a frame with rel = 1, as _sd_piece_vertex) */
+    /* (in absolute terms in a frame with rel = 1, as _acb_hypgeom_sd_piece_vertex) */
     if (pc->fr->rel)
         acb_add(m, m, &pc->fr->base, P->bprec);
     sdq_gl_error(err, ctx, c, m, ah, zero, X, sdq_steps[gi]);
@@ -1047,7 +1047,7 @@ sdq_piece_integrate(acb_ptr res, mag_t D, sdq_ctx * ctx, const sd_piece * pc, do
     acb_init(c);
     acb_init(m);
 
-    _sd_piece_c(c, pc);
+    _acb_hypgeom_sd_piece_c(c, pc);
 
     rephi = flint_malloc(sizeof(double) * 2 * (npts + 1));
     mb = rephi + npts + 1;
@@ -1057,10 +1057,10 @@ sdq_piece_integrate(acb_ptr res, mag_t D, sdq_ctx * ctx, const sd_piece * pc, do
     for (i = 0; i < npts; i++)
     {
         cd phi, d1, d2;
-        _sd_phi(&phi, &d1, &d2, P, pc->fr, pts[i]);
+        _acb_hypgeom_sd_phi(&phi, &d1, &d2, P, pc->fr, pts[i]);
         rephi[i] = phi.re - top;
         if (i + 1 < npts)
-            mb[i] = _sd_panel(g, P, pc->fr, pts[i], pts[i + 1], top);
+            mb[i] = _acb_hypgeom_sd_panel(g, P, pc->fr, pts[i], pts[i + 1], top);
     }
 
     /* The ends: the polygon is integrated between the outermost
@@ -1071,14 +1071,14 @@ sdq_piece_integrate(acb_ptr res, mag_t D, sdq_ctx * ctx, const sd_piece * pc, do
     i1 = npts - 1;
     /* (logtail is -inf at an end which is not in a valley) */
     sum = pc->logtail[0];
-    while (i0 + 1 < npts && _sd_logaddexp(sum, mb[i0]) <= logtol)
-        sum = _sd_logaddexp(sum, mb[i0++]);
+    while (i0 + 1 < npts && _acb_hypgeom_sd_logaddexp(sum, mb[i0]) <= logtol)
+        sum = _acb_hypgeom_sd_logaddexp(sum, mb[i0++]);
     sum = pc->logtail[1];
-    while (i1 > i0 && _sd_logaddexp(sum, mb[i1 - 1]) <= logtol)
-        sum = _sd_logaddexp(sum, mb[--i1]);
+    while (i1 > i0 && _acb_hypgeom_sd_logaddexp(sum, mb[i1 - 1]) <= logtol)
+        sum = _acb_hypgeom_sd_logaddexp(sum, mb[--i1]);
     for (k = 0; k < 2 && ok; k++)
     {
-        ok = _sd_bound_end(err, ctx->alpha, ctx->sym, ctx->bnu, pc, c, k ? i1 : i0, k, P->lin_dir, P, logtol - 2.0);
+        ok = _acb_hypgeom_sd_bound_end(err, ctx->alpha, ctx->sym, ctx->bnu, pc, c, k ? i1 : i0, k, P->lin_dir, P, logtol - 2.0);
         mag_add(D, D, err);
     }
 
@@ -1094,9 +1094,9 @@ sdq_piece_integrate(acb_ptr res, mag_t D, sdq_ctx * ctx, const sd_piece * pc, do
            integrated */
         if (mb[i] <= logtol)
         {
-            _sd_piece_vertex(m, pc, i);
-            _sd_piece_vertex(t, pc, j);
-            _sd_bound_segment(err, 1, ctx->alpha, ctx->sym, ctx->bnu, m, t, c, bprec);
+            _acb_hypgeom_sd_piece_vertex(m, pc, i);
+            _acb_hypgeom_sd_piece_vertex(t, pc, j);
+            _acb_hypgeom_sd_bound_segment(err, 1, ctx->alpha, ctx->sym, ctx->bnu, m, t, c, bprec);
             acb_zero(t);
             mag_add(D, D, err);
             i = j;
@@ -1164,11 +1164,11 @@ sdq_piece_integrate(acb_ptr res, mag_t D, sdq_ctx * ctx, const sd_piece * pc, do
 
         /* the error of the rule: the midpoint and the half-length of
            the chord between two vertices */
-        _sd_piece_vertex(m, pc, i);
+        _acb_hypgeom_sd_piece_vertex(m, pc, i);
         {
             acb_t b;
             acb_init(b);
-            _sd_piece_vertex(b, pc, j);
+            _acb_hypgeom_sd_piece_vertex(b, pc, j);
             acb_sub(b, b, m, bprec);
             acb_mul_2exp_si(b, b, -1);
             acb_get_mag(ah, b);
@@ -1228,9 +1228,9 @@ sdq_taylor_chord(acb_t res, sdq_ctx * ctx, const sd_piece * pc, const acb_t a, c
     acb_init(cc);
     sdq_get_cc(cc, ctx, pc->c);
 
-    if (_sd_chord_plan(&pl, P->al, P->be, P->nu, pc->c, ad, bd, logtol, 4 * ctx->wp + 256))
+    if (_acb_hypgeom_sd_chord_plan(&pl, P->al, P->be, P->nu, pc->c, ad, bd, logtol, 4 * ctx->wp + 256))
     {
-        ok = _sd_chord_integral(res, &pl, ctx->alpha, ctx->sym, ctx->nu, a, b, cc);
+        ok = _acb_hypgeom_sd_chord_integral(res, &pl, ctx->alpha, ctx->sym, ctx->nu, a, b, cc);
     }
     else if (depth < 12)
     {
@@ -1257,7 +1257,7 @@ static double
 sdq_taylor_cost(const sdq_ctx * ctx, const sd_piece * pc, cd ad, cd bd, double logtol)
 {
     sd_chord_plan pl;
-    if (_sd_chord_plan(&pl, ctx->P->al, ctx->P->be, ctx->P->nu, pc->c, ad, bd, logtol, 4 * ctx->wp + 256))
+    if (_acb_hypgeom_sd_chord_plan(&pl, ctx->P->al, ctx->P->be, ctx->P->nu, pc->c, ad, bd, logtol, 4 * ctx->wp + 256))
         return pl.cost;
     return INFINITY;
 }
@@ -1340,7 +1340,7 @@ sdq_bs_chord(acb_t res, const sdq_ctx * ctx, const sd_piece * pc, const fmpq * q
     slong m;
     int ok = 0;
 
-    if (!_sd_chord_plan_bs(&pl, P->al, P->be, P->nu, pc->c, wi, wj, logtol, 4 * ctx->wp + 256))
+    if (!_acb_hypgeom_sd_chord_plan_bs(&pl, P->al, P->be, P->nu, pc->c, wi, wj, logtol, 4 * ctx->wp + 256))
         return 0;
 
     fmpq_init(qz); fmpq_init(qz + 1);
@@ -1351,7 +1351,7 @@ sdq_bs_chord(acb_t res, const sdq_ctx * ctx, const sd_piece * pc, const fmpq * q
     m = sdq_branch(z, wm.im);
     sdq_gq_set_cd(qz, z);
     sdq_get_cc(cc, ctx, pc->c);
-    ok = _sd_chord_bs_integral(res, &pl, qa, ctx->sym, qn, qz, m, xi, xj, cc, logtol, ctx->wp);
+    ok = _acb_hypgeom_sd_chord_bs_integral(res, &pl, qa, ctx->sym, qn, qz, m, xi, xj, cc, logtol, ctx->wp);
 
     fmpq_clear(qz); fmpq_clear(qz + 1);
     acb_clear(cc);
@@ -1390,24 +1390,24 @@ sdq_piece_taylor(acb_ptr res, mag_t D, sdq_ctx * ctx, const sd_piece * pc, doubl
     acb_init(c); acb_init(m); acb_init(t); acb_init(a); acb_init(b);
     fmpq_init(qa); fmpq_init(qa + 1); fmpq_init(qn); fmpq_init(qn + 1);
 
-    _sd_piece_c(c, pc);
+    _acb_hypgeom_sd_piece_c(c, pc);
 
     mb = flint_malloc(sizeof(double) * (npts + 1));
     for (i = 0; i + 1 < npts; i++)
-        mb[i] = _sd_panel(g, P, pc->fr, pts[i], pts[i + 1], top);
+        mb[i] = _acb_hypgeom_sd_panel(g, P, pc->fr, pts[i], pts[i + 1], top);
 
     /* the ends, as in sdq_piece_integrate */
     i0 = 0;
     i1 = npts - 1;
     sum = pc->logtail[0];
-    while (i0 + 1 < npts && _sd_logaddexp(sum, mb[i0]) <= logtol)
-        sum = _sd_logaddexp(sum, mb[i0++]);
+    while (i0 + 1 < npts && _acb_hypgeom_sd_logaddexp(sum, mb[i0]) <= logtol)
+        sum = _acb_hypgeom_sd_logaddexp(sum, mb[i0++]);
     sum = pc->logtail[1];
-    while (i1 > i0 && _sd_logaddexp(sum, mb[i1 - 1]) <= logtol)
-        sum = _sd_logaddexp(sum, mb[--i1]);
+    while (i1 > i0 && _acb_hypgeom_sd_logaddexp(sum, mb[i1 - 1]) <= logtol)
+        sum = _acb_hypgeom_sd_logaddexp(sum, mb[--i1]);
     for (k = 0; k < 2 && ok; k++)
     {
-        ok = _sd_bound_end(err, ctx->alpha, ctx->sym, ctx->bnu, pc, c, k ? i1 : i0, k, P->lin_dir, P, logtol - 2.0);
+        ok = _acb_hypgeom_sd_bound_end(err, ctx->alpha, ctx->sym, ctx->bnu, pc, c, k ? i1 : i0, k, P->lin_dir, P, logtol - 2.0);
         mag_add(D, D, err);
     }
 
@@ -1467,7 +1467,7 @@ sdq_piece_taylor(acb_ptr res, mag_t D, sdq_ctx * ctx, const sd_piece * pc, doubl
         {
             VERTEX(m, i);
             VERTEX(t, j);
-            _sd_bound_segment(err, 1, ctx->alpha, ctx->sym, ctx->bnu, m, t, c, bprec);
+            _acb_hypgeom_sd_bound_segment(err, 1, ctx->alpha, ctx->sym, ctx->bnu, m, t, c, bprec);
             mag_add(D, D, err);
             i = j;
             continue;
@@ -1485,7 +1485,7 @@ sdq_piece_taylor(acb_ptr res, mag_t D, sdq_ctx * ctx, const sd_piece * pc, doubl
                 continue;
             }
 
-            cij = _sd_chord_plan_bs(&pl, P->al, P->be, P->nu, pc->c, VD(i), VD(j), ltol, 4 * ctx->wp + 256) ? pl.cost : INFINITY;
+            cij = _acb_hypgeom_sd_chord_plan_bs(&pl, P->al, P->be, P->nu, pc->c, VD(i), VD(j), ltol, 4 * ctx->wp + 256) ? pl.cost : INFINITY;
             s = 1;
             while (j < i1 - 1 && mb[j] > logtol && cij < INFINITY)
             {
@@ -1496,8 +1496,8 @@ sdq_piece_taylor(acb_ptr res, mag_t D, sdq_ctx * ctx, const sd_piece * pc, doubl
                 if (SAMEPT(j, jn))
                     cp = 0.0;
                 else
-                    cp = _sd_chord_plan_bs(&pl, P->al, P->be, P->nu, pc->c, VD(j), VD(jn), ltol, 4 * ctx->wp + 256) ? pl.cost : INFINITY;
-                cn = (cp < INFINITY && _sd_chord_plan_bs(&pl, P->al, P->be, P->nu, pc->c, VD(i), VD(jn), ltol, 4 * ctx->wp + 256)) ? pl.cost : INFINITY;
+                    cp = _acb_hypgeom_sd_chord_plan_bs(&pl, P->al, P->be, P->nu, pc->c, VD(j), VD(jn), ltol, 4 * ctx->wp + 256) ? pl.cost : INFINITY;
+                cn = (cp < INFINITY && _acb_hypgeom_sd_chord_plan_bs(&pl, P->al, P->be, P->nu, pc->c, VD(i), VD(jn), ltol, 4 * ctx->wp + 256)) ? pl.cost : INFINITY;
                 if (cn < INFINITY && cn <= cij + cp)
                 {
                     cij = cn;
@@ -1596,10 +1596,10 @@ sdq_log_rad(const acb_t x)
 }
 
 int
-_sd_integrate(acb_t res, const sd_contour * C, const sd_problem * P,
-    const acb_t alpha, int sym, const acb_t nu, const acb_t start, slong prec)
+_acb_hypgeom_sd_integrate(acb_t res, const sd_contour * C, const sd_problem * P,
+    const acb_t alpha, const acb_t nu, slong prec)
 {
-    return _sd_integrate_pieces(res, C, P, alpha, sym, nu, start, prec, NULL);
+    return _acb_hypgeom_sd_integrate_pieces(res, C, P, alpha, nu, prec, NULL);
 }
 
 /* The values (jm = 0, res a single number), or the jets of length jm
@@ -1632,9 +1632,9 @@ sdq_integrate(acb_ptr res, slong jm, const mag_t re, const sd_contour * C, const
        be about (r_alpha L1 + r_nu L2) / L0 in terms of the weighted
        L1 norms, plus the integrand at the starting point times its
        radius: more precision than this is wasted. */
-    delta = _sd_logaddexp(sdq_log_rad(alpha) + C->logL[1], sdq_log_rad(nu) + C->logL[2]);
+    delta = _acb_hypgeom_sd_logaddexp(sdq_log_rad(alpha) + C->logL[1], sdq_log_rad(nu) + C->logL[2]);
     if (start != NULL)
-        delta = _sd_logaddexp(delta, sdq_log_rad(start) + C->piece[0].c.re);
+        delta = _acb_hypgeom_sd_logaddexp(delta, sdq_log_rad(start) + C->piece[0].c.re);
     delta -= logL;
     /* (for a bound of pieces far below the rest, with balls as wide as
        the pieces' own size, the tolerance at prec all the same: the
@@ -1668,7 +1668,7 @@ sdq_integrate(acb_ptr res, slong jm, const mag_t re, const sd_contour * C, const
         for (k = 0; k < pc->npts; k++)
         {
             cd phi, d1, d2;
-            _sd_phi(&phi, &d1, &d2, P, pc->fr, pc->pts[k]);
+            _acb_hypgeom_sd_phi(&phi, &d1, &d2, P, pc->fr, pc->pts[k]);
             if (k == 0 || phi.re - pc->top > -cutoff)
             {
                 wmax = fmax(wmax, cd_abs(pc->pts[k]));
@@ -1676,7 +1676,7 @@ sdq_integrate(acb_ptr res, slong jm, const mag_t re, const sd_contour * C, const
                 xhi = fmax(xhi, pc->pts[k].re);
                 /* (the terms of the exponent in a frame with rel = 1) */
                 if (pc->fr->rel)
-                    relmag = fmax(relmag, _sd_relsize(pc->fr, pc->pts[k]) + fabs(pc->top));
+                    relmag = fmax(relmag, _acb_hypgeom_sd_relsize(pc->fr, pc->pts[k]) + fabs(pc->top));
             }
         }
     }
@@ -1941,34 +1941,33 @@ sdq_integrate(acb_ptr res, slong jm, const mag_t re, const sd_contour * C, const
 }
 
 int
-_sd_integrate_pieces(acb_t res, const sd_contour * C, const sd_problem * P,
-    const acb_t alpha, int sym, const acb_t nu, const acb_t start, slong prec, const char * sel)
+_acb_hypgeom_sd_integrate_pieces(acb_t res, const sd_contour * C, const sd_problem * P,
+    const acb_t alpha, const acb_t nu, slong prec, const char * sel)
 {
-    return sdq_integrate(res, 0, NULL, C, P, alpha, sym, nu, start, prec, sel, 0);
+    return sdq_integrate(res, 0, NULL, C, P, alpha, P->sym, nu, SD_PROBLEM_START(P), prec, sel, 0);
 }
 
 int
-_sd_integrate_pieces_bound(acb_t res, const sd_contour * C, const sd_problem * P,
-    const acb_t alpha, int sym, const acb_t nu, const acb_t start, slong prec, const char * sel)
+_acb_hypgeom_sd_integrate_pieces_bound(acb_t res, const sd_contour * C, const sd_problem * P,
+    const acb_t alpha, const acb_t nu, slong prec, const char * sel)
 {
-    return sdq_integrate(res, 0, NULL, C, P, alpha, sym, nu, start, prec, sel, 1);
+    return sdq_integrate(res, 0, NULL, C, P, alpha, P->sym, nu, SD_PROBLEM_START(P), prec, sel, 1);
 }
 
 int
-_sd_integrate_pieces_jet(acb_ptr res, slong m, const mag_t re, const sd_contour * C,
-    const sd_problem * P, const acb_t alpha, int sym, const acb_t nu, const acb_t start,
-    slong prec, const char * sel)
+_acb_hypgeom_sd_integrate_pieces_jet(acb_ptr res, slong m, const mag_t re, const sd_contour * C,
+    const sd_problem * P, const acb_t alpha, const acb_t nu, slong prec, const char * sel)
 {
     if (m <= 0)
         return 1;
-    return sdq_integrate(res, m, re, C, P, alpha, sym, nu, start, prec, sel, 0);
+    return sdq_integrate(res, m, re, C, P, alpha, P->sym, nu, SD_PROBLEM_START(P), prec, sel, 0);
 }
 
 /* Cost of the quadrature for one piece (two descent paths) with the
    given number of bits in the arithmetic, in microseconds on a typical
    machine: in N-fold double precision up to N = 4. */
 double
-_sd_quad_cost(double bits)
+_acb_hypgeom_sd_quad_cost(double bits)
 {
     static const double dcost[4] = { 30.0, 45.0, 100.0, 200.0 };
 

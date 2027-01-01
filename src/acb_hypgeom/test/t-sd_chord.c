@@ -178,12 +178,12 @@ TEST_FUNCTION_START(acb_hypgeom_sd_chord, state)
             acb_add_error_mag(nu, r);
         }
 
-        if (_sd_chord_plan(&pl, al, be, nud, cd0, wad, wbd, logtol, 4 * prec + 256))
+        if (_acb_hypgeom_sd_chord_plan(&pl, al, be, nud, cd0, wad, wbd, logtol, 4 * prec + 256))
         {
             int ok;
 
             planned++;
-            ok = _sd_chord_integral(res, &pl, alpha, sym, nu, wa, wb, c);
+            ok = _acb_hypgeom_sd_chord_integral(res, &pl, alpha, sym, nu, wa, wb, c);
 
             /* the reference, at the point parameters */
             P.alpha = alpha0;
@@ -297,11 +297,11 @@ TEST_FUNCTION_START(acb_hypgeom_sd_chord, state)
         chord_log_branch(wa, qxa, ma, prec + 60);
         chord_log_branch(wb, qxb, mb, prec + 60);
 
-        if (_sd_chord_plan_bs(&pl, al, be, nud, cd0, wad, wbd, logtol, 4 * prec + 256))
+        if (_acb_hypgeom_sd_chord_plan_bs(&pl, al, be, nud, cd0, wad, wbd, logtol, 4 * prec + 256))
         {
             int ok;
 
-            ok = _sd_chord_bs_integral(res, &pl, qa, sym, qn, qz, mz, qxa, qxb, c, logtol, prec);
+            ok = _acb_hypgeom_sd_chord_bs_integral(res, &pl, qa, sym, qn, qz, mz, qxa, qxb, c, logtol, prec);
 
             P.alpha = alpha;
             P.sym = sym;

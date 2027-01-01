@@ -125,7 +125,7 @@ bbb_band_shift_c(int * back, int kind, const acb_t nu, const acb_t z, slong wp, 
        nu + 4800 of 10^5 bits at 10^5 bits took 353 s against 31 s this
        way, and 17.5 against 2.6 s at 33220 bits) */
     A = bbb_absA_c(nr, ni, zr, zi);
-    if (!base && _sd_cubic_cost_est(A, n, wp) < _sd_quad_cost(wp + 17.0))
+    if (!base && _acb_hypgeom_sd_cubic_cost_est(A, n, wp) < _acb_hypgeom_sd_quad_cost(wp + 17.0))
         return 0;
 
     *back = (kind == ACB_HYPGEOM_KIND_BESSEL_J) && !forward;
@@ -174,7 +174,7 @@ bbb_band_shift(int * back, int kind, const acb_t nu, const acb_t z, slong wp, in
         return 0;
     /* (the cubic kernel, if expected to cost less than the quadrature) */
     A = sqrt(fabs(n * n - x * x));
-    if (_sd_cubic_cost_est(A, n, wp) < _sd_quad_cost(wp + 17.0))
+    if (_acb_hypgeom_sd_cubic_cost_est(A, n, wp) < _acb_hypgeom_sd_quad_cost(wp + 17.0))
         return 0;
 
     *back = (kind == ACB_HYPGEOM_KIND_BESSEL_J && x < n);

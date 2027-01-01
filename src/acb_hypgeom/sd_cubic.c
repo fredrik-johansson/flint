@@ -76,7 +76,7 @@
     an estimate, each trial with the best r near the stationary point of
     log M - K log r and the best end vertices of Gamma_V; then the bits
     lost in the sum, estimated by an emulation of the ball arithmetic
-    (_sd_cubic_loss).  The series converges at about (1/3) log2(|c| r^3 / K)
+    (_acb_hypgeom_sd_cubic_loss).  The series converges at about (1/3) log2(|c| r^3 / K)
     bits per term, which with |z| ~ 20 prec gives K ~ prec to 1.8 prec,
     and the sum loses from some tens of bits close to the turning point
     to about prec where the Gaussian series takes over; it is cheaper
@@ -593,7 +593,7 @@ sdc_ray_log(cd lin, cd A, cd c, cd se, cd d, double k)
     q0 = sdc_q(lin, A, c, se).re;
     a1 = cd_mul(sdc_dq(lin, A, c, se), d).re;
     a2 = cd_mul(cd_add(cd_scale(A, 2.0), cd_scale(cd_mul(c, se), 3.0)), cd_mul(d, d)).re;
-    v1 = sdc_ray_C(a1, a2, ac) + k * log(2.0) + _sd_logaddexp(((ase > 0.0) ? k * log(ase) : 0.0)
+    v1 = sdc_ray_C(a1, a2, ac) + k * log(2.0) + _acb_hypgeom_sd_logaddexp(((ase > 0.0) ? k * log(ase) : 0.0)
             + lgamma(1.0 / 3.0) - log(3.0) - log(ac / 2.0) / 3.0,
             lgamma((k + 1.0) / 3.0) - log(3.0) - (k + 1.0) / 3.0 * log(ac / 2.0));
     if (k > 0.0 && ase > 0.0)
@@ -641,7 +641,7 @@ sdc_pathdata(sdc_plan * pl)
         }
         pl->out0[side][n - 1] = sdc_ray_log(pl->lin, pl->A, pl->c, pl->path[side][n - 1], pl->dir[side], 0.0);
         for (i = n - 2; i >= 0; i--)
-            pl->out0[side][i] = _sd_logaddexp(pl->out0[side][i + 1],
+            pl->out0[side][i] = _acb_hypgeom_sd_logaddexp(pl->out0[side][i + 1],
                 sdc_seg_logb(pl->seg[side] + SDC_SEG * i, pl->re[side][i], pl->re[side][i + 1],
                     pl->ls[side][i], pl->ls[side][i + 1], 0.0));
     }
@@ -672,11 +672,11 @@ sdc_bound_K(double * rbest, int * ibest, const sdc_plan * pl, slong K, double Vm
         outK[side] = flint_malloc(sizeof(double) * n);
         in[side][0] = -HUGE_VAL;
         for (i = 1; i < n; i++)
-            in[side][i] = _sd_logaddexp(in[side][i - 1],
+            in[side][i] = _acb_hypgeom_sd_logaddexp(in[side][i - 1],
                 sdc_seg_logb(g + SDC_SEG * (i - 1), re[i - 1], re[i], ls[i - 1], ls[i], K));
         outK[side][n - 1] = sdc_ray_log(pl->lin, pl->A, pl->c, pl->path[side][n - 1], pl->dir[side], K);
         for (i = n - 2; i >= 0; i--)
-            outK[side][i] = _sd_logaddexp(outK[side][i + 1],
+            outK[side][i] = _acb_hypgeom_sd_logaddexp(outK[side][i + 1],
                 sdc_seg_logb(g + SDC_SEG * i, re[i], re[i + 1], ls[i], ls[i + 1], K));
     }
 
@@ -755,7 +755,7 @@ sdc_bound_K(double * rbest, int * ibest, const sdc_plan * pl, slong K, double Vm
                 imax = lo;
 
 #define SDC_E1(i) (lM - log1p(-vm[i] / r) - K * lr + in[side][i])
-#define SDC_E3(i) (lM + lK + _sd_logaddexp(pl->out0[side][i], outK[side][i] - K * lr))
+#define SDC_E3(i) (lM + lK + _acb_hypgeom_sd_logaddexp(pl->out0[side][i], outK[side][i] - K * lr))
                 /* the first i in [imin, imax] with e1 >= e3 (or imax) */
                 if (pl->imin[side] > imax)
                     continue;
@@ -773,7 +773,7 @@ sdc_bound_K(double * rbest, int * ibest, const sdc_plan * pl, slong K, double Vm
                 cand[1] = FLINT_MAX(lo - 1, FLINT_MAX(pl->imin[side], 1));
                 for (t = 0; t < 2; t++)
                 {
-                    double e = _sd_logaddexp(SDC_E1(cand[t]), SDC_E3(cand[t]));
+                    double e = _acb_hypgeom_sd_logaddexp(SDC_E1(cand[t]), SDC_E3(cand[t]));
                     if (e < b[side])
                     {
                         b[side] = e;
@@ -784,7 +784,7 @@ sdc_bound_K(double * rbest, int * ibest, const sdc_plan * pl, slong K, double Vm
 #undef SDC_E3
             }
             /* (log 2 for the factor 2 of the integral) */
-            bmax = _sd_logaddexp(b[0], b[1]) + log(2.0);
+            bmax = _acb_hypgeom_sd_logaddexp(b[0], b[1]) + log(2.0);
             if (bmax < best)
             {
                 best = bmax;
@@ -809,7 +809,7 @@ sdc_bound_K(double * rbest, int * ibest, const sdc_plan * pl, slong K, double Vm
 /* whether the two descent paths of q from the saddle s = 0 lead to the
    valleys of c s^3 in the directions e and e0 (in either order) */
 int
-_sd_cubic_reaches(cd A, cd nu, cd e, cd e0)
+_acb_hypgeom_sd_cubic_reaches(cd A, cd nu, cd e, cd e0)
 {
     cd c = cd_scale(nu, 4.0 / 3.0), g, * pts;
     double aA = cd_abs(A), ac = cd_abs(c), L, * re;
@@ -836,7 +836,7 @@ _sd_cubic_reaches(cd A, cd nu, cd e, cd e0)
 }
 
 int
-_sd_cubic_plan(sdc_plan * pl, cd A, cd nu, cd dl, int airy, cd shint, cd e, cd e0, int pair, double logtol,
+_acb_hypgeom_sd_cubic_plan(sdc_plan * pl, cd A, cd nu, cd dl, int airy, cd shint, cd e, cd e0, int pair, double logtol,
     double Vmax, slong Kmax)
 {
     double depth = -logtol + 40.0, b, Kest, tdepth;
@@ -872,7 +872,7 @@ _sd_cubic_plan(sdc_plan * pl, cd A, cd nu, cd dl, int airy, cd shint, cd e, cd e
 
     /* the expected K, for the steps of the paths: about 2 depth, or more
        where the series converges more slowly than 1/2 per term, at the
-       rate (2/15) log(|nu|/K) + 1/6 (see _sd_cubic_K_est) */
+       rate (2/15) log(|nu|/K) + 1/6 (see _acb_hypgeom_sd_cubic_K_est) */
     {
         double anu = cd_abs(nu), rate;
         int it;
@@ -1048,7 +1048,7 @@ bracketed:
 }
 
 void
-_sd_cubic_clear(sdc_plan * pl)
+_acb_hypgeom_sd_cubic_clear(sdc_plan * pl)
 {
     int side;
     for (side = 0; side < 2; side++)
@@ -3069,7 +3069,7 @@ sdc_sum_turning_bs(acb_t S, const sdc_plan * pl, const acb_t nu, const acb_t dl,
 }
 
 /*
-    The same for jets in the order (_sd_cubic_sum_jet), with the kernel
+    The same for jets in the order (_acb_hypgeom_sd_cubic_sum_jet), with the kernel
     c s^3 (the Airy kernel stays step by step): the recurrence of rho gains
     -2e (rho_k - rho_(k-2)), so the entries of the step matrices in columns
     0 and 2 gain -2Qe and +2Qe (over the denominators Q (k+1)), and the
@@ -3623,7 +3623,7 @@ sdc_cb_size(sdc_cb a)
 }
 
 slong
-_sd_cubic_loss(const sdc_plan * pl, const acb_t A, const acb_t nu)
+_acb_hypgeom_sd_cubic_loss(const sdc_plan * pl, const acb_t A, const acb_t nu)
 {
     slong K = pl->K, k, j, loss;
     acb_ptr M01;
@@ -3777,7 +3777,7 @@ cleanup:
 }
 
 int
-_sd_cubic_sum(acb_t S, mag_t err, const sdc_plan * pl, const acb_t A, const acb_t nu,
+_acb_hypgeom_sd_cubic_sum(acb_t S, mag_t err, const sdc_plan * pl, const acb_t A, const acb_t nu,
     const acb_t dl, slong prec)
 {
     acb_t c, t, lin;
@@ -3916,7 +3916,7 @@ cleanup:
     caller divides by re^k).  S[j] = sum_k rho_k[j] M_k.
 */
 int
-_sd_cubic_sum_jet(acb_ptr S, mag_t err, const sdc_plan * pl, const acb_t A, const acb_t nu,
+_acb_hypgeom_sd_cubic_sum_jet(acb_ptr S, mag_t err, const sdc_plan * pl, const acb_t A, const acb_t nu,
     const acb_t dl, slong m, const mag_t re, slong prec)
 {
     acb_t c, lin;
@@ -3951,7 +3951,7 @@ _sd_cubic_sum_jet(acb_ptr S, mag_t err, const sdc_plan * pl, const acb_t A, cons
 
 bounds:
 
-    /* M >= sup |rho| on |s| = r and |e| <= re: as in _sd_cubic_sum, times
+    /* M >= sup |rho| on |s| = r and |e| <= re: as in _acb_hypgeom_sd_cubic_sum, times
        e^(2 re atanh r) */
     {
         arb_t rr, q, aA, anu;

@@ -15,7 +15,7 @@
 #include "acb_hypgeom/sd_series_impl.h"
 
 int
-_sd_series_line(acb_t res, const acb_t alpha, const acb_t nu, sd_end a, sd_end b, slong prec)
+_acb_hypgeom_sd_series_line(acb_t res, const acb_t alpha, const acb_t nu, sd_end a, sd_end b, slong prec)
 {
     arb_t t;
     mag_t imerr;
@@ -23,7 +23,7 @@ _sd_series_line(acb_t res, const acb_t alpha, const acb_t nu, sd_end a, sd_end b
 
     arb_init(t);
     mag_init(imerr);
-    ok = _sd_series_line_real_impl(t, imerr, &m, &imag, alpha, nu, a, b, prec);
+    ok = _acb_hypgeom_sd_series_line_real_impl(t, imerr, &m, &imag, alpha, nu, a, b, prec);
     if (ok)
     {
         acb_set_arb(res, t);
@@ -78,7 +78,7 @@ sds_merge_turning(sd_contour * C2, cd ** buf, const sd_contour * C, const sd_pro
 {
     int i, j, nj;
 
-    if (C->npieces < 2 || (turning && !_sd_turning_ok(P, prec)))
+    if (C->npieces < 2 || (turning && !_acb_hypgeom_sd_turning_ok(P, prec)))
         return -1;
 
     for (i = 0; i + 1 < C->npieces; i++)
@@ -138,7 +138,7 @@ sds_merge_turning(sd_contour * C2, cd ** buf, const sd_contour * C, const sd_pro
         kd = floor(ja.im / SD_PI + 0.5);
         if (!(cd_abs(cd_sub(ja, cd_make(0.0, SD_PI * kd))) < 0.25))
             continue;
-        ma = _sd_series_mid(P, a);
+        ma = _acb_hypgeom_sd_series_mid(P, a);
         if (ma < 1)
             continue;
 
@@ -178,9 +178,10 @@ sds_merge_turning(sd_contour * C2, cd ** buf, const sd_contour * C, const sd_pro
    precision of the steps of the sum, sd_rational.c, now fixed): such a
    result is computed again at the saddles, as a safeguard. */
 int
-_sd_series(acb_t res, const sd_contour * C, const sd_problem * P,
-    const acb_t alpha, int sym, const acb_t nu, slong prec, double maxratio)
+_acb_hypgeom_sd_series(acb_t res, const sd_contour * C, const sd_problem * P,
+    const acb_t alpha, const acb_t nu, slong prec, double maxratio)
 {
+    int sym = P->sym;
     sd_contour C2;
     cd * buf = NULL;
     int ok, mi = -1, pass;
@@ -225,9 +226,9 @@ _sd_series(acb_t res, const sd_contour * C, const sd_problem * P,
     }
 
     /* (not when the tests force the rational points) */
-    if (ok && sym && _sd_series_get_rational_mode() == 0 && acb_is_exact(alpha) && acb_is_exact(nu)
+    if (ok && sym && _acb_hypgeom_sd_series_get_rational_mode() == 0 && acb_is_exact(alpha) && acb_is_exact(nu)
         && acb_rel_accuracy_bits(res) < prec - 30
-        && (_sd_series_rational_choice(alpha, nu, prec, 1) | _sd_series_rational_choice(alpha, nu, prec, 0)))
+        && (_acb_hypgeom_sd_series_rational_choice(alpha, nu, prec, 1) | _acb_hypgeom_sd_series_rational_choice(alpha, nu, prec, 0)))
     {
         acb_t t;
         acb_init(t);
@@ -294,16 +295,16 @@ sd_series_impl(acb_t res, const sd_contour * C, const sd_problem * P,
     /* for alpha and nu of few bits at high precision, the expansions at
        Gaussian rational points near the saddles (sd_rational.c); (inexact
        alpha and nu: at the midpoints, with the propagated error from the
-       balls, see _sd_series_piece) */
+       balls, see _acb_hypgeom_sd_series_piece) */
     rat = (!allow_rat || !sym || !acb_is_exact(alpha) || !acb_is_exact(nu)) ? 0
-        : (_sd_series_rational_choice(alpha, nu, prec, 1) | (_sd_series_rational_choice(alpha, nu, prec, 0) << 2));
+        : (_acb_hypgeom_sd_series_rational_choice(alpha, nu, prec, 1) | (_acb_hypgeom_sd_series_rational_choice(alpha, nu, prec, 0) << 2));
 
     /* the cancellation in c = phi(w_s) = alpha (z - 1/z) - nu w_s:
        the working precision allows for the size of the terms */
     for (i = 0; i < C->npieces; i++)
     {
         const sd_piece * pc = C->piece + i;
-        int mid = _sd_series_mid(P, pc);
+        int mid = _acb_hypgeom_sd_series_mid(P, pc);
         cd wm;
         if (i == 0 && P->has_start)
             wm = P->start;
@@ -337,20 +338,20 @@ sd_series_impl(acb_t res, const sd_contour * C, const sd_problem * P,
             if (i == 0 && P->has_start)
             {
                 /* (the piece from the start, or else its quadrature) */
-                if (pass == 0 && !_sd_series_prepare_start(pl + i, P, C->piece + i, C->logL[0], prec, wp,
-                        maxratio * C->npieces * _sd_quad_cost(qbits)))
+                if (pass == 0 && !_acb_hypgeom_sd_series_prepare_start(pl + i, P, C->piece + i, C->logL[0], prec, wp,
+                        maxratio * C->npieces * _acb_hypgeom_sd_quad_cost(qbits)))
                 {
                     pl[i].K = 0;
-                    pl[i].cost = _sd_quad_cost(qbits);
+                    pl[i].cost = _acb_hypgeom_sd_quad_cost(qbits);
                 }
                 cost += pl[i].cost;
-                qcost += _sd_quad_cost(qbits);
+                qcost += _acb_hypgeom_sd_quad_cost(qbits);
                 continue;
             }
 
             if ((pass == 0 || pl[i].K < 0)
-                && !_sd_series_prepare(pl + i, P, C->piece + i, C->logL[0], prec, wp, pass,
-                    maxratio * C->npieces * _sd_quad_cost(qbits), rat,
+                && !_acb_hypgeom_sd_series_prepare(pl + i, P, C->piece + i, C->logL[0], prec, wp, pass,
+                    maxratio * C->npieces * _acb_hypgeom_sd_quad_cost(qbits), rat,
                     acb_is_exact(alpha) && acb_is_exact(nu)))
             {
                 ok = 0;
@@ -358,7 +359,7 @@ sd_series_impl(acb_t res, const sd_contour * C, const sd_problem * P,
             }
             cost += pl[i].cost;
             qcost += pl[i].quad ? pl[i].cost
-                : (pl[i].K <= 0) ? 15.0 : _sd_quad_cost(pl[i].prec + 12.0 + log2(mag));
+                : (pl[i].K <= 0) ? 15.0 : _acb_hypgeom_sd_quad_cost(pl[i].prec + 12.0 + log2(mag));
         }
 
         if (cost > maxratio * qcost)
@@ -380,10 +381,10 @@ sd_series_impl(acb_t res, const sd_contour * C, const sd_problem * P,
             continue;
 
         if (pl[i].start)
-            ok = _sd_series_piece_start(t, pl + i, P, pc, alpha, nu, pl[i].prec,
+            ok = _acb_hypgeom_sd_series_piece_start(t, pl + i, P, pc, alpha, nu, pl[i].prec,
                 wp - (prec - pl[i].prec) + 2 * FLINT_BIT_COUNT(pl[i].K));
         else
-            ok = _sd_series_piece(t, pl + i, P, pc, alpha, nu, pl[i].prec,
+            ok = _acb_hypgeom_sd_series_piece(t, pl + i, P, pc, alpha, nu, pl[i].prec,
                 wp - (prec - pl[i].prec) + 2 * FLINT_BIT_COUNT(pl[i].K));
         if (pc->sign < 0)
             acb_neg(t, t);
@@ -413,7 +414,7 @@ sd_series_impl(acb_t res, const sd_contour * C, const sd_problem * P,
 
     if (ok && nsel > 0)
     {
-        ok = _sd_integrate_pieces(t, C, P, alpha, sym, nu, P->has_start ? P->xstart : NULL, prec, sel);
+        ok = _acb_hypgeom_sd_integrate_pieces(t, C, P, alpha, nu, prec, sel);
         acb_add(sum, sum, t, wp);
     }
 
@@ -430,7 +431,7 @@ cleanup:
     {
         if (pl[i].cub != NULL)
         {
-            _sd_cubic_clear(pl[i].cub);
+            _acb_hypgeom_sd_cubic_clear(pl[i].cub);
             flint_free(pl[i].cub);
         }
     }
@@ -451,8 +452,8 @@ cleanup:
 
     over C[e] / e^m (O(m) per step).  The truncation error E(e) of the
     normalized series is analytic in e and bounded on |e| <= r_e by
-    _sd_series_bound_trunc with |delta| <= r_e, and the rest of the contour by
-    _sd_series_bound_rest with nu widened to the disk; by Cauchy, a bound D on
+    _acb_hypgeom_sd_series_bound_trunc with |delta| <= r_e, and the rest of the contour by
+    _acb_hypgeom_sd_series_bound_rest with nu widened to the disk; by Cauchy, a bound D on
     the disk bounds the error of coefficient k by D / r_e^k.
 */
 
@@ -528,8 +529,8 @@ sds_sum_jet(acb_ptr S, const acb_t A, const acb_t nu, slong m, slong K, slong wp
     acb_clear(a4); acb_clear(n4); acb_clear(x);
 }
 
-/* the jet of a cubic piece (sd_cubic.c, _sd_cubic_sum_jet), as in
-   _sd_series_piece: 2 e^c e^(-e w) S at the saddle w, or at the turning point
+/* the jet of a cubic piece (sd_cubic.c, _acb_hypgeom_sd_cubic_sum_jet), as in
+   _acb_hypgeom_sd_series_piece: 2 e^c e^(-e w) S at the saddle w, or at the turning point
    w_0 = pi i k (A = 0, c = phi(w_0) = -pi i k nu, dl = (-1)^k 2 alpha - nu),
    plus the rest of the contour for nu in the disk; the errors D / re^k
    with D = 2 |e^c| (err e^(re |w|) + rest) */
@@ -541,7 +542,7 @@ sds_piece_jet_cubic(acb_ptr res, slong m, const mag_t re, const sds_plan * pl, c
     acb_ptr S, E;
     mag_t err, e1, D, rk;
     cd phi, d1, d2, ws, wsr;
-    int ok = 0, side, mid = _sd_series_mid(P, pc);
+    int ok = 0, side, mid = _acb_hypgeom_sd_series_mid(P, pc);
     slong bp = P->big ? P->bprec : 64, loss = pl->cub->loss, k;
 
     if (loss > 4 * wp + 1000 || mid < 0)
@@ -552,12 +553,12 @@ sds_piece_jet_cubic(acb_ptr res, slong m, const mag_t re, const sds_plan * pl, c
     E = _acb_vec_init(m);
     mag_init(err); mag_init(e1); mag_init(D); mag_init(rk);
 
-    _sd_phi(&phi, &d1, &d2, P, pc->fr, pc->pts[mid]);
-    d2 = _sd_series_mid_d2(&ws, &wsr, P, pc, mid, pl->lower);
+    _acb_hypgeom_sd_phi(&phi, &d1, &d2, P, pc->fr, pc->pts[mid]);
+    d2 = _acb_hypgeom_sd_series_mid_d2(&ws, &wsr, P, pc, mid, pl->lower);
 
     if (pl->cub->turn)
     {
-        slong kk = pl->cub->turn_k, wq = wp + loss + 30 + _sd_series_param_bits(P);
+        slong kk = pl->cub->turn_k, wq = wp + loss + 30 + _acb_hypgeom_sd_series_param_bits(P);
 
         acb_zero(w);
         arb_const_pi(acb_imagref(w), wq);
@@ -569,14 +570,14 @@ sds_piece_jet_cubic(acb_ptr res, slong m, const mag_t re, const sds_plan * pl, c
         if (kk & 1)
             acb_neg(dlt, dlt);
         acb_sub(dlt, dlt, nu, wp + loss + 30);
-        if (!_sd_cubic_sum_jet(S, err, pl->cub, A, nu, dlt, m, re, wp + loss))
+        if (!_acb_hypgeom_sd_cubic_sum_jet(S, err, pl->cub, A, nu, dlt, m, re, wp + loss))
             goto cleanup;
     }
     else
     {
-        if (!_sd_series_saddle_sym(w, A, c, alpha, P->sym, nu, ws, d2, wp + loss + 30))
+        if (!_acb_hypgeom_sd_series_saddle_sym(w, A, c, alpha, P->sym, nu, ws, d2, wp + loss + 30))
             goto cleanup;
-        if (!_sd_cubic_sum_jet(S, err, pl->cub, A, nu, NULL, m, re, wp + loss))
+        if (!_acb_hypgeom_sd_cubic_sum_jet(S, err, pl->cub, A, nu, NULL, m, re, wp + loss))
             goto cleanup;
     }
 
@@ -607,7 +608,7 @@ sds_piece_jet_cubic(acb_ptr res, slong m, const mag_t re, const sds_plan * pl, c
         acb_atanh(t, t, bp);
         acb_mul_2exp_si(t, t, 1);
         acb_add(W, w, t, bp);
-        if (!_sd_series_bound_rest(e1, P, pc, alpha, nub, W, c, pl->j[side], side,
+        if (!_acb_hypgeom_sd_series_bound_rest(e1, P, pc, alpha, nub, W, c, pl->j[side], side,
                 pl->cub->turn ? pl->cub->logtol : pl->logtol))
             goto cleanup;
         /* (relative to e^c; the factor 2 below applies to the series only,
@@ -641,10 +642,10 @@ cleanup:
 }
 
 /* the jet of the piece from a starting point (exact parameters), as in
-   _sd_series_piece_start with nu = nu_0 + e at the saddle w_s and the start of
+   _acb_hypgeom_sd_series_piece_start with nu = nu_0 + e at the saddle w_s and the start of
    nu_0: rho gains e^(-e u) = e^(-2 e atanh s), so the recurrence of
    sds_sum_start gets -2e (rho_k - rho_(k-2)) over C[e]/e^m and the
-   moments m_k are unchanged; the bound of _sd_series_bound_start is linear in M,
+   moments m_k are unchanged; the bound of _acb_hypgeom_sd_series_bound_start is linear in M,
    which gains e^(2 re atanh r) on the disk |e| <= re; the piece is
    e^c e^(-e w_s) 2 S, plus the rest beyond W for nu in the disk; the
    errors D / re^k */
@@ -676,7 +677,7 @@ sds_piece_jet_start(acb_ptr res, slong m, const mag_t re, const sds_plan * pl, c
     arb_init(u);
     mag_init(err); mag_init(e1); mag_init(D); mag_init(rk);
 
-    if (!_sd_series_saddle_sym(w, A, c, alpha, 0, nu, pl->ws, P->nu, wq + 30))
+    if (!_acb_hypgeom_sd_series_saddle_sym(w, A, c, alpha, 0, nu, pl->ws, P->nu, wq + 30))
         goto cleanup;
 
     acb_get_mid(w0m, P->xstart);
@@ -704,7 +705,7 @@ sds_piece_jet_start(acb_ptr res, slong m, const mag_t re, const sds_plan * pl, c
     acb_mul_arb(kappa, kappa, u, wq);
 
     /* (the exact s_0 = (alpha z_0 - nu) / (alpha z_0 + nu) for rational
-       real data, as in _sd_series_piece_start, so that the powers of s_0 in the
+       real data, as in _acb_hypgeom_sd_series_piece_start, so that the powers of s_0 in the
        moments are products by short numbers; and the division by the
        exact 4A = 4 nu: Gamma(s + e, z), s ~ 1.44 10^6, z ~ s - 2 s^(1/3),
        len 2, 33220 bits: 2.9 -> 2.0 s) */
@@ -829,7 +830,7 @@ sds_piece_jet_start(acb_ptr res, slong m, const mag_t re, const sds_plan * pl, c
         goto cleanup;
 
     /* the bound, times e^(2 re atanh r), and e^(re |w_s|) for e^(-e w_s) */
-    if (!_sd_series_bound_start(err, A, nu, s0, d, K, pl->r, pl->V))
+    if (!_acb_hypgeom_sd_series_bound_start(err, A, nu, s0, d, K, pl->r, pl->V))
         goto cleanup;
     {
         arb_t rr, rea, q;
@@ -870,7 +871,7 @@ sds_piece_jet_start(acb_ptr res, slong m, const mag_t re, const sds_plan * pl, c
     acb_atanh(t, t, bp);
     acb_mul_2exp_si(t, t, 1);
     acb_add(W, w, t, bp);
-    if (!_sd_series_bound_rest(e1, P, pc, alpha, nub, W, c, pl->j[1], 1, pl->logtol))
+    if (!_acb_hypgeom_sd_series_bound_rest(e1, P, pc, alpha, nub, W, c, pl->j[1], 1, pl->logtol))
         goto cleanup;
     mag_add(D, D, e1);
 
@@ -882,7 +883,7 @@ sds_piece_jet_start(acb_ptr res, slong m, const mag_t re, const sds_plan * pl, c
         mag_hypot(rr, arb_radref(acb_realref(P->xstart)), arb_radref(acb_imagref(P->xstart)));
         if (!mag_is_zero(rr))
         {
-            _sd_bound_disk(e1, alpha, 0, nub, w0m, rr, c, bp);
+            _acb_hypgeom_sd_bound_disk(e1, alpha, 0, nub, w0m, rr, c, bp);
             mag_mul(e1, e1, rr);
             mag_add(D, D, e1);
         }
@@ -934,7 +935,7 @@ sds_piece_jet(acb_ptr res, slong m, const mag_t re, const sds_plan * pl, const s
     arb_t u;
     mag_t err, e1, D, rk;
     cd dir, phi, d1, d2, ws, wsr;
-    int ok = 0, side, mid = _sd_series_mid(P, pc);
+    int ok = 0, side, mid = _acb_hypgeom_sd_series_mid(P, pc);
     slong bp = P->big ? P->bprec : 64, k;
 
     if (pl->quad || pl->K <= 0)
@@ -953,10 +954,10 @@ sds_piece_jet(acb_ptr res, slong m, const mag_t re, const sds_plan * pl, const s
     arb_init(u);
     mag_init(err); mag_init(e1); mag_init(D); mag_init(rk);
 
-    _sd_phi(&phi, &d1, &d2, P, pc->fr, pc->pts[mid]);
-    d2 = _sd_series_mid_d2(&ws, &wsr, P, pc, mid, pl->lower);
+    _acb_hypgeom_sd_phi(&phi, &d1, &d2, P, pc->fr, pc->pts[mid]);
+    d2 = _acb_hypgeom_sd_series_mid_d2(&ws, &wsr, P, pc, mid, pl->lower);
 
-    if (!_sd_series_saddle_sym(w, A, c, alpha, P->sym, nu, ws, d2, wp + 30))
+    if (!_acb_hypgeom_sd_series_saddle_sym(w, A, c, alpha, P->sym, nu, ws, d2, wp + 30))
         goto cleanup;
 
     /* (at a Gaussian rational point near the saddle, with delta =
@@ -964,10 +965,10 @@ sds_piece_jet(acb_ptr res, slong m, const mag_t re, const sds_plan * pl, const s
     acb_zero(dl);
     if (pl->rat)
     {
-        rat = _sd_series_rational_point(t2, A, dl, c, ra, rn, rc, rD, alpha, nu, w, wp + 30);
+        rat = _acb_hypgeom_sd_series_rational_point(t2, A, dl, c, ra, rn, rc, rD, alpha, nu, w, wp + 30);
         if (rat)
             acb_swap(w, t2);
-        else if (!_sd_series_saddle_sym(w, A, c, alpha, P->sym, nu, ws, d2, wp + 30))
+        else if (!_acb_hypgeom_sd_series_saddle_sym(w, A, c, alpha, P->sym, nu, ws, d2, wp + 30))
             goto cleanup;
         if (!rat)
             acb_zero(dl);
@@ -995,14 +996,14 @@ sds_piece_jet(acb_ptr res, slong m, const mag_t re, const sds_plan * pl, const s
 
     /* the series, and the truncation bound on the disk (delta = delta_0 - e) */
     if (rat)
-        _sd_series_sum_rational_jet(S, m, ra, rn, rc, rD, pl->K, wp, pl->rat == 2);
+        _acb_hypgeom_sd_series_sum_rational_jet(S, m, ra, rn, rc, rD, pl->K, wp, pl->rat == 2);
     else
         sds_sum_jet(S, A, nu, m, pl->K, wp);
     if (!_acb_vec_is_finite(S, m))
         goto cleanup;
     mag_add(arb_radref(acb_realref(dl)), arb_radref(acb_realref(dl)), re);
     mag_add(arb_radref(acb_imagref(dl)), arb_radref(acb_imagref(dl)), re);
-    if (!_sd_series_bound_trunc(err, A, nu, dl, pl->K, pl->r, pl->V))
+    if (!_acb_hypgeom_sd_series_bound_trunc(err, A, nu, dl, pl->K, pl->r, pl->V))
         goto cleanup;
 
     /* times b_1 sqrt(pi), and D = |b_1| sqrt(pi) err e^(re |w_s|) */
@@ -1038,7 +1039,7 @@ sds_piece_jet(acb_ptr res, slong m, const mag_t re, const sds_plan * pl, const s
         acb_mul_2exp_si(t, t, 1);
         acb_add(W, w, t, bp);
 
-        if (!_sd_series_bound_rest(e1, P, pc, alpha, nub, W, c, pl->j[side], side, pl->logtol))
+        if (!_acb_hypgeom_sd_series_bound_rest(e1, P, pc, alpha, nub, W, c, pl->j[side], side, pl->logtol))
             goto cleanup;
         mag_add(D, D, e1);
     }
@@ -1076,14 +1077,14 @@ static int
 sd_series_jet_impl(acb_ptr res, slong m, const mag_t re, const sd_contour * C, const sd_problem * P,
     const acb_t alpha, const acb_t nu, slong prec, int quad);
 
-/* The jets, as the values (_sd_series): two pieces joined at a saddle
+/* The jets, as the values (_acb_hypgeom_sd_series): two pieces joined at a saddle
    near a turning point (Y of real order nu > z) merged where they fail
    as they are, beyond the depth of the lower saddle, where the Gaussian
    series at the higher one cannot reach the tolerance and the piece from
    the lower one has no saddle inside (Y_786432(780544), len 2, at 8000
    bits: 45 s by the DFT of the values) */
 int
-_sd_series_jet(acb_ptr res, slong m, const mag_t re, const sd_contour * C, const sd_problem * P,
+_acb_hypgeom_sd_series_jet(acb_ptr res, slong m, const mag_t re, const sd_contour * C, const sd_problem * P,
     const acb_t alpha, const acb_t nu, slong prec, int quad)
 {
     sd_contour C2;
@@ -1097,7 +1098,7 @@ _sd_series_jet(acb_ptr res, slong m, const mag_t re, const sd_contour * C, const
     /* (-1 if every attempt failed only for a piece that needs the
        quadrature where it is not allowed) */
     noquad = (ok < 0);
-    turning = _sd_turning_ok(P, prec);
+    turning = _acb_hypgeom_sd_turning_ok(P, prec);
     mi = sds_merge_turning(&C2, &buf, C, P, prec, turning);
     ok = 0;
     for (pass = turning ? 2 : 1; pass >= 1 && mi >= 0 && ok <= 0; pass = (pass == 2) ? 3 : (pass == 3) ? 1 : 0)
@@ -1148,7 +1149,7 @@ sd_series_jet_impl(acb_ptr res, slong m, const mag_t re, const sd_contour * C, c
     for (i = 0; i < C->npieces; i++)
     {
         const sd_piece * pc = C->piece + i;
-        int mid = _sd_series_mid(P, pc);
+        int mid = _acb_hypgeom_sd_series_mid(P, pc);
         cd wm;
         if (i == 0 && P->has_start)
             wm = P->start;
@@ -1170,7 +1171,7 @@ sd_series_jet_impl(acb_ptr res, slong m, const mag_t re, const sd_contour * C, c
 
     /* (for parameters of few bits at high precision, the rational points
        with binary splitting, as for the values) */
-    rat = !P->sym ? 0 : (_sd_series_rational_choice(alpha, nu, prec, 1) | (_sd_series_rational_choice(alpha, nu, prec, 0) << 2));
+    rat = !P->sym ? 0 : (_acb_hypgeom_sd_series_rational_choice(alpha, nu, prec, 1) | (_acb_hypgeom_sd_series_rational_choice(alpha, nu, prec, 0) << 2));
     /* (the piece from a starting point by sds_piece_jet_start, or else
        by the quadrature in series arithmetic, as the pieces without a
        saddle) */
@@ -1179,7 +1180,7 @@ sd_series_jet_impl(acb_ptr res, slong m, const mag_t re, const sd_contour * C, c
         {
             if (i == 0 && P->has_start)
             {
-                if (pass == 0 && (!_sd_series_prepare_start(pl + i, P, C->piece + i, C->logL[0], prec, wp, HUGE_VAL)
+                if (pass == 0 && (!_acb_hypgeom_sd_series_prepare_start(pl + i, P, C->piece + i, C->logL[0], prec, wp, HUGE_VAL)
                                     || pl[i].K <= 0))
                 {
                     pl[i].start = 0;
@@ -1191,7 +1192,7 @@ sd_series_jet_impl(acb_ptr res, slong m, const mag_t re, const sd_contour * C, c
             /* (a piece for which no series applies: by the quadrature,
                as for the values) */
             if ((pass == 0 || pl[i].K < 0) && !pl[i].quad
-                && !_sd_series_prepare(pl + i, P, C->piece + i, C->logL[0], prec, wp, pass, HUGE_VAL, rat, 1))
+                && !_acb_hypgeom_sd_series_prepare(pl + i, P, C->piece + i, C->logL[0], prec, wp, pass, HUGE_VAL, rat, 1))
             {
                 pl[i].quad = 1;
                 pl[i].K = 0;
@@ -1298,8 +1299,7 @@ sd_series_jet_impl(acb_ptr res, slong m, const mag_t re, const sd_contour * C, c
     /* the pieces without a saddle: by the quadrature in series arithmetic */
     if (ok && nselq > 0)
     {
-        ok = _sd_integrate_pieces_jet(t, m, re, C, P, alpha, P->sym, nu,
-            P->has_start ? P->xstart : NULL, prec, selq);
+        ok = _acb_hypgeom_sd_integrate_pieces_jet(t, m, re, C, P, alpha, nu, prec, selq);
         if (ok)
             _acb_vec_add(sum, sum, t, m, wp);
     }
@@ -1309,7 +1309,7 @@ sd_series_jet_impl(acb_ptr res, slong m, const mag_t re, const sd_contour * C, c
         acb_set(nub, nu);
         mag_add(arb_radref(acb_realref(nub)), arb_radref(acb_realref(nub)), re);
         mag_add(arb_radref(acb_imagref(nub)), arb_radref(acb_imagref(nub)), re);
-        ok = _sd_integrate_pieces_bound(s, C, P, alpha, P->sym, nub, P->has_start ? P->xstart : NULL, prec, sel);
+        ok = _acb_hypgeom_sd_integrate_pieces_bound(s, C, P, alpha, nub, prec, sel);
         if (ok)
         {
             acb_get_mag(err, s);
@@ -1334,7 +1334,7 @@ sd_series_jet_impl(acb_ptr res, slong m, const mag_t re, const sd_contour * C, c
         acb_set(nub, nu);
         mag_add(arb_radref(acb_realref(nub)), arb_radref(acb_realref(nub)), re);
         mag_add(arb_radref(acb_imagref(nub)), arb_radref(acb_imagref(nub)), re);
-        ok = _sd_integrate_pieces(s, C, P, alpha, P->sym, nub, P->has_start ? P->xstart : NULL, bp, selb);
+        ok = _acb_hypgeom_sd_integrate_pieces(s, C, P, alpha, nub, bp, selb);
         if (ok)
         {
             mag_t lo;
@@ -1378,7 +1378,7 @@ cleanup:
     {
         if (pl[i].cub != NULL)
         {
-            _sd_cubic_clear(pl[i].cub);
+            _acb_hypgeom_sd_cubic_clear(pl[i].cub);
             flint_free(pl[i].cub);
         }
     }

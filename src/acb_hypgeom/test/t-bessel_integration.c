@@ -612,14 +612,14 @@ TEST_FUNCTION_START(acb_hypgeom_bessel_integration, state)
                 b = sd_end_make(n_randint(state, 2) ? SD_PLUS : SD_MINUS, (int) n_randint(state, 3) - 1);
             } while (a.type == b.type && a.k == b.k);
 
-            if (_sd_problem_init(&P, alpha, 1, nu, NULL, tol, tol, 16.0))
+            if (_acb_hypgeom_sd_problem_init(&P, alpha, 1, nu, NULL, tol, tol, 16.0))
             {
-                _sd_work_init(&W, &P);
+                _acb_hypgeom_sd_work_init(&W, &P);
 
-                if (_sd_plan(&C, &W, &P, a, b, 1))
+                if (_acb_hypgeom_sd_plan(&C, &W, &P, a, b, 1))
                 {
-                    ok1 = _sd_series(r1, &C, &P, alpha, 1, nu, prec, D_INF);
-                    ok2 = ok1 && _sd_integrate(r2, &C, &P, alpha, 1, nu, NULL, prec);
+                    ok1 = _acb_hypgeom_sd_series(r1, &C, &P, alpha, nu, prec, D_INF);
+                    ok2 = ok1 && _acb_hypgeom_sd_integrate(r2, &C, &P, alpha, nu, prec);
                     nexp += ok1;
 
                     if (ok1 && ok2 && !acb_overlaps(r1, r2))
@@ -633,10 +633,10 @@ TEST_FUNCTION_START(acb_hypgeom_bessel_integration, state)
                         flint_abort();
                     }
 
-                    _sd_contour_clear(&C);
+                    _acb_hypgeom_sd_contour_clear(&C);
                 }
 
-                _sd_work_clear(&W);
+                _acb_hypgeom_sd_work_clear(&W);
             }
 
             acb_clear(alpha); acb_clear(nu); acb_clear(r1); acb_clear(r2);

@@ -141,9 +141,9 @@ bessel_ctx_prepare(bessel_ctx * B)
     if (B->ready)
         return B->ready > 0;
     B->ready = -1;
-    if (!_sd_problem_init(&B->P, B->alpha, 1, B->nu, NULL, tol, tol, QUAD_MAXDROP))
+    if (!_acb_hypgeom_sd_problem_init(&B->P, B->alpha, 1, B->nu, NULL, tol, tol, QUAD_MAXDROP))
         return 0;
-    _sd_work_init(&B->W, &B->P);
+    _acb_hypgeom_sd_work_init(&B->W, &B->P);
     B->ready = 1;
     return 1;
 }
@@ -152,7 +152,7 @@ static void
 bessel_ctx_clear(bessel_ctx * B)
 {
     if (B->ready > 0)
-        _sd_work_clear(&B->W);
+        _acb_hypgeom_sd_work_clear(&B->W);
     acb_clear(B->alpha);
 }
 
@@ -174,23 +174,23 @@ bessel_integral_deeper(acb_t res, bessel_ctx * B, const sd_problem * P,
     double tol = (2.0 * B->prec - acc + 64.0) * SD_LN2 + 12.0;
     int ok = 0;
 
-    if (!_sd_problem_init_frames(&P2, B->alpha, 1, B->nu, NULL, tol, tol, QUAD_MAXDROP, P->big))
+    if (!_acb_hypgeom_sd_problem_init_frames(&P2, B->alpha, 1, B->nu, NULL, tol, tol, QUAD_MAXDROP, P->big))
         return 0;
     P2.pairw = P->pairw;
-    _sd_work_init(&W2, &P2);
-    if (_sd_plan(&C2, &W2, &P2, a, b, 1))
+    _acb_hypgeom_sd_work_init(&W2, &P2);
+    if (_acb_hypgeom_sd_plan(&C2, &W2, &P2, a, b, 1))
     {
         acb_init(t);
-        if (_sd_series(t, &C2, &P2, B->alpha, 1, B->nu, B->prec, 0.9)
+        if (_acb_hypgeom_sd_series(t, &C2, &P2, B->alpha, B->nu, B->prec, 0.9)
             && acb_rel_accuracy_bits(t) >= B->prec - 30)
         {
             acb_swap(res, t);
             ok = 1;
         }
         acb_clear(t);
-        _sd_contour_clear(&C2);
+        _acb_hypgeom_sd_contour_clear(&C2);
     }
-    _sd_work_clear(&W2);
+    _acb_hypgeom_sd_work_clear(&W2);
     return ok;
 }
 
@@ -204,7 +204,7 @@ bessel_integral_plan(acb_t res, bessel_ctx * B, sd_problem * P, sd_work * W,
     sd_contour C;
     int ok;
 
-    if (!_sd_plan(&C, W, P, a, b, 1))
+    if (!_acb_hypgeom_sd_plan(&C, W, P, a, b, 1))
         return -1;
     /* by the saddle-point series (sd_series.c) if it applies and is
        expected to cost less than the quadrature (with a margin for the
@@ -223,7 +223,7 @@ bessel_integral_plan(acb_t res, bessel_ctx * B, sd_problem * P, sd_work * W,
        than a few bits, as the quadrature does not: a safeguard for the planning in double
        precision, which is heuristic) */
     ok = (B->prec >= BESSEL_SERIES_PREC || bessel_abs_d(B->nu) >= 65536.0)
-            && _sd_series(res, &C, P, B->alpha, 1, B->nu, B->prec, 0.9);
+            && _acb_hypgeom_sd_series(res, &C, P, B->alpha, B->nu, B->prec, 0.9);
     if (ok && acb_is_exact(B->alpha) && acb_is_exact(B->nu))
     {
         slong acc = acb_rel_accuracy_bits(res);
@@ -235,8 +235,8 @@ bessel_integral_plan(acb_t res, bessel_ctx * B, sd_problem * P, sd_work * W,
                 ok = bessel_integral_deeper(res, B, P, a, b, acc);
         }
     }
-    ok = ok || (!B->noquad && _sd_integrate(res, &C, P, B->alpha, 1, B->nu, NULL, B->prec));
-    _sd_contour_clear(&C);
+    ok = ok || (!B->noquad && _acb_hypgeom_sd_integrate(res, &C, P, B->alpha, B->nu, B->prec));
+    _acb_hypgeom_sd_contour_clear(&C);
     return ok;
 }
 
@@ -248,7 +248,7 @@ bessel_integral(acb_t res, bessel_ctx * B, sd_end a, sd_end b)
 
     /* by the series along a contour known in advance (real order and
        real or imaginary zeta), without planning */
-    if (_sd_series_line(res, B->alpha, B->nu, a, b, B->prec))
+    if (_acb_hypgeom_sd_series_line(res, B->alpha, B->nu, a, b, B->prec))
         return 1;
 
     if (!bessel_ctx_prepare(B))
@@ -279,12 +279,12 @@ bessel_integral(acb_t res, bessel_ctx * B, sd_end a, sd_end b)
         ok = 0;
         for (big = 0; big <= 1 && !ok; big++)
         {
-            if (_sd_problem_init_frames(&P2, B->alpha, 1, B->nu, NULL, tol, tol, QUAD_MAXDROP, big))
+            if (_acb_hypgeom_sd_problem_init_frames(&P2, B->alpha, 1, B->nu, NULL, tol, tol, QUAD_MAXDROP, big))
             {
                 P2.pairw = 0.5;
-                _sd_work_init(&W2, &P2);
+                _acb_hypgeom_sd_work_init(&W2, &P2);
                 ok = (bessel_integral_plan(res, B, &P2, &W2, a, b) > 0);
-                _sd_work_clear(&W2);
+                _acb_hypgeom_sd_work_clear(&W2);
             }
         }
         return ok;
@@ -454,7 +454,7 @@ bessel_ik(acb_t res, int kind, const acb_t nu, const acb_t z, int scaled, slong 
         int m, imag, e, q;
 
         arb_init(r);
-        if (_sd_series_line_real(r, &m, &imag, B.alpha, nu, ea, eb, prec))
+        if (_acb_hypgeom_sd_series_line_real(r, &m, &imag, B.alpha, nu, ea, eb, prec))
         {
             /* the result is r i^e e^(i pi nu q / 2) / 2 (/ pi for I) */
             e = imag - (kind == KIND_I);
@@ -806,7 +806,7 @@ _acb_hypgeom_bessel_integration_bounds(mag_t M, mag_t Dz, mag_t Dnu,
     acb_init(alpha);
     rot = bessel_rot(kind, z);
     bessel_alpha(alpha, z, rot);
-    if (!_sd_problem_init(&P, alpha, 1, nu, NULL, BOUND_DROP, BOUND_TAILTOL, 1.0))
+    if (!_acb_hypgeom_sd_problem_init(&P, alpha, 1, nu, NULL, BOUND_DROP, BOUND_TAILTOL, 1.0))
     {
         acb_clear(alpha);
         return 0;
@@ -820,37 +820,37 @@ _acb_hypgeom_bessel_integration_bounds(mag_t M, mag_t Dz, mag_t Dnu,
         mag_init(L2 + k);
     }
 
-    _sd_work_init(&W, &P);
+    _acb_hypgeom_sd_work_init(&W, &P);
 
     /* the contours are planned heuristically; the bounds along them
        are rigorous */
     if (kind == KIND_K)
-        ok = _sd_plan(&C, &W, &P, vm, (rot == -1) ? vp1 : vp0, 1);
+        ok = _acb_hypgeom_sd_plan(&C, &W, &P, vm, (rot == -1) ? vp1 : vp0, 1);
     else if (kind == KIND_Y)
-        ok = _sd_plan(&C, &W, &P, vm, vp0, 1);
+        ok = _acb_hypgeom_sd_plan(&C, &W, &P, vm, vp0, 1);
     else
-        ok = _sd_plan(&C, &W, &P, vp1, vp0, 1);
+        ok = _acb_hypgeom_sd_plan(&C, &W, &P, vp1, vp0, 1);
 
     if (ok)
     {
-        ok = _sd_contour_bounds(L, &C, &P, alpha, 1, nu, NULL);
-        _sd_contour_clear(&C);
+        ok = _acb_hypgeom_sd_contour_bounds(L, &C, &P, alpha, 1, nu, NULL);
+        _acb_hypgeom_sd_contour_clear(&C);
     }
 
     /* Y = (H1 - H2) / (2 i) */
     if (ok && kind == KIND_Y)
     {
-        ok = _sd_plan(&C, &W, &P, vm, vp1, 1);
+        ok = _acb_hypgeom_sd_plan(&C, &W, &P, vm, vp1, 1);
         if (ok)
         {
-            ok = _sd_contour_bounds(L2, &C, &P, alpha, 1, nu, NULL);
+            ok = _acb_hypgeom_sd_contour_bounds(L2, &C, &P, alpha, 1, nu, NULL);
             for (k = 0; k < 3; k++)
                 mag_add(L + k, L + k, L2 + k);
-            _sd_contour_clear(&C);
+            _acb_hypgeom_sd_contour_clear(&C);
         }
     }
 
-    _sd_work_clear(&W);
+    _acb_hypgeom_sd_work_clear(&W);
 
     if (ok)
     {
@@ -947,7 +947,7 @@ acb_hypgeom_bessel_jy_integration(acb_t res1, acb_t res2, const acb_t nu, const 
 /*
     The Taylor coefficients of F(nu + e, z), e^0 ... e^(len-1), for exact
     nu and z, by the saddle-point series in series arithmetic
-    (_sd_series_jet) on the planned contours; 0 where a piece needs
+    (_acb_hypgeom_sd_series_jet) on the planned contours; 0 where a piece needs
     another method (the cubic kernel, the quadrature, a start).  The
     radius of the disk in nu for the error bounds follows the scale
     |d/dnu log F| ~ |w_s|, w_s = acosh(nu / (2 alpha)): r_e = 1 / max(1, |w_s|),
@@ -968,14 +968,14 @@ bessel_integral_jet_plan(acb_ptr res, bessel_ctx * B, sd_problem * P, sd_work * 
     sd_contour C;
     int ok;
 
-    if (!_sd_plan(&C, W, P, a, b, 1))
+    if (!_acb_hypgeom_sd_plan(&C, W, P, a, b, 1))
         return -1;
-    ok = _sd_series_jet(res, len, re, &C, P, B->alpha, B->nu, B->prec, B->quad);
+    ok = _acb_hypgeom_sd_series_jet(res, len, re, &C, P, B->alpha, B->nu, B->prec, B->quad);
     /* (a piece that needs the quadrature where it is not allowed: no
        retry helps, -2) */
     if (ok < 0)
     {
-        _sd_contour_clear(&C);
+        _acb_hypgeom_sd_contour_clear(&C);
         return -2;
     }
     /* (near the limit of the Gaussian series, the linear term r_e in its
@@ -987,11 +987,11 @@ bessel_integral_jet_plan(acb_ptr res, bessel_ctx * B, sd_problem * P, sd_work * 
         mag_t r;
         mag_init(r);
         mag_mul_2exp_si(r, re, -4);
-        ok = _sd_series_jet(res, len, r, &C, P, B->alpha, B->nu, B->prec + 4 * len, B->quad);
+        ok = _acb_hypgeom_sd_series_jet(res, len, r, &C, P, B->alpha, B->nu, B->prec + 4 * len, B->quad);
         ok = FLINT_MAX(ok, 0);
         mag_clear(r);
     }
-    _sd_contour_clear(&C);
+    _acb_hypgeom_sd_contour_clear(&C);
     return ok;
 }
 
@@ -1019,12 +1019,12 @@ bessel_integral_jet(acb_ptr res, bessel_ctx * B, sd_end a, sd_end b, slong len, 
         ok = 0;
         for (big = 0; big <= 1 && !ok; big++)
         {
-            if (_sd_problem_init_frames(&P2, B->alpha, 1, B->nu, NULL, tol, tol, QUAD_MAXDROP, big))
+            if (_acb_hypgeom_sd_problem_init_frames(&P2, B->alpha, 1, B->nu, NULL, tol, tol, QUAD_MAXDROP, big))
             {
                 P2.pairw = 0.5;
-                _sd_work_init(&W2, &P2);
+                _acb_hypgeom_sd_work_init(&W2, &P2);
                 ok = (bessel_integral_jet_plan(res, B, &P2, &W2, a, b, len, re) > 0);
-                _sd_work_clear(&W2);
+                _acb_hypgeom_sd_work_clear(&W2);
             }
         }
         return ok;
@@ -1266,13 +1266,13 @@ bessel_integral_log_l1(arb_t logL, bessel_ctx * B, sd_end a, sd_end b)
     sd_contour C;
     int ok;
 
-    if (!bessel_ctx_prepare(B) || !_sd_plan(&C, &B->W, &B->P, a, b, 1))
+    if (!bessel_ctx_prepare(B) || !_acb_hypgeom_sd_plan(&C, &B->W, &B->P, a, b, 1))
         return 0;
     ok = C.logL[0] > -1e300 && C.logL[0] < 1e300;
     arb_set_d(logL, C.logL[0]);
     if (C.big)
         arb_add(logL, logL, acb_realref(&C.cref), ARF_PREC_EXACT);
-    _sd_contour_clear(&C);
+    _acb_hypgeom_sd_contour_clear(&C);
     return ok;
 }
 

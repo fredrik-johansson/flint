@@ -1607,7 +1607,7 @@ series_cancellation(int upper, int by_lower, double sre, double sim, double sn,
 }
 
 /* a lower bound for the cost 1.5 c + 50 of the saddle-point series as
-   estimated by _sd_series_cost_start (c >= 2 sds_cost0 + 100, sds_cost0
+   estimated by _acb_hypgeom_sd_series_cost_start (c >= 2 sds_cost0 + 100, sds_cost0
    >= 40) */
 #define SD_START_COST_MIN 320.0
 
@@ -1712,7 +1712,7 @@ gamma_upper_other_cost(const acb_t s, const acb_t z, slong prec)
         ch = cosh(ur);
         sh = cos(ui);
         as0 = (ch + sh > 0.0) ? sqrt((ch - sh) / (ch + sh)) : 1.0;
-        c = _sd_series_cost_start(num, as0, prec);
+        c = _acb_hypgeom_sd_series_cost_start(num, as0, prec);
         if (c < INFINITY)
             c_int = fmin(c_int, 1.5 * c + 50.0);
     }
@@ -2443,7 +2443,7 @@ gamma_core_u_plan(gamma_state * S)
         cs = ch - sh;
         ss = ch + sh;
         as0 = (ss > 0.0) ? sqrt(cs / ss) : 1.0;
-        c = _sd_series_cost_start(S->num, as0, (S->acc_in < S->prec - 30) ? S->acc_in + 30 : S->prec);
+        c = _acb_hypgeom_sd_series_cost_start(S->num, as0, (S->acc_in < S->prec - 30) ? S->acc_in + 30 : S->prec);
         if (c < INFINITY)
             S->c_int = fmin(S->c_int, 1.5 * c + 50.0);
     }

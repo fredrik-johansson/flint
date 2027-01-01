@@ -503,7 +503,7 @@ sdr_eval(acb_ptr X, acb_t S, const sdr_ctx * ctx, slong N, slong prec)
         if (aA > 0.0 && aA < 1e300 && anu < 1e300 && adl < 1e300)
         {
             lx = -log2(4.0 * aA);
-            _sd_series_majorant(lm, aA, anu, adl, K);
+            _acb_hypgeom_sd_series_majorant(lm, aA, anu, adl, K);
             smax[K] = smax[K + 1] = -1e300;
             for (k = K - 1; k >= 0; k--)
             {
@@ -702,7 +702,7 @@ sdr_seq_eval(acb_t S, const sdr_ctx * ctx, slong K, slong wp)
     la4 = log2(4.0 * aA + 1e-300);
 
     /* the majorant and the suffix maxima of m_k' c_k' (even k') */
-    _sd_series_majorant(lm, aA, anu, adl, K);
+    _acb_hypgeom_sd_series_majorant(lm, aA, anu, adl, K);
     smax[K] = smax[K + 1] = -1e300;
     for (k = K - 1; k >= 0; k--)
     {
@@ -903,7 +903,7 @@ sdr_seq_eval(acb_t S, const sdr_ctx * ctx, slong K, slong wp)
 }
 
 void
-_sd_series_sum_rational(acb_t S, const fmpzi_t a, const fmpzi_t n, const fmpzi_t c,
+_acb_hypgeom_sd_series_sum_rational(acb_t S, const fmpzi_t a, const fmpzi_t n, const fmpzi_t c,
     const fmpz_t D, slong K, slong wp, int bsplit)
 {
     sdr_ctx ctx;
@@ -975,7 +975,7 @@ _sd_series_sum_rational(acb_t S, const fmpzi_t a, const fmpzi_t n, const fmpzi_t
 
 /* the height (bit size of numerator and denominator) of a dyadic number */
 slong
-_sd_rational_height(const arf_t x)
+_acb_hypgeom_sd_rational_height(const arf_t x)
 {
     slong e, b;
 
@@ -994,7 +994,7 @@ _sd_rational_height(const arf_t x)
    denominator q approximates to about 1/q^2: its height is about half
    that of a dyadic approximation of the same accuracy.) */
 int
-_sd_rational_convergent(fmpq_t z1, const arb_t z0, const arb_t xs)
+_acb_hypgeom_sd_rational_convergent(fmpq_t z1, const arb_t z0, const arb_t xs)
 {
     fmpz * cf;
     fmpq_t q0, rem;
@@ -1381,7 +1381,7 @@ sdrj_seq_eval(acb_ptr S, slong m, const sdr_ctx * ctx, slong K, slong wp)
             la2 = log2(4.0 * anu + 2.0 * adl + 1e-300);
             la4 = log2(4.0 * aA + 1e-300);
             la8 = aA;
-            _sd_series_majorant(lm, aA, anu, adl, K);
+            _acb_hypgeom_sd_series_majorant(lm, aA, anu, adl, K);
             smax[K] = smax[K + 1] = -1e300;
             for (k = K - 1; k >= 0; k--)
             {
@@ -1530,7 +1530,7 @@ sdrj_seq_eval(acb_ptr S, slong m, const sdr_ctx * ctx, slong K, slong wp)
 }
 
 void
-_sd_series_sum_rational_jet(acb_ptr S, slong m, const fmpzi_t a, const fmpzi_t n, const fmpzi_t c,
+_acb_hypgeom_sd_series_sum_rational_jet(acb_ptr S, slong m, const fmpzi_t a, const fmpzi_t n, const fmpzi_t c,
     const fmpz_t D, slong K, slong wp, int bsplit)
 {
     sdr_ctx ctx;
@@ -1603,7 +1603,7 @@ _sd_series_sum_rational_jet(acb_ptr S, slong m, const fmpzi_t a, const fmpzi_t n
         if (aA > 0.0 && aA < 1e300 && anu < 1e300 && adl < 1e300)
         {
             lx = -log2(4.0 * aA);
-            _sd_series_majorant(lm, aA, anu, adl, K);
+            _acb_hypgeom_sd_series_majorant(lm, aA, anu, adl, K);
             smax[K] = smax[K + 1] = -1e300;
             for (k = K - 1; k >= 0; k--)
             {

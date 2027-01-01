@@ -44,16 +44,16 @@ frames_integrate(acb_t res, const acb_t alpha, int sym, const acb_t nu, const ac
     double tol = prec * 0.6931471805599453 + 12.0;
     int ok = 0;
 
-    if (!_sd_problem_init_frames(&P, alpha, sym, nu, start, tol, tol, 16.0, frames))
+    if (!_acb_hypgeom_sd_problem_init_frames(&P, alpha, sym, nu, start, tol, tol, 16.0, frames))
         return 0;
 
-    _sd_work_init(&W, &P);
-    if (_sd_plan(&C, &W, &P, a, b, 0))
+    _acb_hypgeom_sd_work_init(&W, &P);
+    if (_acb_hypgeom_sd_plan(&C, &W, &P, a, b, 0))
     {
-        ok = _sd_integrate(res, &C, &P, alpha, sym, nu, start, prec);
-        _sd_contour_clear(&C);
+        ok = _acb_hypgeom_sd_integrate(res, &C, &P, alpha, nu, prec);
+        _acb_hypgeom_sd_contour_clear(&C);
     }
-    _sd_work_clear(&W);
+    _acb_hypgeom_sd_work_clear(&W);
     return ok;
 }
 

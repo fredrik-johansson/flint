@@ -181,7 +181,7 @@ typedef struct
                                 rel = 1) */
     const sd_frame * fr;     /* its frame, */
     cd d0;                   /* the saddle in the frame: w or 0, */
-    double top;              /* and Re phi there as computed by _sd_phi:
+    double top;              /* and Re phi there as computed by _acb_hypgeom_sd_phi:
                                 Re c or 0 */
     int kind;                /* 2: simple, 3: degenerate (cubic), 1: starting point */
     double width;            /* initial step length */
@@ -233,10 +233,10 @@ typedef struct
                                 difference to the reference value cref of
                                 the contour */
     acb_srcptr cx;
-    double top;              /* Re c in terms of the values of _sd_phi in
+    double top;              /* Re c in terms of the values of _acb_hypgeom_sd_phi in
                                 the frame: Re c, or Re(cx - phi(w0)) */
     int sign;
-    int geom;                /* to be divided by 1 - q (see _sd_plan) */
+    int geom;                /* to be divided by 1 - q (see _acb_hypgeom_sd_plan) */
     double logtail[2];
     sd_end end[2];           /* the ends of the polygon: a valley (the
                                 integral continues along a ray from the
@@ -256,7 +256,7 @@ typedef struct
     int npieces;
     double logL[3];          /* log of the L1 norms (absolute, or if big
                                 relative to exp(Re cref); estimates,
-                                see _sd_contour_bounds) */
+                                see _acb_hypgeom_sd_contour_bounds) */
     cd * own[SD_MAXPIECES];  /* polygons belonging to the contour */
     int nown;
     int big;                 /* frames with rel = 1; then: */
@@ -269,25 +269,25 @@ sd_contour;
 
 /* phi, phi', phi'' at the point d of the frame F: at w = d if F->rel
    = 0; otherwise at w0 + d, and phi relative to phi(w0) */
-void _sd_phi(cd * phi, cd * d1, cd * d2, const sd_problem * P, const sd_frame * F, cd d);
+void _acb_hypgeom_sd_phi(cd * phi, cd * d1, cd * d2, const sd_problem * P, const sd_frame * F, cd d);
 /* phi''' there, given phi' */
-cd _sd_phi3(const sd_problem * P, const sd_frame * F, cd d, cd d1);
-/* an allowance for the rounding of Re phi as computed by _sd_phi, and
+cd _acb_hypgeom_sd_phi3(const sd_problem * P, const sd_frame * F, cd d, cd d1);
+/* an allowance for the rounding of Re phi as computed by _acb_hypgeom_sd_phi, and
    (if F->rel) the size of the terms it is computed from */
-double _sd_margin(const sd_problem * P, const sd_frame * F, cd d);
-double _sd_relsize(const sd_frame * F, cd d);
+double _acb_hypgeom_sd_margin(const sd_problem * P, const sd_frame * F, cd d);
+double _acb_hypgeom_sd_relsize(const sd_frame * F, cd d);
 /* an estimate of the logarithm of the integral of exp(Re phi - top)
    over the panel [da, db] (see sd_plan.c) */
-double _sd_panel(double g[2], const sd_problem * P, const sd_frame * F, cd da, cd db, double top);
+double _acb_hypgeom_sd_panel(double g[2], const sd_problem * P, const sd_frame * F, cd da, cd db, double top);
 /* |alpha| e^x + |beta| e^-x for xlo <= Re d <= xhi (an upper bound, up to
    rounding), and the same with the radii of alpha and beta */
-double _sd_size(const sd_frame * F, double xlo, double xhi);
-double _sd_ball(const sd_frame * F, double xlo, double xhi);
+double _acb_hypgeom_sd_size(const sd_frame * F, double xlo, double xhi);
+double _acb_hypgeom_sd_ball(const sd_frame * F, double xlo, double xhi);
 /* the vertex j of a piece and its reference value (exact) */
-void _sd_piece_vertex(acb_t w, const sd_piece * pc, slong j);
-void _sd_piece_c(acb_t c, const sd_piece * pc);
-double _sd_logaddexp(double a, double b);
-void _sd_mag_approx_exp_d(mag_t res, double L);
+void _acb_hypgeom_sd_piece_vertex(acb_t w, const sd_piece * pc, slong j);
+void _acb_hypgeom_sd_piece_c(acb_t c, const sd_piece * pc);
+double _acb_hypgeom_sd_logaddexp(double a, double b);
+void _acb_hypgeom_sd_mag_approx_exp_d(mag_t res, double L);
 
 /* Rigorous bounds (sd_bound.c), in arb and mag arithmetic, valid for
    all alpha and nu in the given balls (beta = -alpha if sym, otherwise
@@ -300,24 +300,24 @@ void _sd_mag_approx_exp_d(mag_t res, double L);
 #define SD_BOUND_PREC 128
 
 /* phi, phi', phi'', phi''' at w (d3 can be NULL) */
-void _sd_bound_phi(acb_t phi, acb_t d1, acb_t d2, acb_t d3, const acb_t alpha, int sym,
+void _acb_hypgeom_sd_bound_phi(acb_t phi, acb_t d1, acb_t d2, acb_t d3, const acb_t alpha, int sym,
     const acb_t nu, const acb_t w, slong prec);
 
 /* M >= |exp(phi(w) - c)| for |w - m| <= R (m can be a ball) */
-void _sd_bound_disk(mag_t M, const acb_t alpha, int sym, const acb_t nu,
+void _acb_hypgeom_sd_bound_disk(mag_t M, const acb_t alpha, int sym, const acb_t nu,
     const acb_t m, const mag_t R, const acb_t c, slong prec);
 
 /* res[k] >= the integral of g_k(w) |exp(phi(w) - c)| |dw| over the
    segment [a, b] (the endpoints can be balls), for the first nw of the
    weights 1, e^x + [sym] e^-x, |w| (x = Re w) */
-void _sd_bound_segment(mag_ptr res, int nw, const acb_t alpha, int sym, const acb_t nu,
+void _acb_hypgeom_sd_bound_segment(mag_ptr res, int nw, const acb_t alpha, int sym, const acb_t nu,
     const acb_t a, const acb_t b, const acb_t c, slong prec);
 
 /* The same over the ray from we into the valley end: horizontal for
    SD_PLUS and SD_MINUS, in the direction lin_dir for SD_LINEAR.
    Returns 0 if the ray is not certified to go downhill into the
    valley with the given index. */
-int _sd_bound_tail(mag_ptr res, int nw, const acb_t alpha, int sym, const acb_t nu,
+int _acb_hypgeom_sd_bound_tail(mag_ptr res, int nw, const acb_t alpha, int sym, const acb_t nu,
     const acb_t we, const acb_t c, sd_end end, cd lin_dir, slong prec);
 
 /* res >= the integral of |exp(phi - c)| |dw| along the polygon of the
@@ -326,7 +326,7 @@ int _sd_bound_tail(mag_ptr res, int nw, const acb_t alpha, int sym, const acb_t 
    between non-adjacent vertices are used where their bounds are below
    exp(logtol); P (or NULL) is used to estimate which ones to try.
    Returns 0 if the ray is not certified. */
-int _sd_bound_end(mag_t res, const acb_t alpha, int sym, const acb_t nu,
+int _acb_hypgeom_sd_bound_end(mag_t res, const acb_t alpha, int sym, const acb_t nu,
     const sd_piece * pc, const acb_t c, int j, int end, cd lin_dir,
     const sd_problem * P, double logtol);
 
@@ -335,14 +335,14 @@ int _sd_bound_end(mag_t res, const acb_t alpha, int sym, const acb_t nu,
    and for k = 2 the derivative of that factor; with a starting point,
    a ball, also the segment from there to the first vertex).  Returns 0
    (with infinite bounds) if a tail is not certified. */
-int _sd_contour_bounds(mag_ptr L, const sd_contour * C, const sd_problem * P,
+int _acb_hypgeom_sd_contour_bounds(mag_ptr L, const sd_contour * C, const sd_problem * P,
     const acb_t alpha, int sym, const acb_t nu, const acb_t start);
 
 /* 1 if the contour, as a sum of oriented polygons with their signs (and
    the pieces flagged geom standing for their periodic sums), runs from
-   vs to ve, with exact joins (see sd_bound.c); used by _sd_plan to
+   vs to ve, with exact joins (see sd_bound.c); used by _acb_hypgeom_sd_plan to
    reject a wrong plan */
-int _sd_contour_check(const sd_contour * C, const sd_problem * P, const sd_work * W,
+int _acb_hypgeom_sd_contour_check(const sd_contour * C, const sd_problem * P, const sd_work * W,
     sd_end vs, sd_end ve);
 
 /* nu and alpha are given; beta = -alpha if sym, otherwise beta = 0.
@@ -350,44 +350,47 @@ int _sd_contour_check(const sd_contour * C, const sd_problem * P, const sd_work 
    planning (they must be doubles).  The balls must stay valid while the
    problem is in use.  Frames with rel = 1 are used for parameters from
    2^44 (or a starting point where alpha e^w is as large); with
-   _sd_problem_init_frames and big = 1 they are used whatever the size
+   _acb_hypgeom_sd_problem_init_frames and big = 1 they are used whatever the size
    of the parameters (for testing). */
-int _sd_problem_init(sd_problem * P, const acb_t alpha, int sym, const acb_t nu,
+int _acb_hypgeom_sd_problem_init(sd_problem * P, const acb_t alpha, int sym, const acb_t nu,
     const acb_t start, double drop, double tailtol, double maxdrop);
-int _sd_problem_init_frames(sd_problem * P, const acb_t alpha, int sym, const acb_t nu,
+int _acb_hypgeom_sd_problem_init_frames(sd_problem * P, const acb_t alpha, int sym, const acb_t nu,
     const acb_t start, double drop, double tailtol, double maxdrop, int big);
 
-void _sd_work_init(sd_work * W, const sd_problem * P);
-void _sd_work_clear(sd_work * W);
+/* the starting point of P as a ball, or NULL */
+#define SD_PROBLEM_START(P) ((P)->has_start ? (P)->xstart : NULL)
+
+void _acb_hypgeom_sd_work_init(sd_work * W, const sd_problem * P);
+void _acb_hypgeom_sd_work_clear(sd_work * W);
 
 /* A contour from the end a to the end b: a steepest-descent route, or
    if there is none and fixed is set, a polygon of straight segments.
    Returns 0 if none is found. */
-int _sd_plan(sd_contour * C, sd_work * W, const sd_problem * P, sd_end a, sd_end b, int fixed);
-void _sd_contour_clear(sd_contour * C);
+int _acb_hypgeom_sd_plan(sd_contour * C, sd_work * W, const sd_problem * P, sd_end a, sd_end b, int fixed);
+void _acb_hypgeom_sd_contour_clear(sd_contour * C);
 
 /* res = the integral of exp(phi(w)) along the contour, enclosing the
-   integral for all parameters in the balls alpha, nu (and starting
-   point in the ball start, or NULL); the contour must have been
-   planned for the problem P initialized from the same parameters with
-   drop and tailtol at least prec log(2) + 12.  Returns 0 on failure. */
-int _sd_integrate(acb_t res, const sd_contour * C, const sd_problem * P,
-    const acb_t alpha, int sym, const acb_t nu, const acb_t start, slong prec);
+   integral for all parameters in the balls alpha, nu (with the kernel and
+   the starting point of P); the contour must have been planned for the
+   problem P, initialized from these parameters or balls inside them (the
+   jets take the disk in nu around P's), with drop and tailtol at least
+   prec log(2) + 12.  Returns 0 on failure. */
+int _acb_hypgeom_sd_integrate(acb_t res, const sd_contour * C, const sd_problem * P,
+    const acb_t alpha, const acb_t nu, slong prec);
 /* the same for the pieces i with sel[i] != 0 only (all if sel is NULL) */
-int _sd_integrate_pieces(acb_t res, const sd_contour * C, const sd_problem * P,
-    const acb_t alpha, int sym, const acb_t nu, const acb_t start, slong prec, const char * sel);
+int _acb_hypgeom_sd_integrate_pieces(acb_t res, const sd_contour * C, const sd_problem * P,
+    const acb_t alpha, const acb_t nu, slong prec, const char * sel);
 
 /* the same, for a bound of pieces far below the rest of the contour:
    with the tolerance at prec relative to the whole integral, however
    wide the balls */
-int _sd_integrate_pieces_bound(acb_t res, const sd_contour * C, const sd_problem * P,
-    const acb_t alpha, int sym, const acb_t nu, const acb_t start, slong prec, const char * sel);
+int _acb_hypgeom_sd_integrate_pieces_bound(acb_t res, const sd_contour * C, const sd_problem * P,
+    const acb_t alpha, const acb_t nu, slong prec, const char * sel);
 
 /* the jets of length m in nu = nu_0 + e of the selected pieces, with the
    coefficients' errors from the disk |e| <= re (sd_integrate.c) */
-int _sd_integrate_pieces_jet(acb_ptr res, slong m, const mag_t re, const sd_contour * C,
-    const sd_problem * P, const acb_t alpha, int sym, const acb_t nu, const acb_t start,
-    slong prec, const char * sel);
+int _acb_hypgeom_sd_integrate_pieces_jet(acb_ptr res, slong m, const mag_t re, const sd_contour * C,
+    const sd_problem * P, const acb_t alpha, const acb_t nu, slong prec, const char * sel);
 
 /* The same integral by the saddle-point series (sd_series.c), for the
    symmetric kernel (sym = 1) without a starting point, exact alpha and
@@ -400,40 +403,40 @@ int _sd_integrate_pieces_jet(acb_ptr res, slong m, const mag_t re, const sd_cont
    machine; real: A and nu real, which costs less), infinite if it does
    not reach the precision, and a lower bound for that estimate, which
    is itself not free. */
-int _sd_series(acb_t res, const sd_contour * C, const sd_problem * P,
-    const acb_t alpha, int sym, const acb_t nu, slong prec, double maxratio);
+int _acb_hypgeom_sd_series(acb_t res, const sd_contour * C, const sd_problem * P,
+    const acb_t alpha, const acb_t nu, slong prec, double maxratio);
 
 /* the jet of length m in nu of the integral (exact parameters), with
    error bounds from the disk |e| <= re in nu by Cauchy: the series at
    the saddle points (Gaussian, rational points, cubic) and from a
    starting point in series arithmetic, and the pieces without a series,
    if quad is set, by the quadrature in series arithmetic
-   (_sd_integrate_pieces_jet); returns 0 otherwise, or -1 where the only
+   (_acb_hypgeom_sd_integrate_pieces_jet); returns 0 otherwise, or -1 where the only
    obstacle was a piece that needs the quadrature where it is not allowed */
-int _sd_series_jet(acb_ptr res, slong m, const mag_t re, const sd_contour * C, const sd_problem * P,
+int _acb_hypgeom_sd_series_jet(acb_ptr res, slong m, const mag_t re, const sd_contour * C, const sd_problem * P,
     const acb_t alpha, const acb_t nu, slong prec, int quad);
 /* The generic parts, also for the series of the exp-log integrals
    (exp_log_series.c).  For the integral of e^(-Lam v^2/2) rho(v) with rho
    analytic in |v| < 1, |rho| <= M on |v| = r, over the segment |v| <= V,
    against the sum of K terms with the Gaussian moments over the real
    line (Theorem 3.1): log (E1 + E3) in double precision (+inf unless
-   0 < V < r < 1 and Lam r^2 > K), and rigorously (_sd_series_e13: 0
-   unless certified).  _sd_series_choose: the least even K (with r, V)
+   0 < V < r < 1 and Lam r^2 > K), and rigorously (_acb_hypgeom_sd_series_e13: 0
+   unless certified).  _acb_hypgeom_sd_series_choose: the least even K (with r, V)
    whose log bound fb(ctx, K, r, V) is below target, for log M ~ c3 r^3
    + c4 r^4 at small r, V <= Vmax; 0 if none up to Kmax.
-   _sd_series_sum_cost: the cost (microseconds, see _sd_quad_cost) of the
+   _acb_hypgeom_sd_series_sum_cost: the cost (microseconds, see _acb_hypgeom_sd_quad_cost) of the
    sum of K terms at the working precision wp, by the earlier estimate
    (to which the cost of the exp-log series was fitted). */
 typedef double (* _sd_series_logb_func)(const void * ctx, double K, double r, double V);
-double _sd_series_log_e13_d(double logM, double Lam, double K, double r, double V);
-int _sd_series_e13(arb_t E, const arb_t logM, const arb_t Lam, slong K, double r, double V, slong prec);
-slong _sd_series_choose(double * rbest, double * Vbest, _sd_series_logb_func fb, const void * ctx,
+double _acb_hypgeom_sd_series_log_e13_d(double logM, double Lam, double K, double r, double V);
+int _acb_hypgeom_sd_series_e13(arb_t E, const arb_t logM, const arb_t Lam, slong K, double r, double V, slong prec);
+slong _acb_hypgeom_sd_series_choose(double * rbest, double * Vbest, _sd_series_logb_func fb, const void * ctx,
     double c3, double c4, double Lam, double Vmax, double target, slong Kmax);
-double _sd_series_sum_cost(slong K, slong wp, int real);
+double _acb_hypgeom_sd_series_sum_cost(slong K, slong wp, int real);
 
-double _sd_series_cost(double absA, double q, int real, slong prec);
-double _sd_series_cost_lower(double absA, int real, slong prec);
-double _sd_series_cost_quick(double absA, double q, int real, slong prec);
+double _acb_hypgeom_sd_series_cost(double absA, double q, int real, slong prec);
+double _acb_hypgeom_sd_series_cost_lower(double absA, int real, slong prec);
+double _acb_hypgeom_sd_series_cost_quick(double absA, double q, int real, slong prec);
 
 /* The integral from the valley a to the valley b by the saddle-point
    series along a contour known in advance (no planning), for the
@@ -442,16 +445,16 @@ double _sd_series_cost_quick(double absA, double q, int real, slong prec);
    the vertical segment with two horizontal rays): I and K of real order
    and argument, J of real order nu > z > 0.  Returns 0 if this is not
    the case or the series does not reach the precision. */
-int _sd_series_line(acb_t res, const acb_t alpha, const acb_t nu, sd_end a, sd_end b, slong prec);
+int _acb_hypgeom_sd_series_line(acb_t res, const acb_t alpha, const acb_t nu, sd_end a, sd_end b, slong prec);
 
 /* The same as res i^imag e^(-i pi nu m / 2) with res real (the phase
    of e^c and of the direction of the contour factored out). */
-int _sd_series_line_real(arb_t res, int * m, int * imag, const acb_t alpha, const acb_t nu,
+int _acb_hypgeom_sd_series_line_real(arb_t res, int * m, int * imag, const acb_t alpha, const acb_t nu,
     sd_end a, sd_end b, slong prec);
 
 /* The majorant of the recurrence of the series (log2), for the
    precision of its sums */
-void _sd_series_majorant(double * lm, double aA, double anu, double adl, slong K);
+void _acb_hypgeom_sd_series_majorant(double * lm, double aA, double anu, double adl, slong K);
 
 /* The series with the cubic kernel e^(2A s^2 + (4 nu/3) s^3) at a saddle
    close to a turning point (sd_cubic.c): the plan (the descent paths of
@@ -496,40 +499,40 @@ sdc_plan;
    SD_TURN_PREC bits, for exact real alpha, nu and phi'(w_0) of at most
    prec / 64 bits; sd_series.c). */
 #define SD_TURN_PREC 2048
-int _sd_turning_ok(const sd_problem * P, slong prec);
+int _acb_hypgeom_sd_turning_ok(const sd_problem * P, slong prec);
 
-double _sd_cubic_cost_est(double absA, double anu, slong prec);
-slong _sd_cubic_K_est(double anu, slong prec);
-double _sd_series_cost_start(double absA, double as0, slong prec);
-int _sd_cubic_plan(sdc_plan * pl, cd A, cd nu, cd dl, int airy, cd shint, cd e, cd e0, int pair,
+double _acb_hypgeom_sd_cubic_cost_est(double absA, double anu, slong prec);
+slong _acb_hypgeom_sd_cubic_K_est(double anu, slong prec);
+double _acb_hypgeom_sd_series_cost_start(double absA, double as0, slong prec);
+int _acb_hypgeom_sd_cubic_plan(sdc_plan * pl, cd A, cd nu, cd dl, int airy, cd shint, cd e, cd e0, int pair,
     double logtol, double Vmax, slong Kmax);
-int _sd_cubic_reaches(cd A, cd nu, cd e, cd e0);
-void _sd_cubic_clear(sdc_plan * pl);
-slong _sd_cubic_loss(const sdc_plan * pl, const acb_t A, const acb_t nu);
-int _sd_cubic_sum(acb_t S, mag_t err, const sdc_plan * pl, const acb_t A, const acb_t nu,
+int _acb_hypgeom_sd_cubic_reaches(cd A, cd nu, cd e, cd e0);
+void _acb_hypgeom_sd_cubic_clear(sdc_plan * pl);
+slong _acb_hypgeom_sd_cubic_loss(const sdc_plan * pl, const acb_t A, const acb_t nu);
+int _acb_hypgeom_sd_cubic_sum(acb_t S, mag_t err, const sdc_plan * pl, const acb_t A, const acb_t nu,
     const acb_t dl, slong prec);
 /* the jet in nu (length m) of the same sum, with the error bound for
    nu in the disk of radius re (sd_cubic.c) */
-int _sd_cubic_sum_jet(acb_ptr S, mag_t err, const sdc_plan * pl, const acb_t A, const acb_t nu,
+int _acb_hypgeom_sd_cubic_sum_jet(acb_ptr S, mag_t err, const sdc_plan * pl, const acb_t A, const acb_t nu,
     const acb_t dl, slong m, const mag_t re, slong prec);
 
 /* The sum of the series at a point near the saddle with phi'' = a/D,
    nu = n/D, phi' = c/D (Gaussian integers a, n, c, D > 0): step by step
    or by binary splitting (sd_rational.c) */
-void _sd_series_sum_rational(acb_t S, const fmpzi_t a, const fmpzi_t n, const fmpzi_t c,
+void _acb_hypgeom_sd_series_sum_rational(acb_t S, const fmpzi_t a, const fmpzi_t n, const fmpzi_t c,
     const fmpz_t D, slong K, slong wp, int bsplit);
 /* the jet in nu (length m) of the same sum, by binary splitting over
    Z[i][e] / e^m (nu = nu_0 + e at the same point) */
-void _sd_series_sum_rational_jet(acb_ptr S, slong m, const fmpzi_t a, const fmpzi_t n, const fmpzi_t c,
+void _acb_hypgeom_sd_series_sum_rational_jet(acb_ptr S, slong m, const fmpzi_t a, const fmpzi_t n, const fmpzi_t c,
     const fmpz_t D, slong K, slong wp, int bsplit);
-slong _sd_rational_height(const arf_t x);
-void _sd_series_set_rational_mode(int mode);   /* for testing */
-int _sd_rational_convergent(fmpq_t z1, const arb_t z0, const arb_t xs);
+slong _acb_hypgeom_sd_rational_height(const arf_t x);
+void _acb_hypgeom_sd_series_set_rational_mode(int mode);   /* for testing */
+int _acb_hypgeom_sd_rational_convergent(fmpq_t z1, const arb_t z0, const arb_t xs);
 
 /* The cost of the quadrature along the two descent paths of a saddle
    with the given number of bits in the arithmetic (microseconds on a
    typical machine). */
-double _sd_quad_cost(double bits);
+double _acb_hypgeom_sd_quad_cost(double bits);
 
 /* Taylor chords (sd_chord.c): the integral of exp(phi(w) - c) along a
    straight chord [w_a, w_b] by a power series at its midpoint, with a
@@ -549,19 +552,19 @@ typedef struct
 }
 sd_chord_plan;
 
-int _sd_chord_plan(sd_chord_plan * pl, cd al, cd be, cd nu, cd c, cd wa, cd wb,
+int _acb_hypgeom_sd_chord_plan(sd_chord_plan * pl, cd al, cd be, cd nu, cd c, cd wa, cd wb,
     double logtol, slong wpmax);
-int _sd_chord_integral(acb_t res, const sd_chord_plan * pl, const acb_t alpha, int sym,
+int _acb_hypgeom_sd_chord_integral(acb_t res, const sd_chord_plan * pl, const acb_t alpha, int sym,
     const acb_t nu, const acb_t wa, const acb_t wb, const acb_t cc);
 
 /* By binary splitting, for exact data as Gaussian rationals (pairs of
    fmpq): alpha, nu, the centre zeta = e^(w_c) with w_c = Log zeta + 2 pi i m,
-   and the ends x = e^w (plain mode; the plan from _sd_chord_plan_bs with
+   and the ends x = e^w (plain mode; the plan from _acb_hypgeom_sd_chord_plan_bs with
    the doubles of the same points); the error of the truncation below
    about e^logtol relative to e^c. */
-int _sd_chord_plan_bs(sd_chord_plan * pl, cd al, cd be, cd nu, cd c, cd wa, cd wb,
+int _acb_hypgeom_sd_chord_plan_bs(sd_chord_plan * pl, cd al, cd be, cd nu, cd c, cd wa, cd wb,
     double logtol, slong wpmax);
-int _sd_chord_bs_integral(acb_t res, const sd_chord_plan * pl, const fmpq * alpha, int sym,
+int _acb_hypgeom_sd_chord_bs_integral(acb_t res, const sd_chord_plan * pl, const fmpq * alpha, int sym,
     const fmpq * nu, const fmpq * zeta, slong m, const fmpq * xa, const fmpq * xb,
     const acb_t cc, double logtol, slong prec);
 

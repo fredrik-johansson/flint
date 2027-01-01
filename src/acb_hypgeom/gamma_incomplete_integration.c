@@ -128,28 +128,28 @@ gamma_ctx_init(gamma_ctx * G, const acb_t s, const acb_t z, int side, int upper,
        lost some 10 bits at |s| ~ 2^36, 300 at 2^38 and 100 to 4000 at
        2^40 to 2^42, complex s, |z| ~ 2^4 to 2^10 at 128 bits; the
        frames cost some 30 percent more there) */
-    if (_sd_problem_init_frames(&G->P, G->alpha, 0, G->nu, G->start, drop, tailtol, maxdrop,
+    if (_acb_hypgeom_sd_problem_init_frames(&G->P, G->alpha, 0, G->nu, G->start, drop, tailtol, maxdrop,
             acb_bits_size(s) >= 35))
     {
         G->P.xzstart = z;
-        _sd_work_init(&G->W, &G->P);
+        _acb_hypgeom_sd_work_init(&G->W, &G->P);
 
         G->upper = upper;
-        ok = _sd_plan(&G->C, &G->W, &G->P, a, upper ? vp : vl, 0);
+        ok = _acb_hypgeom_sd_plan(&G->C, &G->W, &G->P, a, upper ? vp : vl, 0);
         if (!ok)
         {
             G->upper = !upper;
-            ok = _sd_plan(&G->C, &G->W, &G->P, a, upper ? vl : vp, 0);
+            ok = _acb_hypgeom_sd_plan(&G->C, &G->W, &G->P, a, upper ? vl : vp, 0);
         }
         if (!ok)
         {
             G->upper = 1;
-            ok = _sd_plan(&G->C, &G->W, &G->P, a, vp, 1);
+            ok = _acb_hypgeom_sd_plan(&G->C, &G->W, &G->P, a, vp, 1);
         }
         if (ok)
             return 1;
 
-        _sd_work_clear(&G->W);
+        _acb_hypgeom_sd_work_clear(&G->W);
     }
 
     acb_clear(G->alpha);
@@ -161,8 +161,8 @@ gamma_ctx_init(gamma_ctx * G, const acb_t s, const acb_t z, int side, int upper,
 static void
 gamma_ctx_clear(gamma_ctx * G)
 {
-    _sd_contour_clear(&G->C);
-    _sd_work_clear(&G->W);
+    _acb_hypgeom_sd_contour_clear(&G->C);
+    _acb_hypgeom_sd_work_clear(&G->W);
     acb_clear(G->alpha);
     acb_clear(G->nu);
     acb_clear(G->start);
@@ -194,10 +194,10 @@ gamma_nosplit(acb_t res, acb_t FLINT_UNUSED(res2), const acb_t s, const acb_t z,
     /* (falling back to the quadrature if the series falls short of the
        precision by more than a few bits, for exact input, as a safeguard
        for the planning in double precision, which is heuristic) */
-    ok = (_sd_series(res, &G.C, &G.P, G.alpha, 0, G.nu, prec, 0.9)
+    ok = (_acb_hypgeom_sd_series(res, &G.C, &G.P, G.alpha, G.nu, prec, 0.9)
             && (!acb_is_exact(s) || !acb_is_exact(z)
                 || acb_rel_accuracy_bits(res) >= prec - 30))
-        || _sd_integrate(res, &G.C, &G.P, G.alpha, 0, G.nu, G.start, prec);
+        || _acb_hypgeom_sd_integrate(res, &G.C, &G.P, G.alpha, G.nu, prec);
     if (!G.upper)
         acb_neg(res, res);
 
@@ -277,7 +277,7 @@ _acb_hypgeom_gamma_incomplete_integration_bounds(mag_t M, mag_t Ds,
 
         for (k = 0; k < 3; k++)
             mag_init(L + k);
-        ok = _sd_contour_bounds(L, &G.C, &G.P, G.alpha, 0, G.nu, G.start);
+        ok = _acb_hypgeom_sd_contour_bounds(L, &G.C, &G.P, G.alpha, 0, G.nu, G.start);
         mag_set(M, L);
         mag_set(Ds, L + 2);
         for (k = 0; k < 3; k++)
@@ -320,7 +320,7 @@ _acb_hypgeom_gamma_incomplete_integration_bounds(mag_t M, mag_t Ds,
 /*
     The jet of Gamma(s + e, z) in e by the saddle-point series (exact s and
     z, z not on the cut): the series of sd_series.c over C[e] / e^len in
-    nu = -s - e (_sd_series_jet), with the Cauchy bounds of the
+    nu = -s - e (_acb_hypgeom_sd_series_jet), with the Cauchy bounds of the
     coefficients from the disk |e| <= r_e; Gamma(s + e) minus the lower
     function where the contour was planned for that.  The radius allows
     for the factor e^(-e w) on the contour, |w| ~ |Log s| near the saddle.
@@ -370,11 +370,11 @@ _acb_hypgeom_gamma_incomplete_integration_jet(acb_ptr res, const acb_t s, const 
 
     /* (failure: 0, or -1 for a piece that needs the quadrature, which
        the series do not allow at high precision) */
-    ok = _sd_series_jet(T, len, re, &G.C, &G.P, G.alpha, G.nu, jprec, 1);
+    ok = _acb_hypgeom_sd_series_jet(T, len, re, &G.C, &G.P, G.alpha, G.nu, jprec, 1);
     if (ok == 0)
     {
         mag_mul_2exp_si(re, re, -4);
-        ok = _sd_series_jet(T, len, re, &G.C, &G.P, G.alpha, G.nu, jprec + 4 * len, 1);
+        ok = _acb_hypgeom_sd_series_jet(T, len, re, &G.C, &G.P, G.alpha, G.nu, jprec + 4 * len, 1);
     }
     ok = (ok > 0);
 

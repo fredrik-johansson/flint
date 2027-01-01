@@ -57,7 +57,7 @@
     returned otherwise (or if the series does not reach the precision).
     With Im w_s = m pi / 2, e^c = e^(Re c) e^(-i pi nu m / 2), so that the
     result is real up to that phase and a factor i for the vertical
-    segment (_sd_series_line_real).
+    segment (_acb_hypgeom_sd_series_line_real).
 */
 
 typedef struct
@@ -103,7 +103,7 @@ sdl_log_tails(const sdl_ctx * c, double V)
     {
         if (!(aA > c->adl))
             return HUGE_VAL;
-        return _sd_logaddexp(log(2.0 * SD_PI) - 2.0 * aA * V * V / (1.0 + V * V),
+        return _acb_hypgeom_sd_logaddexp(log(2.0 * SD_PI) - 2.0 * aA * V * V / (1.0 + V * V),
             log(2.0 * sqrt(SD_PI / (2.0 * (aA - c->adl)))) - 2.0 * aA + c->adl);
     }
     else
@@ -127,12 +127,12 @@ sdl_log_tails(const sdl_ctx * c, double V)
                 /* (the rest of the contour from U, see the half case) */
                 if (!(U < c->u2))
                     return HUGE_VAL;
-                res = _sd_logaddexp(res, -g + log(c->u2 - U + SD_PI + 1.0 / c->anu));
+                res = _acb_hypgeom_sd_logaddexp(res, -g + log(c->u2 - U + SD_PI + 1.0 / c->anu));
                 continue;
             }
             if (!(dg > 0.0))
                 return HUGE_VAL;
-            res = _sd_logaddexp(res, -g - log(dg));
+            res = _acb_hypgeom_sd_logaddexp(res, -g - log(dg));
         }
         return res;
     }
@@ -142,10 +142,10 @@ static double
 sdl_log_bound_cb(const void * vctx, double K, double r, double V)
 {
     const sdl_ctx * c = vctx;
-    double t = _sd_series_log_trunc(c->aA * (1.0 - SDS_SLACK), c->anu * (1.0 + SDS_SLACK), c->adl * (1.0 + SDS_SLACK), K, r, V);
+    double t = _acb_hypgeom_sd_series_log_trunc(c->aA * (1.0 - SDS_SLACK), c->anu * (1.0 + SDS_SLACK), c->adl * (1.0 + SDS_SLACK), K, r, V);
     if (t == HUGE_VAL)
         return t;
-    return _sd_logaddexp(t, sdl_log_tails(c, V));
+    return _acb_hypgeom_sd_logaddexp(t, sdl_log_tails(c, V));
 }
 
 /* the index of the valley at height y: SD_PLUS(k) if cos(arg alpha + y)
@@ -229,7 +229,7 @@ cleanup:
 }
 
 int
-_sd_series_line_real_impl(arb_t res, mag_t imerr, int * m, int * imag, const acb_t alpha, const acb_t nu,
+_acb_hypgeom_sd_series_line_real_impl(arb_t res, mag_t imerr, int * m, int * imag, const acb_t alpha, const acb_t nu,
     sd_end a, sd_end b, slong prec)
 {
     double ar, ai, aarg, aabs, nud, A2, Ad, y = 0.0, wre = 0.0, mag, r, V, lead, target;
@@ -258,7 +258,7 @@ _sd_series_line_real_impl(arb_t res, mag_t imerr, int * m, int * imag, const acb
         return 0;
     Ad = sqrt(A2);
     /* (where the search for K fails, as measured: see
-       _sd_series_cost_quick, here with a margin of 10 percent; the
+       _acb_hypgeom_sd_series_cost_quick, here with a margin of 10 percent; the
        failed search costs as much as the series at 64 bits) */
     {
         double q = fabs(nud) / Ad;
@@ -298,7 +298,7 @@ _sd_series_line_real_impl(arb_t res, mag_t imerr, int * m, int * imag, const acb
         if (!vertical && imerr != NULL && ai == 0.0 && ar > 0.0 && nud > 0.0
             && Ad < nud * (1.0 - 1e-6) && acb_is_exact(alpha) && acb_is_exact(nu)
             && fabs(yb) < 1e-9
-            && (prec < 6000 || _sd_series_rational_choice(alpha, nu, prec, 1) == 0))
+            && (prec < 6000 || _acb_hypgeom_sd_series_rational_choice(alpha, nu, prec, 1) == 0))
         {
             int kl = sdl_valley(SD_MINUS, 0.0, aarg);
             int k0 = sdl_valley(SD_PLUS, SD_PI, aarg), k1 = sdl_valley(SD_PLUS, -SD_PI, aarg);
@@ -371,7 +371,7 @@ _sd_series_line_real_impl(arb_t res, mag_t imerr, int * m, int * imag, const acb
         mag_init(tau);
 
         /* (inexact alpha and nu: the series at the midpoints, the bounds
-           on the balls, and the propagated error as in _sd_series_piece) */
+           on the balls, and the propagated error as in _acb_hypgeom_sd_series_piece) */
         acb_get_mid(am, alpha);
         acb_get_mid(nm, nu);
         fmpq_init(q); fmpq_init(kq); fmpq_init(nq); fmpq_init(Aq); fmpq_init(dq);
@@ -383,7 +383,7 @@ _sd_series_line_real_impl(arb_t res, mag_t imerr, int * m, int * imag, const acb
            alpha i^m (real), A = phi''(w~) = kappa (q - (-1)^m / q) and
            delta = phi'(w~) = kappa (q + (-1)^m / q) - nu, which the
            convergent makes |delta| <= 1/4 or so */
-        rat = (inexact || half) ? 0 : _sd_series_rational_choice(alpha, nu, prec, 1);
+        rat = (inexact || half) ? 0 : _acb_hypgeom_sd_series_rational_choice(alpha, nu, prec, 1);
         if (rat)
         {
             arb_t z0, xs;
@@ -412,7 +412,7 @@ _sd_series_line_real_impl(arb_t res, mag_t imerr, int * m, int * imag, const acb
             arb_add_ui(xs, xs, 1, 64);
             arb_abs(t, acb_realref(ka));
             arb_mul(xs, xs, t, 64);
-            if (!_sd_rational_convergent(q, z0, xs))
+            if (!_acb_hypgeom_sd_rational_convergent(q, z0, xs))
                 rat = 0;
             if (rat)
             {
@@ -449,7 +449,7 @@ _sd_series_line_real_impl(arb_t res, mag_t imerr, int * m, int * imag, const acb
         ctx.u2 = half ? 2.0 * atanh(Ad / fabs(nud)) : 0.0;
         lead = 0.5 * log(2.0 / Ad) + 0.5 * log(SD_PI);
         target = lead - (prec + 5.0) * SD_LN2 - log(8.0);
-        K = _sd_series_choose(&r, &V, sdl_log_bound_cb, &ctx,
+        K = _acb_hypgeom_sd_series_choose(&r, &V, sdl_log_bound_cb, &ctx,
             4.0 / 3.0 * fabs(nud) * (1.0 + SDS_SLACK), 2.0 * Ad * (1.0 - SDS_SLACK), 4.0 * Ad * (1.0 - SDS_SLACK),
             0.97, target, 8 * prec + 200);
         if (K == 0)
@@ -514,7 +514,7 @@ _sd_series_line_real_impl(arb_t res, mag_t imerr, int * m, int * imag, const acb
             arb_div(g, acb_realref(h), acb_realref(Ab), 64);
             arb_get_mag(e1, g);
             mag_hypot(err, arb_radref(acb_realref(nu)), arb_radref(acb_imagref(nu)));
-            _sd_series_inexact_tau(tau, A, nm, e1, err, K);
+            _acb_hypgeom_sd_series_inexact_tau(tau, A, nm, e1, err, K);
 
             /* Gamma_b = -(A(p) - A(m)) / (2A) */
             arb_div(Gb, acb_realref(h), A2b, 64);
@@ -565,14 +565,14 @@ _sd_series_line_real_impl(arb_t res, mag_t imerr, int * m, int * imag, const acb
             fmpz_mul(fmpzi_realref(ni_), fmpzi_realref(ni_), fmpq_numref(nq));
             fmpz_divexact(fmpzi_realref(ci_), D, fmpq_denref(dq));
             fmpz_mul(fmpzi_realref(ci_), fmpzi_realref(ci_), fmpq_numref(dq));
-            _sd_series_sum_rational(S, ai_, ni_, ci_, D, K,
+            _acb_hypgeom_sd_series_sum_rational(S, ai_, ni_, ci_, D, K,
                 FLINT_MIN(wp, prec + 14 + 2 * FLINT_BIT_COUNT(K)), rat == 2);
             fmpzi_clear(ai_); fmpzi_clear(ni_); fmpzi_clear(ci_);
             fmpz_clear(D);
         }
         else
         {
-            _sd_series_sum(S, A, nuc, K, FLINT_MIN(wp, prec + 14 + 2 * FLINT_BIT_COUNT(K)));
+            _acb_hypgeom_sd_series_sum(S, A, nuc, K, FLINT_MIN(wp, prec + 14 + 2 * FLINT_BIT_COUNT(K)));
         }
         if (!acb_is_finite(S))
             goto cleanup;
@@ -580,7 +580,7 @@ _sd_series_line_real_impl(arb_t res, mag_t imerr, int * m, int * imag, const acb
             acb_t nub;
             acb_init(nub);
             acb_set_arb(nub, acb_realref(nu));
-            ok = _sd_series_bound_trunc(err, Ab, nub, rat ? dlc : NULL, K, r, V);
+            ok = _acb_hypgeom_sd_series_bound_trunc(err, Ab, nub, rat ? dlc : NULL, K, r, V);
             acb_clear(nub);
             if (!ok)
                 goto cleanup;
@@ -744,8 +744,8 @@ cleanup:
 }
 
 int
-_sd_series_line_real(arb_t res, int * m, int * imag, const acb_t alpha, const acb_t nu,
+_acb_hypgeom_sd_series_line_real(arb_t res, int * m, int * imag, const acb_t alpha, const acb_t nu,
     sd_end a, sd_end b, slong prec)
 {
-    return _sd_series_line_real_impl(res, NULL, m, imag, alpha, nu, a, b, prec);
+    return _acb_hypgeom_sd_series_line_real_impl(res, NULL, m, imag, alpha, nu, a, b, prec);
 }

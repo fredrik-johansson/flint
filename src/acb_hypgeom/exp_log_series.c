@@ -58,7 +58,7 @@
 
     In the variable v = delta / (e R), |e^(Q delta^2)| = e^(-Lam v^2 / 2) on
     the line with Lam = 2 Re(omega) R^2, and Theorem 3.1 of the
-    saddle-point paper (_sd_series_e13; E2 is not needed: the rest of the
+    saddle-point paper (_acb_hypgeom_sd_series_e13; E2 is not needed: the rest of the
     path is integrated) bounds the error by |e^phi(base)| R sqrt(2 pi / Lam)
     (E1 + E3).
 
@@ -199,7 +199,7 @@ els_bound_cb(const void * vctx, double K, double r, double V)
 
     if (lm == HUGE_VAL)
         return HUGE_VAL;
-    return _sd_series_log_e13_d(lm, C->Lam, K, r, V);
+    return _acb_hypgeom_sd_series_log_e13_d(lm, C->Lam, K, r, V);
 }
 
 static cd
@@ -705,7 +705,7 @@ _acb_hypgeom_exp_log_series_segment(acb_t res, acb_t Wm, acb_t Wp, const acb_t l
                 c3 += C.amu[i] * C.c[i] * C.c[i] * C.c[i] / 3.0;
                 c4 += C.amu[i] * C.c[i] * C.c[i] * C.c[i] * C.c[i] / 4.0;
             }
-            K = (Vmax > 0.0) ? _sd_series_choose(&r, &V, els_bound_cb, &C, c3, c4, Lam, Vmax, target, 8 * prec + 200) : 0;
+            K = (Vmax > 0.0) ? _acb_hypgeom_sd_series_choose(&r, &V, els_bound_cb, &C, c3, c4, Lam, Vmax, target, 8 * prec + 200) : 0;
         }
 
         if (K == 0 || !(lphib < 1e300) || !(lphib > -1e300) || !(target > -1e300))
@@ -867,7 +867,7 @@ _acb_hypgeom_exp_log_series_segment(acb_t res, acb_t Wm, acb_t Wp, const acb_t l
             }
         }
 
-        ok = ok && _sd_series_e13(E, logM, Lamr, K, r, V, 64);
+        ok = ok && _acb_hypgeom_sd_series_e13(E, logM, Lamr, K, r, V, 64);
     }
 
     if (ok)
@@ -1154,7 +1154,7 @@ _acb_hypgeom_exp_log_series_cost(const acb_t lambda, acb_srcptr mu, acb_srcptr a
         if (L >= 4.0 * (prec + 12.0) && L < 1e100)
         {
             K = 6.0 * prec * ELS_LN2 / log(fmax(L / prec, 7.4));
-            total += _sd_series_sum_cost((slong) K, (slong) (1.45 * prec + 40.0), real) + 150.0;
+            total += _acb_hypgeom_sd_series_sum_cost((slong) K, (slong) (1.45 * prec + 40.0), real) + 150.0;
         }
         else
             total += 0.5 * quad;

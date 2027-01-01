@@ -19,7 +19,7 @@
    increasing in M; the balls are evaluated as such).  Returns 0 unless
    0 < V < r < 1 and Lam r^2 > K - 1 are certified. */
 int
-_sd_series_e13(arb_t E, const arb_t logM, const arb_t Lam, slong K, double r, double V, slong prec)
+_acb_hypgeom_sd_series_e13(arb_t E, const arb_t logM, const arb_t Lam, slong K, double r, double V, slong prec)
 {
     arb_t R, Vb, q, t, u, Rh2, W, Rh;
     int ok = 0;
@@ -96,7 +96,7 @@ cleanup:
    delta, if not NULL: the term 2 |delta| r / (1 - r^2)), and
    Lam = 4 |A|. */
 int
-_sd_series_bound_trunc(mag_t err, const acb_t A, const acb_t nu, const acb_t delta, slong K, double r, double V)
+_acb_hypgeom_sd_series_bound_trunc(mag_t err, const acb_t A, const acb_t nu, const acb_t delta, slong K, double r, double V)
 {
     arb_t Lam, aA, anu, R, q, logM, t, u, E;
     slong prec = 64;
@@ -141,7 +141,7 @@ _sd_series_bound_trunc(mag_t err, const acb_t A, const acb_t nu, const acb_t del
         arb_add(logM, logM, t, prec);
     }
 
-    ok = _sd_series_e13(E, logM, Lam, K, r, V, prec);
+    ok = _acb_hypgeom_sd_series_e13(E, logM, Lam, K, r, V, prec);
     if (ok)
     {
         arb_get_mag(err, E);
@@ -156,10 +156,10 @@ _sd_series_bound_trunc(mag_t err, const acb_t A, const acb_t nu, const acb_t del
 /* Rigorous.  err >= the integral of |exp(phi - c)| over a path from the
    ball W to the valley at the given end of the piece: the segment from
    W to the vertex j, and the polygon from there with its tail
-   (_sd_bound_end); with frames, the segment from the midpoint of W,
+   (_acb_hypgeom_sd_bound_end); with frames, the segment from the midpoint of W,
    and a disk around it for the radius. */
 int
-_sd_series_bound_rest(mag_t err, const sd_problem * P, const sd_piece * pc,
+_acb_hypgeom_sd_series_bound_rest(mag_t err, const sd_problem * P, const sd_piece * pc,
     const acb_t alpha, const acb_t nu, const acb_t W, const acb_t c, int j, int end, double logtol)
 {
     acb_t b;
@@ -169,11 +169,11 @@ _sd_series_bound_rest(mag_t err, const sd_problem * P, const sd_piece * pc,
     acb_init(b);
     mag_init(t);
 
-    _sd_piece_vertex(b, pc, j);
+    _acb_hypgeom_sd_piece_vertex(b, pc, j);
 
     if (!P->big)
     {
-        _sd_bound_segment(err, 1, alpha, P->sym, nu, W, b, c, P->bprec);
+        _acb_hypgeom_sd_bound_segment(err, 1, alpha, P->sym, nu, W, b, c, P->bprec);
     }
     else
     {
@@ -184,15 +184,15 @@ _sd_series_bound_rest(mag_t err, const sd_problem * P, const sd_piece * pc,
         mag_init(r);
         acb_get_mid(m, W);
         mag_hypot(r, arb_radref(acb_realref(W)), arb_radref(acb_imagref(W)));
-        _sd_bound_disk(t, alpha, P->sym, nu, m, r, c, P->bprec);
+        _acb_hypgeom_sd_bound_disk(t, alpha, P->sym, nu, m, r, c, P->bprec);
         mag_mul(t, t, r);
-        _sd_bound_segment(err, 1, alpha, P->sym, nu, m, b, c, P->bprec);
+        _acb_hypgeom_sd_bound_segment(err, 1, alpha, P->sym, nu, m, b, c, P->bprec);
         mag_add(err, err, t);
         acb_clear(m);
         mag_clear(r);
     }
 
-    ok = _sd_bound_end(t, alpha, P->sym, nu, pc, c, j, end, P->lin_dir, P, logtol);
+    ok = _acb_hypgeom_sd_bound_end(t, alpha, P->sym, nu, pc, c, j, end, P->lin_dir, P, logtol);
     mag_add(err, err, t);
 
     acb_clear(b);
@@ -210,7 +210,7 @@ _sd_series_bound_rest(mag_t err, const sd_problem * P, const sd_piece * pc,
    also bounds (up to the shape of the start) how an error made at step
    k grows: by about m_k' / m_k at step k' */
 void
-_sd_series_majorant(double * lm, double aA, double anu, double adl, slong K)
+_acb_hypgeom_sd_series_majorant(double * lm, double aA, double anu, double adl, slong K)
 {
     double m[6], sc = 0.0, t;
     slong k, i;
@@ -359,7 +359,7 @@ sds_sum(acb_t S, const acb_t A, const acb_t nu, slong K, slong wp)
     laA8 = laA4 + 1.0;
 
     /* the majorant and the suffix maxima of m_k' c_k' (even k') */
-    _sd_series_majorant(lm, aA, anu, 0.0, K);
+    _acb_hypgeom_sd_series_majorant(lm, aA, anu, 0.0, K);
     smax[K] = smax[K + 1] = -1e300;
     for (k = K - 1; k >= 0; k--)
     {
@@ -567,7 +567,7 @@ sds_sum_real(arb_t S, const arb_t A, const arb_t nu, slong K, slong wp)
     laA4 = (aA > 0.0) ? log2(4.0 * aA) : -1e300;
     laA8 = laA4 + 1.0;
 
-    _sd_series_majorant(lm, aA, anu, 0.0, K);
+    _acb_hypgeom_sd_series_majorant(lm, aA, anu, 0.0, K);
     smax[K] = smax[K + 1] = -1e300;
     for (k = K - 1; k >= 0; k--)
     {
@@ -1327,7 +1327,7 @@ cleanup:
 }
 
 void
-_sd_series_sum(acb_t S, const acb_t A, const acb_t nu, slong K, slong wp)
+_acb_hypgeom_sd_series_sum(acb_t S, const acb_t A, const acb_t nu, slong K, slong wp)
 {
     /* at low precision in double-double arithmetic (about 106 bits,
        K <= 200) or nfloat with up to four words, when they apply */

@@ -447,14 +447,14 @@ TEST_FUNCTION_START(acb_hypgeom_bessel_jet, state)
 
         /* (also the expansions at rational points, step by step or by
            binary splitting, forced at low precision) */
-        _sd_series_set_rational_mode(n_randint(state, 3));
+        _acb_hypgeom_sd_series_set_rational_mode(n_randint(state, 3));
         JET(r1, nu, z, prec);
         JET(r2, nu, z, prec + 60);
         acb_sub_ui(t, nu, 1, prec);
         JET(rm, t, z, prec);
         acb_add_ui(t, nu, 1, prec);
         JET(rp, t, z, prec);
-        _sd_series_set_rational_mode(0);
+        _acb_hypgeom_sd_series_set_rational_mode(0);
 
         if (kind == 0) acb_hypgeom_bessel_j(v, nu, z, prec + 30);
         else if (kind == 1) acb_hypgeom_bessel_y(v, nu, z, prec + 30);

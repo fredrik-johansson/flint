@@ -51,11 +51,11 @@ typedef struct
     sdc_plan * cub;       /* or the cubic kernel (sd_cubic.c), if not NULL */
     int quad;             /* a piece without a saddle, left to the
                              quadrature (K = 0), with its cost in cost */
-    int start;            /* the piece from the starting point (_sd_series_piece_start), */
+    int start;            /* the piece from the starting point (_acb_hypgeom_sd_series_piece_start), */
     cd ws, d;             /* with the saddle and the direction of the line, */
     slong loss;           /* and the bits lost in the sum */
     int lower;            /* for a pair of saddles: at the lower one */
-    double jadl;          /* for jets in nu (_sd_series_jet): the radius of
+    double jadl;          /* for jets in nu (_acb_hypgeom_sd_series_jet): the radius of
                              the disk in nu, as a linear term in the bound
                              (0 for values) */
 }
@@ -68,28 +68,28 @@ sds_plan;
 /* the largest |phi'| at a rational point near a saddle */
 #define SDS_RAT_DELTA 0.5
 
-int _sd_series_get_rational_mode(void);
-int _sd_series_rational_choice(const acb_t alpha, const acb_t nu, slong prec, int real);
-double _sd_series_logM(double aA, double anu, double adl, double r);
-double _sd_series_log_trunc(double aA, double anu, double adl, double K, double r, double V);
-cd _sd_series_P(cd A, cd nu, cd s);
-double _sd_series_cost0(slong K, slong wp, int real);
-cd _sd_series_tanh_half(cd u);
-slong _sd_series_param_bits(const sd_problem * P);
-cd _sd_series_acb_get_cd2(const acb_t x);
-cd _sd_series_mid_d2(cd * ws, cd * wsr, const sd_problem * P, const sd_piece * pc, int mid, int lower);
-int _sd_series_mid(const sd_problem * P, const sd_piece * pc);
-int _sd_series_prepare(sds_plan * pl, const sd_problem * P, const sd_piece * pc, double logL, slong prec, slong wp, int check, double maxcost, int rat, int exact);
-int _sd_series_saddle_sym(acb_t w, acb_t A, acb_t c, const acb_t alpha, int sym, const acb_t nu, cd w0, cd A0, slong wp);
-int _sd_series_bound_trunc(mag_t err, const acb_t A, const acb_t nu, const acb_t delta, slong K, double r, double V);
-int _sd_series_bound_rest(mag_t err, const sd_problem * P, const sd_piece * pc, const acb_t alpha, const acb_t nu, const acb_t W, const acb_t c, int j, int end, double logtol);
-void _sd_series_sum(acb_t S, const acb_t A, const acb_t nu, slong K, slong wp);
-int _sd_series_rational_point(acb_t wt, acb_t At, acb_t dlt, acb_t ct, fmpzi_t a, fmpzi_t n, fmpzi_t cc, fmpz_t D, const acb_t alpha, const acb_t nu, const acb_t ws, slong wp);
-void _sd_series_inexact_tau(mag_t tau, const acb_t Am, const acb_t nm, const mag_t dA, const mag_t dnu, slong K);
-int _sd_series_piece(acb_t res, const sds_plan * pl, const sd_problem * P, const sd_piece * pc, const acb_t alpha, const acb_t nu, slong prec, slong wp);
-int _sd_series_prepare_start(sds_plan * pl, const sd_problem * P, const sd_piece * pc, double logL, slong prec, slong wp, double maxcost);
-int _sd_series_bound_start(mag_t err, const acb_t A, const acb_t nu, const acb_t s0, const acb_t d, slong K, double r, double V);
-int _sd_series_piece_start(acb_t res, const sds_plan * pl, const sd_problem * P, const sd_piece * pc, const acb_t alpha, const acb_t nu, slong prec, slong wp);
-int _sd_series_line_real_impl(arb_t res, mag_t imerr, int * m, int * imag, const acb_t alpha, const acb_t nu, sd_end a, sd_end b, slong prec);
+int _acb_hypgeom_sd_series_get_rational_mode(void);
+int _acb_hypgeom_sd_series_rational_choice(const acb_t alpha, const acb_t nu, slong prec, int real);
+double _acb_hypgeom_sd_series_logM(double aA, double anu, double adl, double r);
+double _acb_hypgeom_sd_series_log_trunc(double aA, double anu, double adl, double K, double r, double V);
+cd _acb_hypgeom_sd_series_P(cd A, cd nu, cd s);
+double _acb_hypgeom_sd_series_cost0(slong K, slong wp, int real);
+cd _acb_hypgeom_sd_series_tanh_half(cd u);
+slong _acb_hypgeom_sd_series_param_bits(const sd_problem * P);
+cd _acb_hypgeom_sd_series_acb_get_cd2(const acb_t x);
+cd _acb_hypgeom_sd_series_mid_d2(cd * ws, cd * wsr, const sd_problem * P, const sd_piece * pc, int mid, int lower);
+int _acb_hypgeom_sd_series_mid(const sd_problem * P, const sd_piece * pc);
+int _acb_hypgeom_sd_series_prepare(sds_plan * pl, const sd_problem * P, const sd_piece * pc, double logL, slong prec, slong wp, int check, double maxcost, int rat, int exact);
+int _acb_hypgeom_sd_series_saddle_sym(acb_t w, acb_t A, acb_t c, const acb_t alpha, int sym, const acb_t nu, cd w0, cd A0, slong wp);
+int _acb_hypgeom_sd_series_bound_trunc(mag_t err, const acb_t A, const acb_t nu, const acb_t delta, slong K, double r, double V);
+int _acb_hypgeom_sd_series_bound_rest(mag_t err, const sd_problem * P, const sd_piece * pc, const acb_t alpha, const acb_t nu, const acb_t W, const acb_t c, int j, int end, double logtol);
+void _acb_hypgeom_sd_series_sum(acb_t S, const acb_t A, const acb_t nu, slong K, slong wp);
+int _acb_hypgeom_sd_series_rational_point(acb_t wt, acb_t At, acb_t dlt, acb_t ct, fmpzi_t a, fmpzi_t n, fmpzi_t cc, fmpz_t D, const acb_t alpha, const acb_t nu, const acb_t ws, slong wp);
+void _acb_hypgeom_sd_series_inexact_tau(mag_t tau, const acb_t Am, const acb_t nm, const mag_t dA, const mag_t dnu, slong K);
+int _acb_hypgeom_sd_series_piece(acb_t res, const sds_plan * pl, const sd_problem * P, const sd_piece * pc, const acb_t alpha, const acb_t nu, slong prec, slong wp);
+int _acb_hypgeom_sd_series_prepare_start(sds_plan * pl, const sd_problem * P, const sd_piece * pc, double logL, slong prec, slong wp, double maxcost);
+int _acb_hypgeom_sd_series_bound_start(mag_t err, const acb_t A, const acb_t nu, const acb_t s0, const acb_t d, slong K, double r, double V);
+int _acb_hypgeom_sd_series_piece_start(acb_t res, const sds_plan * pl, const sd_problem * P, const sd_piece * pc, const acb_t alpha, const acb_t nu, slong prec, slong wp);
+int _acb_hypgeom_sd_series_line_real_impl(arb_t res, mag_t imerr, int * m, int * imag, const acb_t alpha, const acb_t nu, sd_end a, sd_end b, slong prec);
 
 #endif

@@ -61,21 +61,21 @@ TEST_FUNCTION_START(acb_hypgeom_sd_series, state)
             b = sd_end_make(n_randint(state, 2) ? SD_PLUS : SD_MINUS, (int) n_randint(state, 3) - 1);
         } while (a.type == b.type && a.k == b.k);
 
-        if (_sd_problem_init(&P, alpha, 1, nu, NULL, tol, tol, 16.0))
+        if (_acb_hypgeom_sd_problem_init(&P, alpha, 1, nu, NULL, tol, tol, 16.0))
         {
-            _sd_work_init(&W, &P);
-            if (_sd_plan(&C, &W, &P, a, b, 1))
+            _acb_hypgeom_sd_work_init(&W, &P);
+            if (_acb_hypgeom_sd_plan(&C, &W, &P, a, b, 1))
             {
                 /* (also the expansions at rational points, forced at
                    low precision) */
-                _sd_series_set_rational_mode(n_randint(state, 3));
-                ok1 = _sd_series(r1, &C, &P, alpha, 1, nu, prec, 1e300);
-                _sd_series_set_rational_mode(0);
+                _acb_hypgeom_sd_series_set_rational_mode(n_randint(state, 3));
+                ok1 = _acb_hypgeom_sd_series(r1, &C, &P, alpha, nu, prec, 1e300);
+                _acb_hypgeom_sd_series_set_rational_mode(0);
                 if (ok1)
                 {
                     nseries++;
                     nbig += C.big;
-                    ok0 = _sd_integrate(r0, &C, &P, alpha, 1, nu, NULL, prec);
+                    ok0 = _acb_hypgeom_sd_integrate(r0, &C, &P, alpha, nu, prec);
 
                     /* the results agree; the series reaches the accuracy
                        of the quadrature, up to the tolerance relative to
@@ -95,9 +95,9 @@ TEST_FUNCTION_START(acb_hypgeom_sd_series, state)
                         flint_abort();
                     }
                 }
-                _sd_contour_clear(&C);
+                _acb_hypgeom_sd_contour_clear(&C);
             }
-            _sd_work_clear(&W);
+            _acb_hypgeom_sd_work_clear(&W);
         }
 
         acb_clear(alpha); acb_clear(nu); acb_clear(r0); acb_clear(r1);
@@ -149,16 +149,16 @@ TEST_FUNCTION_START(acb_hypgeom_sd_series, state)
             b = sd_end_make(SD_MINUS, 0);
         }
 
-        if (_sd_problem_init(&P, alpha, 1, nu, NULL, tol, tol, 16.0))
+        if (_acb_hypgeom_sd_problem_init(&P, alpha, 1, nu, NULL, tol, tol, 16.0))
         {
-            _sd_work_init(&W, &P);
-            if (_sd_plan(&C, &W, &P, a, b, 1))
+            _acb_hypgeom_sd_work_init(&W, &P);
+            if (_acb_hypgeom_sd_plan(&C, &W, &P, a, b, 1))
             {
-                ok1 = _sd_series(r1, &C, &P, alpha, 1, nu, prec, 1e300);
+                ok1 = _acb_hypgeom_sd_series(r1, &C, &P, alpha, nu, prec, 1e300);
                 if (ok1)
                 {
                     nseries++;
-                    ok0 = _sd_integrate(r0, &C, &P, alpha, 1, nu, NULL, prec);
+                    ok0 = _acb_hypgeom_sd_integrate(r0, &C, &P, alpha, nu, prec);
 
                     if (ok0 && (!acb_overlaps(r0, r1)
                         || (acb_rel_accuracy_bits(r0) > 20 &&
@@ -173,9 +173,9 @@ TEST_FUNCTION_START(acb_hypgeom_sd_series, state)
                         flint_abort();
                     }
                 }
-                _sd_contour_clear(&C);
+                _acb_hypgeom_sd_contour_clear(&C);
             }
-            _sd_work_clear(&W);
+            _acb_hypgeom_sd_work_clear(&W);
         }
 
         acb_clear(alpha); acb_clear(nu); acb_clear(r0); acb_clear(r1);
@@ -217,16 +217,16 @@ TEST_FUNCTION_START(acb_hypgeom_sd_series, state)
         acb_neg(nu, s);
         acb_log(start, z, prec + 60);
 
-        if (_sd_problem_init(&P, alpha, 0, nu, start, tol, tol, 16.0))
+        if (_acb_hypgeom_sd_problem_init(&P, alpha, 0, nu, start, tol, tol, 16.0))
         {
-            _sd_work_init(&W, &P);
-            if (_sd_plan(&C, &W, &P, sd_end_make(SD_START, 0), sd_end_make(target, 0), 0))
+            _acb_hypgeom_sd_work_init(&W, &P);
+            if (_acb_hypgeom_sd_plan(&C, &W, &P, sd_end_make(SD_START, 0), sd_end_make(target, 0), 0))
             {
-                ok1 = _sd_series(r1, &C, &P, alpha, 0, nu, prec, 1e300);
+                ok1 = _acb_hypgeom_sd_series(r1, &C, &P, alpha, nu, prec, 1e300);
                 if (ok1)
                 {
                     nseries++;
-                    ok0 = _sd_integrate(r0, &C, &P, alpha, 0, nu, start, prec);
+                    ok0 = _acb_hypgeom_sd_integrate(r0, &C, &P, alpha, nu, prec);
 
                     if (ok0 && (!acb_overlaps(r0, r1)
                         || (acb_rel_accuracy_bits(r0) > 20 &&
@@ -241,9 +241,9 @@ TEST_FUNCTION_START(acb_hypgeom_sd_series, state)
                         flint_abort();
                     }
                 }
-                _sd_contour_clear(&C);
+                _acb_hypgeom_sd_contour_clear(&C);
             }
-            _sd_work_clear(&W);
+            _acb_hypgeom_sd_work_clear(&W);
         }
 
         acb_clear(s); acb_clear(z); acb_clear(alpha); acb_clear(nu); acb_clear(start);
@@ -256,7 +256,7 @@ TEST_FUNCTION_START(acb_hypgeom_sd_series, state)
         flint_abort();
     }
 
-    /* the series along the contours known in advance (_sd_series_line)
+    /* the series along the contours known in advance (_acb_hypgeom_sd_series_line)
        against the planned contours, for alpha real or imaginary and nu
        real: the configurations of K and I (alpha = -+ i z / 2) and of J
        (alpha = z / 2, nu > z), with the ends in either order and the
@@ -320,17 +320,17 @@ TEST_FUNCTION_START(acb_hypgeom_sd_series, state)
             sd_end t = a; a = b; b = t;
         }
 
-        _sd_series_set_rational_mode(n_randint(state, 3));
-        ok1 = _sd_series_line(r1, alpha, nu, a, b, prec);
-        _sd_series_set_rational_mode(0);
-        if (ok1 && _sd_problem_init(&P, alpha, 1, nu, NULL, tol, tol, 16.0))
+        _acb_hypgeom_sd_series_set_rational_mode(n_randint(state, 3));
+        ok1 = _acb_hypgeom_sd_series_line(r1, alpha, nu, a, b, prec);
+        _acb_hypgeom_sd_series_set_rational_mode(0);
+        if (ok1 && _acb_hypgeom_sd_problem_init(&P, alpha, 1, nu, NULL, tol, tol, 16.0))
         {
             nseries++;
-            _sd_work_init(&W, &P);
-            if (_sd_plan(&C, &W, &P, a, b, 1))
+            _acb_hypgeom_sd_work_init(&W, &P);
+            if (_acb_hypgeom_sd_plan(&C, &W, &P, a, b, 1))
             {
-                ok0 = _sd_series(r0, &C, &P, alpha, 1, nu, prec, 1e300)
-                    || _sd_integrate(r0, &C, &P, alpha, 1, nu, NULL, prec);
+                ok0 = _acb_hypgeom_sd_series(r0, &C, &P, alpha, nu, prec, 1e300)
+                    || _acb_hypgeom_sd_integrate(r0, &C, &P, alpha, nu, prec);
 
                 if (ok0 && (!acb_overlaps(r0, r1) || acb_rel_accuracy_bits(r1) < prec - 12))
                 {
@@ -342,9 +342,9 @@ TEST_FUNCTION_START(acb_hypgeom_sd_series, state)
                     flint_printf("r1 = "); acb_printd(r1, 30); flint_printf("\n");
                     flint_abort();
                 }
-                _sd_contour_clear(&C);
+                _acb_hypgeom_sd_contour_clear(&C);
             }
-            _sd_work_clear(&W);
+            _acb_hypgeom_sd_work_clear(&W);
         }
 
         acb_clear(alpha); acb_clear(nu); acb_clear(r0); acb_clear(r1);
@@ -443,28 +443,28 @@ TEST_FUNCTION_START(acb_hypgeom_sd_series, state)
 
         if (line)
         {
-            ok1 = _sd_series_line(r1, alpha, nu, a, b, prec);
-            ok2 = ok1 && _sd_series_line(r2, ap, np, a, b, prec + 20);
+            ok1 = _acb_hypgeom_sd_series_line(r1, alpha, nu, a, b, prec);
+            ok2 = ok1 && _acb_hypgeom_sd_series_line(r2, ap, np, a, b, prec + 20);
         }
         else
             ok1 = ok2 = 0;
 
-        if (_sd_problem_init(&P, alpha, 1, nu, NULL, tol, tol, 16.0))
+        if (_acb_hypgeom_sd_problem_init(&P, alpha, 1, nu, NULL, tol, tol, 16.0))
         {
-            _sd_work_init(&W, &P);
-            if (_sd_plan(&C, &W, &P, a, b, 1))
+            _acb_hypgeom_sd_work_init(&W, &P);
+            if (_acb_hypgeom_sd_plan(&C, &W, &P, a, b, 1))
             {
                 if (!line)
                 {
-                    ok1 = _sd_series(r1, &C, &P, alpha, 1, nu, prec, 1e300);
-                    ok2 = ok1 && _sd_series(r2, &C, &P, ap, 1, np, prec + 20, 1e300);
+                    ok1 = _acb_hypgeom_sd_series(r1, &C, &P, alpha, nu, prec, 1e300);
+                    ok2 = ok1 && _acb_hypgeom_sd_series(r2, &C, &P, ap, np, prec + 20, 1e300);
                 }
 
                 if (ok1)
                 {
                     nseries++;
                     if ((ok2 && !acb_overlaps(r1, r2))
-                        || (_sd_integrate(r0, &C, &P, alpha, 1, nu, NULL, prec)
+                        || (_acb_hypgeom_sd_integrate(r0, &C, &P, alpha, nu, prec)
                             && (!acb_overlaps(r0, r1)
                                 || (acb_rel_accuracy_bits(r0) > 20 &&
                                     acb_rel_accuracy_bits(r1) < FLINT_MIN(prec, acb_rel_accuracy_bits(r0)) - 12))))
@@ -479,9 +479,9 @@ TEST_FUNCTION_START(acb_hypgeom_sd_series, state)
                         flint_abort();
                     }
                 }
-                _sd_contour_clear(&C);
+                _acb_hypgeom_sd_contour_clear(&C);
             }
-            _sd_work_clear(&W);
+            _acb_hypgeom_sd_work_clear(&W);
         }
 
         acb_clear(alpha); acb_clear(nu); acb_clear(r0); acb_clear(r1); acb_clear(r2);
@@ -514,9 +514,9 @@ TEST_FUNCTION_START(acb_hypgeom_sd_series, state)
         arb_set_d(acb_imagref(r), 0.375);
         arb_add(acb_realref(z), acb_realref(z), acb_imagref(r), ARF_PREC_EXACT);
 
-        _sd_series_set_rational_mode(1);
+        _acb_hypgeom_sd_series_set_rational_mode(1);
         acb_hypgeom_bessel_j_integration(r, nu, z, prec);
-        _sd_series_set_rational_mode(0);
+        _acb_hypgeom_sd_series_set_rational_mode(0);
 
         if (acb_rel_accuracy_bits(r) < prec - 30)
         {

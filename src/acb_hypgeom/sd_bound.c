@@ -51,7 +51,7 @@
 /* phi, phi', phi'' and phi''' = phi' + nu at w (the last computed
    without the cancellation; d3 can be NULL) */
 void
-_sd_bound_phi(acb_t phi, acb_t d1, acb_t d2, acb_t d3, const acb_t alpha, int sym,
+_acb_hypgeom_sd_bound_phi(acb_t phi, acb_t d1, acb_t d2, acb_t d3, const acb_t alpha, int sym,
     const acb_t nu, const acb_t w, slong prec)
 {
     acb_t a, b;
@@ -135,7 +135,7 @@ sdb_cosh_sinh_rem(mag_t chm1, mag_t shmr, const mag_t R)
        Re(phi(m + u) - c) <= Re(phi(m) - c) + |phi'(m)| R
            + |phi''(m)| (cosh R - 1) + |phi'''(m)| (sinh R - R). */
 void
-_sd_bound_disk(mag_t M, const acb_t alpha, int sym, const acb_t nu,
+_acb_hypgeom_sd_bound_disk(mag_t M, const acb_t alpha, int sym, const acb_t nu,
     const acb_t m, const mag_t R, const acb_t c, slong prec)
 {
     acb_t phi, d1, d2, d3;
@@ -146,7 +146,7 @@ _sd_bound_disk(mag_t M, const acb_t alpha, int sym, const acb_t nu,
     mag_init(t); mag_init(u); mag_init(chm1); mag_init(shmr);
     arb_init(e);
 
-    _sd_bound_phi(phi, d1, d2, d3, alpha, sym, nu, m, prec);
+    _acb_hypgeom_sd_bound_phi(phi, d1, d2, d3, alpha, sym, nu, m, prec);
     sdb_cosh_sinh_rem(chm1, shmr, R);
 
     acb_get_mag(t, d1);
@@ -208,7 +208,7 @@ sdb_weights(mag_t g1, mag_t g2, int sym, const acb_t a, const acb_t b, slong pre
    [-1, 1] is at most 2 exp(A + max_{0 <= s <= 1} (b s + c s^2)) and,
    if c < 0, at most sqrt(pi / -c) exp(A + b^2 / (-4 c)). */
 void
-_sd_bound_segment(mag_ptr res, int nw, const acb_t alpha, int sym, const acb_t nu,
+_acb_hypgeom_sd_bound_segment(mag_ptr res, int nw, const acb_t alpha, int sym, const acb_t nu,
     const acb_t a, const acb_t b, const acb_t c, slong prec)
 {
     acb_t wm, h, phi, d1, d2, t;
@@ -225,7 +225,7 @@ _sd_bound_segment(mag_ptr res, int nw, const acb_t alpha, int sym, const acb_t n
     acb_mul_2exp_si(h, h, -1);
     acb_get_mag(ah, h);
 
-    _sd_bound_phi(phi, d1, d2, NULL, alpha, sym, nu, wm, prec);
+    _acb_hypgeom_sd_bound_phi(phi, d1, d2, NULL, alpha, sym, nu, wm, prec);
     sdb_weights(g1, g2, sym, a, b, prec);
 
     /* S = |alpha| (e^xhi + [sym] e^-xlo), with g1 for the second factor */
@@ -535,7 +535,7 @@ sdb_tail_exp(mag_ptr res, int nw, int * kout, const acb_t alpha, int sym, const 
         goto cleanup;
 
     /* G */
-    _sd_bound_phi(t, e, e, NULL, alpha, sym, nu, w, prec);
+    _acb_hypgeom_sd_bound_phi(t, e, e, NULL, alpha, sym, nu, w, prec);
     arb_sub(G, acb_realref(t), acb_realref(c), prec);
 
     /* the weights at we */
@@ -668,7 +668,7 @@ cleanup:
 }
 
 int
-_sd_bound_tail(mag_ptr res, int nw, const acb_t alpha, int sym, const acb_t nu,
+_acb_hypgeom_sd_bound_tail(mag_ptr res, int nw, const acb_t alpha, int sym, const acb_t nu,
     const acb_t we, const acb_t c, sd_end end, cd lin_dir, slong prec)
 {
     int k;
@@ -709,13 +709,13 @@ sdb_polygon(mag_ptr res, int nw, const acb_t alpha, int sym, const acb_t nu,
         mag_init(t + k);
 
     split = (j > i + 1) && (tol == NULL
-        || (P != NULL && !(_sd_panel(g, P, pc->fr, pts[i], pts[j], top) <= logtol)));
+        || (P != NULL && !(_acb_hypgeom_sd_panel(g, P, pc->fr, pts[i], pts[j], top) <= logtol)));
 
     if (!split)
     {
-        _sd_piece_vertex(a, pc, i);
-        _sd_piece_vertex(b, pc, j);
-        _sd_bound_segment(t, nw, alpha, sym, nu, a, b, c, prec);
+        _acb_hypgeom_sd_piece_vertex(a, pc, i);
+        _acb_hypgeom_sd_piece_vertex(b, pc, j);
+        _acb_hypgeom_sd_bound_segment(t, nw, alpha, sym, nu, a, b, c, prec);
         split = (j > i + 1) && mag_cmp(t, tol) > 0;
     }
 
@@ -743,7 +743,7 @@ sdb_polygon(mag_ptr res, int nw, const acb_t alpha, int sym, const acb_t nu,
    exp(logtol), which only serves to choose the segments, as does P (see
    above; it can be NULL).  Returns 0 if the ray is not certified. */
 int
-_sd_bound_end(mag_t res, const acb_t alpha, int sym, const acb_t nu,
+_acb_hypgeom_sd_bound_end(mag_t res, const acb_t alpha, int sym, const acb_t nu,
     const sd_piece * pc, const acb_t c, int j, int end, cd lin_dir,
     const sd_problem * P, double logtol)
 {
@@ -756,8 +756,8 @@ _sd_bound_end(mag_t res, const acb_t alpha, int sym, const acb_t nu,
     {
         acb_t we;
         acb_init(we);
-        _sd_piece_vertex(we, pc, last);
-        ok = _sd_bound_tail(res, 1, alpha, sym, nu, we, c, pc->end[end], lin_dir, pc->fr->bprec);
+        _acb_hypgeom_sd_piece_vertex(we, pc, last);
+        ok = _acb_hypgeom_sd_bound_tail(res, 1, alpha, sym, nu, we, c, pc->end[end], lin_dir, pc->fr->bprec);
         acb_clear(we);
     }
 
@@ -765,7 +765,7 @@ _sd_bound_end(mag_t res, const acb_t alpha, int sym, const acb_t nu,
     {
         mag_t tol;
         mag_init(tol);
-        _sd_mag_approx_exp_d(tol, logtol);
+        _acb_hypgeom_sd_mag_approx_exp_d(tol, logtol);
         sdb_polygon(res, 1, alpha, sym, nu, pc, c, FLINT_MIN(j, last), FLINT_MAX(j, last),
             tol, P, pc->top, logtol - 1.0);
         mag_clear(tol);
@@ -803,13 +803,13 @@ sdb_polygon_merged(mag_ptr res, const acb_t alpha, int sym, const acb_t nu,
 
     thr = 1.5 * (m[j] - m[i]) + 0.03 * m[n];
 
-    split = (j > i + 1) && !(_sd_panel(g, P, pc->fr, pts[i], pts[j], top) <= log(thr));
+    split = (j > i + 1) && !(_acb_hypgeom_sd_panel(g, P, pc->fr, pts[i], pts[j], top) <= log(thr));
 
     if (!split)
     {
-        _sd_piece_vertex(a, pc, i);
-        _sd_piece_vertex(b, pc, j);
-        _sd_bound_segment(t, 3, alpha, sym, nu, a, b, c, prec);
+        _acb_hypgeom_sd_piece_vertex(a, pc, i);
+        _acb_hypgeom_sd_piece_vertex(b, pc, j);
+        _acb_hypgeom_sd_bound_segment(t, 3, alpha, sym, nu, a, b, c, prec);
         if (j > i + 1)
         {
             mag_set_d(tol, 1.25 * thr);
@@ -840,7 +840,7 @@ sdb_polygon_merged(mag_ptr res, const acb_t alpha, int sym, const acb_t nu,
    starting point (a ball), the contour begins with the segment from
    there to the first vertex of the first piece. */
 int
-_sd_contour_bounds(mag_ptr L, const sd_contour * C, const sd_problem * P,
+_acb_hypgeom_sd_contour_bounds(mag_ptr L, const sd_contour * C, const sd_problem * P,
     const acb_t alpha, int sym, const acb_t nu, const acb_t start)
 {
     mag_struct S[3], G[3], t[3];
@@ -866,14 +866,14 @@ _sd_contour_bounds(mag_ptr L, const sd_contour * C, const sd_problem * P,
     {
         const sd_piece * pc = C->piece + i;
 
-        _sd_piece_c(c, pc);
+        _acb_hypgeom_sd_piece_c(c, pc);
         for (k = 0; k < 3; k++)
             mag_zero(S + k);
 
         if (i == 0 && start != NULL)
         {
-            _sd_piece_vertex(b, pc, 0);
-            _sd_bound_segment(t, 3, alpha, sym, nu, start, b, c, prec);
+            _acb_hypgeom_sd_piece_vertex(b, pc, 0);
+            _acb_hypgeom_sd_bound_segment(t, 3, alpha, sym, nu, start, b, c, prec);
             for (k = 0; k < 3; k++)
                 mag_add(S + k, S + k, t + k);
         }
@@ -887,7 +887,7 @@ _sd_contour_bounds(mag_ptr L, const sd_contour * C, const sd_problem * P,
 
             m[0] = 0.0;
             for (j = 0; j + 1 < pc->npts; j++)
-                m[j + 1] = m[j] + exp(_sd_panel(g, P, pc->fr, pc->pts[j], pc->pts[j + 1], pc->top));
+                m[j + 1] = m[j] + exp(_acb_hypgeom_sd_panel(g, P, pc->fr, pc->pts[j], pc->pts[j + 1], pc->top));
 
             if (m[pc->npts - 1] > 0.0 && m[pc->npts - 1] < 1e300)
                 sdb_polygon_merged(S, alpha, sym, nu, pc, c, 0, pc->npts - 1,
@@ -896,9 +896,9 @@ _sd_contour_bounds(mag_ptr L, const sd_contour * C, const sd_problem * P,
             {
                 for (j = 0; j + 1 < pc->npts; j++)
                 {
-                    _sd_piece_vertex(a, pc, j);
-                    _sd_piece_vertex(b, pc, j + 1);
-                    _sd_bound_segment(t, 3, alpha, sym, nu, a, b, c, prec);
+                    _acb_hypgeom_sd_piece_vertex(a, pc, j);
+                    _acb_hypgeom_sd_piece_vertex(b, pc, j + 1);
+                    _acb_hypgeom_sd_bound_segment(t, 3, alpha, sym, nu, a, b, c, prec);
                     for (k = 0; k < 3; k++)
                         mag_add(S + k, S + k, t + k);
                 }
@@ -912,8 +912,8 @@ _sd_contour_bounds(mag_ptr L, const sd_contour * C, const sd_problem * P,
             if (pc->end[j].type == SD_PLUS || pc->end[j].type == SD_MINUS
                 || pc->end[j].type == SD_LINEAR)
             {
-                _sd_piece_vertex(a, pc, j ? pc->npts - 1 : 0);
-                ok = _sd_bound_tail(t, 3, alpha, sym, nu, a, c, pc->end[j], P->lin_dir, prec);
+                _acb_hypgeom_sd_piece_vertex(a, pc, j ? pc->npts - 1 : 0);
+                ok = _acb_hypgeom_sd_bound_tail(t, 3, alpha, sym, nu, a, c, pc->end[j], P->lin_dir, prec);
                 for (k = 0; k < 3; k++)
                     mag_add(S + k, S + k, t + k);
             }
@@ -978,7 +978,7 @@ _sd_contour_bounds(mag_ptr L, const sd_contour * C, const sd_problem * P,
    their signs), it runs from the end vs to the end ve: its boundary,
    the sum of sign ([last end] - [first end]) over the pieces, must be
    [ve] - [vs].  An end of a piece is its valley if it has one (the tail
-   into it is certified with its index by _sd_bound_tail when the
+   into it is certified with its index by _acb_hypgeom_sd_bound_tail when the
    integral is bounded), and otherwise its first or last vertex as an
    exact number (in a frame with rel = 1, the base plus the double; the
    exact first vertex v0 where there is one), so that polygons which
@@ -1044,7 +1044,7 @@ sdc_is_valley(sd_end v)
 }
 
 int
-_sd_contour_check(const sd_contour * C, const sd_problem * P, const sd_work * W,
+_acb_hypgeom_sd_contour_check(const sd_contour * C, const sd_problem * P, const sd_work * W,
     sd_end vs, sd_end ve)
 {
     sdc_node nodes[SDC_MAXNODES];
@@ -1079,7 +1079,7 @@ _sd_contour_check(const sd_contour * C, const sd_problem * P, const sd_work * W,
                 ok = sdc_add(nodes, &n, 1, e, NULL, pc->geom, c);
             else
             {
-                _sd_piece_vertex(x, pc, side ? pc->npts - 1 : 0);
+                _acb_hypgeom_sd_piece_vertex(x, pc, side ? pc->npts - 1 : 0);
                 ok = acb_is_exact(x) && sdc_add(nodes, &n, 0, none, x, pc->geom, c);
             }
         }

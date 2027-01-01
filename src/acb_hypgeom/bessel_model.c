@@ -1356,11 +1356,11 @@ _acb_hypgeom_bessel_model_integration_cost(int kind, const bessel_model * B, dou
                 inex = pow(prec / 8192.0, -0.6);
         }
 
-        /* (the search for the number of terms in _sd_series_cost costs
+        /* (the search for the number of terms in _acb_hypgeom_sd_series_cost costs
            about 20 us, as much as the series at 64 bits: a quick
            estimate where the contour is known) */
         if (known)
-            cq = fmin(cq, npaths * 0.5 * (plan + inex * _sd_series_cost_quick(absA, num / fmax(absA, 1e-300), realA, prec)));
+            cq = fmin(cq, npaths * 0.5 * (plan + inex * _acb_hypgeom_sd_series_cost_quick(absA, num / fmax(absA, 1e-300), realA, prec)));
         /* (the planned series is not used up to 128 bits, see
            bessel_integral; and below 192 bits not counted for Y below the
            turning point, whose contour has a piece left to the quadrature:
@@ -1369,19 +1369,19 @@ _acb_hypgeom_bessel_model_integration_cost(int kind, const bessel_model * B, dou
         else if (prec < 129 || (prec < 192 && kind == KIND_Y && zn < num))
             ;
         else if (absA > 0.0
-            && npaths * 0.5 * (plan + fmin(inex, 1.0) * _sd_series_cost_lower(absA, realA, prec))
+            && npaths * 0.5 * (plan + fmin(inex, 1.0) * _acb_hypgeom_sd_series_cost_lower(absA, realA, prec))
                 < fmin(other, cq))
-            cq = fmin(cq, npaths * 0.5 * (plan + inex * _sd_series_cost(absA, num / absA, realA, prec)));
+            cq = fmin(cq, npaths * 0.5 * (plan + inex * _acb_hypgeom_sd_series_cost(absA, num / absA, realA, prec)));
 
         /* near a turning point (|z| close to |nu|), the series with the
            cubic kernel (sd_cubic.c, exact parameters), where the
            Gaussian one does not apply */
         if (!inexact)
         {
-            double cc = npaths * 0.5 * (plan + 50.0 + _sd_cubic_cost_est(absA, num, prec));
+            double cc = npaths * 0.5 * (plan + 50.0 + _acb_hypgeom_sd_cubic_cost_est(absA, num, prec));
 
             if (cc < cq && !(4.0 * absA > 0.3 * prec
-                    && _sd_series_cost(absA, num / fmax(absA, 1e-300), realA, prec) < INFINITY))
+                    && _acb_hypgeom_sd_series_cost(absA, num / fmax(absA, 1e-300), realA, prec) < INFINITY))
                 cq = cc;
         }
     }

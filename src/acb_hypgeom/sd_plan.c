@@ -34,7 +34,7 @@
     here), all for parameters in the input balls, in arb and mag
     arithmetic; and before a contour is returned, it is checked to run
     as a chain from the one end to the other with exact joins
-    (_sd_contour_check, sd_bound.c), so that a wrong plan is rejected,
+    (_acb_hypgeom_sd_contour_check, sd_bound.c), so that a wrong plan is rejected,
     never used.  The quantities called bounds below (the estimates of
     the L1 norms logL, logtail and the panel estimates) are the double
     precision counterparts of those bounds; they are used to decide
@@ -128,7 +128,7 @@ static void cd_cosh_sinh_rem(cd * ch, cd * sh, cd w)
 /* phi, phi', phi'' at the point w of the frame; phi''' = phi' + nu.
    With F->rel, phi(w0 + w) - phi(w0), without cancellation for small w */
 void
-_sd_phi(cd * phi, cd * d1, cd * d2, const sd_problem * P, const sd_frame * F, cd w)
+_acb_hypgeom_sd_phi(cd * phi, cd * d1, cd * d2, const sd_problem * P, const sd_frame * F, cd w)
 {
     if (!F->rel)
     {
@@ -182,7 +182,7 @@ _sd_phi(cd * phi, cd * d1, cd * d2, const sd_problem * P, const sd_frame * F, cd
 
 /* phi''' = phi' + nu at the point w of the frame, given phi' there */
 cd
-_sd_phi3(const sd_problem * P, const sd_frame * F, cd w, cd d1)
+_acb_hypgeom_sd_phi3(const sd_problem * P, const sd_frame * F, cd w, cd d1)
 {
     if (!F->rel)
     {
@@ -215,14 +215,14 @@ _sd_phi3(const sd_problem * P, const sd_frame * F, cd w, cd d1)
 
 /* |alpha| e^x + |beta| e^(-x) for xlo <= Re w <= xhi, w in the frame */
 double
-_sd_size(const sd_frame * F, double xlo, double xhi)
+_acb_hypgeom_sd_size(const sd_frame * F, double xlo, double xhi)
 {
     return F->aa * exp(xhi) + ((F->ab != 0.0) ? F->ab * exp(-xlo) : 0.0);
 }
 
 /* r_alpha e^x + r_beta e^(-x) */
 double
-_sd_ball(const sd_frame * F, double xlo, double xhi)
+_acb_hypgeom_sd_ball(const sd_frame * F, double xlo, double xhi)
 {
     return F->ra * exp(xhi) + ((F->ab != 0.0) ? F->rb * exp(-xlo) : 0.0);
 }
@@ -244,21 +244,21 @@ sd_absw(const sd_frame * F, cd w)
 /* an allowance for the rounding of Re phi evaluated in double
    precision at w (in the estimates) */
 double
-_sd_margin(const sd_problem * P, const sd_frame * F, cd w)
+_acb_hypgeom_sd_margin(const sd_problem * P, const sd_frame * F, cd w)
 {
     if (!F->rel)
-        return 16.0 * SD_EPS * (_sd_size(F, w.re, w.re) + P->anu * cd_abs(w) + 1.0);
+        return 16.0 * SD_EPS * (_acb_hypgeom_sd_size(F, w.re, w.re) + P->anu * cd_abs(w) + 1.0);
 
-    return 16.0 * SD_EPS * (_sd_relsize(F, w) + 1.0);
+    return 16.0 * SD_EPS * (_acb_hypgeom_sd_relsize(F, w) + 1.0);
 }
 
 /* The size of the terms of phi(w0 + w) - phi(w0) in a frame with rel
-   = 1, as computed by _sd_phi: for small w,
+   = 1, as computed by _acb_hypgeom_sd_phi: for small w,
    |a + b| |cosh w - 1| + |a - b| |sinh w - w| + |r| |w|, and otherwise
    |a| |e^w - 1 - w| + |b| |e^-w - 1 + w| + |r| |w|, with
    |e^w - 1 - w| <= min(|w|^2 e^|w| / 2, e^x + 1 + |w|) */
 double
-_sd_relsize(const sd_frame * F, cd w)
+_acb_hypgeom_sd_relsize(const sd_frame * F, cd w)
 {
     double m = cd_abs(w), q = 0.5 * m * m * exp(m);
 
@@ -271,7 +271,7 @@ _sd_relsize(const sd_frame * F, cd w)
 
 /* the exact numbers which the doubles of a piece stand for */
 void
-_sd_piece_vertex(acb_t w, const sd_piece * pc, slong j)
+_acb_hypgeom_sd_piece_vertex(acb_t w, const sd_piece * pc, slong j)
 {
     if (j == 0 && pc->v0 != NULL)
     {
@@ -286,7 +286,7 @@ _sd_piece_vertex(acb_t w, const sd_piece * pc, slong j)
 }
 
 void
-_sd_piece_c(acb_t c, const sd_piece * pc)
+_acb_hypgeom_sd_piece_c(acb_t c, const sd_piece * pc)
 {
     if (pc->cx != NULL)
         acb_set(c, pc->cx);
@@ -295,7 +295,7 @@ _sd_piece_c(acb_t c, const sd_piece * pc)
 }
 
 double
-_sd_logaddexp(double a, double b)
+_acb_hypgeom_sd_logaddexp(double a, double b)
 {
     if (a == -INFINITY) return b;
     if (b == -INFINITY) return a;
@@ -350,7 +350,7 @@ sd_log_gamma_tail_k(double K, double a, double Kma)
 }
 
 /* Estimates of the tail bounds (logarithms, relative to top; the
-   rigorous counterpart is _sd_bound_tail) along the
+   rigorous counterpart is _acb_hypgeom_sd_bound_tail) along the
    horizontal ray from we to Re w -> +inf, for the three weights;
    returns 0 if the ray is not certifiably downhill.  With w = x + i ye
    and u = e^(x - xe) >= 1,
@@ -390,8 +390,8 @@ sd_tail_plus(double tail[3], const sd_problem * P, const sd_frame * F, cd we, do
 
     a = fmax(-bt, 0.0) + fmax(-P->nu.re, 0.0) + P->rnu;
 
-    _sd_phi(&phi, &d1, &d2, P, F, we);
-    G = phi.re + _sd_ball(F, xe, xe) + P->rnu * sd_absw(F, we) + 2 * _sd_margin(P, F, we);
+    _acb_hypgeom_sd_phi(&phi, &d1, &d2, P, F, we);
+    G = phi.re + _acb_hypgeom_sd_ball(F, xe, xe) + P->rnu * sd_absw(F, we) + 2 * _acb_hypgeom_sd_margin(P, F, we);
 
     /* int_xe^inf ... dx = int_1^inf e^G e^(-K(u-1)) u^a du / u */
     if (!F->rel)
@@ -461,8 +461,8 @@ sd_tail_linear(double tail[3], const sd_problem * P, const sd_frame * F, cd we, 
 
     if (!F->rel)
     {
-        G = _sd_size(F, we.re, we.re) + _sd_ball(F, we.re, we.re)
-            - cd_mul(P->nu, we).re + P->rnu * cd_abs(we) + 2 * _sd_margin(P, F, we);
+        G = _acb_hypgeom_sd_size(F, we.re, we.re) + _acb_hypgeom_sd_ball(F, we.re, we.re)
+            - cd_mul(P->nu, we).re + P->rnu * cd_abs(we) + 2 * _acb_hypgeom_sd_margin(P, F, we);
     }
     else
     {
@@ -470,10 +470,10 @@ sd_tail_linear(double tail[3], const sd_problem * P, const sd_frame * F, cd we, 
            - Re(nu w), nu = a - b - r; the terms cancel, and their
            rounding errors are allowed for */
         cd nu = cd_sub(cd_sub(F->a, F->b), F->r);
-        double s = _sd_size(F, we.re, we.re);
+        double s = _acb_hypgeom_sd_size(F, we.re, we.re);
 
         G = s - F->a.re - F->b.re - cd_mul(nu, we).re
-            + _sd_ball(F, we.re, we.re) + P->rnu * sd_absw(F, we)
+            + _acb_hypgeom_sd_ball(F, we.re, we.re) + P->rnu * sd_absw(F, we)
             + 64.0 * SD_EPS * (s + F->aa + F->ab + cd_abs(nu) * cd_abs(we) + 1.0);
     }
 
@@ -494,17 +494,17 @@ sd_tail(double tail[3], const sd_problem * P, const sd_frame * F, cd we, double 
 }
 
 /* The panel [wa, wb]: an estimate of the logarithm of the bound of
-   _sd_bound_segment for the integral of exp(Re phi - top) |dw| over
+   _acb_hypgeom_sd_bound_segment for the integral of exp(Re phi - top) |dw| over
    the panel and the input balls; g is set to the suprema of the second
    and third weights on the panel. */
 double
-_sd_panel(double g[2], const sd_problem * P, const sd_frame * F, cd wa, cd wb, double top)
+_acb_hypgeom_sd_panel(double g[2], const sd_problem * P, const sd_frame * F, cd wa, cd wb, double top)
 {
     cd h = cd_scale(cd_sub(wb, wa), 0.5), wm = cd_scale(cd_add(wa, wb), 0.5);
     cd phi, d1, d2, t;
     double A, B, C, xlo, xhi, wmax, ah, m, lv;
 
-    _sd_phi(&phi, &d1, &d2, P, F, wm);
+    _acb_hypgeom_sd_phi(&phi, &d1, &d2, P, F, wm);
 
     ah = cd_abs(h);
     xlo = fmin(wa.re, wb.re);
@@ -515,9 +515,9 @@ _sd_panel(double g[2], const sd_problem * P, const sd_frame * F, cd wa, cd wb, d
     B = t.re;
     t = cd_mul(d2, cd_mul(h, h));
     C = 0.5 * t.re;
-    A = phi.re - top + ah * ah * ah * _sd_size(F, xlo, xhi) / 6.0
-        + _sd_ball(F, xlo, xhi) + P->rnu * wmax
-        + _sd_margin(P, F, wm) + 16.0 * SD_EPS * (fabs(B) + fabs(C));
+    A = phi.re - top + ah * ah * ah * _acb_hypgeom_sd_size(F, xlo, xhi) / 6.0
+        + _acb_hypgeom_sd_ball(F, xlo, xhi) + P->rnu * wmax
+        + _acb_hypgeom_sd_margin(P, F, wm) + 16.0 * SD_EPS * (fabs(B) + fabs(C));
 
     /* int_{-1}^{1} exp(A + B t + C t^2) dt */
     m = fmax(A - B + C, A + B + C);
@@ -535,16 +535,16 @@ _sd_panel(double g[2], const sd_problem * P, const sd_frame * F, cd wa, cd wb, d
     if (F->rel && fabs(B) > 1e6)
     {
         cd pa, pb;
-        double rest = ah * ah * ah * _sd_size(F, xlo, xhi) / 3.0 + _sd_ball(F, xlo, xhi) + P->rnu * wmax;
+        double rest = ah * ah * ah * _acb_hypgeom_sd_size(F, xlo, xhi) / 3.0 + _acb_hypgeom_sd_ball(F, xlo, xhi) + P->rnu * wmax;
 
-        _sd_phi(&pa, &d1, &d2, P, F, wa);
-        _sd_phi(&pb, &d1, &d2, P, F, wb);
-        m = fmax(pa.re + _sd_margin(P, F, wa), pb.re + _sd_margin(P, F, wb));
+        _acb_hypgeom_sd_phi(&pa, &d1, &d2, P, F, wa);
+        _acb_hypgeom_sd_phi(&pb, &d1, &d2, P, F, wb);
+        m = fmax(pa.re + _acb_hypgeom_sd_margin(P, F, wa), pb.re + _acb_hypgeom_sd_margin(P, F, wb));
         if (C < 0 && fabs(B) < -2 * C)
         {
             cd ws = cd_add(wm, cd_scale(h, -B / (2 * C)));
-            _sd_phi(&pa, &d1, &d2, P, F, ws);
-            m = fmax(m, pa.re + _sd_margin(P, F, ws));
+            _acb_hypgeom_sd_phi(&pa, &d1, &d2, P, F, ws);
+            m = fmax(m, pa.re + _acb_hypgeom_sd_margin(P, F, ws));
         }
         m += rest - top;
         lv = log(2.0) + m;
@@ -563,7 +563,7 @@ sd_panel_acc(double acc[3], const sd_problem * P, const sd_frame * F, cd wa, cd 
 {
     double g[2], v;
 
-    v = exp(_sd_panel(g, P, F, wa, wb, top));
+    v = exp(_acb_hypgeom_sd_panel(g, P, F, wa, wb, top));
     /* an upper bound also after underflow */
     if (!(v >= 1e-300))
         v = 1e-300;
@@ -578,7 +578,7 @@ static double
 sd_step(const sd_frame * F, double xlo, double xhi, cd d2)
 {
     double h = fmin(1.0, 0.5 / sqrt(cd_abs(d2) + 1e-300));
-    return fmin(h, 1.0 / cbrt(_sd_size(F, xlo, xhi) + 1e-300));
+    return fmin(h, 1.0 / cbrt(_acb_hypgeom_sd_size(F, xlo, xhi) + 1e-300));
 }
 
 static void
@@ -630,7 +630,7 @@ sd_trace(sd_half * H, const sd_problem * P, const sd_work * W, int self, cd dir)
 
             if (fabs(pos[i].re) + fabs(pos[i].im) < SD_REL_SMALL)
             {
-                /* (_sd_phi: r + s sinh w + d (cosh w - 1)) */
+                /* (_acb_hypgeom_sd_phi: r + s sinh w + d (cosh w - 1)) */
                 double t = cd_abs(pos[i]);
                 noise = 8.0 * SD_EPS * (cd_abs(F->s) * sinh(t)
                     + cd_abs(F->d) * (cosh(t) - 1.0) + cd_abs(F->r));
@@ -659,7 +659,7 @@ sd_trace(sd_half * H, const sd_problem * P, const sd_work * W, int self, cd dir)
     H->npts = 0;
     sd_half_push(H, w);
 
-    _sd_phi(&phi, &d1, &d2, P, F, w);
+    _acb_hypgeom_sd_phi(&phi, &d1, &d2, P, F, w);
 
     for (step = 0; step < maxsteps; step++)
     {
@@ -678,7 +678,7 @@ sd_trace(sd_half * H, const sd_problem * P, const sd_work * W, int self, cd dir)
            times the L1 norm so far (the polygon only continues until a
            tail can be certified), the panel bounds may be loose by
            e^slack, with slack growing with the drop. */
-        S3 = _sd_size(F, w.re, w.re) + 1e-300;
+        S3 = _acb_hypgeom_sd_size(F, w.re, w.re) + 1e-300;
         drop = top - phi.re - (P->drop - log(acc[0]) + 4.0);
         if (drop < 0.0)
         {
@@ -740,7 +740,7 @@ sd_trace(sd_half * H, const sd_problem * P, const sd_work * W, int self, cd dir)
         if (h > 0.0)
         {
             wm = cd_add(w, cd_scale(d, 0.5 * h));
-            _sd_phi(&phi, &d1, &d2, P, F, wm);
+            _acb_hypgeom_sd_phi(&phi, &d1, &d2, P, F, wm);
             if (cd_abs(d1) > 0 && !(step == 0 && S[self].kind == 3))
                 d = cd_scale(cd_conj(d1), -1.0 / cd_abs(d1));
             wn = cd_add(w, cd_scale(d, h));
@@ -750,7 +750,7 @@ sd_trace(sd_half * H, const sd_problem * P, const sd_work * W, int self, cd dir)
         }
         sd_half_push(H, w);
 
-        _sd_phi(&phi, &d1, &d2, P, F, w);
+        _acb_hypgeom_sd_phi(&phi, &d1, &d2, P, F, w);
         drop = top - phi.re;
 
         /* running into a lower saddle: end there (the route continues
@@ -804,7 +804,7 @@ sd_trace(sd_half * H, const sd_problem * P, const sd_work * W, int self, cd dir)
                     H->label = sd_end_make(i, k);
                     for (j = 0; j < 3; j++)
                     {
-                        H->logL[j] = _sd_logaddexp(log(acc[j]), tail[j]);
+                        H->logL[j] = _acb_hypgeom_sd_logaddexp(log(acc[j]), tail[j]);
                         H->logtail[j] = tail[j];
                     }
                 }
@@ -824,7 +824,7 @@ sd_work_trace(sd_work * W, const sd_problem * P, int idx)
     cd dirs[3], phi, d1, d2;
     int m, ndir = S->kind;
 
-    _sd_phi(&phi, &d1, &d2, P, S->fr, S->d0);
+    _acb_hypgeom_sd_phi(&phi, &d1, &d2, P, S->fr, S->d0);
 
     if (S->kind == 1 && cd_abs(d1) > 1e-8 * (cd_abs(d2) + 1e-300))
     {
@@ -872,7 +872,7 @@ sd_work_add(sd_work * W, const sd_problem * P, cd ws, int kind, double sep)
     S->kind = kind;
     S->nhalf = 0;
     S->traced = 0;
-    _sd_phi(&S->c, &d1, &d2, P, S->fr, ws);
+    _acb_hypgeom_sd_phi(&S->c, &d1, &d2, P, S->fr, ws);
     S->top = S->c.re;
     /* the width of the saddle; all the derivatives of phi from the
        second are of the same order, so this is at most 1 */
@@ -971,7 +971,7 @@ sd_work_add_big(sd_work * W, const sd_problem * P, const acb_t w, int kind, doub
     S->nhalf = 0;
     S->traced = 0;
     S->c = cd_make(0.0, 0.0);
-    _sd_phi(&phi, &d1, &d2, P, F, S->d0);
+    _acb_hypgeom_sd_phi(&phi, &d1, &d2, P, F, S->d0);
     S->width = 1.0;
     S->sep = sep;
     if (kind == 3)
@@ -1019,7 +1019,7 @@ sd_pair_threshold(const sd_problem * P, cd L)
     return 0.5 * c;
 }
 
-/* the saddles in acb arithmetic (see _sd_work_init) */
+/* the saddles in acb arithmetic (see _acb_hypgeom_sd_work_init) */
 static void
 sd_work_init_big(sd_work * W, const sd_problem * P)
 {
@@ -1126,7 +1126,7 @@ sd_work_init_big(sd_work * W, const sd_problem * P)
    with a step along the three descent directions of the cubic term,
    beyond the two saddles, where that term determines the descent. */
 void
-_sd_work_init(sd_work * W, const sd_problem * P)
+_acb_hypgeom_sd_work_init(sd_work * W, const sd_problem * P)
 {
     cd u[2], base;
     double sep = 0.0;
@@ -1196,7 +1196,7 @@ _sd_work_init(sd_work * W, const sd_problem * P)
 }
 
 void
-_sd_work_clear(sd_work * W)
+_acb_hypgeom_sd_work_clear(sd_work * W)
 {
     int i;
     for (i = 0; i < W->nhalf; i++)
@@ -1296,7 +1296,7 @@ sd_search(sd_route * R, const sd_work * W, sd_end vs, sd_end ve)
                     continue;
 
                 for (k = 0; k < 3; k++)
-                    d[k] = _sd_logaddexp(dist[u][k], W->saddles[h->saddle].c.re + h->logL[k]);
+                    d[k] = _acb_hypgeom_sd_logaddexp(dist[u][k], W->saddles[h->saddle].c.re + h->logL[k]);
 
                 if (d[0] < dist[v][0] - 1e-9)
                 {
@@ -1439,7 +1439,7 @@ sd_fixed_build(sd_route * R, const sd_problem * P, const sd_frame * F, const cd 
 
             while (t < len && n < SD_FIXED_MAXSTEPS)
             {
-                _sd_phi(&phi, &d1, &d2, P, F, pts[n - 1]);
+                _acb_hypgeom_sd_phi(&phi, &d1, &d2, P, F, pts[n - 1]);
                 t += sd_step(F, fmin(pts[n - 1].re, b.re), fmax(pts[n - 1].re, b.re), d2);
                 pts[n++] = (t >= len) ? b : cd_add(a, cd_scale(d, t / len));
             }
@@ -1451,7 +1451,7 @@ sd_fixed_build(sd_route * R, const sd_problem * P, const sd_frame * F, const cd 
         for (i = 0; i < n; i++)
         {
             cd phi, d1, d2;
-            _sd_phi(&phi, &d1, &d2, P, F, pts[i]);
+            _acb_hypgeom_sd_phi(&phi, &d1, &d2, P, F, pts[i]);
             top = (i == 0) ? phi.re : fmax(top, phi.re);
         }
 
@@ -1495,8 +1495,8 @@ sd_fixed_build(sd_route * R, const sd_problem * P, const sd_frame * F, const cd 
             R->ends[0] = ends[0];
             R->ends[1] = ends[1];
             for (k = 0; k < 3; k++)
-                R->logL[k] = top + _sd_logaddexp(log(acc[k]),
-                    _sd_logaddexp(R->logtail[0][k], R->logtail[1][k]));
+                R->logL[k] = top + _acb_hypgeom_sd_logaddexp(log(acc[k]),
+                    _acb_hypgeom_sd_logaddexp(R->logtail[0][k], R->logtail[1][k]));
             return 1;
         }
     }
@@ -1597,14 +1597,14 @@ sd_contour_add(sd_contour * C, const sd_route * R, const sd_work * W, int sgn, i
 
             acb_sub(t, &W->saddles[h->saddle].fr->cx, &C->cref, 64);
             for (k = 0; k < 3; k++)
-                RL[k] = _sd_logaddexp(RL[k], sd_acb_get_cd(t).re + h->logL[k]);
+                RL[k] = _acb_hypgeom_sd_logaddexp(RL[k], sd_acb_get_cd(t).re + h->logL[k]);
         }
     }
 
     for (k = 0; k < 3; k++)
-        C->logL[k] = _sd_logaddexp(C->logL[k], RL[k] + f);
+        C->logL[k] = _acb_hypgeom_sd_logaddexp(C->logL[k], RL[k] + f);
     if (geom)
-        C->logL[2] = _sd_logaddexp(C->logL[2], RL[0] + log(2 * SD_PI * qmax) + 2 * f);
+        C->logL[2] = _acb_hypgeom_sd_logaddexp(C->logL[2], RL[0] + log(2 * SD_PI * qmax) + 2 * f);
 
     if (R->nedges == 0)
     {
@@ -1775,7 +1775,7 @@ sd_contour_ref(sd_contour * C, const sd_work * W, const sd_route ** R, int n)
 }
 
 void
-_sd_contour_clear(sd_contour * C)
+_acb_hypgeom_sd_contour_clear(sd_contour * C)
 {
     int i;
     for (i = 0; i < C->nown; i++)
@@ -1824,7 +1824,7 @@ sd_route_linear(sd_route * R, sd_work * W, const sd_problem * P, sd_end v)
    true starting point to its approximation, bounded on the disk around
    the latter. */
 int
-_sd_plan(sd_contour * C, sd_work * W, const sd_problem * P, sd_end vs, sd_end ve, int fixed)
+_acb_hypgeom_sd_plan(sd_contour * C, sd_work * W, const sd_problem * P, sd_end vs, sd_end ve, int fixed)
 {
     sd_route R, A, B;
     const sd_route * rr[2];
@@ -1859,22 +1859,22 @@ _sd_plan(sd_contour * C, sd_work * W, const sd_problem * P, sd_end vs, sd_end ve
             {
                 if (found)
                     sd_route_clear(&R);
-                if (!_sd_contour_check(C, P, W, vs, ve))
+                if (!_acb_hypgeom_sd_contour_check(C, P, W, vs, ve))
                 {
-                    _sd_contour_clear(C);
+                    _acb_hypgeom_sd_contour_clear(C);
                     return 0;
                 }
                 return 1;
             }
 
-            _sd_contour_clear(C);
+            _acb_hypgeom_sd_contour_clear(C);
             sd_contour_reset(C, W);
         }
     }
 
     if (!found)
     {
-        _sd_contour_clear(C);
+        _acb_hypgeom_sd_contour_clear(C);
         return 0;
     }
 
@@ -1890,23 +1890,23 @@ _sd_plan(sd_contour * C, sd_work * W, const sd_problem * P, sd_end vs, sd_end ve
         double r = P->start_rad, sh = sinh(0.5 * r), L;
 
         /* (with cosh r - 1 and sinh r - r rounded up) */
-        _sd_phi(&phi, &d1, &d2, P, F, w);
+        _acb_hypgeom_sd_phi(&phi, &d1, &d2, P, F, w);
         L = log(r) + phi.re + cd_abs(d1) * r + cd_abs(d2) * 2.0 * sh * sh * (1.0 + 1e-12)
-            + cd_abs(_sd_phi3(P, F, w, d1)) * ((r < 0.5) ? r * r * r * 0.17 : sinh(r) - r)
-            + _sd_ball(F, w.re - r, w.re + r) + P->rnu * (sd_absw(F, w) + r);
+            + cd_abs(_acb_hypgeom_sd_phi3(P, F, w, d1)) * ((r < 0.5) ? r * r * r * 0.17 : sinh(r) - r)
+            + _acb_hypgeom_sd_ball(F, w.re - r, w.re + r) + P->rnu * (sd_absw(F, w) + r);
         if (!W->big)
-            L += 32.0 * SD_EPS * (_sd_size(F, w.re - r, w.re + r) + P->anu * (cd_abs(w) + r) + 1.0);
+            L += 32.0 * SD_EPS * (_acb_hypgeom_sd_size(F, w.re - r, w.re + r) + P->anu * (cd_abs(w) + r) + 1.0);
         else
-            L += C->piece[0].c.re + 2.0 * _sd_margin(P, F, cd_make(r, 0.0));
+            L += C->piece[0].c.re + 2.0 * _acb_hypgeom_sd_margin(P, F, cd_make(r, 0.0));
 
         for (k = 0; k < 3; k++)
-            C->logL[k] = _sd_logaddexp(C->logL[k], L + ((k == 0) ? 0.0
+            C->logL[k] = _acb_hypgeom_sd_logaddexp(C->logL[k], L + ((k == 0) ? 0.0
                 : (k == 1) ? log(sd_weight(P, F, w.re - r, w.re + r)) : log(sd_absw(F, w) + r)));
     }
 
-    if (!_sd_contour_check(C, P, W, vs, ve))
+    if (!_acb_hypgeom_sd_contour_check(C, P, W, vs, ve))
     {
-        _sd_contour_clear(C);
+        _acb_hypgeom_sd_contour_clear(C);
         return 0;
     }
 
@@ -1915,7 +1915,7 @@ _sd_plan(sd_contour * C, sd_work * W, const sd_problem * P, sd_end vs, sd_end ve
 
 /* res = exp(L) approximately (for tolerances and estimates only) */
 void
-_sd_mag_approx_exp_d(mag_t res, double L)
+_acb_hypgeom_sd_mag_approx_exp_d(mag_t res, double L)
 {
     double e;
 
@@ -1961,10 +1961,10 @@ sd_get_cd(cd * mid, double * rad, const acb_t x, slong maxexp, int big)
 }
 
 int
-_sd_problem_init(sd_problem * P, const acb_t alpha, int sym, const acb_t nu,
+_acb_hypgeom_sd_problem_init(sd_problem * P, const acb_t alpha, int sym, const acb_t nu,
     const acb_t start, double drop, double tailtol, double maxdrop)
 {
-    return _sd_problem_init_frames(P, alpha, sym, nu, start, drop, tailtol, maxdrop, 0);
+    return _acb_hypgeom_sd_problem_init_frames(P, alpha, sym, nu, start, drop, tailtol, maxdrop, 0);
 }
 
 /* the size of x as a power of two */
@@ -1986,7 +1986,7 @@ sd_bits(const acb_t x)
 }
 
 int
-_sd_problem_init_frames(sd_problem * P, const acb_t alpha, int sym, const acb_t nu,
+_acb_hypgeom_sd_problem_init_frames(sd_problem * P, const acb_t alpha, int sym, const acb_t nu,
     const acb_t start, double drop, double tailtol, double maxdrop, int big)
 {
     slong bits, bits2;

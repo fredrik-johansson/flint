@@ -91,7 +91,7 @@
     take too much memory, recomputed in blocks from checkpoints.
 
     For exact data of few bits, see the binary splitting below
-    (_sd_chord_bs_integral).
+    (_acb_hypgeom_sd_chord_bs_integral).
 */
 
 #include <math.h>
@@ -438,13 +438,13 @@ sdt_plan(sd_chord_plan * pl, cd al, cd be, cd nu, cd c, cd wa, cd wb, double log
 }
 
 int
-_sd_chord_plan(sd_chord_plan * pl, cd al, cd be, cd nu, cd c, cd wa, cd wb, double logtol, slong wpmax)
+_acb_hypgeom_sd_chord_plan(sd_chord_plan * pl, cd al, cd be, cd nu, cd c, cd wa, cd wb, double logtol, slong wpmax)
 {
     return sdt_plan(pl, al, be, nu, c, wa, wb, logtol, wpmax, 0);
 }
 
 int
-_sd_chord_plan_bs(sd_chord_plan * pl, cd al, cd be, cd nu, cd c, cd wa, cd wb, double logtol, slong wpmax)
+_acb_hypgeom_sd_chord_plan_bs(sd_chord_plan * pl, cd al, cd be, cd nu, cd c, cd wa, cd wb, double logtol, slong wpmax)
 {
     return sdt_plan(pl, al, be, nu, c, wa, wb, logtol, wpmax, 1);
 }
@@ -1397,7 +1397,7 @@ cleanup:
 /* (once more with the bits found missing, if the radius exceeds the
    tolerance: the precision is planned from estimates) */
 int
-_sd_chord_integral(acb_t res, const sd_chord_plan * pl, const acb_t alpha, int sym,
+_acb_hypgeom_sd_chord_integral(acb_t res, const sd_chord_plan * pl, const acb_t alpha, int sym,
     const acb_t nu, const acb_t wa0, const acb_t wb0, const acb_t cc)
 {
     slong wp = pl->wp;
@@ -1735,7 +1735,7 @@ sdt_bs_sum(acb_t S, const sdt_bs_ctx * ctx, slong K, slong prec)
 }
 
 int
-_sd_chord_bs_integral(acb_t res, const sd_chord_plan * pl, const fmpq * alpha, int sym,
+_acb_hypgeom_sd_chord_bs_integral(acb_t res, const sd_chord_plan * pl, const fmpq * alpha, int sym,
     const fmpq * nu, const fmpq * zeta, slong m, const fmpq * xa, const fmpq * xb,
     const acb_t cc, double logtol, slong prec)
 {

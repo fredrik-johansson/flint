@@ -122,19 +122,19 @@
 static FLINT_TLS_PREFIX int _sd_series_rational_mode = 0;
 
 void
-_sd_series_set_rational_mode(int mode)
+_acb_hypgeom_sd_series_set_rational_mode(int mode)
 {
     _sd_series_rational_mode = mode;
 }
 
 int
-_sd_series_get_rational_mode(void)
+_acb_hypgeom_sd_series_get_rational_mode(void)
 {
     return _sd_series_rational_mode;
 }
 
 int
-_sd_series_rational_choice(const acb_t alpha, const acb_t nu, slong prec, int real)
+_acb_hypgeom_sd_series_rational_choice(const acb_t alpha, const acb_t nu, slong prec, int real)
 {
     slong h;
 
@@ -142,9 +142,9 @@ _sd_series_rational_choice(const acb_t alpha, const acb_t nu, slong prec, int re
         return FLINT_MAX(_sd_series_rational_mode, 0);
     if (prec < (real ? 2000 : 8000))
         return 0;
-    h = FLINT_MAX(_sd_rational_height(arb_midref(acb_realref(alpha))),
-                  _sd_rational_height(arb_midref(acb_imagref(alpha))));
-    h = FLINT_MAX(h, _sd_rational_height(arb_midref(acb_realref(nu))));
+    h = FLINT_MAX(_acb_hypgeom_sd_rational_height(arb_midref(acb_realref(alpha))),
+                  _acb_hypgeom_sd_rational_height(arb_midref(acb_imagref(alpha))));
+    h = FLINT_MAX(h, _acb_hypgeom_sd_rational_height(arb_midref(acb_realref(nu))));
     /* (binary splitting multiplies 7 x 6 matrices whose entries grow
        by about 10 h bits per step of the series, against a gain of some
        tens of bits: J_{3 2^62}(3 2^98) with h = 102, at 332193 bits, took
@@ -173,7 +173,7 @@ _sd_series_rational_choice(const acb_t alpha, const acb_t nu, slong prec, int re
 /* planning in double precision **********************************************/
 
 double
-_sd_series_logM(double aA, double anu, double adl, double r)
+_acb_hypgeom_sd_series_logM(double aA, double anu, double adl, double r)
 {
     double q = 1.0 - r * r;
     return -log(q) + 2.0 * aA * r * r * r * r / q
@@ -189,7 +189,7 @@ _sd_series_logM(double aA, double anu, double adl, double r)
 
    W = sqrt(Lam) V, Rh = sqrt(Lam) r. */
 double
-_sd_series_log_e13_d(double logM, double Lam, double K, double r, double V)
+_acb_hypgeom_sd_series_log_e13_d(double logM, double Lam, double K, double r, double V)
 {
     double W, Rh2, Rh, E1, E3, t1, t2;
 
@@ -205,23 +205,23 @@ _sd_series_log_e13_d(double logM, double Lam, double K, double r, double V)
 
     t1 = -0.5 * W * W - log(W);
     t2 = log(Rh) - 0.5 * Rh2 - log(Rh2 - K + 1);
-    E3 = logM + log(2.0 * K / sqrt(2 * SD_PI)) + _sd_logaddexp(t1, t2);
+    E3 = logM + log(2.0 * K / sqrt(2 * SD_PI)) + _acb_hypgeom_sd_logaddexp(t1, t2);
 
-    return _sd_logaddexp(E1, E3);
+    return _acb_hypgeom_sd_logaddexp(E1, E3);
 }
 
 /* log of b_1 sqrt(pi) (E1 + E3), relative to |e^c|, or +inf if the
    constraints fail */
 double
-_sd_series_log_trunc(double aA, double anu, double adl, double K, double r, double V)
+_acb_hypgeom_sd_series_log_trunc(double aA, double anu, double adl, double K, double r, double V)
 {
     return 0.5 * log(2.0 * SD_PI / aA)
-        + _sd_series_log_e13_d(_sd_series_logM(aA, anu, adl, r), 4.0 * aA, K, r, V);
+        + _acb_hypgeom_sd_series_log_e13_d(_acb_hypgeom_sd_series_logM(aA, anu, adl, r), 4.0 * aA, K, r, V);
 }
 
 /* P(s) = 2 A s^2 / (1 - s^2) + nu (2 s / (1 - s^2) - log((1 + s) / (1 - s))) */
 cd
-_sd_series_P(cd A, cd nu, cd s)
+_acb_hypgeom_sd_series_P(cd A, cd nu, cd s)
 {
     cd s2 = cd_mul(s, s), q = cd_sub(cd_make(1.0, 0.0), s2), iq, l, t;
     double d = q.re * q.re + q.im * q.im;
@@ -266,10 +266,10 @@ sds_log_rest(cd A, cd nu, cd e, double V)
     for (side = 0; side < 2; side++)
     {
         cd s = cd_scale(e, side ? V : -V), q;
-        double g = _sd_series_P(A, nu, s).re;
+        double g = _acb_hypgeom_sd_series_P(A, nu, s).re;
 
         q = cd_sub(cd_make(1.0, 0.0), cd_mul(s, s));
-        res = _sd_logaddexp(res, g + log(2.0 / cd_abs(q)) - log(4.0 * aA * V));
+        res = _acb_hypgeom_sd_logaddexp(res, g + log(2.0 / cd_abs(q)) - log(4.0 * aA * V));
     }
 
     return res;
@@ -278,10 +278,10 @@ sds_log_rest(cd A, cd nu, cd e, double V)
 static double
 sds_log_bound(cd A, cd nu, double adl, cd e, double K, double r, double V)
 {
-    double t = _sd_series_log_trunc(cd_abs(A) * (1.0 - SDS_SLACK), cd_abs(nu) * (1.0 + SDS_SLACK), adl, K, r, V);
+    double t = _acb_hypgeom_sd_series_log_trunc(cd_abs(A) * (1.0 - SDS_SLACK), cd_abs(nu) * (1.0 + SDS_SLACK), adl, K, r, V);
     if (t == HUGE_VAL)
         return t;
-    return _sd_logaddexp(t, sds_log_rest(A, nu, e, V));
+    return _acb_hypgeom_sd_logaddexp(t, sds_log_rest(A, nu, e, V));
 }
 
 /* The minimum over r, V of a log bound f(K, r, V) for K terms,
@@ -362,7 +362,7 @@ sds_best_rv(double * rbest, double * Vbest, _sd_series_logb_func fb, const void 
    e^target; 0 if none <= Kmax (see sds_best_rv for c3, c4).  The bound as a function of K decreases
    to a minimum (the attainable accuracy) and then increases. */
 slong
-_sd_series_choose(double * rbest, double * Vbest, _sd_series_logb_func fb, const void * ctx,
+_acb_hypgeom_sd_series_choose(double * rbest, double * Vbest, _sd_series_logb_func fb, const void * ctx,
     double c3, double c4, double Lam, double Vmax, double target, slong Kmax)
 {
     double r, V, est, bits = -target / SD_LN2, b;
@@ -490,12 +490,12 @@ sds_choose(double * rbest, double * Vbest, cd A, cd nu, double adl, cd e, double
     double aA = cd_abs(A) * (1.0 - SDS_SLACK), anu = cd_abs(nu) * (1.0 + SDS_SLACK);
 
     c.A = A; c.nu = nu; c.e = e; c.adl = adl;
-    return _sd_series_choose(rbest, Vbest, sds_log_bound_cb, &c,
+    return _acb_hypgeom_sd_series_choose(rbest, Vbest, sds_log_bound_cb, &c,
         4.0 / 3.0 * anu, 2.0 * aA, 4.0 * aA, Vmax, target, Kmax);
 }
 
 /* Cost estimate in microseconds on a typical machine (in the units of
-   _sd_quad_cost, against which it is compared): planning, the saddle
+   _acb_hypgeom_sd_quad_cost, against which it is compared): planning, the saddle
    and the bounds, and K steps of the recurrence, in double-double
    arithmetic (wp <= 110, K <= 200), nfloat (wp <= 256) or ball
    arithmetic, real or complex according to A and nu; fitted to the
@@ -507,7 +507,7 @@ sds_choose(double * rbest, double * Vbest, cd A, cd nu, double adl, cd e, double
 #define SDC_COSTF 2.2
 
 double
-_sd_series_cost0(slong K, slong wp, int real)
+_acb_hypgeom_sd_series_cost0(slong K, slong wp, int real)
 {
     double p = (double) wp, step;
 
@@ -524,11 +524,11 @@ _sd_series_cost0(slong K, slong wp, int real)
     return (real ? 42.0 : 63.0) + 0.014 * p + (double) K * step;
 }
 
-/* The sum of the Gaussian series (_sd_series_sum) alone, as measured
+/* The sum of the Gaussian series (_acb_hypgeom_sd_series_sum) alone, as measured
    for 128 <= wp <= 4000 and 100 <= K <= 3000 against the quadrature
    (the steps after the first thousand cost less, at the precision
    lowered with the size of the terms; complex steps cost 2.8 times as
-   much).  _sd_series_cost0 is the earlier estimate, relative to which the
+   much).  _acb_hypgeom_sd_series_cost0 is the earlier estimate, relative to which the
    costs of the cubic kernel and of the series at an end point were
    fitted. */
 static double
@@ -552,19 +552,19 @@ sds_cost(slong K, slong wp, int real)
 }
 
 double
-_sd_series_sum_cost(slong K, slong wp, int real)
+_acb_hypgeom_sd_series_sum_cost(slong K, slong wp, int real)
 {
-    return _sd_series_cost0(K, wp, real);
+    return _acb_hypgeom_sd_series_cost0(K, wp, real);
 }
 
-/* a lower bound for _sd_series_cost, at no cost (with the factor 0.7
-   in place of 0.55 it was above _sd_series_cost by up to 18 percent for
+/* a lower bound for _acb_hypgeom_sd_series_cost, at no cost (with the factor 0.7
+   in place of 0.55 it was above _acb_hypgeom_sd_series_cost by up to 18 percent for
    |nu| / |A| < 0.3, |A| from 10 to 10^4 times the precision: from 256
    to 10^5 bits, 0.82 to 0.88 times it with the factor 0.7 at
    |nu| / |A| = 0.001, from 1024 bits; J_nu(13 nu), nu ~ 2^17 11/8, at
    8192 bits took the expansion, 28 ms, for 17 ms by the integration) */
 double
-_sd_series_cost_lower(double absA, int real, slong prec)
+_acb_hypgeom_sd_series_cost_lower(double absA, int real, slong prec)
 {
     double K;
 
@@ -575,7 +575,7 @@ _sd_series_cost_lower(double absA, int real, slong prec)
 }
 
 /* a quick estimate (without the search for K), for contours known in
-   advance (_sd_series_line), with q = |nu| / |A|.  Where the series does
+   advance (_acb_hypgeom_sd_series_line), with q = |nu| / |A|.  Where the series does
    not reach the precision, the planned contour follows, at the cost of
    the quadrature and its nodes (computed on the first use at each
    precision: a second at 4000 bits), so the estimate must say where it
@@ -584,7 +584,7 @@ _sd_series_cost_lower(double absA, int real, slong prec)
    prec at q = 0.99; J: from 5.0 prec at q = 1 to 35 prec at q = 5),
    is within 5 percent below (2.2 + 1.9 q + 0.95 q^2) (prec + 12). */
 double
-_sd_series_cost_quick(double absA, double q, int real, slong prec)
+_acb_hypgeom_sd_series_cost_quick(double absA, double q, int real, slong prec)
 {
     /* K / prec measured along the real line (I and K at 333 and 1000
        bits) at q = 0.1 as a function of f = |A| / (T (prec + 12)),
@@ -614,7 +614,7 @@ _sd_series_cost_quick(double absA, double q, int real, slong prec)
 }
 
 double
-_sd_series_cost(double absA, double q, int real, slong prec)
+_acb_hypgeom_sd_series_cost(double absA, double q, int real, slong prec)
 {
     double r, V, Lam = 4.0 * absA, target;
     slong K;
@@ -644,7 +644,7 @@ _sd_series_cost(double absA, double q, int real, slong prec)
    the closeness t = |A|^2 / (2 |nu|^2) / 0.09 to the turning point
    (|A|^2 = |z^2 - nu^2| for the Bessel functions): K = prec (1.8 - 0.9 t),
    loss = prec min(1, 1.2 t).  Infinite where the plan does not succeed
-   (_sd_cubic_plan finds no K, with the segment limited by the planned
+   (_acb_hypgeom_sd_cubic_plan finds no K, with the segment limited by the planned
    contour), as measured from 1024 to 4096 bits: on both sides of the
    turning point for |nu| >= 12 prec and |A|^2 >= 0.12 |nu| prec, that is
    |z - nu| >= 0.06 prec (the least |A| / prec grows from 1 at
@@ -658,7 +658,7 @@ _sd_series_cost(double absA, double q, int real, slong prec)
    with K ((2/15) log(|nu| / K) + 1/6) >= bits log 2, or a large value
    where that is not below 2 prec (the measured cases below). */
 slong
-_sd_cubic_K_est(double anu, slong prec)
+_acb_hypgeom_sd_cubic_K_est(double anu, slong prec)
 {
     double b = (prec + 10.0) * 0.6931471805599453, K = 0.5 * prec, rate;
     int i;
@@ -678,7 +678,7 @@ _sd_cubic_K_est(double anu, slong prec)
 }
 
 double
-_sd_cubic_cost_est(double absA, double anu, slong prec)
+_acb_hypgeom_sd_cubic_cost_est(double absA, double anu, slong prec)
 {
     double t, K, loss;
 
@@ -689,12 +689,12 @@ _sd_cubic_cost_est(double absA, double anu, slong prec)
        the loss as measured at |nu| = 20 prec) */
     if (anu >= 1000.0 * prec && absA * absA < 0.18 * anu * anu)
     {
-        K = (double) _sd_cubic_K_est(anu, prec);
+        K = (double) _acb_hypgeom_sd_cubic_K_est(anu, prec);
         if (K < 2.0 * prec)
         {
             t = fmin(1.0, absA * absA / (2.0 * anu * anu) / 0.09);
             loss = prec * fmin(1.0, 1.2 * t);
-            return SDC_COSTF * _sd_series_cost0((slong) K, prec + 40, 0)
+            return SDC_COSTF * _acb_hypgeom_sd_series_cost0((slong) K, prec + 40, 0)
                 * pow((prec + 40 + loss) / (prec + 40.0), 2) + 150.0;
         }
     }
@@ -705,10 +705,10 @@ _sd_cubic_cost_est(double absA, double anu, slong prec)
        series reaches the precision at all) */
     if (!(absA * absA >= 0.12 * anu * prec))
     {
-        K = (double) _sd_cubic_K_est(anu, prec);
+        K = (double) _acb_hypgeom_sd_cubic_K_est(anu, prec);
         if (!(K < 2.0 * prec))
             return INFINITY;
-        return SDC_COSTF * _sd_series_cost0((slong) K, prec + 40, 0) + 150.0;
+        return SDC_COSTF * _acb_hypgeom_sd_series_cost0((slong) K, prec + 40, 0) + 150.0;
     }
     t = fmin(1.0, absA * absA / (2.0 * anu * anu) / 0.09);
     K = prec * (1.8 - 0.9 * t);
@@ -718,14 +718,14 @@ _sd_cubic_cost_est(double absA, double anu, slong prec)
        from 40 prec, but low by up to 3 (median) at 12 prec and 4096
        bits, where K and the loss grow faster: the factor below) */
     return (1.0 + 0.5 * fmax(0.0, log2(prec / 1024.0)) * fmax(0.0, 40.0 * prec / anu - 1.0))
-        * (SDC_COSTF * _sd_series_cost0((slong) K, prec + 40, 0)
+        * (SDC_COSTF * _acb_hypgeom_sd_series_cost0((slong) K, prec + 40, 0)
             * pow((prec + 40 + loss) / (prec + 40.0), 2) + 150.0);
 }
 
 /* tanh(u/2) = (e^u - 1) / (e^u + 1), also for tiny |u| (as small as
    2^-250 for large parameters) */
 cd
-_sd_series_tanh_half(cd u)
+_acb_hypgeom_sd_series_tanh_half(cd u)
 {
     if (cd_abs(u) < 1e-3)
     {
@@ -748,7 +748,7 @@ _sd_series_tanh_half(cd u)
    and their magnitudes (a parameter 2^500 has one bit, but the saddles
    can be 2^-170 apart) */
 slong
-_sd_series_param_bits(const sd_problem * P)
+_acb_hypgeom_sd_series_param_bits(const sd_problem * P)
 {
     slong e = 0, f;
     int i;
@@ -771,7 +771,7 @@ _sd_series_param_bits(const sd_problem * P)
 
 /* the midpoint of x as a complex double */
 cd
-_sd_series_acb_get_cd2(const acb_t x)
+_acb_hypgeom_sd_series_acb_get_cd2(const acb_t x)
 {
     return cd_make(arf_get_d(arb_midref(acb_realref(x)), ARF_RND_NEAR),
         arf_get_d(arb_midref(acb_imagref(x)), ARF_RND_NEAR));
@@ -784,7 +784,7 @@ _sd_series_acb_get_cd2(const acb_t x)
    4 alpha^2) of the symmetric kernel from the exact parameters, with the
    sign of the saddle w = log((nu + A) / (2 alpha)) closer to the vertex.
    (A double approximation of A to some bits is all that is needed: the
-   series uses A in ball arithmetic, see _sd_series_saddle_sym.)
+   series uses A in ball arithmetic, see _acb_hypgeom_sd_series_saddle_sym.)
 
    For a piece through a degenerate saddle of the plan standing for a
    pair of close saddles (pc->pair), the saddle is the higher of the two
@@ -793,11 +793,11 @@ _sd_series_acb_get_cd2(const acb_t x)
    (absolute) position of the saddle is set in ws: the vertex, or for a
    pair the saddle; also relative to the frame in wsr. */
 cd
-_sd_series_mid_d2(cd * ws, cd * wsr, const sd_problem * P, const sd_piece * pc, int mid, int lower)
+_acb_hypgeom_sd_series_mid_d2(cd * ws, cd * wsr, const sd_problem * P, const sd_piece * pc, int mid, int lower)
 {
     cd phi, d1, d2;
 
-    _sd_phi(&phi, &d1, &d2, P, pc->fr, pc->pts[mid]);
+    _acb_hypgeom_sd_phi(&phi, &d1, &d2, P, pc->fr, pc->pts[mid]);
     *ws = cd_add(pc->fr->w0, pc->pts[mid]);
     *wsr = pc->pts[mid];
 
@@ -812,7 +812,7 @@ _sd_series_mid_d2(cd * ws, cd * wsr, const sd_problem * P, const sd_piece * pc, 
 
         acb_init(A); acb_init(t); acb_init(u); acb_init(w);
 
-        e = _sd_series_param_bits(P);
+        e = _acb_hypgeom_sd_series_param_bits(P);
         wp = 2 * e + 128;
         acb_mul(t, P->xnu, P->xnu, wp);
         acb_mul(u, P->xal, P->xal, wp);
@@ -958,7 +958,7 @@ sds_cubic_valley_dir(cd c, cd d)
    the interior vertex of largest Re phi, if phi' vanishes there to the
    accuracy of the doubles; -1 if there is none. */
 int
-_sd_series_mid(const sd_problem * P, const sd_piece * pc)
+_acb_hypgeom_sd_series_mid(const sd_problem * P, const sd_piece * pc)
 {
     cd phi, d1, d2;
     double best = -HUGE_VAL;
@@ -969,7 +969,7 @@ _sd_series_mid(const sd_problem * P, const sd_piece * pc)
 
     for (j = 1; j + 1 < pc->npts; j++)
     {
-        _sd_phi(&phi, &d1, &d2, P, pc->fr, pc->pts[j]);
+        _acb_hypgeom_sd_phi(&phi, &d1, &d2, P, pc->fr, pc->pts[j]);
         if (phi.re > best)
         {
             best = phi.re;
@@ -980,7 +980,7 @@ _sd_series_mid(const sd_problem * P, const sd_piece * pc)
     if (jb < 0)
         return -1;
 
-    _sd_phi(&phi, &d1, &d2, P, pc->fr, pc->pts[jb]);
+    _acb_hypgeom_sd_phi(&phi, &d1, &d2, P, pc->fr, pc->pts[jb]);
     if (!(cd_abs(d1) * cd_abs(d1) <= 1e-12 * cd_abs(d2) * (1.0 + cd_abs(pc->pts[jb]))))
         return -1;
 
@@ -989,7 +989,7 @@ _sd_series_mid(const sd_problem * P, const sd_piece * pc)
 
 /* (see sd.h) */
 int
-_sd_turning_ok(const sd_problem * P, slong prec)
+_acb_hypgeom_sd_turning_ok(const sd_problem * P, slong prec)
 {
     slong lim = prec / 64;
     acb_t d;
@@ -1070,7 +1070,7 @@ sds_turning_check(const sdc_plan * cub, const sd_problem * P, const sd_piece * p
         u = cd_div(cd_make(1.0 + sw.re, sw.im), cd_make(1.0 - sw.re, -sw.im));
         u = cd_make(log(cd_abs(u)), cd_arg(u));
         W = cd_add(w0, u);
-        _sd_phi(&p1, &p2, &p3, P, pc->fr, W);
+        _acb_hypgeom_sd_phi(&p1, &p2, &p3, P, pc->fr, W);
         if (!(p1.re - hw0 <= logtol + 10.0))
             return 0;
     }
@@ -1088,7 +1088,7 @@ sds_turning_check(const sdc_plan * cub, const sd_problem * P, const sd_piece * p
    frame, if any; *w0r likewise).  The tolerance is moved from
    e^(phi(w_s)) to e^(phi(w_0)); the valleys of the cubic term are found
    from the directions of w_0 to the vertices beyond the saddles, and
-   Vmax from the distances of the vertices to w_0 as in _sd_series_prepare.
+   Vmax from the distances of the vertices to w_0 as in _acb_hypgeom_sd_series_prepare.
    Returns 0 if this does not apply or the plan fails. */
 static int
 sds_prepare_turning(sdc_plan * cub, cd * w0r, const sd_problem * P, const sd_piece * pc,
@@ -1098,11 +1098,11 @@ sds_prepare_turning(sdc_plan * cub, cd * w0r, const sd_problem * P, const sd_pie
     slong k;
     cd w0, wa, c3, e, e0, ph, ph0, p1, p2, dl;
     acb_t d;
-    int mid = _sd_series_mid(P, pc), jj;
+    int mid = _acb_hypgeom_sd_series_mid(P, pc), jj;
 
     /* (a piece from valley to valley: not one which continues to
        another saddle, whose end the series does not reach) */
-    if (mid < 1 || mid > pc->npts - 2 || !(pc->pair || pc->mid >= 0) || !_sd_turning_ok(P, prec))
+    if (mid < 1 || mid > pc->npts - 2 || !(pc->pair || pc->mid >= 0) || !_acb_hypgeom_sd_turning_ok(P, prec))
         return 0;
 
     /* (w0 relative to the frame) */
@@ -1155,8 +1155,8 @@ sds_prepare_turning(sdc_plan * cub, cd * w0r, const sd_problem * P, const sd_pie
     Vmax = tanh(fmin(ext[0], ext[1]));
 
     /* the tolerance relative to e^(phi(w_0)) */
-    _sd_phi(&ph, &p1, &p2, P, pc->fr, wsr);
-    _sd_phi(&ph0, &p1, &p2, P, pc->fr, w0);
+    _acb_hypgeom_sd_phi(&ph, &p1, &p2, P, pc->fr, wsr);
+    _acb_hypgeom_sd_phi(&ph0, &p1, &p2, P, pc->fr, w0);
     hw0 = ph0.re;
     ph.re -= hw0;
     if (!isfinite(ph.re))
@@ -1174,16 +1174,16 @@ sds_prepare_turning(sdc_plan * cub, cd * w0r, const sd_problem * P, const sd_pie
         for (mode = 0; mode < 2; mode++)
         {
             memset(pls + mode, 0, sizeof(sdc_plan));
-            ok[mode] = _sd_cubic_plan(pls + mode, cd_make(0.0, 0.0), P->nu, dl, mode, cd_sub(wsr, w0), e, e0, 0,
+            ok[mode] = _acb_hypgeom_sd_cubic_plan(pls + mode, cd_make(0.0, 0.0), P->nu, dl, mode, cd_sub(wsr, w0), e, e0, 0,
                 logtol, Vmax, 8 * prec + 200)
                 && sds_turning_check(pls + mode, P, pc, wsr, w0, hw0, logtol);
             if (!ok[mode])
-                _sd_cubic_clear(pls + mode);
+                _acb_hypgeom_sd_cubic_clear(pls + mode);
         }
         if (ok[0] && ok[1])
         {
             mode = (sds_turning_cost(pls + 0, P, prec) <= sds_turning_cost(pls + 1, P, prec)) ? 0 : 1;
-            _sd_cubic_clear(pls + 1 - mode);
+            _acb_hypgeom_sd_cubic_clear(pls + 1 - mode);
         }
         else if (ok[0] || ok[1])
             mode = ok[1];
@@ -1200,18 +1200,18 @@ sds_prepare_turning(sdc_plan * cub, cd * w0r, const sd_problem * P, const sd_pie
 }
 
 int
-_sd_series_prepare(sds_plan * pl, const sd_problem * P, const sd_piece * pc, double logL,
+_acb_hypgeom_sd_series_prepare(sds_plan * pl, const sd_problem * P, const sd_piece * pc, double logL,
     slong prec, slong wp, int check, double maxcost, int rat, int exact)
 {
     cd phi, d1, d2, e, e0, dir, ws, wsr, w0t;
     double absA, tol, lead, top = pc->top, ctop = pc->c.re, g[2], lE, Vmax;
-    int side, iter, mid = _sd_series_mid(P, pc), npts = pc->npts, real, degenerate, pair, turn;
+    int side, iter, mid = _acb_hypgeom_sd_series_mid(P, pc), npts = pc->npts, real, degenerate, pair, turn;
 
     pl->rat = 0;
     pl->quad = 0;
     if (pl->cub != NULL)
     {
-        _sd_cubic_clear(pl->cub);
+        _acb_hypgeom_sd_cubic_clear(pl->cub);
         flint_free(pl->cub);
         pl->cub = NULL;
     }
@@ -1227,9 +1227,9 @@ _sd_series_prepare(sds_plan * pl, const sd_problem * P, const sd_piece * pc, dou
     }
     if (tol > -12.0)
     {
-        lE = _sd_logaddexp(pc->logtail[0], pc->logtail[1]);
+        lE = _acb_hypgeom_sd_logaddexp(pc->logtail[0], pc->logtail[1]);
         for (iter = 0; iter + 1 < npts; iter++)
-            lE = _sd_logaddexp(lE, _sd_panel(g, P, pc->fr, pc->pts[iter], pc->pts[iter + 1], top));
+            lE = _acb_hypgeom_sd_logaddexp(lE, _acb_hypgeom_sd_panel(g, P, pc->fr, pc->pts[iter], pc->pts[iter + 1], top));
         if (lE <= tol)
         {
             pl->K = 0;
@@ -1252,7 +1252,7 @@ _sd_series_prepare(sds_plan * pl, const sd_problem * P, const sd_piece * pc, dou
             len += cd_abs(cd_sub(pc->pts[jj + 1], pc->pts[jj]));
         for (jj = 0; jj < npts; jj += FLINT_MAX(npts - 1, 1))
         {
-            _sd_phi(&phi, &d1, &d2, P, pc->fr, pc->pts[jj]);
+            _acb_hypgeom_sd_phi(&phi, &d1, &d2, P, pc->fr, pc->pts[jj]);
             sc = fmax(sc, sqrt(cd_abs(d2)) + cd_abs(d1) / fmax(1.0, sqrt(cd_abs(d2))));
         }
         if (!(len * sc < 1e300))
@@ -1260,13 +1260,13 @@ _sd_series_prepare(sds_plan * pl, const sd_problem * P, const sd_piece * pc, dou
         pl->K = 0;
         pl->prec = prec;
         pl->quad = 1;
-        pl->cost = 15.0 + _sd_quad_cost(prec + 17.0) * fmin(1.0, len * sc + 0.01);
+        pl->cost = 15.0 + _acb_hypgeom_sd_quad_cost(prec + 17.0) * fmin(1.0, len * sc + 0.01);
         return 1;
     }
 
-    _sd_phi(&phi, &d1, &d2, P, pc->fr, pc->pts[mid]);
+    _acb_hypgeom_sd_phi(&phi, &d1, &d2, P, pc->fr, pc->pts[mid]);
     pl->lower = 0;
-    d2 = _sd_series_mid_d2(&ws, &wsr, P, pc, mid, 0);
+    d2 = _acb_hypgeom_sd_series_mid_d2(&ws, &wsr, P, pc, mid, 0);
     absA = cd_abs(d2);
     if (!(absA < 1e300))
         return 0;
@@ -1306,8 +1306,8 @@ _sd_series_prepare(sds_plan * pl, const sd_problem * P, const sd_piece * pc, dou
            valleys, as for J, so that the contour does not pass the
            higher one) */
         {
-            cd wsl, wsrl, Al = _sd_series_mid_d2(&wsl, &wsrl, P, pc, mid, 1);
-            if (_sd_cubic_reaches(Al, P->nu, e, e0))
+            cd wsl, wsrl, Al = _acb_hypgeom_sd_series_mid_d2(&wsl, &wsrl, P, pc, mid, 1);
+            if (_acb_hypgeom_sd_cubic_reaches(Al, P->nu, e, e0))
             {
                 pl->lower = 1;
                 d2 = Al;
@@ -1342,7 +1342,7 @@ _sd_series_prepare(sds_plan * pl, const sd_problem * P, const sd_piece * pc, dou
         if (pc->pair && !degenerate)
         {
             cd ph, p1, p2;
-            _sd_phi(&ph, &p1, &p2, P, pc->fr, wsr);
+            _acb_hypgeom_sd_phi(&ph, &p1, &p2, P, pc->fr, wsr);
             sh = ph.re - top;
         }
         tol = fmax(lead, logL - ctop - sh) - (prec + 5.0) * SD_LN2;
@@ -1383,7 +1383,7 @@ _sd_series_prepare(sds_plan * pl, const sd_problem * P, const sd_piece * pc, dou
             {
                 cd pe = pc->pts[jj ? npts - 1 : 0], ph, p1, p2;
 
-                _sd_phi(&ph, &p1, &p2, P, pc->fr, pe);
+                _acb_hypgeom_sd_phi(&ph, &p1, &p2, P, pc->fr, pe);
                 if (cd_abs(p1) * cd_abs(p1) <= 1e-12 * cd_abs(p2) * (1.0 + cd_abs(pe)))
                     Vmax = fmin(Vmax, 0.9 * tanh(0.5 * ext[jj]));
             }
@@ -1394,7 +1394,7 @@ _sd_series_prepare(sds_plan * pl, const sd_problem * P, const sd_piece * pc, dou
        choices for real and for complex data) */
     pl->rat = real ? (rat & 3) : (rat >> 2);
     pl->K = 0;
-    /* (below 128 bits, not under the threshold of _sd_series_cost_quick,
+    /* (below 128 bits, not under the threshold of _acb_hypgeom_sd_series_cost_quick,
        where the search for K mostly fails and costs a quarter of the
        quadrature: K_{100 + 1/3}(110) at 30 bits) */
     pair = pc->pair && !degenerate;
@@ -1425,7 +1425,7 @@ _sd_series_prepare(sds_plan * pl, const sd_problem * P, const sd_piece * pc, dou
             }
             else
             {
-                _sd_cubic_clear(cub);
+                _acb_hypgeom_sd_cubic_clear(cub);
                 flint_free(cub);
             }
         }
@@ -1468,7 +1468,7 @@ _sd_series_prepare(sds_plan * pl, const sd_problem * P, const sd_piece * pc, dou
                     : sds_cost(Kg, wp - (prec - pl->prec), real);
                 if (1.5 * cg < sds_turning_cost(pl->cub, P, pl->prec))
                 {
-                    _sd_cubic_clear(pl->cub);
+                    _acb_hypgeom_sd_cubic_clear(pl->cub);
                     flint_free(pl->cub);
                     pl->cub = NULL;
                     return 0;
@@ -1479,7 +1479,7 @@ _sd_series_prepare(sds_plan * pl, const sd_problem * P, const sd_piece * pc, dou
         }
         else
         {
-            _sd_cubic_clear(pl->cub);
+            _acb_hypgeom_sd_cubic_clear(pl->cub);
             /* (a merged piece only for that, see sds_merge_turning) */
             if (pc->pair == 2 || pc->pair == 3)
             {
@@ -1490,13 +1490,13 @@ _sd_series_prepare(sds_plan * pl, const sd_problem * P, const sd_piece * pc, dou
             /* (not planned if the cost with K terms, as measured or as
                estimated for large |nu|, and without the loss, exceeds the
                quadrature, or the quick estimate exceeds it by far) */
-            if (SDC_COSTF * _sd_series_cost0(FLINT_MIN((slong) (0.9 * pl->prec), _sd_cubic_K_est(P->anu, pl->prec)),
+            if (SDC_COSTF * _acb_hypgeom_sd_series_cost0(FLINT_MIN((slong) (0.9 * pl->prec), _acb_hypgeom_sd_cubic_K_est(P->anu, pl->prec)),
                     wp - (prec - pl->prec), 0) + 150.0 > maxcost
-                || _sd_cubic_cost_est(absA, P->anu, pl->prec) > 1.5 * maxcost
-                || !_sd_cubic_plan(pl->cub, d2, P->nu, cd_make(0.0, 0.0), 0, cd_make(0.0, 0.0), e, e0, pair ? (pl->lower ? 2 : 1) : 0,
+                || _acb_hypgeom_sd_cubic_cost_est(absA, P->anu, pl->prec) > 1.5 * maxcost
+                || !_acb_hypgeom_sd_cubic_plan(pl->cub, d2, P->nu, cd_make(0.0, 0.0), 0, cd_make(0.0, 0.0), e, e0, pair ? (pl->lower ? 2 : 1) : 0,
                     pl->logtol, Vmax, 8 * pl->prec + 200))
             {
-                _sd_cubic_clear(pl->cub);
+                _acb_hypgeom_sd_cubic_clear(pl->cub);
                 flint_free(pl->cub);
                 pl->cub = NULL;
                 return 0;
@@ -1511,7 +1511,7 @@ _sd_series_prepare(sds_plan * pl, const sd_problem * P, const sd_piece * pc, dou
             acb_init(Ad); acb_init(nd);
             acb_set_d_d(Ad, d2.re, d2.im);
             acb_set_d_d(nd, P->nu.re, P->nu.im);
-            pl->cub->loss = _sd_cubic_loss(pl->cub, Ad, nd);
+            pl->cub->loss = _acb_hypgeom_sd_cubic_loss(pl->cub, Ad, nd);
             /* (at the turning point, where the result is smaller than
                the first term by e^(Re phi(w_s) - Re phi(w_0))) */
             if (pl->cub->turn && !pl->cub->airy && pl->cub->turn_h < 0.0)
@@ -1527,7 +1527,7 @@ _sd_series_prepare(sds_plan * pl, const sd_problem * P, const sd_piece * pc, dou
         else
         {
             double w0 = wp - (prec - pl->prec), w1 = w0 + pl->cub->loss;
-            pl->cost = SDC_COSTF * _sd_series_cost0(pl->K, w0, 0) * (w1 / w0) * (w1 / w0) + 150.0;
+            pl->cost = SDC_COSTF * _acb_hypgeom_sd_series_cost0(pl->K, w0, 0) * (w1 / w0) * (w1 / w0) + 150.0;
         }
         if (pl->cost > maxcost)
             return 0;
@@ -1608,7 +1608,7 @@ _sd_series_prepare(sds_plan * pl, const sd_problem * P, const sd_piece * pc, dou
    For the kernel alpha e^w - nu w (sym = 0), z = nu / alpha and
    A = alpha z = nu, with the same c. */
 int
-_sd_series_saddle_sym(acb_t w, acb_t A, acb_t c, const acb_t alpha, int sym, const acb_t nu,
+_acb_hypgeom_sd_series_saddle_sym(acb_t w, acb_t A, acb_t c, const acb_t alpha, int sym, const acb_t nu,
     cd w0, cd A0, slong wp)
 {
     acb_t t, u;

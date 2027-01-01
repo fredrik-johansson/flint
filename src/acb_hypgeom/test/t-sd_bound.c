@@ -61,7 +61,7 @@ re_phi(const acb_t alpha, int sym, const acb_t nu, double x, double y, const acb
 
     acb_init(w); acb_init(phi); acb_init(d1); acb_init(d2);
     acb_set_d_d(w, x, y);
-    _sd_bound_phi(phi, d1, d2, NULL, alpha, sym, nu, w, SD_BOUND_PREC);
+    _acb_hypgeom_sd_bound_phi(phi, d1, d2, NULL, alpha, sym, nu, w, SD_BOUND_PREC);
     acb_sub(phi, phi, c, 128);
     r = arf_get_d(arb_midref(acb_realref(phi)), ARF_RND_NEAR);
     acb_clear(w); acb_clear(phi); acb_clear(d1); acb_clear(d2);
@@ -120,7 +120,7 @@ TEST_FUNCTION_START(acb_hypgeom_sd_bound, state)
         rr = ldexp(1.0, -(int) n_randint(state, 12)) * (1.0 + n_randint(state, 5));
         acb_set_d_d(m, mx, my);
         mag_set_d(R, rr);
-        _sd_bound_disk(M, alpha, sym, nu, m, R, c, SD_BOUND_PREC);
+        _acb_hypgeom_sd_bound_disk(M, alpha, sym, nu, m, R, c, SD_BOUND_PREC);
 
         for (i = 0; i < 20; i++)
         {
@@ -148,7 +148,7 @@ TEST_FUNCTION_START(acb_hypgeom_sd_bound, state)
         bx = ax + rr * rnd(state); by = ay + rr * rnd(state);
         acb_set_d_d(a, ax, ay);
         acb_set_d_d(b, bx, by);
-        _sd_bound_segment(L, 3, alpha, sym, nu, a, b, c, SD_BOUND_PREC);
+        _acb_hypgeom_sd_bound_segment(L, 3, alpha, sym, nu, a, b, c, SD_BOUND_PREC);
 
         N = 500;
         for (k = 0; k < 3; k++)
@@ -233,7 +233,7 @@ TEST_FUNCTION_START(acb_hypgeom_sd_bound, state)
             }
 
             acb_set_d_d(m, we.re, we.im);
-            if (_sd_bound_tail(L, 3, alpha, sym, nu, m, c, end, d, SD_BOUND_PREC))
+            if (_acb_hypgeom_sd_bound_tail(L, 3, alpha, sym, nu, m, c, end, d, SD_BOUND_PREC))
             {
                 /* far enough for the integrand to have dropped by e^-60
                    or so in the cases where the bounds are finite */
