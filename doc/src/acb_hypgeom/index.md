@@ -2065,8 +2065,9 @@ The outputs must not alias the inputs. No truncation error is added.
   fast multipoint evaluation of the matrix polynomials, for $p, q \le
   3$ (otherwise it falls back to the forward recurrence).
 - `acb_hypgeom_pfq_sum` chooses among these and
-  `acb_hypgeom_pfq_sum_dfloat`, `acb_hypgeom_pfq_sum_nfloat` and
-  `acb_hypgeom_pfq_sum_bgs` (below) by the precision, the number of
+  internal kernels (the forward recurrence in double-double and nfloat
+  arithmetic with a priori error bounds, and baby-step giant-step
+  summation in the value domain) by the precision, the number of
   terms, the bit lengths of the parameters and of $z$, and the loss to
   the growth of complex error bounds in rectangular splitting and the
   forward recurrence; each algorithm gets the guard bits it needs, so
@@ -2074,90 +2075,6 @@ The outputs must not alias the inputs. No truncation error is added.
   error of about $2^{-\mathit{prec}} \max_{k \le n} |T(k)|$ whichever
   is used. The choice is an implementation detail and may change.
 :::
-:::
-
-::: function
-int acb_hypgeom_pfq_sum_dfloat(acb_t s, acb_t t, acb_srcptr a, slong p, acb_srcptr b, slong q, const acb_t z, slong n, slong prec)
-
-The same as `acb_hypgeom_pfq_sum_forward`, in double-double arithmetic
-(the plain `d2` format of [dfloat](dfloat)) with a priori
-error bounds: some 106 bits of working precision independently of
-*prec*, which only sets the precision of the two final divisions.
-Returns 1 on success, and 0 without setting the outputs if the
-method does not apply: more than `ACB_HYPGEOM_PFQ_SUM_DFLOAT_MAX`
-(8) parameters of either kind, a parameter or *z* with a midpoint
-of more than $2^{50}$ (respectively $2^{300}$), $n > 2^{30}$, factors
-$z \prod (a_i + k)$ or $\prod (b_i + k)$ outside $[2^{-400}, 2^{400}]$,
-or no hardware support for the double-double arithmetic.
-
-::: details
-The term and the partial sum are kept over a common denominator,
-$T(k) = N_k / D_k$ and $S(k) = U_k / D_k$, updated by products and
-sums only; *N* and *U* on the one hand and *D* on the other are
-rescaled by powers of two. Every value carries a single error bound
-(a disk for complex numbers, which avoids the growth of complex boxes
-under repeated multiplication), which accounts for the input radii and
-the rounding errors of the double-double products and sums; the shifts
-$a_i + k$, $b_i + k$ are computed with their exact errors, so that a
-series which terminates stops as in `acb_hypgeom_pfq_sum_forward`. Per
-term this is 4 to 6 times faster than the ball arithmetic at 64 bits,
-with a fixed cost of about 0.5 us (1.5 us for complex numbers) for the
-conversions.
-:::
-:::
-
-::: function
-int acb_hypgeom_pfq_sum_nfloat(acb_t s, acb_t t, acb_srcptr a, slong p, acb_srcptr b, slong q, const acb_t z, slong n, slong prec)
-
-The same as `acb_hypgeom_pfq_sum_dfloat`, in [nfloat](nfloat)
-arithmetic with $P$ bits ($\mathit{prec} + \log_2 n + 4$ rounded up to
-a whole number of words) and a priori error bounds from the nfloat
-rounding (at most two units in the last place per sum or product).
-The radii are doubles relative to the exponents of the values, which
-limits $P$ to 896 bits; it returns 0 beyond, and for more than
-`ACB_HYPGEOM_PFQ_SUM_DFLOAT_MAX` parameters of either kind, nonfinite
-input or $n > 10^{12}$. A shift $a_i + k$ which cancels is formed
-exactly and rounded once. Per term it is 2 to 3 times faster than the
-ball arithmetic up to 256 bits (1.5 to 2.5 times for complex numbers)
-and 1.1 to 2 times from 300 to 600 bits.
-:::
-
-::: function
-int acb_hypgeom_pfq_sum_bgs(acb_t s, acb_t t, acb_srcptr a, slong p, acb_srcptr b, slong q, const acb_t z, slong n, slong prec)
-
-The same sum by baby-step giant-step in the value domain
-(Bostan-Gaudry-Schost doubling). The product $P_d(x)$ of $d$
-consecutive $2 \times 2$ matrices of the recurrence (with the common
-denominator $\prod (b_i + k)$ taken out) has polynomial entries of degree
-at most $\max(p, q) d$ in $x$; their values on the progression $x = i
-d$ are extended by Lagrange interpolation (a middle product of the
-samples in fixed point with an exact integer kernel, with error bounds
-from window sums of the kernel) and multiplied pointwise to give the
-values of $P_{2d}$, up to a block length $D$ (chosen by a model of the
-cost; about $\sqrt{n / (4 \max(p, q))}$ for large $n$), and the about
-$n / D$ values of $P_D$ are applied to the vector of the sum. A
-terminating series ($a_i = -m$, $m < n - 1$) is summed to its last
-term, with $t = 0$. This costs $O(\sqrt n)$ multiplications and $O(\log n)$
-middle products of length $O(\sqrt n)$. Against
-`acb_hypgeom_pfq_sum_fme` ($p, q \le 3$, $n = 30$ to $10^4$, 1000 to
-$10^5$ bits) it takes a median 0.62 of the time (0.75 at $n = 30$, 0.42
-at $n = 10^4$), more only for ${}_2F_0$ with 30 terms (1.1 to 1.7
-times), and it is more accurate (by 3 to 470 bits). The extrapolation amplifies
-the errors of the samples by about $3.5 \max(p, q) D$ bits (up to twice
-that with parameters large compared to $\max(p, q) D^2$), which the
-working precision covers; any further loss shows in the radius. To keep
-the radii of the input from being amplified in the same way, inexact
-input is replaced by its midpoint and the effect of the radii is bounded
-separately, by $\sum_{k<n} |T(k)| \rho_k e^{\rho_k}$ where $\rho_k$
-bounds the relative perturbation of the factors of $T(k)$, evaluated in
-double arithmetic. Returns 0, leaving the output undefined, for more than
-`ACB_HYPGEOM_PFQ_SUM_BGS_MAX` parameters of either kind, too few terms
-($n < 16$ or about $4 \max(p, q)$), $n > 10^{12}$,
-nonfinite input, a $b_i + k$ whose ball contains zero among the terms
-that are taken, values out of the range of the fixed-point arithmetic,
-and input whose radii are not small (relative
-perturbations of the terms over $1/16$) or too large for the double
-arithmetic of the bounds.
 :::
 
 ::: function

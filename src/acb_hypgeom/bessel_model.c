@@ -949,7 +949,7 @@ _acb_hypgeom_bessel_model_asymp_cost(int kind, const bessel_model * B, slong wp)
         }
 
         /* (up to 96 bits with the loss to the cancellation, none for K,
-           the sums in double-double arithmetic, acb_hypgeom_pfq_sum_dfloat:
+           the sums in double-double arithmetic, _acb_hypgeom_pfq_sum_dfloat:
            measured with |nu| = 10 to 1000,
            |z| = 10 |nu|, 0.085 us per term for K, 0.23 for I and 0.33
            for J and Y, which take two complex sums and the phase; for K

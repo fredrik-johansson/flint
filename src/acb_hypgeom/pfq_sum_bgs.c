@@ -367,7 +367,7 @@ _pfq_sum_bgs(acb_t s, acb_t t,
     acb_t T, S, B, u, v;
     _ext_struct E;
 
-    if (p > ACB_HYPGEOM_PFQ_SUM_BGS_MAX || q > ACB_HYPGEOM_PFQ_SUM_BGS_MAX
+    if (p > _ACB_HYPGEOM_PFQ_SUM_BGS_MAX || q > _ACB_HYPGEOM_PFQ_SUM_BGS_MAX
         || n < 16 || (double) n > 1e12)
         return 0;
 
@@ -640,15 +640,15 @@ static int
 _propagation_bounds(mag_t es, mag_t et, acb_srcptr a, slong p,
     acb_srcptr b, slong q, const acb_t z, slong n)
 {
-    double ar[ACB_HYPGEOM_PFQ_SUM_BGS_MAX], ai[ACB_HYPGEOM_PFQ_SUM_BGS_MAX],
-        ra[ACB_HYPGEOM_PFQ_SUM_BGS_MAX], br[ACB_HYPGEOM_PFQ_SUM_BGS_MAX],
-        bi[ACB_HYPGEOM_PFQ_SUM_BGS_MAX], rb[ACB_HYPGEOM_PFQ_SUM_BGS_MAX];
+    double ar[_ACB_HYPGEOM_PFQ_SUM_BGS_MAX], ai[_ACB_HYPGEOM_PFQ_SUM_BGS_MAX],
+        ra[_ACB_HYPGEOM_PFQ_SUM_BGS_MAX], br[_ACB_HYPGEOM_PFQ_SUM_BGS_MAX],
+        bi[_ACB_HYPGEOM_PFQ_SUM_BGS_MAX], rb[_ACB_HYPGEOM_PFQ_SUM_BGS_MAX];
     /* at the integer k = m_c nearest to -c, |c + k| < 1/2 may suffer
        cancellation in double arithmetic: bounds [lo, hi] from ball
        arithmetic there */
-    slong ma[ACB_HYPGEOM_PFQ_SUM_BGS_MAX], mb[ACB_HYPGEOM_PFQ_SUM_BGS_MAX];
-    double loa[ACB_HYPGEOM_PFQ_SUM_BGS_MAX], hia[ACB_HYPGEOM_PFQ_SUM_BGS_MAX],
-        lob[ACB_HYPGEOM_PFQ_SUM_BGS_MAX];
+    slong ma[_ACB_HYPGEOM_PFQ_SUM_BGS_MAX], mb[_ACB_HYPGEOM_PFQ_SUM_BGS_MAX];
+    double loa[_ACB_HYPGEOM_PFQ_SUM_BGS_MAX], hia[_ACB_HYPGEOM_PFQ_SUM_BGS_MAX],
+        lob[_ACB_HYPGEOM_PFQ_SUM_BGS_MAX];
     double zr, zi, rz, zabs, zlo, g, T, S, rho, h, sl, v, ex, rscale;
     slong i, k, R, Texp, Sexp, ve;
     const double eps = 1e-13;
@@ -863,7 +863,7 @@ fail:
 }
 
 int
-acb_hypgeom_pfq_sum_bgs(acb_t s, acb_t t,
+_acb_hypgeom_pfq_sum_bgs(acb_t s, acb_t t,
     acb_srcptr a, slong p, acb_srcptr b, slong q,
     const acb_t z, slong n, slong prec)
 {
@@ -873,7 +873,7 @@ acb_hypgeom_pfq_sum_bgs(acb_t s, acb_t t,
     slong i;
     int ok, exact;
 
-    if (p > ACB_HYPGEOM_PFQ_SUM_BGS_MAX || q > ACB_HYPGEOM_PFQ_SUM_BGS_MAX)
+    if (p > _ACB_HYPGEOM_PFQ_SUM_BGS_MAX || q > _ACB_HYPGEOM_PFQ_SUM_BGS_MAX)
         return 0;
 
     exact = acb_is_exact(z);
@@ -1212,7 +1212,7 @@ _acb_hypgeom_pfq_jet_bgs_sum_pq(acb_ptr res, acb_srcptr a, acb_srcptr alpha, slo
     int ok = 1;
 
     if (m < 1 || n < 16 || (double) n > 1e12 || q < 1
-        || p > ACB_HYPGEOM_PFQ_SUM_BGS_MAX || q > ACB_HYPGEOM_PFQ_SUM_BGS_MAX)
+        || p > _ACB_HYPGEOM_PFQ_SUM_BGS_MAX || q > _ACB_HYPGEOM_PFQ_SUM_BGS_MAX)
         return 0;
     if (!acb_is_exact(w) || !acb_is_finite(w))
         return 0;

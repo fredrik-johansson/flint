@@ -206,7 +206,7 @@ static int
 _pfq_sum_d2_real(acb_t s, acb_t t, acb_srcptr a, slong p, acb_srcptr b,
     slong q, const acb_t z, slong n, slong prec)
 {
-    rb_struct A[ACB_HYPGEOM_PFQ_SUM_DFLOAT_MAX], B[ACB_HYPGEOM_PFQ_SUM_DFLOAT_MAX], Z;
+    rb_struct A[_ACB_HYPGEOM_PFQ_SUM_DFLOAT_MAX], B[_ACB_HYPGEOM_PFQ_SUM_DFLOAT_MAX], Z;
     rb_struct N, U, D, u, v, w;
     slong i, k, e, E1 = 0, E2 = 0;
     arb_t x, y;
@@ -464,7 +464,7 @@ static int
 _pfq_sum_d2_complex(acb_t s, acb_t t, acb_srcptr a, slong p, acb_srcptr b,
     slong q, const acb_t z, slong n, slong prec)
 {
-    cb_struct A[ACB_HYPGEOM_PFQ_SUM_DFLOAT_MAX], B[ACB_HYPGEOM_PFQ_SUM_DFLOAT_MAX], Z;
+    cb_struct A[_ACB_HYPGEOM_PFQ_SUM_DFLOAT_MAX], B[_ACB_HYPGEOM_PFQ_SUM_DFLOAT_MAX], Z;
     cb_struct N, U, D, u, v, w;
     slong i, k, e, E1 = 0, E2 = 0;
     acb_t x, y;
@@ -576,13 +576,13 @@ _acb_is_finite_small(const acb_t x, slong emax)
 }
 
 int
-acb_hypgeom_pfq_sum_dfloat(acb_t s, acb_t t, acb_srcptr a, slong p,
+_acb_hypgeom_pfq_sum_dfloat(acb_t s, acb_t t, acb_srcptr a, slong p,
     acb_srcptr b, slong q, const acb_t z, slong n, slong prec)
 {
     slong i;
     int real;
 
-    if (p > ACB_HYPGEOM_PFQ_SUM_DFLOAT_MAX || q > ACB_HYPGEOM_PFQ_SUM_DFLOAT_MAX
+    if (p > _ACB_HYPGEOM_PFQ_SUM_DFLOAT_MAX || q > _ACB_HYPGEOM_PFQ_SUM_DFLOAT_MAX
         || n < 1 || n > (WORD(1) << 30) || !dfloat_is_supported())
         return 0;
 

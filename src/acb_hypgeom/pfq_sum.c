@@ -176,7 +176,7 @@ _pfq_bgs(acb_t s, acb_t t, acb_srcptr a, slong p, acb_srcptr b, slong q,
     const acb_t z, slong n, slong prec)
 {
     slong g = PFQ_OWN_GUARD(n);
-    if (!acb_hypgeom_pfq_sum_bgs(s, t, a, p, b, q, z, n, prec + g))
+    if (!_acb_hypgeom_pfq_sum_bgs(s, t, a, p, b, q, z, n, prec + g))
         return 0;
     if (g != 0)
     {
@@ -191,7 +191,7 @@ _pfq_nfloat(acb_t s, acb_t t, acb_srcptr a, slong p, acb_srcptr b, slong q,
     const acb_t z, slong n, slong prec)
 {
     slong g = PFQ_OWN_GUARD(n);
-    if (!acb_hypgeom_pfq_sum_nfloat(s, t, a, p, b, q, z, n, prec + g))
+    if (!_acb_hypgeom_pfq_sum_nfloat(s, t, a, p, b, q, z, n, prec + g))
         return 0;
     if (g != 0)
     {
@@ -370,7 +370,7 @@ _pfq_sum_main(acb_t s, acb_t t, acb_srcptr a, slong p, acb_srcptr b, slong q,
 
         if (k == PFQ_KERNEL_DFLOAT)
         {
-            if (acb_hypgeom_pfq_sum_dfloat(s, t, a, p, b, q, z, n, prec))
+            if (_acb_hypgeom_pfq_sum_dfloat(s, t, a, p, b, q, z, n, prec))
                 return;
         }
         else if (k == PFQ_KERNEL_NFLOAT)

@@ -15,7 +15,7 @@
 #include "fmpq_vec.h"
 #include "acb.h"
 #include "acb_hypgeom.h"
-#include "../impl.h"
+#include "acb_hypgeom/impl.h"
 
 /* _acb_hypgeom_sum_fmpq_acb_rs against the forward recurrence: random
    rational parameters, complex z (or 1/z) with or without a radius;

@@ -16,6 +16,7 @@
 #include "acb_hypgeom.h"
 #include "gr.h"
 #include "nfloat.h"
+#include "acb_hypgeom/impl.h"
 
 /*
     The forward recurrence of the hypergeometric sum in nfloat arithmetic
@@ -444,7 +445,7 @@ _val_get_acb(acb_t z, const _pfqn_val * x, const _pfqn_ctx * C)
 }
 
 int
-acb_hypgeom_pfq_sum_nfloat(acb_t s, acb_t t, acb_srcptr a, slong p,
+_acb_hypgeom_pfq_sum_nfloat(acb_t s, acb_t t, acb_srcptr a, slong p,
     acb_srcptr b, slong q, const acb_t z, slong n, slong prec)
 {
     gr_ctx_t ctx;
@@ -456,7 +457,7 @@ acb_hypgeom_pfq_sum_nfloat(acb_t s, acb_t t, acb_srcptr a, slong p,
     int status = GR_SUCCESS, real;
     acb_t x, y;
 
-    if (p > ACB_HYPGEOM_PFQ_SUM_DFLOAT_MAX || q > ACB_HYPGEOM_PFQ_SUM_DFLOAT_MAX
+    if (p > _ACB_HYPGEOM_PFQ_SUM_DFLOAT_MAX || q > _ACB_HYPGEOM_PFQ_SUM_DFLOAT_MAX
         || n < 1 || (double) n > 1e12)
         return 0;
 

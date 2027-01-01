@@ -14,6 +14,7 @@
 #include "acb.h"
 #include "acb_hypgeom.h"
 #include "acb_hypgeom/impl.h"
+#include "acb_hypgeom/impl.h"
 
 /* a parameter: random with few bits and possibly a radius, or a
    full-precision value of moderate size, optionally near a negative
@@ -60,7 +61,7 @@ randparam_bgs(acb_t x, flint_rand_t state, int real)
         arb_zero(acb_imagref(x));
 }
 
-TEST_FUNCTION_START(acb_hypgeom_pfq_sum_bgs, state)
+TEST_FUNCTION_START(_acb_hypgeom_pfq_sum_bgs, state)
 {
     slong iter, used = 0;
 
@@ -112,7 +113,7 @@ TEST_FUNCTION_START(acb_hypgeom_pfq_sum_bgs, state)
         acb_randtest(s2, state, 1 + n_randint(state, 500), 1 + n_randint(state, 5));
         acb_randtest(t2, state, 1 + n_randint(state, 500), 1 + n_randint(state, 5));
 
-        ok = acb_hypgeom_pfq_sum_bgs(s2, t2, a, p, b, q, z, n, prec);
+        ok = _acb_hypgeom_pfq_sum_bgs(s2, t2, a, p, b, q, z, n, prec);
 
         if (ok)
         {
