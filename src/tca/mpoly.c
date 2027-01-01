@@ -1548,8 +1548,8 @@ unsplit:
 
 /* whether the transcendental generators of U are proven algebraically
    independent: by their status, or together by Schanuel's theorem */
-static int
-_independent_gens(gr_tower_flat_struct * U)
+int
+_tca_tower_flat_independent(gr_tower_flat_struct * U)
 {
     gr_tower_struct * T = U->T;
     int * mark;
@@ -1634,7 +1634,7 @@ _proven_irreducible(const gr_mpoly_t f, gr_mpoly_ctx_t Actx)
         goto cleanup;
 
     U = _coeff_tower(f->coeffs, f->length, ctx);
-    res = (U != NULL && _independent_gens(U));
+    res = (U != NULL && _tca_tower_flat_independent(U));
 
 cleanup:
     flint_free(degs);
@@ -1870,7 +1870,11 @@ _tca_mpoly_gcd_small(const tca_struct * A, slong lenA, const tca_struct * B, slo
     leading monomials must agree, and the result is checked by division
     over the tca field, so that it is the gcd over that field (when the
     factors disagree, the images are discarded and the generic algorithms
-    are used in the end). Otherwise the generic algorithms.
+    are used in the end). The transcendental generator, whose values are
+    sampled, must be proven independent of the others: otherwise a
+    relation could make the gcd of the numbers larger than that of the
+    formal field, which the images bound from above. Otherwise the
+    generic algorithms, whose zero tests are decided (or fail).
 */
 static int
 _tca_gcd_core(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
@@ -1896,6 +1900,7 @@ _tca_gcd_core(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
     {
         _tca_ref(U);
         if (_gr_mpoly_flat_gcd_tower_suits(U->T->length, gr_tower_degree(U->T), A->length, B->length) &&
+            _tca_tower_flat_independent(U) &&
             _ff_init_ext(&FF, U, GR_MPOLY_NVARS(Actx), NULL, ctx, 1) == GR_SUCCESS)
         {
             status = _gr_mpoly_gcd_flat(G, Abar, Bbar, A, B, Actx, &FF);
@@ -1980,6 +1985,7 @@ _tca_poly_gcd(gr_ptr G, slong * lenG, gr_srcptr A, slong lenA, gr_srcptr B, slon
         if (U != NULL)
             _tca_ref(U);
         if (U != NULL && _tca_poly_gcd_modular_suits(U, lenA, lenB) &&
+            _tca_tower_flat_independent(U) &&
             _ff_init_ext(&FF, U, 1, NULL, ctx, 1) == GR_SUCCESS)
         {
             gr_poly_t a, b, g;

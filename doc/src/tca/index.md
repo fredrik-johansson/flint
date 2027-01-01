@@ -607,8 +607,10 @@ generic functions.
   $n \ge 5$ (determinant) and $n \ge 4$ (solving), with the entries as
   rational functions in the generators (the methods of
   `gr_ctx_init_fmpz_mpoly_q`: fraction-free elimination over
-  $\mathbb{Z}[t]$); otherwise the division-free Berkowitz algorithm,
-  respectively LU.
+  $\mathbb{Z}[t]$; for solving, only when the generators are proven
+  independent, since a matrix nonsingular over $\mathbb{Q}(t)$ could
+  otherwise be singular for the numbers); otherwise the division-free
+  Berkowitz algorithm, respectively LU.
 :::
 
 ## Factorization of polynomials {#factorization}
@@ -727,7 +729,13 @@ numbers, and are used only when their leading monomials agree, so that a
 candidate dividing both inputs over the field has the leading monomial of
 their gcd and is the gcd (over a reducible step whose factors give
 different gcds, the images are discarded and the generic algorithms are
-used instead). Where this does not apply (more
+used instead). The transcendental generator, whose values are sampled,
+must be proven independent of the other generators (by its status, or
+together by `_gr_tower_schanuel_independent`, as for factoring): a
+relation would make the gcd of the numbers larger than that of the
+formal field, which the images bound. Otherwise, as for conjectural
+values such as $\Gamma(1/3)$, the generic algorithms are used, whose
+zero tests are decided or fail. Where this does not apply (more
 than one transcendental generator in the tower, a failure, rational
 coefficients, or small inputs), the generic algorithms are used:
 Brown's algorithm over the field, respectively the subresultant

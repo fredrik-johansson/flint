@@ -488,6 +488,7 @@ slong
 _tca_alg_level(const tca_t x);
 int
 _tca_set(tca_t res, const tca_t x, gr_ctx_t ctx);
+int _tca_tower_flat_independent(gr_tower_flat_struct * U);
 int _tca_zero(tca_t res, gr_ctx_t ctx);
 void
 _tca_normalize_rational(tca_t res, gr_ctx_t ctx);

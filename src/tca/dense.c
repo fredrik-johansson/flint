@@ -457,6 +457,18 @@ _tca_mat_nonsingular_solve_qt(gr_mat_t X, const gr_mat_t A, const gr_mat_t B, gr
     if (status != GR_SUCCESS)
         return status;
 
+    /* A nonsingular over Q(t) is nonsingular for the numbers only if
+       the generators are independent (the determinant, unlike the
+       solution, is a polynomial in the entries, and is computed over
+       Q(t) in any case) */
+    if (!_tca_tower_flat_independent(S.U))
+    {
+        gr_mat_clear(M, S.Q);
+        gr_mat_clear(N, S.Q);
+        _tca_qt_clear(&S);
+        return GR_UNABLE;
+    }
+
     gr_mat_init(Y, B->r, B->c, S.Q);
     status = gr_mat_nonsingular_solve(Y, M, N, S.Q);
     for (i = 0; i < B->r && status == GR_SUCCESS; i++)
