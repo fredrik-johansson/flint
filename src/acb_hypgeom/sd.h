@@ -291,8 +291,10 @@ void _acb_hypgeom_sd_mag_approx_exp_d(mag_t res, double L);
 
 /* Rigorous bounds (sd_bound.c), in arb and mag arithmetic, valid for
    all alpha and nu in the given balls (beta = -alpha if sym, otherwise
-   beta = 0).  These are the only functions whose results enter error
-   bounds; everything else in the planning is heuristic.  The points w
+   beta = 0).  With the bounds of the cubic kernel (sd_cubic.c,
+   sdc_path_bounds and the ray bound) these are the functions whose
+   results enter error bounds; everything else in the planning is
+   heuristic.  The points w
    and the reference values c are complex numbers as such (not relative
    to a frame); prec is the working precision, which must exceed the
    number of bits of the values of phi by a margin (bprec of the
@@ -393,8 +395,9 @@ int _acb_hypgeom_sd_integrate_pieces_jet(acb_ptr res, slong m, const mag_t re, c
     const sd_problem * P, const acb_t alpha, const acb_t nu, slong prec, const char * sel);
 
 /* The same integral by the saddle-point series (sd_series.c), for the
-   symmetric kernel (sym = 1) without a starting point, exact alpha and
-   nu, and a contour whose pieces pass through simple saddles which are
+   symmetric kernel (sym = 1) without a starting point (alpha and nu
+   balls) or the other kernel with exact alpha, nu and starting point,
+   and a contour whose pieces pass through simple saddles which are
    far enough from the other saddles for the series to reach the
    precision.  Returns 0 without computing anything if this is not the
    case, or if the estimated cost exceeds maxratio times the estimated

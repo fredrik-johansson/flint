@@ -14,7 +14,7 @@
 
 #include "acb_hypgeom/sd_series_impl.h"
 
-/* Rigorous.  E >= E1 + E3 of Theorem 3.1 for K terms and the exact
+/* Rigorous.  E >= E1 + E3 of Theorem 3.3 for K terms and the exact
    numbers r, V, with log M and Lam in the given balls (E1 and E3 are
    increasing in M; the balls are evaluated as such).  Returns 0 unless
    0 < V < r < 1 and Lam r^2 > K - 1 are certified. */

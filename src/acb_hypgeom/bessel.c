@@ -1581,13 +1581,13 @@ bessel_main(acb_t res, int kind, int scaled, const acb_t nu, const acb_t z, slon
        candidate if it falls short: best_acc refers to it) */
     acb_indeterminate(S->best);
 
+    /* (these stages leave the result in best: none returns BESSEL_FINISH,
+       which would skip the clearing below) */
     st = bessel_stage_prelude(S);
     if (st == BESSEL_CONTINUE)
         st = bessel_stage_ladder(S);
     if (st == BESSEL_CONTINUE)
-        st = bessel_stage_fallback(S);
-    if (st == BESSEL_FINISH)
-        goto finish;
+        bessel_stage_fallback(S);
 
     acb_set_round(S->res, S->best, S->prec);
     acb_clear(S->best);

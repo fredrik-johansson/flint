@@ -1264,11 +1264,18 @@ $$
 With `z_len` = 1 this is the jet in the order alone, and with
 `nu_len` = 1 the jet in the argument alone.
 
-The coefficients in the order are currently computed from the values
+The coefficients in the order are computed by the jet versions of the
+methods for the values (the convergent series with power series in the
+order, the asymptotic expansions, the saddle-point series and the
+quadrature with the order in a disk, the limit formulas at integer
+orders). A result from these is accepted if its constant coefficient
+has at least `prec` - 20 bits of relative accuracy and the others half
+the precision (relative to themselves, or relative to the largest
+coefficient); otherwise the coefficients are computed from the values
 of $F_{\nu}(z)$ at $2\,\text{nu\_len}$ points on a circle around $\nu$
 by the discrete Fourier transform, at about $1.5$ times the precision,
 with the aliasing bounded rigorously from a bound for $|F|$ on a larger
-disk (from the integral representations). This works uniformly in the
+disk (from the integral representations), which works uniformly in the
 parameters but costs $2\,\text{nu\_len}$ evaluations. The coefficients
 in the argument follow from Bessel's differential equation, run in power
 series arithmetic in the order, from the jets of $F_{\nu}$ and
@@ -1284,7 +1291,9 @@ Sets `res` to the jet of the scaled functions $e^{-z} I_\nu(z)$ and
 $e^{z} K_\nu(z)$ in the same form as `acb_hypgeom_bessel_j_jet`. They
 are currently computed from the jets of $I$ and $K$, multiplied by
 $e^{\mp z}$ and, in the argument, by the power series of $e^{\mp t}$;
-the relative accuracy of the coefficients is preserved, but $|z|$ is
+for exact input the relative accuracy of the coefficients is
+preserved (for a ball $z$ the factor $e^{\mp z}$ costs about
+$\log_2 |z|$ bits more than in the scaled values), but $|z|$ is
 limited as for the unscaled jets (beyond the cutoff on the bits of the
 exponentials the output is a crude enclosure).
 :::
@@ -2182,9 +2191,11 @@ The outputs must not alias the inputs. No truncation error is added.
   terms, the bit lengths of the parameters and of $z$, and the loss to
   the growth of complex error bounds in rectangular splitting and the
   forward recurrence; each algorithm gets the guard bits it needs, so
-  that, beyond the propagated radii of the input, $s$ and $t$ have an
-  error of about $2^{-\mathit{prec}} \max_{k \le n} |T(k)|$ whichever
-  is used. The choice is an implementation detail and may change.
+  that, beyond the propagated radii of the input, $s$ has an error of
+  about $2^{-\mathit{prec}} \max_{k \le n} |T(k)|$ whichever is used
+  (some bits more where a parameter comes close to a nonpositive
+  integer inside the range of the sum). The choice is an
+  implementation detail and may change.
 :::
 :::
 

@@ -676,7 +676,7 @@ cleanup:
     Taylor polynomial is integrated along the path from s_0 to its foot
     d t_0 on the line (s_0 = d (t_0 + i y_0)), along the line to d V and
     then to d oo.  With V1 = max(|s_0|, V) < r, lambda = 2 |A|, and M as
-    in Theorem 3.1 (with r),
+    in Theorem 3.3 (with r),
 
         |E| <= M r^-K / (1 - V1/r) (Gamma((K+1)/2) / lambda^((K+1)/2)
                    + |y_0| |s_0|^K e^(lambda (y_0^2 - t_0^2)))
@@ -1051,7 +1051,7 @@ _acb_hypgeom_sd_series_bound_start(mag_t err, const acb_t A, const acb_t nu, con
     if (!arb_is_positive(t))
         goto cleanup;
 
-    /* log M (Theorem 3.1) */
+    /* log M (Theorem 3.3) */
     acb_abs(a, A, prec);
     arb_mul_2exp_si(lam, a, 1);
     arb_mul(q, R, R, prec);

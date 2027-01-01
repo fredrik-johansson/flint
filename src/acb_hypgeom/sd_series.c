@@ -32,7 +32,7 @@
 
     where rho is analytic in |s| < 1, rho(0) = 1, and rho'/rho = N / D
     with D = (1 - s^2)^2, N = 2 s + 4 nu s^2 + (8 A - 2) s^3 - 4 A s^5,
-    so that (Lemma 3.1 of the paper)
+    so that (Lemma 3.6 of the paper, draft of 1 Jan 2027)
 
         (k + 1) rho_(k+1) = 2 k rho_(k-1) + 4 nu rho_(k-2) + (1 - k) rho_(k-3)
                             + 4 A (2 rho_(k-3) - rho_(k-5)).
@@ -56,7 +56,7 @@
     precision, the quadrature is used, which in that range costs no
     more than the expansion in tau would.
 
-    Error bound (Theorem 3.1 of the paper, with t real).  For
+    Error bound (Theorem 3.3 of the paper, with t real).  For
     0 < V < r < 1 with Lambda r^2 > K - 1 and
 
         M >= max_(|s| = r) |rho(s)|,
@@ -91,7 +91,9 @@
     whatever the precision).
 
     This is implemented for the symmetric kernel alpha (e^w - e^-w) -
-    nu w with exact parameters and without a starting point.  At low
+    nu w (Bessel functions) without a starting point, with parameters
+    given as balls, and for the kernel of the incomplete gamma function
+    with a starting point and exact parameters.  At low
     precision the sum runs in double-double or nfloat arithmetic with
     a priori error bounds (see sds_sum_dw and sds_sum_nf).
 */
@@ -181,7 +183,7 @@ _acb_hypgeom_sd_series_logM(double aA, double anu, double adl, double r)
         + 2.0 * adl * r / q;
 }
 
-/* log (E1 + E3) of Theorem 3.1, given log M, or +inf if the constraints
+/* log (E1 + E3) of Theorem 3.3, given log M, or +inf if the constraints
    0 < V < r < 1, Lam r^2 > K fail:
 
        E1 = M (K-1)!! / ((1 - V/r) (Lam r^2)^(K/2)),

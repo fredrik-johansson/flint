@@ -12,6 +12,7 @@
 /* Include functions *********************************************************/
 
 #include "t-cauchy_bound.c"
+#include "t-gl.c"
 #include "t-integrate.c"
 #include "t-integrate_taylor.c"
 
@@ -20,6 +21,7 @@
 test_struct tests[] =
 {
     TEST_FUNCTION(acb_calc_cauchy_bound),
+    TEST_FUNCTION(acb_calc_gl),
     TEST_FUNCTION(acb_calc_integrate),
     TEST_FUNCTION(acb_calc_integrate_taylor)
 };

@@ -86,7 +86,7 @@ typedef struct
 }
 gle_cache_struct;
 
-FLINT_TLS_PREFIX gle_cache_struct * gle_cache = NULL;
+static FLINT_TLS_PREFIX gle_cache_struct * gle_cache = NULL;
 
 static void
 gle_cleanup(void)
