@@ -28,7 +28,11 @@
                  = (1/2) e^{+ i pi nu/2} int_{V-(0)}^{V+(0)},   zeta = i z
 
     Since the valleys follow arg zeta in (-pi, pi], this gives the
-    principal branches, continuous from above on the cut (-inf, 0).  The
+    principal branches, continuous from above on the cut (-inf, 0).  Each
+    form with zeta = i z holds for arg z in (-pi, pi/2] and each with
+    zeta = -i z for arg z in (-pi/2, pi], where arg zeta is principal:
+    I takes zeta = i z for arg z <= pi/4, K takes zeta = -i z for
+    arg z >= 0 (bessel_rot).  The
     integrals are analytic in zeta, so for a ball z the enclosures and
     bounds are valid for the continuation from the midpoint: a ball
     crossing the cut is split along it.
@@ -110,7 +114,7 @@ typedef struct
 }
 bessel_ctx;
 
-static int
+static void
 bessel_ctx_init(bessel_ctx * B, const acb_t nu, const acb_t z, int rot, slong prec)
 {
     B->quad = 0;
@@ -120,7 +124,6 @@ bessel_ctx_init(bessel_ctx * B, const acb_t nu, const acb_t z, int rot, slong pr
     B->nu = nu;
     B->prec = prec;
     B->ready = 0;
-    return 1;
 }
 
 static int
@@ -254,8 +257,7 @@ bessel_jyh(acb_t res, acb_t res2, int kind, const acb_t nu, const acb_t z, slong
     slong wp = prec + 20;
     int ok = 1, need1, need2, real, direct_j, want_j, want_y;
 
-    if (!bessel_ctx_init(&B, nu, z, 0, prec))
-        return 0;
+    bessel_ctx_init(&B, nu, z, 0, prec);
     B.noquad = (flags & ACB_HYPGEOM_BESSEL_NOQUAD) != 0;
 
     acb_init(I1);
@@ -386,8 +388,7 @@ bessel_ik(acb_t res, int kind, const acb_t nu, const acb_t z, int scaled, slong 
     slong wp = prec + 20;
     int ok, rot = bessel_rot(kind, z);
 
-    if (!bessel_ctx_init(&B, nu, z, rot, prec))
-        return 0;
+    bessel_ctx_init(&B, nu, z, rot, prec);
     B.noquad = (flags & ACB_HYPGEOM_BESSEL_NOQUAD) != 0;
 
     acb_init(t);
@@ -1055,8 +1056,7 @@ _acb_hypgeom_bessel_integration_jet_quad(acb_ptr res, int kind, const acb_t nu, 
 
     if (kind == KIND_I || kind == KIND_K)
         rot = bessel_rot(kind, z);
-    if (!bessel_ctx_init(&B, nu, z, rot, jprec))
-        return 0;
+    bessel_ctx_init(&B, nu, z, rot, jprec);
     B.quad = quad;
 
     I1 = _acb_vec_init(len);
