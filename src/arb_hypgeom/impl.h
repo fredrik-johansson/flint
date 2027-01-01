@@ -15,6 +15,7 @@
 #include "arb_types.h"
 #include "fmpq_types.h"
 #include "fmpz_types.h"
+#include "acb_types.h"
 
 void arb_hypgeom_gamma_stirling_choose_param(int * reflect, slong * r, slong * n, const arb_t x, int use_reflect, int digamma, slong prec);
 void arb_hypgeom_gamma_stirling_inner(arb_t s, const arb_t z, slong N, slong prec);
@@ -141,10 +142,46 @@ void _arb_hypgeom_log_rising_ui_jet(arb_ptr res, const arb_t x, ulong r, slong j
    both have at least ARB_HYPGEOM_BSPLIT_FFT_BITS bits (about where it
    wins over the classical product for the small matrices of three-term
    recurrences; also the threshold of the packed products of jets), else
-   classically, skipping zero entries if sparse (bsplit_mat_mul.c); C not
+   classically, skipping zero entries if sparse (bsplit_rec.c); C not
    aliased with A or B */
 #define ARB_HYPGEOM_BSPLIT_FFT_BITS 12000
 void _arb_hypgeom_bsplit_mat_mul(fmpz_mat_t C, const fmpz_mat_t A, const fmpz_mat_t B, int sparse);
+
+/* Binary splitting for the sums of recurrences with integer or Gaussian
+   integer coefficients (bsplit_rec.c): a step k maps the state X (d
+   entries) and the sum S to (A_k X, q_k S + c_k X) / q_k, from
+   leaf(Tr, Ti, qr, qi, k, ctx), which sets the (d + 1) x d matrix
+   T_k = [A_k; c_k] = Tr + i Ti (Ti = NULL unless complex; the matrices
+   zeroed on entry) and q_k = qr + i qi (qi = NULL unless qcomplex).  The
+   exact products of chunks of at least chunk_min steps and about
+   chunk_frac xprec + 64 bits are applied to the state at xprec =
+   state_prec(l, prec, pctx) for the chunk from l (prec if NULL), the sum
+   at prec; with threads, the products below par_bits bits are forked
+   (none if 0).  sparse: the classical products skip zero entries.  From
+   (X, S) to the state and the sum after N steps. */
+typedef void (* _arb_hypgeom_bsplit_leaf_func)(fmpz_mat_t Tr, fmpz_mat_t Ti,
+    fmpz_t qr, fmpz_t qi, slong k, const void * ctx);
+
+typedef struct
+{
+    slong d;
+    int complex;
+    int qcomplex;
+    int sparse;
+    slong chunk_min;
+    double chunk_frac;
+    slong par_bits;
+    _arb_hypgeom_bsplit_leaf_func leaf;
+    const void * ctx;
+    slong (* state_prec)(slong l, slong prec, const void * pctx);
+    const void * pctx;
+}
+_arb_hypgeom_bsplit_rec_struct;
+
+void _arb_hypgeom_bsplit_rec_eval(arb_ptr X, arb_t S, const _arb_hypgeom_bsplit_rec_struct * rec,
+    slong N, slong prec);
+void _arb_hypgeom_bsplit_rec_eval_acb(acb_ptr X, acb_t S, const _arb_hypgeom_bsplit_rec_struct * rec,
+    slong N, slong prec);
 
 /* f(w) = log(1 + w) - w + w^2/2 without cancellation for small |w|, in
    doubles and in balls (gamma_fmpq_saddle.c; also the saddle-point series

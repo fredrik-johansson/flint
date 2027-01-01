@@ -91,188 +91,22 @@
 #define GS_CHUNK_FRAC 0.5
 #endif
 
-/* generic engine ***********************************************************/
-
-typedef void (* _gs_leaf_func)(fmpz_mat_t T, fmpz_t q, slong l, const void * ctx);
-
-typedef struct
-{
-    slong d;
-    _gs_leaf_func leaf;
-    const void * ctx;
-}
-_gs_rec_struct;
-
-typedef struct
-{
-    fmpz_mat_t T;   /* (d+1) x d */
-    fmpz_t q;
-}
-_gs_node_struct;
+/* the generic engine: _arb_hypgeom_bsplit_rec_eval (bsplit_rec.c) */
 
 static void
-_gs_node_init(_gs_node_struct * N, slong d)
+_gs_rec_init(_arb_hypgeom_bsplit_rec_struct * rec, slong d, _arb_hypgeom_bsplit_leaf_func leaf, const void * ctx)
 {
-    fmpz_mat_init(N->T, d + 1, d);
-    fmpz_init(N->q);
-}
-
-static void
-_gs_node_clear(_gs_node_struct * N)
-{
-    fmpz_mat_clear(N->T);
-    fmpz_clear(N->q);
-}
-
-/* N1 = N2 N1, where N1 covers the earlier steps:
-   A = A2 A1, c = c2 A1 + q2 c1, q = q1 q2 */
-static void
-_gs_combine(_gs_node_struct * N1, const _gs_node_struct * N2, slong d)
-{
-    fmpz_mat_t P, R;
-    slong j;
-
-    fmpz_mat_init(P, d + 1, d);
-    fmpz_mat_window_init(R, N1->T, 0, 0, d, d);
-
-    _arb_hypgeom_bsplit_mat_mul(P, N2->T, R, 1);
-
-    fmpz_mat_window_clear(R);
-
-    for (j = 0; j < d; j++)
-        fmpz_addmul(fmpz_mat_entry(P, d, j), N2->q, fmpz_mat_entry(N1->T, d, j));
-
-    fmpz_mat_swap(N1->T, P);
-    fmpz_mul(N1->q, N1->q, N2->q);
-    fmpz_mat_clear(P);
-}
-
-static void
-_gs_bsplit(_gs_node_struct * R, const _gs_rec_struct * rec, slong a, slong b)
-{
-    if (b - a == 1)
-    {
-        fmpz_mat_zero(R->T);
-        rec->leaf(R->T, R->q, a, rec->ctx);
-    }
-    else
-    {
-        _gs_node_struct N2;
-        slong m = a + (b - a) / 2;
-
-        _gs_node_init(&N2, rec->d);
-        _gs_bsplit(R, rec, a, m);
-        _gs_bsplit(&N2, rec, m, b);
-        _gs_combine(R, &N2, rec->d);
-        _gs_node_clear(&N2);
-    }
-}
-
-/* callbacks for flint_parallel_binary_splitting (left operand in place) */
-static void
-_gs_par_init(void * x, void * args)
-{
-    _gs_node_init(x, ((const _gs_rec_struct *) args)->d);
-}
-
-static void
-_gs_par_clear(void * x, void * FLINT_UNUSED(args))
-{
-    _gs_node_clear(x);
-}
-
-static void
-_gs_par_basecase(void * res, slong a, slong b, void * args)
-{
-    _gs_bsplit(res, args, a, b);
-}
-
-static void
-_gs_par_merge(void * res, void * left, void * right, void * args)
-{
-    _gs_combine(left, right, ((const _gs_rec_struct *) args)->d);
-    if (res != left)
-    {
-        fmpz_mat_swap(((_gs_node_struct *) res)->T, ((_gs_node_struct *) left)->T);
-        fmpz_swap(((_gs_node_struct *) res)->q, ((_gs_node_struct *) left)->q);
-    }
-}
-
-static slong
-_gs_leaf_bits(const _gs_rec_struct * rec, slong l)
-{
-    _gs_node_struct N;
-    slong lb;
-
-    _gs_node_init(&N, rec->d);
-    fmpz_mat_zero(N.T);
-    rec->leaf(N.T, N.q, l, rec->ctx);
-    lb = FLINT_MAX((slong) fmpz_bits(N.q), FLINT_ABS(fmpz_mat_max_bits(N.T)));
-    _gs_node_clear(&N);
-    return FLINT_MAX(lb, 1);
-}
-
-/* (X, S) <- (A X, q S + c X) for the chunk node N */
-static void
-_gs_apply(arb_ptr X, arb_t S, const _gs_node_struct * N, slong d, arb_ptr Y, slong prec)
-{
-    slong i;
-
-    for (i = 0; i < d; i++)
-        arb_dot_fmpz(Y + i, NULL, 0, X, 1, fmpz_mat_entry(N->T, i, 0), 1, d, prec);
-
-    arb_mul_fmpz(S, S, N->q, prec);
-    arb_dot_fmpz(S, S, 0, X, 1, fmpz_mat_entry(N->T, d, 0), 1, d, prec);
-
-    _arb_vec_swap(X, Y, d);
-}
-
-/* Runs steps [0, N) from the state (X, S) (overwritten), dividing out the
-   denominators at the end. */
-static void
-_gs_eval(arb_ptr X, arb_t S, const _gs_rec_struct * rec, slong N, slong prec)
-{
-    slong d = rec->d, l, len;
-    slong chunk_bits = (slong) (GS_CHUNK_FRAC * prec) + 64;
-    _gs_node_struct C;
-    arb_ptr Y;
-    arb_t Q;
-
-    _gs_node_init(&C, d);
-    Y = _arb_vec_init(d);
-    arb_init(Q);
-    arb_one(Q);
-
-    for (l = 0; l < N; l += len)
-    {
-        len = chunk_bits / _gs_leaf_bits(rec, l);
-        len = FLINT_MAX(len, GS_CHUNK_MIN_LEN);
-        len = FLINT_MIN(len, N - l);
-
-        if (flint_get_num_threads() > 1 && len > 1)
-        {
-            slong cutoff = GS_PAR_BITS / _gs_leaf_bits(rec, l);
-            flint_parallel_binary_splitting(&C, _gs_par_basecase, _gs_par_merge,
-                sizeof(_gs_node_struct), _gs_par_init, _gs_par_clear,
-                (void *) rec, l, l + len, FLINT_MAX(cutoff, 1), -1,
-                FLINT_PARALLEL_BSPLIT_LEFT_INPLACE);
-        }
-        else
-        {
-            _gs_bsplit(&C, rec, l, l + len);
-        }
-
-        _gs_apply(X, S, &C, d, Y, prec);
-        arb_mul_fmpz(Q, Q, C.q, prec);
-    }
-
-    arb_inv(Q, Q, prec);
-    _arb_vec_scalar_mul(X, X, d, Q, prec);
-    arb_mul(S, S, Q, prec);
-
-    _gs_node_clear(&C);
-    _arb_vec_clear(Y, d);
-    arb_clear(Q);
+    rec->d = d;
+    rec->complex = 0;
+    rec->qcomplex = 0;
+    rec->sparse = 1;
+    rec->chunk_min = GS_CHUNK_MIN_LEN;
+    rec->chunk_frac = GS_CHUNK_FRAC;
+    rec->par_bits = GS_PAR_BITS;
+    rec->leaf = leaf;
+    rec->ctx = ctx;
+    rec->state_prec = NULL;
+    rec->pctx = NULL;
 }
 
 /* (P3): Gaussian-factored series ******************************************/
@@ -295,7 +129,7 @@ typedef struct
 _gs_p3_ctx;
 
 static void
-_gs_p3_leaf(fmpz_mat_t T, fmpz_t q, slong j, const void * vctx)
+_gs_p3_leaf(fmpz_mat_t T, fmpz_mat_t FLINT_UNUSED(Ti), fmpz_t q, fmpz_t FLINT_UNUSED(qi), slong j, const void * vctx)
 {
     const _gs_p3_ctx * ctx = vctx;
     fmpz * E = T->entries;   /* 4 x 3, stride 3 */
@@ -689,7 +523,7 @@ _arb_hypgeom_gamma_star_fmpq_p3(arb_t res, const fmpq_t x, slong prec)
     double s, r, V;
     slong K, J, wp;
     mag_t err;
-    _gs_rec_struct rec;
+    _arb_hypgeom_bsplit_rec_struct rec;
     _gs_p3_ctx ctx;
     arb_ptr X;
     arb_t S;
@@ -721,15 +555,13 @@ _arb_hypgeom_gamma_star_fmpq_p3(arb_t res, const fmpq_t x, slong prec)
 
     ctx.a = fmpq_numref(x);
     ctx.b = fmpq_denref(x);
-    rec.d = 3;
-    rec.leaf = _gs_p3_leaf;
-    rec.ctx = &ctx;
+    _gs_rec_init(&rec, 3, _gs_p3_leaf, &ctx);
 
     X = _arb_vec_init(3);
     arb_init(S);
     arb_one(X);
 
-    _gs_eval(X, S, &rec, J, wp);
+    _arb_hypgeom_bsplit_rec_eval(X, S, &rec, J, wp);
 
     arb_add_error_mag(S, err);
     arb_set_round(res, S, prec);
@@ -1255,7 +1087,7 @@ _gs_p1_step(fmpz * I, fmpz_t den, slong k, const _gs_p1_ctx * ctx)
 }
 
 static void
-_gs_p1_leaf(fmpz_mat_t T, fmpz_t q, slong i, const void * vctx)
+_gs_p1_leaf(fmpz_mat_t T, fmpz_mat_t FLINT_UNUSED(Ti), fmpz_t q, fmpz_t FLINT_UNUSED(qi), slong i, const void * vctx)
 {
     const _gs_p1_ctx * ctx = vctx;
     fmpz I0[4], I1[4];
@@ -1369,7 +1201,7 @@ _arb_hypgeom_gamma_star_fmpq_p1(arb_t res, const fmpq_t x, slong prec)
     double s, V, r, bestV = 0, bestr = 0, lb;
     slong K, bestK, bits = prec + 4, i, j, N;
     mag_t err;
-    _gs_rec_struct rec;
+    _arb_hypgeom_bsplit_rec_struct rec;
     _gs_p1_ctx ctx;
     arb_ptr X;
     arb_t S, t;
@@ -1436,9 +1268,7 @@ _arb_hypgeom_gamma_star_fmpq_p1(arb_t res, const fmpq_t x, slong prec)
         return 0;
     }
 
-    rec.d = 2;
-    rec.leaf = _gs_p1_leaf;
-    rec.ctx = &ctx;
+    _gs_rec_init(&rec, 2, _gs_p1_leaf, &ctx);
 
     X = _arb_vec_init(2);
     arb_init(S);
@@ -1446,7 +1276,7 @@ _arb_hypgeom_gamma_star_fmpq_p1(arb_t res, const fmpq_t x, slong prec)
     arb_one(X);
 
     /* the terms a_k V^k reach about e^(s V^2/2) (Lemma 5.3 with r = V) */
-    _gs_eval(X, S, &rec, N, prec + (slong) (s * bestV * bestV / (2 * GS_LN2))
+    _arb_hypgeom_bsplit_rec_eval(X, S, &rec, N, prec + (slong) (s * bestV * bestV / (2 * GS_LN2))
         + 2 * FLINT_BIT_COUNT(K) + 20);
 
     /* sqrt(s/(2 pi)) S */
