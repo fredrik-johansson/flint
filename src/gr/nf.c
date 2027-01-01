@@ -17,10 +17,23 @@
 #include "fmpz_mpoly.h"
 #include "nf.h"
 #include "nf_elem.h"
+#include "fmpz_vec.h"
+#include "fmpq_vec.h"
+#include "fmpz_poly.h"
+#include "nmod.h"
+#include "nmod_poly.h"
+#include "nmod_poly_factor.h"
+#include "nmod_mat.h"
+#include "fq_nmod.h"
+#include "fq_nmod_mat.h"
+#include "acb_poly.h"
+#include "acb_mat.h"
+#include "arb_fmpz_poly.h"
 #include "ca/impl.h"
 #include "gr.h"
 #include "gr_generic.h"
 #include "gr_vec.h"
+#include "gr_mat.h"
 #include "gr_poly.h"
 #include "gr_mpoly.h"
 #include "gr_generic.h"
@@ -34,6 +47,10 @@ _gr_nf_ctx_t;
 
 #define NF_CTX(ctx) (((_gr_nf_ctx_t *)(ctx))->nf)
 #define NF_VAR(ctx) (((_gr_nf_ctx_t *)(ctx))->var)
+
+/* (the size from which the modular determinant is used, measured) */
+#define _GR_NF_DET_MODULAR_CUTOFF(d) 12
+#define _GR_NF_SOLVE_MODULAR_CUTOFF(d) FLINT_MAX(16, (d) + 4)
 
 static const char * default_var = "a";
 
@@ -833,6 +850,769 @@ _gr_nf_poly_gcd(gr_ptr G, slong * lenG, gr_srcptr A, slong lenA,
     return status;
 }
 
+/*
+    Modular linear algebra over the number field K = Q(a) = Q[a]/(m),
+    m = c a^d + ... the defining polynomial with its denominators cleared
+    (integral and primitive). With b = c a, which is integral with the
+    monic minimal polynomial mt(x) = c^(d-1) m(x / c), the rows of a matrix
+    scaled by integers have entries in Z[b]:
+
+    - modulo a prime p not dividing c at which mt is squarefree,
+      Z[b] / (p) = prod F_p[x] / (f_i) for the factors f_i of mt, in which
+      the images are computed (nmod_mat, fq_nmod_mat) and combined by the
+      Chinese remainder theorem (idempotents modulo mt);
+
+    - the determinant of an integral matrix lies in Z[b]; its coordinates
+      are bounded through the embeddings: |sigma_i(det)| <= H_i, the
+      Hadamard bound of the conjugate matrix at the root beta_i of mt,
+      and the coordinates are V^(-1) (sigma_i(det))_i, V the Vandermonde
+      matrix of the roots (ball arithmetic), so that the Chinese remainder
+      theorem over enough primes gives the determinant exactly;
+
+    - the solution of A X = B has rational coordinates in the basis of
+      powers of a, reconstructed by the Chinese remainder theorem and
+      rational reconstruction; a reconstruction which predicts the image
+      of the next prime is checked by the multiplication A X = B over K.
+      A singular image at a prime is unlucky (discarded) unless the
+      determinant, computed as above, is zero (GR_DOMAIN).
+*/
+
+typedef struct
+{
+    nmod_t mod;
+    slong d;
+    nmod_poly_t mt;
+    slong nfac;
+    nmod_poly_struct * fac;
+    fq_nmod_ctx_struct * fq;
+    nmod_poly_struct * idem;
+}
+_nf_modp_struct;
+
+/* the integral data of nf: m (numerator of the defining polynomial), c, mt */
+typedef struct
+{
+    slong d;
+    fmpz_poly_t m;
+    fmpz_t c;
+    fmpz_poly_t mt;
+}
+_nf_int_struct;
+
+static void
+_nf_int_init(_nf_int_struct * I, const nf_t nf)
+{
+    slong j, d = fmpq_poly_degree(nf->pol);
+    fmpz_t cp;
+
+    I->d = d;
+    fmpz_poly_init(I->m);
+    fmpz_poly_init(I->mt);
+    fmpz_init(I->c);
+    fmpz_init(cp);
+    fmpq_poly_get_numerator(I->m, nf->pol);
+    fmpz_poly_primitive_part(I->m, I->m);
+    fmpz_set(I->c, I->m->coeffs + d);
+    /* mt = sum_j m_j c^(d-1-j) x^j + x^d */
+    fmpz_one(cp);
+    fmpz_poly_fit_length(I->mt, d + 1);
+    for (j = d - 1; j >= 0; j--)
+    {
+        fmpz_poly_set_coeff_fmpz(I->mt, j, I->m->coeffs + j);
+        fmpz_mul(I->mt->coeffs + j, I->mt->coeffs + j, cp);
+        fmpz_mul(cp, cp, I->c);
+    }
+    fmpz_poly_set_coeff_ui(I->mt, d, 1);
+    fmpz_clear(cp);
+}
+
+static void
+_nf_int_clear(_nf_int_struct * I)
+{
+    fmpz_poly_clear(I->m);
+    fmpz_poly_clear(I->mt);
+    fmpz_clear(I->c);
+}
+
+/* 0 if p is unusable (divides c, or mt is not squarefree modulo p) */
+static int
+_nf_modp_init(_nf_modp_struct * P, const _nf_int_struct * I, ulong p)
+{
+    nmod_poly_factor_t fac;
+    nmod_poly_t q, g, s, t;
+    slong i;
+
+    nmod_init(&P->mod, p);
+    P->d = I->d;
+    P->nfac = 0;
+    P->fac = NULL;
+    P->fq = NULL;
+    P->idem = NULL;
+    nmod_poly_init(P->mt, p);
+
+    if (fmpz_fdiv_ui(I->c, p) == 0)
+        return 0;
+
+    fmpz_poly_get_nmod_poly(P->mt, I->mt);
+    if (!nmod_poly_is_squarefree(P->mt))
+        return 0;
+
+    nmod_poly_factor_init(fac);
+    nmod_poly_factor(fac, P->mt);
+    P->nfac = fac->num;
+    P->fac = flint_malloc(fac->num * sizeof(nmod_poly_struct));
+    P->idem = flint_malloc(fac->num * sizeof(nmod_poly_struct));
+    P->fq = flint_malloc(fac->num * sizeof(fq_nmod_ctx_struct));
+    nmod_poly_init(q, p);
+    nmod_poly_init(g, p);
+    nmod_poly_init(s, p);
+    nmod_poly_init(t, p);
+    for (i = 0; i < fac->num; i++)
+    {
+        nmod_poly_init(P->fac + i, p);
+        nmod_poly_init(P->idem + i, p);
+        nmod_poly_make_monic(P->fac + i, fac->p + i);
+        if (P->fac[i].length > 2)
+            fq_nmod_ctx_init_modulus(P->fq + i, P->fac + i, "z");
+        if (fac->num == 1)
+            nmod_poly_one(P->idem + i);
+        else
+        {
+            nmod_poly_div(q, P->mt, P->fac + i);
+            nmod_poly_xgcd(g, s, t, q, P->fac + i);
+            nmod_poly_mulmod(P->idem + i, q, s, P->mt);
+        }
+    }
+    nmod_poly_clear(q);
+    nmod_poly_clear(g);
+    nmod_poly_clear(s);
+    nmod_poly_clear(t);
+    nmod_poly_factor_clear(fac);
+    return 1;
+}
+
+static void
+_nf_modp_clear(_nf_modp_struct * P)
+{
+    slong i;
+    for (i = 0; i < P->nfac; i++)
+    {
+        if (P->fac[i].length > 2)
+            fq_nmod_ctx_clear(P->fq + i);
+        nmod_poly_clear(P->fac + i);
+        nmod_poly_clear(P->idem + i);
+    }
+    flint_free(P->fac);
+    flint_free(P->idem);
+    flint_free(P->fq);
+    nmod_poly_clear(P->mt);
+}
+
+/* res = sum_i v_i e_i modulo mt (v_i modulo f_i) */
+static void
+_nf_modp_combine(nmod_poly_t res, const nmod_poly_struct * v, const _nf_modp_struct * P)
+{
+    slong i;
+    nmod_poly_t t;
+    if (P->nfac == 1)
+    {
+        nmod_poly_set(res, v);
+        return;
+    }
+    nmod_poly_init_mod(t, P->mod);
+    nmod_poly_zero(res);
+    for (i = 0; i < P->nfac; i++)
+    {
+        nmod_poly_mulmod(t, v + i, P->idem + i, P->mt);
+        nmod_poly_add(res, res, t);
+    }
+    nmod_poly_clear(t);
+}
+
+/* the integral matrix over Z[b]: entry (i, j) of [A | B] times s_i (the
+   scaling of row i: the lcm of the denominators of the row times
+   c^(d-1)), as polynomials in b; s is the vector of the s_i */
+static void
+_nf_mat_integral(fmpz_poly_struct * E, fmpz * s, const gr_mat_t A, const gr_mat_t B,
+        const _nf_int_struct * I, gr_ctx_t ctx)
+{
+    nf_struct * nf = NF_CTX(ctx);
+    slong i, j, l, n = A->r, c = A->c, cb = (B == NULL) ? 0 : B->c, d = I->d;
+    fmpq_poly_t q;
+    fmpz_t L, t, cd;
+
+    fmpq_poly_init(q);
+    fmpz_init(L);
+    fmpz_init(t);
+    fmpz_init(cd);
+    fmpz_pow_ui(cd, I->c, d - 1);
+
+    for (i = 0; i < n; i++)
+    {
+        fmpz_one(L);
+        for (j = 0; j < c + cb; j++)
+        {
+            gr_srcptr x = (j < c) ? gr_mat_entry_srcptr(A, i, j, ctx) : gr_mat_entry_srcptr(B, i, j - c, ctx);
+            nf_elem_get_den(t, x, nf);
+            fmpz_lcm(L, L, t);
+        }
+        fmpz_mul(s + i, L, cd);
+
+        for (j = 0; j < c + cb; j++)
+        {
+            gr_srcptr x = (j < c) ? gr_mat_entry_srcptr(A, i, j, ctx) : gr_mat_entry_srcptr(B, i, j - c, ctx);
+            fmpz_poly_struct * e = E + i * (c + cb) + j;
+            nf_elem_get_fmpq_poly(q, x, nf);
+            fmpz_divexact(t, L, fmpq_poly_denref(q));
+            fmpz_poly_zero(e);
+            /* coefficient of b^l: q_l (L / den) c^(d-1-l) */
+            for (l = q->length - 1; l >= 0; l--)
+            {
+                fmpz_t u;
+                if (fmpz_is_zero(q->coeffs + l))
+                    continue;
+                fmpz_init(u);
+                fmpz_pow_ui(u, I->c, d - 1 - l);
+                fmpz_mul(u, u, t);
+                fmpz_mul(u, u, q->coeffs + l);
+                fmpz_poly_set_coeff_fmpz(e, l, u);
+                fmpz_clear(u);
+            }
+        }
+    }
+
+    fmpq_poly_clear(q);
+    fmpz_clear(L);
+    fmpz_clear(t);
+    fmpz_clear(cd);
+}
+
+/* the image of the integral entry e in factor i: a polynomial modulo f_i */
+static void
+_nf_modp_entry(nmod_poly_t res, const fmpz_poly_t e, slong i, const _nf_modp_struct * P)
+{
+    fmpz_poly_get_nmod_poly(res, e);
+    nmod_poly_rem(res, res, P->fac + i);
+}
+
+/* det of the n x n integral matrix E (row stride n) modulo p, as a
+   polynomial modulo mt */
+static void
+_nf_modp_det(nmod_poly_t res, const fmpz_poly_struct * E, slong n, const _nf_modp_struct * P)
+{
+    slong i, j, k;
+    nmod_poly_struct * v = flint_malloc(P->nfac * sizeof(nmod_poly_struct));
+    nmod_poly_t t;
+
+    nmod_poly_init_mod(t, P->mod);
+    for (k = 0; k < P->nfac; k++)
+    {
+        nmod_poly_init_mod(v + k, P->mod);
+        if (P->fac[k].length == 2)
+        {
+            nmod_mat_t M;
+            nmod_mat_init(M, n, n, P->mod.n);
+            for (i = 0; i < n; i++)
+                for (j = 0; j < n; j++)
+                {
+                    _nf_modp_entry(t, E + i * n + j, k, P);
+                    nmod_mat_entry(M, i, j) = (t->length == 0) ? 0 : t->coeffs[0];
+                }
+            nmod_poly_set_coeff_ui(v + k, 0, nmod_mat_det(M));
+            nmod_mat_clear(M);
+        }
+        else
+        {
+            fq_nmod_ctx_struct * fq = P->fq + k;
+            fq_nmod_mat_t M;
+            slong * perm, rank;
+            fq_nmod_t u;
+            fq_nmod_mat_init(M, n, n, fq);
+            fq_nmod_init(u, fq);
+            perm = flint_malloc(FLINT_MAX(n, 1) * sizeof(slong));
+            for (i = 0; i < n; i++)
+                for (j = 0; j < n; j++)
+                    _nf_modp_entry(fq_nmod_mat_entry(M, i, j), E + i * n + j, k, P);
+            rank = fq_nmod_mat_lu(perm, M, 1, fq);
+            if (rank < n)
+                fq_nmod_zero(u, fq);
+            else
+            {
+                slong parity = 0;
+                fq_nmod_one(u, fq);
+                for (i = 0; i < n; i++)
+                    fq_nmod_mul(u, u, fq_nmod_mat_entry(M, i, i), fq);
+                /* the sign of the permutation */
+                for (i = 0; i < n; i++)
+                    for (j = i + 1; j < n; j++)
+                        parity ^= (perm[i] > perm[j]);
+                if (parity)
+                    fq_nmod_neg(u, u, fq);
+            }
+            nmod_poly_set(v + k, u);
+            flint_free(perm);
+            fq_nmod_clear(u, fq);
+            fq_nmod_mat_clear(M, fq);
+        }
+    }
+    _nf_modp_combine(res, v, P);
+    for (k = 0; k < P->nfac; k++)
+        nmod_poly_clear(v + k);
+    flint_free(v);
+    nmod_poly_clear(t);
+}
+
+/* an upper bound for the absolute values of the coordinates (in the basis
+   of powers of b) of the determinant of the integral matrix E; 0 if it
+   could not be computed */
+static int
+_nf_det_bound(fmpz_t bound, const fmpz_poly_struct * E, slong n, const _nf_int_struct * I)
+{
+    slong d = I->d, i, j, k, prec;
+    int ok = 0;
+
+    for (prec = 64; prec <= 1024 && !ok; prec *= 2)
+    {
+        acb_ptr roots = _acb_vec_init(d);
+        arb_ptr H = _arb_vec_init(d);
+        acb_mat_t V, W;
+        arb_t t, u, rk;
+        acb_t z;
+
+        arb_init(t);
+        arb_init(u);
+        arb_init(rk);
+        acb_init(z);
+        acb_mat_init(V, d, d);
+        acb_mat_init(W, d, d);
+
+        arb_fmpz_poly_complex_roots(roots, I->mt, 0, prec);
+
+        /* H_k = prod_i sqrt(sum_j |e_ij(beta_k)|^2) */
+        for (k = 0; k < d; k++)
+        {
+            arb_one(H + k);
+            for (i = 0; i < n; i++)
+            {
+                arb_zero(u);
+                for (j = 0; j < n; j++)
+                {
+                    acb_zero(z);
+                    arb_fmpz_poly_evaluate_acb(z, E + i * n + j, roots + k, prec);
+                    acb_abs(t, z, prec);
+                    arb_addmul(u, t, t, prec);
+                }
+                arb_sqrtpos(u, u, prec);
+                arb_mul(H + k, H + k, u, prec);
+            }
+        }
+
+        /* V[k][l] = beta_k^l; the coordinates are W (sigma_k(det))_k, W = V^(-1) */
+        for (k = 0; k < d; k++)
+        {
+            acb_one(acb_mat_entry(V, k, 0));
+            for (j = 1; j < d; j++)
+                acb_mul(acb_mat_entry(V, k, j), acb_mat_entry(V, k, j - 1), roots + k, prec);
+        }
+
+        if (acb_mat_inv(W, V, prec))
+        {
+            arb_t best;
+            arb_init(best);
+            arb_zero(best);
+            for (j = 0; j < d; j++)
+            {
+                arb_zero(u);
+                for (k = 0; k < d; k++)
+                {
+                    acb_abs(t, acb_mat_entry(W, j, k), prec);
+                    arb_addmul(u, t, H + k, prec);
+                }
+                arb_max(best, best, u, prec);
+            }
+            if (arb_is_finite(best))
+            {
+                arf_t ub;
+                arf_init(ub);
+                arb_get_ubound_arf(ub, best, prec);
+                arf_get_fmpz(bound, ub, ARF_RND_CEIL);
+                arf_clear(ub);
+                ok = 1;
+            }
+            arb_clear(best);
+        }
+
+        _acb_vec_clear(roots, d);
+        _arb_vec_clear(H, d);
+        acb_mat_clear(V);
+        acb_mat_clear(W);
+        arb_clear(t);
+        arb_clear(u);
+        arb_clear(rk);
+        acb_clear(z);
+    }
+
+    return ok;
+}
+
+/* det A = D / (prod s_i), D the determinant of the integral matrix (in b) */
+static int
+_gr_nf_mat_det_modular(gr_ptr res, const gr_mat_t A, gr_ctx_t ctx)
+{
+    nf_struct * nf = NF_CTX(ctx);
+    slong n = A->r, d, i, j;
+    _nf_int_struct I;
+    fmpz_poly_struct * E;
+    fmpz * s;
+    fmpz_t bound, M, S, cj;
+    fmpz_poly_t D;
+    nmod_poly_t Dp;
+    fmpq_poly_t q;
+    ulong p;
+    int status = GR_SUCCESS;
+
+    _nf_int_init(&I, nf);
+    d = I.d;
+    E = flint_malloc(n * n * sizeof(fmpz_poly_struct));
+    for (i = 0; i < n * n; i++)
+        fmpz_poly_init(E + i);
+    s = _fmpz_vec_init(n);
+    fmpz_init(bound);
+    fmpz_init(M);
+    fmpz_init(S);
+    fmpz_init(cj);
+    fmpz_poly_init(D);
+    fmpq_poly_init(q);
+
+    _nf_mat_integral(E, s, A, NULL, &I, ctx);
+
+    if (!_nf_det_bound(bound, E, n, &I))
+    {
+        status = GR_UNABLE;
+        goto cleanup;
+    }
+
+    /* primes until M > 2 bound */
+    fmpz_mul_2exp(bound, bound, 1);
+    fmpz_add_ui(bound, bound, 1);
+    fmpz_one(M);
+    p = UWORD(1) << (FLINT_BITS - 2);
+    while (fmpz_cmp(M, bound) <= 0)
+    {
+        _nf_modp_struct P;
+        p = n_nextprime(p, 1);
+        if (_nf_modp_init(&P, &I, p))
+        {
+            nmod_poly_init(Dp, p);
+            _nf_modp_det(Dp, E, n, &P);
+            /* D = CRT(D mod M, Dp mod p), coefficientwise */
+            for (j = 0; j < d; j++)
+            {
+                ulong v = (j < Dp->length) ? Dp->coeffs[j] : 0;
+                fmpz_poly_get_coeff_fmpz(cj, D, j);
+                fmpz_CRT_ui(cj, cj, M, v, p, 1);
+                fmpz_poly_set_coeff_fmpz(D, j, cj);
+            }
+            fmpz_mul_ui(M, M, p);
+            nmod_poly_clear(Dp);
+        }
+        _nf_modp_clear(&P);
+    }
+
+    /* det A = sum D_j (c a)^j / prod s_i */
+    fmpz_one(S);
+    for (i = 0; i < n; i++)
+        fmpz_mul(S, S, s + i);
+    fmpq_poly_zero(q);
+    fmpz_one(cj);
+    for (j = 0; j < d; j++)
+    {
+        fmpz_t u;
+        fmpz_init(u);
+        fmpz_poly_get_coeff_fmpz(u, D, j);
+        fmpz_mul(u, u, cj);
+        fmpq_poly_set_coeff_fmpz(q, j, u);
+        fmpz_mul(cj, cj, I.c);
+        fmpz_clear(u);
+    }
+    fmpq_poly_scalar_div_fmpz(q, q, S);
+    nf_elem_set_fmpq_poly(res, q, nf);
+
+cleanup:
+    for (i = 0; i < n * n; i++)
+        fmpz_poly_clear(E + i);
+    flint_free(E);
+    _fmpz_vec_clear(s, n);
+    fmpz_clear(bound);
+    fmpz_clear(M);
+    fmpz_clear(S);
+    fmpz_clear(cj);
+    fmpz_poly_clear(D);
+    fmpq_poly_clear(q);
+    _nf_int_clear(&I);
+    return status;
+}
+
+/* X (n x m, the coordinates in the basis of powers of a: X[(i m + j) d + l])
+   modulo p = the solution of E[:, :n] X = E[:, n:] (row stride n + m);
+   0 if the image is singular */
+static int
+_nf_modp_solve(nn_ptr X, const fmpz_poly_struct * E, slong n, slong m, const _nf_int_struct * I, const _nf_modp_struct * P)
+{
+    slong i, j, k, l, d = I->d, w = n + m;
+    nmod_poly_struct * v;
+    nmod_poly_t t, u;
+    ulong cp, c = fmpz_get_nmod(I->c, P->mod);
+    int ok = 1;
+
+    /* v[(i m + j) nfac + k]: the component k of entry (i, j) */
+    v = flint_malloc(FLINT_MAX(n * m * P->nfac, 1) * sizeof(nmod_poly_struct));
+    for (i = 0; i < n * m * P->nfac; i++)
+        nmod_poly_init_mod(v + i, P->mod);
+    nmod_poly_init_mod(t, P->mod);
+    nmod_poly_init_mod(u, P->mod);
+
+    for (k = 0; k < P->nfac && ok; k++)
+    {
+        if (P->fac[k].length == 2)
+        {
+            nmod_mat_t M, R, Y;
+            nmod_mat_init(M, n, n, P->mod.n);
+            nmod_mat_init(R, n, m, P->mod.n);
+            nmod_mat_init(Y, n, m, P->mod.n);
+            for (i = 0; i < n; i++)
+                for (j = 0; j < w; j++)
+                {
+                    _nf_modp_entry(t, E + i * w + j, k, P);
+                    if (j < n)
+                        nmod_mat_entry(M, i, j) = (t->length == 0) ? 0 : t->coeffs[0];
+                    else
+                        nmod_mat_entry(R, i, j - n) = (t->length == 0) ? 0 : t->coeffs[0];
+                }
+            ok = nmod_mat_solve(Y, M, R);
+            for (i = 0; i < n && ok; i++)
+                for (j = 0; j < m; j++)
+                    nmod_poly_set_coeff_ui(v + (i * m + j) * P->nfac + k, 0, nmod_mat_entry(Y, i, j));
+            nmod_mat_clear(M);
+            nmod_mat_clear(R);
+            nmod_mat_clear(Y);
+        }
+        else
+        {
+            fq_nmod_ctx_struct * fq = P->fq + k;
+            fq_nmod_mat_t M, R, Y;
+            fq_nmod_mat_init(M, n, n, fq);
+            fq_nmod_mat_init(R, n, m, fq);
+            fq_nmod_mat_init(Y, n, m, fq);
+            for (i = 0; i < n; i++)
+                for (j = 0; j < w; j++)
+                    _nf_modp_entry((j < n) ? fq_nmod_mat_entry(M, i, j) : fq_nmod_mat_entry(R, i, j - n), E + i * w + j, k, P);
+            ok = fq_nmod_mat_solve(Y, M, R, fq);
+            for (i = 0; i < n && ok; i++)
+                for (j = 0; j < m; j++)
+                    nmod_poly_set(v + (i * m + j) * P->nfac + k, fq_nmod_mat_entry(Y, i, j));
+            fq_nmod_mat_clear(M, fq);
+            fq_nmod_mat_clear(R, fq);
+            fq_nmod_mat_clear(Y, fq);
+        }
+    }
+
+    /* combined, in the basis of b, then of a (b^l = c^l a^l) */
+    for (i = 0; i < n && ok; i++)
+        for (j = 0; j < m; j++)
+        {
+            _nf_modp_combine(u, v + (i * m + j) * P->nfac, P);
+            cp = 1;
+            for (l = 0; l < d; l++)
+            {
+                ulong y = (l < u->length) ? u->coeffs[l] : 0;
+                X[(i * m + j) * d + l] = nmod_mul(y, cp, P->mod);
+                cp = nmod_mul(cp, c, P->mod);
+            }
+        }
+
+    for (i = 0; i < n * m * P->nfac; i++)
+        nmod_poly_clear(v + i);
+    flint_free(v);
+    nmod_poly_clear(t);
+    nmod_poly_clear(u);
+    return ok;
+}
+
+#define _GR_NF_SOLVE_MAX_PRIMES 4000
+#define _GR_NF_SOLVE_SINGULAR_TRIES 3
+
+static int
+_gr_nf_mat_nonsingular_solve_modular(gr_mat_t X, const gr_mat_t A, const gr_mat_t B, gr_ctx_t ctx)
+{
+    nf_struct * nf = NF_CTX(ctx);
+    slong n = A->r, m = B->c, d, i, j, l, N, nprimes, singular = 0;
+    _nf_int_struct I;
+    fmpz_poly_struct * E;
+    fmpz * s, * H;
+    fmpq * Q;
+    nn_ptr Xp;
+    fmpz_t M;
+    fmpq_poly_t q;
+    gr_mat_t Y, AY;
+    ulong p;
+    int status = GR_UNABLE, have_cand = 0;
+
+    _nf_int_init(&I, nf);
+    d = I.d;
+    N = n * m * d;
+    E = flint_malloc(n * (n + m) * sizeof(fmpz_poly_struct));
+    for (i = 0; i < n * (n + m); i++)
+        fmpz_poly_init(E + i);
+    s = _fmpz_vec_init(n);
+    H = _fmpz_vec_init(N);
+    Q = _fmpq_vec_init(N);
+    Xp = flint_malloc(FLINT_MAX(N, 1) * sizeof(ulong));
+    fmpz_init(M);
+    fmpz_one(M);
+    fmpq_poly_init(q);
+    gr_mat_init(Y, n, m, ctx);
+    gr_mat_init(AY, n, m, ctx);
+
+    _nf_mat_integral(E, s, A, B, &I, ctx);
+
+    p = UWORD(1) << (FLINT_BITS - 2);
+    for (nprimes = 0; nprimes < _GR_NF_SOLVE_MAX_PRIMES; nprimes++)
+    {
+        _nf_modp_struct P;
+        int ok;
+
+        p = n_nextprime(p, 1);
+        ok = _nf_modp_init(&P, &I, p);
+        if (ok)
+            ok = _nf_modp_solve(Xp, E, n, m, &I, &P);
+        else
+        {
+            _nf_modp_clear(&P);
+            continue;
+        }
+        _nf_modp_clear(&P);
+
+        if (!ok)
+        {
+            /* singular modulo p: unlucky, unless A is singular */
+            singular++;
+            if (singular == _GR_NF_SOLVE_SINGULAR_TRIES)
+            {
+                gr_ptr det;
+                GR_TMP_INIT(det, ctx);
+                status = _gr_nf_mat_det_modular(det, A, ctx);
+                if (status == GR_SUCCESS && gr_is_zero(det, ctx) == T_TRUE)
+                    status = GR_DOMAIN;
+                else
+                    status = GR_UNABLE;
+                GR_TMP_CLEAR(det, ctx);
+                if (status == GR_DOMAIN)
+                    goto cleanup;
+            }
+            continue;
+        }
+
+        /* a candidate which predicts this image is checked */
+        if (have_cand)
+        {
+            int agree = 1;
+            nmod_t mod;
+            nmod_init(&mod, p);
+            for (i = 0; i < N && agree; i++)
+            {
+                ulong den = fmpz_get_nmod(fmpq_denref(Q + i), mod);
+                agree = (den != 0) && nmod_mul(fmpz_get_nmod(fmpq_numref(Q + i), mod), nmod_inv(den, mod), mod) == Xp[i];
+            }
+            if (agree)
+            {
+                for (i = 0; i < n; i++)
+                    for (j = 0; j < m; j++)
+                    {
+                        fmpq_poly_zero(q);
+                        for (l = 0; l < d; l++)
+                            fmpq_poly_set_coeff_fmpq(q, l, Q + (i * m + j) * d + l);
+                        nf_elem_set_fmpq_poly(gr_mat_entry_ptr(Y, i, j, ctx), q, nf);
+                    }
+                if (gr_mat_mul(AY, A, Y, ctx) == GR_SUCCESS && gr_mat_equal(AY, B, ctx) == T_TRUE)
+                {
+                    gr_mat_swap(X, Y, ctx);
+                    status = GR_SUCCESS;
+                    goto cleanup;
+                }
+            }
+        }
+
+        for (i = 0; i < N; i++)
+            fmpz_CRT_ui(H + i, H + i, M, Xp[i], p, 0);
+        fmpz_mul_ui(M, M, p);
+
+        have_cand = 1;
+        for (i = 0; i < N && have_cand; i++)
+            have_cand = fmpq_reconstruct_fmpz(Q + i, H + i, M);
+    }
+
+cleanup:
+    for (i = 0; i < n * (n + m); i++)
+        fmpz_poly_clear(E + i);
+    flint_free(E);
+    _fmpz_vec_clear(s, n);
+    _fmpz_vec_clear(H, N);
+    _fmpq_vec_clear(Q, N);
+    flint_free(Xp);
+    fmpz_clear(M);
+    fmpq_poly_clear(q);
+    gr_mat_clear(Y, ctx);
+    gr_mat_clear(AY, ctx);
+    _nf_int_clear(&I);
+    return status;
+}
+
+static int
+_gr_nf_mat_nonsingular_solve(gr_mat_t X, const gr_mat_t A, const gr_mat_t B, gr_ctx_t ctx)
+{
+    slong n = A->r, d = fmpq_poly_degree(NF_CTX(ctx)->pol);
+
+    if (n != A->c || B->r != n || X->r != n || X->c != B->c)
+        return GR_DOMAIN;
+
+    if (d >= 2 && B->c >= 1 && n >= _GR_NF_SOLVE_MODULAR_CUTOFF(d) && X != B)
+    {
+        int status = _gr_nf_mat_nonsingular_solve_modular(X, A, B, ctx);
+        if (status != GR_UNABLE)
+            return status;
+    }
+
+    /* (measured: fraction-free for fields of large degree, else LU) */
+    if (d >= 8)
+        return gr_mat_nonsingular_solve_fflu(X, A, B, ctx);
+    return gr_mat_nonsingular_solve_lu(X, A, B, ctx);
+}
+
+/* the determinant: cofactors (n <= 4), modular for n >= 12, LU where the
+   field is small compared to the matrix, else Berkowitz (measured:
+   det 40 x 40 over Q(a) of degree 16 1.6 s (LU) -> 80 ms, 20 x 20 of
+   degree 4 4.5 ms -> 1.6 ms) */
+static int
+_gr_nf_mat_det(gr_ptr res, const gr_mat_t A, gr_ctx_t ctx)
+{
+    slong n = A->r, d = fmpq_poly_degree(NF_CTX(ctx)->pol);
+
+    if (n != A->c)
+        return GR_DOMAIN;
+    if (n <= 4 || d <= 1)
+        return gr_mat_det_cofactor(res, A, ctx);
+    if (n >= _GR_NF_DET_MODULAR_CUTOFF(d))
+    {
+        int status = _gr_nf_mat_det_modular(res, A, ctx);
+        if (status == GR_SUCCESS)
+            return status;
+    }
+    if (n >= 7 && n > 2 * d)
+        return gr_mat_det_lu(res, A, ctx);
+    return gr_mat_det_berkowitz(res, A, ctx);
+}
+
 int _nf_methods_initialized = 0;
 
 gr_static_method_table _nf_methods;
@@ -922,6 +1702,8 @@ gr_method_tab_input _nf_methods_input[] =
 
     {GR_METHOD_NUMERATOR,       (gr_funcptr) _gr_nf_numerator},
     {GR_METHOD_DENOMINATOR,     (gr_funcptr) _gr_nf_denominator},
+    {GR_METHOD_MAT_DET,         (gr_funcptr) _gr_nf_mat_det},
+    {GR_METHOD_MAT_NONSINGULAR_SOLVE, (gr_funcptr) _gr_nf_mat_nonsingular_solve},
     {GR_METHOD_POLY_GCD,        (gr_funcptr) _gr_nf_poly_gcd},
     {GR_METHOD_MPOLY_GCD,       (gr_funcptr) _gr_nf_mpoly_gcd},
     {GR_METHOD_POLY_FACTOR,     (gr_funcptr) _gr_nf_poly_factor},
