@@ -1139,6 +1139,20 @@ cleanup:
    bound for |a - j| in cz_asymp_choose_N, the guard bits of wp and the
    cached Gamma(s), the complex version on real z takes 0.5 to 1.03 times
    the time of the copy, 0.8 on average, at 256 to 16384 bits.) */
+/* Whether the kernel for complex s and real z > 0 pays (measured: see
+   the hook in gamma_incomplete.c, which gamma_fmpqi.c follows): |s| <=
+   256, or up to max(1024, prec / 2) from 4096 bits; z < 0.4 prec; for z
+   of more than 128 bits from 4096 bits (2048 for z >= 200), for z of at
+   most 128 bits, started at z itself, from 1024 (512 for z >= 10) */
+int
+_acb_hypgeom_gamma_upper_bb_fmpqi_pays(double sabs, double z, slong zbits, slong prec)
+{
+    return (sabs <= 256.0 || (prec >= 4096 && sabs <= FLINT_MAX(1024, prec / 2)))
+        && z < 0.4 * prec
+        && ((zbits > 128 && (prec >= 4096 || (prec >= 2048 && z >= 200.0)))
+            || (zbits <= 128 && (prec >= 1024 || (prec >= 512 && z >= 10.0))));
+}
+
 int
 _acb_hypgeom_gamma_upper_bb_fmpqi(acb_t res, const fmpqi_t s, const arb_t z, slong prec)
 {

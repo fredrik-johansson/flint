@@ -824,9 +824,7 @@ gamma_incomplete_fmpqi_jet(acb_ptr res, const fmpqi_t s, const acb_t z,
 
         slong zb = arf_bits(arb_midref(acb_realref(z)));
 
-        if ((sd <= 256.0 || (prec >= 4096 && sd <= FLINT_MAX(1024, prec / 2))) && zd < 0.4 * prec
-            && ((zb > 128 && (prec >= 4096 || (prec >= 2048 && zd >= 200.0)))
-                || (zb <= 128 && (prec >= 1024 || (prec >= 512 && zd >= 10.0)))))
+        if (_acb_hypgeom_gamma_upper_bb_fmpqi_pays(sd, zd, zb, prec))
         {
             fmpqi_t sc;
             arb_t zm, t, u;

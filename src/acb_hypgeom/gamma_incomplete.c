@@ -1771,6 +1771,29 @@ gamma_incomplete_core(acb_t res, const acb_t s, const acb_t z, int upper,
 }
 
 /* The state of gamma_core_u, shared by its stages */
+/* a = s for an exact s (dyadic parts): the common denominator of the
+   parts, the larger of the two powers of two (not canonicalised) */
+static void
+acb_get_fmpqi_dyadic(fmpqi_t a, const acb_t s)
+{
+    fmpq_t x, y;
+
+    fmpq_init(x);
+    fmpq_init(y);
+    arf_get_fmpq(x, arb_midref(acb_realref(s)));
+    arf_get_fmpq(y, arb_midref(acb_imagref(s)));
+    if (fmpz_cmp(fmpq_denref(x), fmpq_denref(y)) >= 0)
+        fmpz_set(fmpqi_denref(a), fmpq_denref(x));
+    else
+        fmpz_set(fmpqi_denref(a), fmpq_denref(y));
+    fmpz_divexact(fmpzi_realref(fmpqi_numref(a)), fmpqi_denref(a), fmpq_denref(x));
+    fmpz_mul(fmpzi_realref(fmpqi_numref(a)), fmpzi_realref(fmpqi_numref(a)), fmpq_numref(x));
+    fmpz_divexact(fmpzi_imagref(fmpqi_numref(a)), fmpqi_denref(a), fmpq_denref(y));
+    fmpz_mul(fmpzi_imagref(fmpqi_numref(a)), fmpzi_imagref(fmpqi_numref(a)), fmpq_numref(y));
+    fmpq_clear(x);
+    fmpq_clear(y);
+}
+
 typedef struct
 {
     acb_ptr res;
@@ -1982,34 +2005,19 @@ gamma_core_u_kernels(gamma_state * S)
        16384, but 1.25 to 1.56 at 4096. */
     if (S->upper && !S->inexact && acb_is_real(S->z) && !arb_is_zero(acb_imagref(S->s))
         && arb_is_positive(acb_realref(S->z)) && acb_bits(S->s) <= ACB_HYPGEOM_GAMMA_BB_CBITS(S->prec)
-        && (S->num <= 256.0 || (S->prec >= 4096 && S->num <= FLINT_MAX(1024, S->prec / 2)))
-        && S->zn < 0.4 * S->prec && S->zn < 1e15 && S->goal >= S->prec
-        && ((acb_bits(S->z) > 128 && (S->prec >= 4096 || (S->prec >= 2048 && S->zn >= 200.0)))
-            || (acb_bits(S->z) <= 128 && (S->prec >= 1024 || (S->prec >= 512 && S->zn >= 10.0)))))
+        && S->zn < 1e15 && S->goal >= S->prec
+        && _acb_hypgeom_gamma_upper_bb_fmpqi_pays(S->num, S->zn, acb_bits(S->z), S->prec))
     {
-        fmpq_t x, y;
         fmpqi_t a;
         acb_t u;
         int ok;
 
-        fmpq_init(x); fmpq_init(y);
         fmpqi_init(a);
         acb_init(u);
-        arf_get_fmpq(x, arb_midref(acb_realref(S->s)));
-        arf_get_fmpq(y, arb_midref(acb_imagref(S->s)));
-        /* (both denominators are powers of two) */
-        if (fmpz_cmp(fmpq_denref(x), fmpq_denref(y)) >= 0)
-            fmpz_set(fmpqi_denref(a), fmpq_denref(x));
-        else
-            fmpz_set(fmpqi_denref(a), fmpq_denref(y));
-        fmpz_divexact(fmpzi_realref(fmpqi_numref(a)), fmpqi_denref(a), fmpq_denref(x));
-        fmpz_mul(fmpzi_realref(fmpqi_numref(a)), fmpzi_realref(fmpqi_numref(a)), fmpq_numref(x));
-        fmpz_divexact(fmpzi_imagref(fmpqi_numref(a)), fmpqi_denref(a), fmpq_denref(y));
-        fmpz_mul(fmpzi_imagref(fmpqi_numref(a)), fmpzi_imagref(fmpqi_numref(a)), fmpq_numref(y));
+        acb_get_fmpqi_dyadic(a, S->s);
         ok = _acb_hypgeom_gamma_upper_bb_fmpqi(u, a, acb_realref(S->z), S->prec);
         if (ok)
             acb_set(S->res, u);
-        fmpq_clear(x); fmpq_clear(y);
         fmpqi_clear(a);
         acb_clear(u);
         if (ok)
@@ -2053,24 +2061,13 @@ gamma_core_u_kernels(gamma_state * S)
         && (S->upper || (S->zn >= 2.0 * S->num + 8.0 && fabs(_lower_by_upper_dl(S->s, S->zn, S->z)) >= 8.0
             && _lower_by_upper_dl(S->s, S->zn, S->z) < 0.25 * S->prec)))
     {
-        fmpq_t x, y;
         fmpqi_t a;
         acb_t u;
         int ok;
 
-        fmpq_init(x); fmpq_init(y);
         fmpqi_init(a);
         acb_init(u);
-        arf_get_fmpq(x, arb_midref(acb_realref(S->s)));
-        arf_get_fmpq(y, arb_midref(acb_imagref(S->s)));
-        if (fmpz_cmp(fmpq_denref(x), fmpq_denref(y)) >= 0)
-            fmpz_set(fmpqi_denref(a), fmpq_denref(x));
-        else
-            fmpz_set(fmpqi_denref(a), fmpq_denref(y));
-        fmpz_divexact(fmpzi_realref(fmpqi_numref(a)), fmpqi_denref(a), fmpq_denref(x));
-        fmpz_mul(fmpzi_realref(fmpqi_numref(a)), fmpzi_realref(fmpqi_numref(a)), fmpq_numref(x));
-        fmpz_divexact(fmpzi_imagref(fmpqi_numref(a)), fmpqi_denref(a), fmpq_denref(y));
-        fmpz_mul(fmpzi_imagref(fmpqi_numref(a)), fmpzi_imagref(fmpqi_numref(a)), fmpq_numref(y));
+        acb_get_fmpqi_dyadic(a, S->s);
         fmpqi_canonicalise(a);
         if (S->upper)
         {
@@ -2098,7 +2095,6 @@ gamma_core_u_kernels(gamma_state * S)
             }
             acb_clear(g);
         }
-        fmpq_clear(x); fmpq_clear(y);
         fmpqi_clear(a);
         acb_clear(u);
         if (ok)
