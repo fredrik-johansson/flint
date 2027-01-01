@@ -1750,6 +1750,8 @@ series_cancellation(int upper, int by_lower, double sre, double sim, double sn,
    0.16 against 0.14 s, z ~ 1000 0.17 against 0.28 s. */
 #define GAMMA_BB_COST(prec) (1.5e6 * pow((double) (prec) / 332000.0, 1.31))
 #define GAMMA_BB_PREC 50000
+/* the least |s| for the generic bit-burst algorithm (see gamma_core_u_plan) */
+#define GAMMA_BB_NUM_MIN 4000.0
 /* (against the expansion, whose estimate is 2 to 6 times its cost from
    10^5 to 10^6 bits: Gamma(10.25, z) for z of full length ~ 6 prec at
    10^5 and 332000 bits 0.072 and 0.73 s against 0.39 and 4.3 s, z ~ 10^7
@@ -2652,8 +2654,16 @@ gamma_core_u_plan(gamma_state * S)
     /* High precision, exact z of many bits, s of few bits: the
        bit-burst algorithm from a point of few bits close to z, where
        it is expected to be cheaper than the other methods.  (Its cost
-       is nearly independent of s and z, see GAMMA_BB_COST.) */
-    if (S->upper && S->prec >= GAMMA_BB_PREC && !S->inexact && acb_is_exact(S->s)
+       is nearly independent of s and z, see GAMMA_BB_COST.)  Only for
+       |s| >= GAMMA_BB_NUM_MIN: for smaller |s| the specialized kernels
+       (gamma_core_u_kernels) and the other methods cost less (at 65536
+       bits, s = 1/2, 1/4 + i, 300.5 + 200i, 1000.25, z = c e^i, c = 3 to
+       1000: 0.17 to 1.0 of the time without it, none slower; 0.47 to 1.0
+       at 2 10^5 bits; s = 3000.25 + 500i, z = 4500, gamma at 10^5 bits
+       1.1 against 0.51 s), while from |s| ~ 10^4 it gains (s = 10000.25
+       and 10^5 + 1/4 near the transition at 10^5 bits: 0.46 -> 0.25 s,
+       1.43 -> 0.62 s) */
+    if (S->upper && S->prec >= GAMMA_BB_PREC && !S->inexact && acb_is_exact(S->s) && S->num >= GAMMA_BB_NUM_MIN
         && acb_bits(S->s) <= S->prec / 256 && acb_bits(S->z) >= 256
         && GAMMA_BB_COST(S->prec) < fmin(S->asymp_first ? GAMMA_BB_ASYMP * S->c_first : S->c_first,
                                       S->int_ok ? S->c_int : INFINITY)
@@ -2663,7 +2673,7 @@ gamma_core_u_plan(gamma_state * S)
        Gamma(s, z) is small against Gamma(s) by lsmall >= 0 bits (|z| >
        Re s, Re z > 0) and needs that many fewer: gamma(10.25, 10^4 (1 +
        pi 2^-10)) at 10^5 bits, 0.72 s by the series, 0.3 s this way. */
-    if (!S->upper && S->prec >= GAMMA_BB_PREC && !S->inexact && acb_is_exact(S->s)
+    if (!S->upper && S->prec >= GAMMA_BB_PREC && !S->inexact && acb_is_exact(S->s) && S->num >= GAMMA_BB_NUM_MIN
         && acb_bits(S->s) <= S->prec / 256 && acb_bits(S->z) >= 256
         && S->zn > S->sre + 1.0 && S->sre >= 1.0 && S->sre < 1e15 && S->zn < 1e15
         && arf_sgn(arb_midref(acb_realref(S->z))) > 0)
@@ -2702,7 +2712,7 @@ gamma_core_u_plan(gamma_state * S)
        bits, 2.1 -> 0.35 s.  With a margin of 2 against the series, whose
        estimate is high where its terms decrease fast (z ~ 2^-12 s complex
        at 10^5 bits 0.35 s, 1.0 s this way). */
-    if (!S->upper && S->prec >= GAMMA_BB_PREC && !S->inexact && acb_is_exact(S->s)
+    if (!S->upper && S->prec >= GAMMA_BB_PREC && !S->inexact && acb_is_exact(S->s) && S->num >= GAMMA_BB_NUM_MIN
         && acb_bits(S->s) <= S->prec / 256 && acb_bits(S->z) >= 256
         && S->zn <= 1.25 * S->num && S->sre >= 1.0
         && 2.0 * GAMMA_BB_COST(S->prec) < fmin(S->asymp_first ? GAMMA_BB_ASYMP * S->c_first : S->c_first,
