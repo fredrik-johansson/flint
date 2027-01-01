@@ -33,7 +33,9 @@
     d/dz Gamma(s + e, z) = -z^(s-1) e^(-z) z^e, bounded on the ball z,
     except where they cost more than the general methods (|s| > 256 in the
     transition region |z| >~ |s|, see gamma_incomplete.c); else the
-    general methods with s as a ball of radius 2^(-prec-64) |s|.
+    general methods with s as a ball of radius 2^(-prec-64) |s|.  The
+    values for small z by the series with the rational parameter first
+    (gamma_rational_series).
 */
 
 static int
@@ -189,6 +191,119 @@ regularize(arb_ptr res, const fmpq_t s, const arb_t z, slong len, int regularize
     _arb_vec_clear(T, len);
 }
 
+/* The values for 0 < s <= 256 and z up to min(0.6 prec, 8 sqrt(prec)) by
+   the series gamma(s, z) = z^s e^(-z) / s sum_k z^k / (s + 1)_k with the
+   rational parameter (arb_hypgeom_sum_fmpq_arb_rs: exact integer block
+   numerators), and Gamma(s, z) = Gamma(s) - gamma(s, z), at the precision
+   raised by the cancellation log |Gamma(s) / Gamma(s, z)|.  The general
+   methods take s as a ball, the real kernels bit-burst steps: against
+   these, s = 1/3, z = 0.1 to 1000 (z + pi/8), 64 to 16384 bits, 0.24 to
+   0.8 of the time below the limit on z (the crossover is at z ~ 0.75 prec
+   at 64 to 128 bits, 0.6 prec at 256, 200 at 512, 350 at 1024, 600 at
+   2048, 700 at 4096, 1000 at 16384); the same route that a dyadic s
+   takes (Gamma(1/4, 3 pi) had cost 0.35 to 0.5 of Gamma(1/3, 3 pi)).
+   For an exact z > 0; returns 0 if it does not apply. */
+static int
+gamma_rational_series_use(const fmpq_t s, const arb_t z, slong prec)
+{
+    double zd, sd;
+
+    if (fmpz_sgn(fmpq_numref(s)) <= 0 || !arb_is_finite(z) || !arb_is_positive(z)
+        || arf_cmpabs_2exp_si(arb_midref(z), 30) >= 0
+        || arf_cmpabs_2exp_si(arb_midref(z), -30) <= 0
+        || fmpz_bits(fmpq_numref(s)) > 64 || fmpz_bits(fmpq_denref(s)) > 64)
+        return 0;
+
+    sd = fmpq_get_d(s);
+    zd = arf_get_d(arb_midref(z), ARF_RND_NEAR);
+
+    return sd <= 256.0 && zd <= FLINT_MIN(0.6 * prec, 8.0 * sqrt((double) prec));
+}
+
+static void
+gamma_rational_series(arb_t res, const fmpq_t s, const arb_t z, int upper, int regularized, slong prec)
+{
+    double zd, sd, lS, loss, lt;
+    slong wp, N;
+    fmpq_t b;
+    arb_t S, t, u;
+    mag_t m;
+
+    sd = fmpq_get_d(s);
+    zd = arf_get_d(arb_midref(z), ARF_RND_NEAR);
+
+    /* log |Gamma(s) / Gamma(s, z)|: from Gamma(s, z) ~ z^(s-1) e^(-z) for
+       z >~ s; below (z < s - 1, where P(s, z) < 1/2) at most one bit */
+    loss = 0.0;
+    if (upper)
+    {
+        if (zd < sd - 1.0)
+            loss = 1.0;
+        else
+            loss = FLINT_MAX(0.0, (lgamma(sd) - (sd - 1.0) * log(zd) + zd) * 1.4426950408889634);
+    }
+    wp = prec + (slong) loss + 10 + FLINT_BIT_COUNT(prec);
+
+    /* the terms z^k / (s + 1)_k (all positive) to 2^-wp of the largest,
+       which is at most the sum; from k >= 2 z their ratio is <= 1/2 */
+    lS = 0.0;
+    lt = 0.0;
+    for (N = 0; ; N++)
+    {
+        lS = FLINT_MAX(lS, lt);
+        if ((double) N >= 2.0 * zd + 2.0 && lt < lS - wp)
+            break;
+        lt += log2(zd / (sd + 1.0 + (double) N));
+    }
+
+    fmpq_init(b);
+    arb_init(S); arb_init(t); arb_init(u);
+    mag_init(m);
+
+    fmpq_add_ui(b, s, 1);
+    arb_hypgeom_sum_fmpq_arb_rs(S, NULL, 0, b, 1, z, 0, N, wp);
+
+    /* the tail: at most 2 z^N / (s + 1)_N */
+    arb_set_fmpq(u, b, MAG_BITS + 30);
+    arb_rising_ui(u, u, N, MAG_BITS + 30);
+    arb_pow_ui(t, z, N, MAG_BITS + 30);
+    arb_div(t, t, u, MAG_BITS + 30);
+    arb_mul_2exp_si(t, t, 1);
+    arb_get_mag(m, t);
+    arb_add_error_mag(S, m);
+
+    /* gamma(s, z) = z^s e^(-z) / s S */
+    arb_pow_fmpq(t, z, s, wp);
+    arb_mul(S, S, t, wp);
+    arb_neg(t, z);
+    arb_exp(t, t, wp);
+    arb_mul(S, S, t, wp);
+    arb_mul_fmpz(S, S, fmpq_denref(s), wp);
+    arb_div_fmpz(S, S, fmpq_numref(s), wp);
+
+    /* Gamma(s) - gamma(s, z), or P = gamma(s, z) / Gamma(s) and
+       Q = 1 - P directly (regularized = 2 by the caller) */
+    arb_gamma_fmpq(t, s, wp);
+    if (regularized == 1)
+    {
+        arb_div(S, S, t, wp);
+        if (upper)
+        {
+            arb_sub_ui(S, S, 1, wp);
+            arb_neg(S, S);
+        }
+        arb_set_round(res, S, prec);
+    }
+    else if (upper)
+        arb_sub(res, t, S, prec);
+    else
+        arb_set_round(res, S, prec);
+
+    fmpq_clear(b);
+    arb_clear(S); arb_clear(t); arb_clear(u);
+    mag_clear(m);
+}
+
 static void
 gamma_incomplete_rational_jet(arb_ptr res, const fmpq_t s, const arb_t z,
     slong s_len, slong z_len, int regularized, int upper, slong prec)
@@ -198,6 +313,38 @@ gamma_incomplete_rational_jet(arb_ptr res, const fmpq_t s, const arb_t z,
 
     if (s_len <= 0 || z_len <= 0)
         return;
+
+    if (!fmpq_is_dyadic(s) && s_len == 1 && z_len == 1 && gamma_rational_series_use(s, z, prec))
+    {
+        arb_init(zm);
+        arb_get_mid_arb(zm, z);
+        gamma_rational_series(res, s, zm, upper, regularized == 1, prec + (regularized == 1 ? 0 : 10));
+        if (regularized == 1)
+        {
+            /* (the error of z: d/dz P = -d/dz Q = z^(s-1) e^(-z) / Gamma(s)) */
+            if (!mag_is_zero(arb_radref(z)))
+            {
+                arb_t g;
+                arb_init(g);
+                arb_zero(g);
+                if (!add_z_error(g, s, z, 1))
+                    arb_indeterminate(res);
+                arb_gamma_fmpq(zm, s, MAG_BITS + 30);
+                arb_div(g, g, zm, MAG_BITS + 30);
+                arb_add_error(res, g);
+                arb_clear(g);
+            }
+        }
+        else
+        {
+            if (!add_z_error(res, s, z, 1))
+                arb_indeterminate(res);
+            regularize(res, s, z, 1, regularized, upper, prec + 10);
+        }
+        arb_set_round(res, res, prec);
+        arb_clear(zm);
+        return;
+    }
 
     if (!fmpq_is_dyadic(s) && z_len == 1 && gamma_upper_rational_use_bb(s, z, s_len, upper, prec)
         && (upper || !(fmpz_is_one(fmpq_denref(s)) && fmpz_sgn(fmpq_numref(s)) <= 0)))
