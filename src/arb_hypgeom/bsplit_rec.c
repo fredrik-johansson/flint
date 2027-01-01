@@ -28,6 +28,7 @@
 
 #include "fmpz.h"
 #include "fmpz_mat.h"
+#include "fmpzi.h"
 #include "thread_support.h"
 #include "acb.h"
 #include "arb_hypgeom.h"
@@ -112,6 +113,62 @@ bsr_leaf(bsr_node * N, slong k, const _arb_hypgeom_bsplit_rec_struct * rec)
     rec->leaf(N->Tr, rec->complex ? N->Ti : NULL, N->qr, rec->qcomplex ? N->qi : NULL, k, rec->ctx);
 }
 
+/* (Pr + i Pi) = (Ar + i Ai)(Br + i Bi), classically, skipping zero parts
+   (below the FFT threshold, where the entries are small and the matrices
+   sparse: the sums of the three-product form would fill them) */
+static void
+bsr_mat_mul_gauss_classical(fmpz_mat_t Pr, fmpz_mat_t Pi, const fmpz_mat_t Ar, const fmpz_mat_t Ai,
+    const fmpz_mat_t Br, const fmpz_mat_t Bi)
+{
+    slong i, j, k, n = fmpz_mat_ncols(Ar);
+    fmpzi_t t;
+
+    fmpzi_init(t);
+    for (i = 0; i < fmpz_mat_nrows(Ar); i++)
+        for (j = 0; j < fmpz_mat_ncols(Br); j++)
+        {
+            fmpz * re = fmpz_mat_entry(Pr, i, j);
+            fmpz * im = fmpz_mat_entry(Pi, i, j);
+            fmpz_zero(re);
+            fmpz_zero(im);
+            for (k = 0; k < n; k++)
+            {
+                const fmpz * ar = fmpz_mat_entry(Ar, i, k);
+                const fmpz * ai = fmpz_mat_entry(Ai, i, k);
+                const fmpz * br = fmpz_mat_entry(Br, k, j);
+                const fmpz * bi = fmpz_mat_entry(Bi, k, j);
+
+                if (!fmpz_is_zero(ar) && !fmpz_is_zero(ai) && !fmpz_is_zero(br) && !fmpz_is_zero(bi))
+                {
+                    /* both Gaussian: the complex product of fmpzi (shallow
+                       copies of the entries, read only) */
+                    fmpzi_struct x, y;
+                    x.a = *ar; x.b = *ai;
+                    y.a = *br; y.b = *bi;
+                    fmpzi_mul(t, &x, &y);
+                    fmpz_add(re, re, fmpzi_realref(t));
+                    fmpz_add(im, im, fmpzi_imagref(t));
+                    continue;
+                }
+                if (!fmpz_is_zero(ar))
+                {
+                    if (!fmpz_is_zero(br))
+                        fmpz_addmul(re, ar, br);
+                    if (!fmpz_is_zero(bi))
+                        fmpz_addmul(im, ar, bi);
+                }
+                if (!fmpz_is_zero(ai))
+                {
+                    if (!fmpz_is_zero(bi))
+                        fmpz_submul(re, ai, bi);
+                    if (!fmpz_is_zero(br))
+                        fmpz_addmul(im, ai, br);
+                }
+            }
+        }
+    fmpzi_clear(t);
+}
+
 /* N1 = N2 after N1 */
 static void
 bsr_combine(bsr_node * N1, const bsr_node * N2, const _arb_hypgeom_bsplit_rec_struct * rec)
@@ -138,6 +195,13 @@ bsr_combine(bsr_node * N1, const bsr_node * N2, const _arb_hypgeom_bsplit_rec_st
         fmpz_mat_init(Q, d + 1, d);
         fmpz_mat_window_init(Ri, N1->Ti, 0, 0, d, d);
 
+        if (sparse && FLINT_MIN(FLINT_MAX(FLINT_ABS(fmpz_mat_max_bits(N2->Tr)), FLINT_ABS(fmpz_mat_max_bits(N2->Ti))),
+                FLINT_MAX(FLINT_ABS(fmpz_mat_max_bits(Rr)), FLINT_ABS(fmpz_mat_max_bits(Ri)))) < ARB_HYPGEOM_BSPLIT_FFT_BITS)
+        {
+            bsr_mat_mul_gauss_classical(P, Q, N2->Tr, N2->Ti, Rr, Ri);
+        }
+        else
+        {
         /* (Tr2 + i Ti2)(Rr + i Ri) with three products:
            P = Tr2 Rr, Q = Ti2 Ri, U = (Tr2 + Ti2)(Rr + Ri),
            real part P - Q, imaginary part U - P - Q */
@@ -156,6 +220,7 @@ bsr_combine(bsr_node * N1, const bsr_node * N2, const _arb_hypgeom_bsplit_rec_st
         fmpz_mat_clear(U);
         fmpz_mat_clear(S2);
         fmpz_mat_clear(S1);
+        }
         fmpz_mat_window_clear(Rr);
         fmpz_mat_window_clear(Ri);
 

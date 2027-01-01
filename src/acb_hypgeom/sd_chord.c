@@ -98,10 +98,12 @@
 #include "acb.h"
 #include "fmpq.h"
 #include "fmpzi.h"
+#include "fmpz_mat.h"
 #include "thread_support.h"
 #include "acb_hypgeom.h"
 #include "acb_hypgeom/sd.h"
 #include "acb_hypgeom/chord_impl.h"
+#include "arb_hypgeom/impl.h"
 
 /* (the plain mode where the kernel would be this weak on the disk) */
 #define SDT_PLAIN_BOUND 60.0
@@ -1542,110 +1544,7 @@ sdt_bs_leaf(sdt_bs_node * n, slong k, const sdt_bs_ctx * ctx)
     fmpz_clear(E2);
 }
 
-/* n1 = [a, m), n2 = [m, b) -> n1 = [a, b): P = P2 P1, q = q2 q1,
-   R = R1 q2 + R2 P1 */
-static void
-sdt_bs_combine(sdt_bs_node * n1, const sdt_bs_node * n2)
-{
-    fmpzi_struct P[9], R[3];
-    fmpzi_t t;
-    int i, j, l;
-
-    fmpzi_init(t);
-    for (i = 0; i < 9; i++)
-        fmpzi_init(P + i);
-    for (i = 0; i < 3; i++)
-        fmpzi_init(R + i);
-
-    for (i = 0; i < 3; i++)
-        for (j = 0; j < 3; j++)
-            for (l = 0; l < 3; l++)
-            {
-                if (fmpzi_is_zero(n2->P + 3 * i + l) || fmpzi_is_zero(n1->P + 3 * l + j))
-                    continue;
-                fmpzi_mul(t, n2->P + 3 * i + l, n1->P + 3 * l + j);
-                fmpzi_add(P + 3 * i + j, P + 3 * i + j, t);
-            }
-
-    for (j = 0; j < 3; j++)
-    {
-        sdt_fmpzi_mul_fmpz(R + j, n1->R + j, &n2->q);
-        for (l = 0; l < 3; l++)
-        {
-            if (fmpzi_is_zero(n2->R + l) || fmpzi_is_zero(n1->P + 3 * l + j))
-                continue;
-            fmpzi_mul(t, n2->R + l, n1->P + 3 * l + j);
-            fmpzi_add(R + j, R + j, t);
-        }
-    }
-
-    for (i = 0; i < 9; i++)
-        fmpzi_swap(n1->P + i, P + i);
-    for (i = 0; i < 3; i++)
-        fmpzi_swap(n1->R + i, R + i);
-    fmpz_mul(&n1->q, &n1->q, &n2->q);
-
-    for (i = 0; i < 9; i++)
-        fmpzi_clear(P + i);
-    for (i = 0; i < 3; i++)
-        fmpzi_clear(R + i);
-    fmpzi_clear(t);
-}
-
-static void
-sdt_bs_bsplit(sdt_bs_node * n, const sdt_bs_ctx * ctx, slong a, slong b)
-{
-    if (b - a == 1)
-    {
-        sdt_bs_leaf(n, a, ctx);
-    }
-    else
-    {
-        sdt_bs_node n2;
-        slong m = a + (b - a) / 2;
-
-        sdt_bs_node_init(&n2);
-        sdt_bs_bsplit(n, ctx, a, m);
-        sdt_bs_bsplit(&n2, ctx, m, b);
-        sdt_bs_combine(n, &n2);
-        sdt_bs_node_clear(&n2);
-    }
-}
-
-static void
-sdt_bs_par_init(void * x, void * FLINT_UNUSED(args))
-{
-    sdt_bs_node_init(x);
-}
-
-static void
-sdt_bs_par_clear(void * x, void * FLINT_UNUSED(args))
-{
-    sdt_bs_node_clear(x);
-}
-
-static void
-sdt_bs_par_basecase(void * res, slong a, slong b, void * args)
-{
-    sdt_bs_bsplit(res, args, a, b);
-}
-
-static void
-sdt_bs_par_merge(void * res, void * left, void * right, void * FLINT_UNUSED(args))
-{
-    sdt_bs_combine(left, right);
-    if (res != left)
-    {
-        sdt_bs_node * r = res, * l = left;
-        int i;
-        for (i = 0; i < 9; i++)
-            fmpzi_swap(r->P + i, l->P + i);
-        for (i = 0; i < 3; i++)
-            fmpzi_swap(r->R + i, l->R + i);
-        fmpz_swap(&r->q, &l->q);
-    }
-}
-
+/* the size of the step k (for the chunks and the cost) */
 static slong
 sdt_bs_leaf_bits(const sdt_bs_ctx * ctx, slong k)
 {
@@ -1661,19 +1560,34 @@ sdt_bs_leaf_bits(const sdt_bs_ctx * ctx, slong k)
     return FLINT_MAX(b, 1);
 }
 
+/* the leaf for _arb_hypgeom_bsplit_rec_eval_acb: T = [P; R] */
+static void
+sdt_bs_rec_leaf(fmpz_mat_t Tr, fmpz_mat_t Ti, fmpz_t q, fmpz_t FLINT_UNUSED(qi), slong k, const void * vctx)
+{
+    sdt_bs_node n;
+    slong i, j;
+
+    sdt_bs_node_init(&n);
+    sdt_bs_leaf(&n, k, vctx);
+    for (i = 0; i < 4; i++)
+        for (j = 0; j < 3; j++)
+        {
+            fmpzi_struct * x = (i < 3) ? n.P + 3 * i + j : n.R + j;
+            fmpz_swap(fmpz_mat_entry(Tr, i, j), fmpzi_realref(x));
+            fmpz_swap(fmpz_mat_entry(Ti, i, j), fmpzi_imagref(x));
+        }
+    fmpz_swap(q, &n.q);
+    sdt_bs_node_clear(&n);
+}
+
 /* S = sum_(j=1)^K C_j, with the state from (y, 0, 0) */
 static void
 sdt_bs_sum(acb_t S, const sdt_bs_ctx * ctx, slong K, slong prec)
 {
-    acb_ptr X, Z;
-    acb_t t;
-    sdt_bs_node C;
-    slong l, len, lb, i, j;
+    _arb_hypgeom_bsplit_rec_struct rec;
+    acb_ptr X;
 
     X = _acb_vec_init(3);
-    Z = _acb_vec_init(3);
-    acb_init(t);
-    sdt_bs_node_init(&C);
 
     /* y = Y / E */
     arb_set_fmpz(acb_realref(X), fmpzi_realref(ctx->Y));
@@ -1681,57 +1595,20 @@ sdt_bs_sum(acb_t S, const sdt_bs_ctx * ctx, slong K, slong prec)
     acb_div_fmpz(X, X, ctx->E, prec);
     acb_zero(S);
 
-    for (l = 0; l < K; l += len)
-    {
-        lb = sdt_bs_leaf_bits(ctx, l + FLINT_MIN(K - l, 64));
-        len = (prec / 2 + 64) / lb;
-        len = FLINT_MAX(len, SDT_BS_CHUNK_MIN);
-        len = FLINT_MIN(len, K - l);
-
-        if (flint_get_num_threads() > 1 && len > 1)
-        {
-            slong cutoff = SDT_BS_PAR_BITS / lb;
-            flint_parallel_binary_splitting(&C, sdt_bs_par_basecase, sdt_bs_par_merge,
-                sizeof(sdt_bs_node), sdt_bs_par_init, sdt_bs_par_clear,
-                (void *) ctx, l, l + len, FLINT_MAX(cutoff, 1), -1,
-                FLINT_PARALLEL_BSPLIT_LEFT_INPLACE);
-        }
-        else
-        {
-            sdt_bs_bsplit(&C, ctx, l, l + len);
-        }
-
-        /* S += R X / q, X = P X / q */
-        acb_zero(t);
-        for (j = 0; j < 3; j++)
-        {
-            if (fmpzi_is_zero(C.R + j))
-                continue;
-            sdt_acb_set_fmpzi(Z, C.R + j);
-            acb_addmul(t, Z, X + j, prec);
-        }
-        acb_div_fmpz(t, t, &C.q, prec);
-        acb_add(S, S, t, prec);
-
-        for (i = 0; i < 3; i++)
-        {
-            acb_zero(Z + i);
-            for (j = 0; j < 3; j++)
-            {
-                if (fmpzi_is_zero(C.P + 3 * i + j))
-                    continue;
-                sdt_acb_set_fmpzi(t, C.P + 3 * i + j);
-                acb_addmul(Z + i, t, X + j, prec);
-            }
-            acb_div_fmpz(Z + i, Z + i, &C.q, prec);
-        }
-        _acb_vec_swap(X, Z, 3);
-    }
+    rec.d = 3;
+    rec.complex = 1;
+    rec.qcomplex = 0;
+    rec.sparse = 1;
+    rec.chunk_min = SDT_BS_CHUNK_MIN;
+    rec.chunk_frac = 0.5;
+    rec.par_bits = SDT_BS_PAR_BITS;
+    rec.leaf = sdt_bs_rec_leaf;
+    rec.ctx = ctx;
+    rec.state_prec = NULL;
+    rec.pctx = NULL;
+    _arb_hypgeom_bsplit_rec_eval_acb(X, S, &rec, K, prec);
 
     _acb_vec_clear(X, 3);
-    _acb_vec_clear(Z, 3);
-    acb_clear(t);
-    sdt_bs_node_clear(&C);
 }
 
 int

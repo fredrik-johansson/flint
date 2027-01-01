@@ -34,6 +34,7 @@
 
 #include <math.h>
 #include "acb.h"
+#include "fmpz_mat.h"
 #include "fmpq.h"
 #include "fmpzi.h"
 #include "thread_support.h"
@@ -41,6 +42,7 @@
 #include "acb_hypgeom/sd.h"
 #include "acb_hypgeom/chord_impl.h"
 #include "acb_hypgeom/exp_log_chord.h"
+#include "arb_hypgeom/impl.h"
 
 /* (the largest number of terms) */
 #define ELC_KMAX 10000000
@@ -362,17 +364,6 @@ elc_bs_node_clear(elc_bs_node * n)
     fmpzi_clear(&n->q);
 }
 
-static void
-elc_bs_node_swap(elc_bs_node * a, elc_bs_node * b)
-{
-    int i;
-    for (i = 0; i < ELC_BS_R * ELC_BS_R; i++)
-        fmpzi_swap(a->P + i, b->P + i);
-    for (i = 0; i < ELC_BS_R; i++)
-        fmpzi_swap(a->R + i, b->R + i);
-    fmpzi_swap(&a->q, &b->q);
-}
-
 /* the step n: P = M(n), q, R = (2q, 0, ...) for even n (C_(n+1) of odd
    index, twice), else 0 */
 static void
@@ -404,93 +395,7 @@ elc_bs_leaf(elc_bs_node * N, slong n, const elc_bs_ctx * ctx)
     fmpzi_clear(t);
 }
 
-/* N1 = [a, m), N2 = [m, b) -> N1 = [a, b): P = P2 P1, q = q2 q1,
-   R = R1 q2 + R2 P1 */
-static void
-elc_bs_combine(elc_bs_node * N1, const elc_bs_node * N2, int r)
-{
-    elc_bs_node T;
-    fmpzi_t t;
-    int i, j, l;
-
-    elc_bs_node_init(&T);
-    fmpzi_init(t);
-
-    for (i = 0; i < r; i++)
-        for (j = 0; j < r; j++)
-            for (l = 0; l < r; l++)
-            {
-                if (fmpzi_is_zero(N2->P + r * i + l) || fmpzi_is_zero(N1->P + r * l + j))
-                    continue;
-                fmpzi_mul(t, N2->P + r * i + l, N1->P + r * l + j);
-                fmpzi_add(T.P + r * i + j, T.P + r * i + j, t);
-            }
-
-    for (j = 0; j < r; j++)
-    {
-        if (!fmpzi_is_zero(N1->R + j))
-            fmpzi_mul(T.R + j, N1->R + j, &N2->q);
-        for (l = 0; l < r; l++)
-        {
-            if (fmpzi_is_zero(N2->R + l) || fmpzi_is_zero(N1->P + r * l + j))
-                continue;
-            fmpzi_mul(t, N2->R + l, N1->P + r * l + j);
-            fmpzi_add(T.R + j, T.R + j, t);
-        }
-    }
-    fmpzi_mul(&T.q, &N1->q, &N2->q);
-
-    elc_bs_node_swap(N1, &T);
-    elc_bs_node_clear(&T);
-    fmpzi_clear(t);
-}
-
-static void
-elc_bs_bsplit(elc_bs_node * N, const elc_bs_ctx * ctx, slong a, slong b)
-{
-    if (b - a == 1)
-    {
-        elc_bs_leaf(N, a, ctx);
-    }
-    else
-    {
-        elc_bs_node N2;
-        slong m = a + (b - a) / 2;
-
-        elc_bs_node_init(&N2);
-        elc_bs_bsplit(N, ctx, a, m);
-        elc_bs_bsplit(&N2, ctx, m, b);
-        elc_bs_combine(N, &N2, ctx->r);
-        elc_bs_node_clear(&N2);
-    }
-}
-
-static void
-elc_bs_par_init(void * x, void * FLINT_UNUSED(args))
-{
-    elc_bs_node_init(x);
-}
-
-static void
-elc_bs_par_clear(void * x, void * FLINT_UNUSED(args))
-{
-    elc_bs_node_clear(x);
-}
-
-static void
-elc_bs_par_basecase(void * res, slong a, slong b, void * args)
-{
-    elc_bs_bsplit(res, args, a, b);
-}
-
-static void
-elc_bs_par_merge(void * res, void * left, void * right, void * args)
-{
-    elc_bs_combine(left, right, ((const elc_bs_ctx *) args)->r);
-    if (res != left)
-        elc_bs_node_swap(res, left);
-}
-
+/* the size of the step n (for the chunks and the cost) */
 static slong
 elc_bs_leaf_bits(const elc_bs_ctx * ctx, slong n)
 {
@@ -507,80 +412,55 @@ elc_bs_leaf_bits(const elc_bs_ctx * ctx, slong n)
     return FLINT_MAX(b, 1);
 }
 
+/* the leaf for _arb_hypgeom_bsplit_rec_eval_acb: T = [P; R] */
+static void
+elc_bs_rec_leaf(fmpz_mat_t Tr, fmpz_mat_t Ti, fmpz_t qr, fmpz_t qi, slong k, const void * vctx)
+{
+    const elc_bs_ctx * ctx = vctx;
+    elc_bs_node n;
+    slong i, j, r = ctx->r;
+
+    elc_bs_node_init(&n);
+    elc_bs_leaf(&n, k, ctx);
+    for (i = 0; i <= r; i++)
+        for (j = 0; j < r; j++)
+        {
+            fmpzi_struct * x = (i < r) ? n.P + r * i + j : n.R + j;
+            fmpz_swap(fmpz_mat_entry(Tr, i, j), fmpzi_realref(x));
+            fmpz_swap(fmpz_mat_entry(Ti, i, j), fmpzi_imagref(x));
+        }
+    fmpz_swap(qr, fmpzi_realref(&n.q));
+    fmpz_swap(qi, fmpzi_imagref(&n.q));
+    elc_bs_node_clear(&n);
+}
+
 /* S = the sum of the C_j of odd j <= K, twice, from the state (y, 0, ...) */
 static void
 elc_bs_sum(acb_t S, const elc_bs_ctx * ctx, const fmpzi_t Y, const fmpz_t E, slong K, slong prec)
 {
-    acb_ptr X, Z;
-    acb_t t, qa;
-    elc_bs_node C;
-    slong l, len, lb;
-    int i, j, r = ctx->r;
+    _arb_hypgeom_bsplit_rec_struct rec;
+    acb_ptr X;
+    int r = ctx->r;
 
     X = _acb_vec_init(r);
-    Z = _acb_vec_init(r);
-    acb_init(t);
-    acb_init(qa);
-    elc_bs_node_init(&C);
-
     sdt_acb_set_fmpzi(X, Y);
     acb_div_fmpz(X, X, E, prec);
     acb_zero(S);
 
-    for (l = 0; l < K; l += len)
-    {
-        lb = elc_bs_leaf_bits(ctx, l + FLINT_MIN(K - l, 64));
-        len = (prec / 2 + 64) / lb;
-        len = FLINT_MAX(len, ELC_BS_CHUNK_MIN);
-        len = FLINT_MIN(len, K - l);
-
-        if (flint_get_num_threads() > 1 && len > 1)
-        {
-            slong cutoff = ELC_BS_PAR_BITS / lb;
-            flint_parallel_binary_splitting(&C, elc_bs_par_basecase, elc_bs_par_merge,
-                sizeof(elc_bs_node), elc_bs_par_init, elc_bs_par_clear,
-                (void *) ctx, l, l + len, FLINT_MAX(cutoff, 1), -1,
-                FLINT_PARALLEL_BSPLIT_LEFT_INPLACE);
-        }
-        else
-        {
-            elc_bs_bsplit(&C, ctx, l, l + len);
-        }
-
-        /* S += R X / q, X = P X / q */
-        acb_zero(t);
-        for (j = 0; j < r; j++)
-        {
-            if (fmpzi_is_zero(C.R + j))
-                continue;
-            sdt_acb_set_fmpzi(Z, C.R + j);
-            acb_addmul(t, Z, X + j, prec);
-        }
-        sdt_acb_set_fmpzi(qa, &C.q);
-        acb_inv(qa, qa, prec);
-        acb_mul(t, t, qa, prec);
-        acb_add(S, S, t, prec);
-
-        for (i = 0; i < r; i++)
-        {
-            acb_zero(Z + i);
-            for (j = 0; j < r; j++)
-            {
-                if (fmpzi_is_zero(C.P + r * i + j))
-                    continue;
-                sdt_acb_set_fmpzi(t, C.P + r * i + j);
-                acb_addmul(Z + i, t, X + j, prec);
-            }
-            acb_mul(Z + i, Z + i, qa, prec);
-        }
-        _acb_vec_swap(X, Z, r);
-    }
+    rec.d = r;
+    rec.complex = 1;
+    rec.qcomplex = 1;
+    rec.sparse = 1;
+    rec.chunk_min = ELC_BS_CHUNK_MIN;
+    rec.chunk_frac = 0.5;
+    rec.par_bits = ELC_BS_PAR_BITS;
+    rec.leaf = elc_bs_rec_leaf;
+    rec.ctx = ctx;
+    rec.state_prec = NULL;
+    rec.pctx = NULL;
+    _arb_hypgeom_bsplit_rec_eval_acb(X, S, &rec, K, prec);
 
     _acb_vec_clear(X, r);
-    _acb_vec_clear(Z, r);
-    acb_clear(t);
-    acb_clear(qa);
-    elc_bs_node_clear(&C);
 }
 
 /* x = y 2^e (fmpq_mul_2exp takes no negative e) */
