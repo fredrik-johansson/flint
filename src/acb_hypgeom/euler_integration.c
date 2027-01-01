@@ -18,6 +18,7 @@
 #include "acb.h"
 #include "acb_hypgeom.h"
 #include "arb_hypgeom.h"
+#include "arb_hypgeom/impl.h"
 #include "acb_hypgeom/impl.h"
 #include "acb_poly.h"
 
@@ -4631,15 +4632,19 @@ _acb_hypgeom_euler_integrate(acb_t best, slong * bestacc, int which,
 
     if (real)
     {
+        /* (the real engine alone, unless the paths were taken first: the
+           paths below take the integral for complex parameters, which
+           the real functions fall back to, and which would otherwise run
+           twice where it fails or falls short) */
         if (which == ACB_HYPGEOM_EULER_1F1)
-            arb_hypgeom_1f1_integration(acb_realref(t), acb_realref(a),
-                acb_realref(b), acb_realref(z), flags, prec);
+            _arb_hypgeom_1f1_integration(acb_realref(t), acb_realref(a),
+                acb_realref(b), acb_realref(z), flags, prec, !paths_done);
         else if (which == ACB_HYPGEOM_EULER_U)
-            arb_hypgeom_u_integration(acb_realref(t), acb_realref(a),
-                acb_realref(b), acb_realref(z), prec);
+            _arb_hypgeom_u_integration_real(acb_realref(t), acb_realref(a),
+                acb_realref(b), acb_realref(z), prec, !paths_done);
         else
-            arb_hypgeom_2f1_integration(acb_realref(t), acb_realref(a),
-                acb_realref(b), acb_realref(c), acb_realref(z), flags, prec);
+            _arb_hypgeom_2f1_integration_real(acb_realref(t), acb_realref(a),
+                acb_realref(b), acb_realref(c), acb_realref(z), flags, prec, !paths_done);
         arb_zero(acb_imagref(t));
         acc = racc = acb_rel_accuracy_bits(t);
 

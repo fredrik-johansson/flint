@@ -41,13 +41,15 @@ integration_wp(const arb_t a, const arb_t b, const arb_t z, slong prec)
    (acb_hypgeom/exp_log_integration.c), which works relative to the
    saddle point. */
 static int
-_arb_hypgeom_1f1_integral_any(arb_t res, const arb_t a1, const arb_t ba1, const arb_t z, slong prec)
+_arb_hypgeom_1f1_integral_any(arb_t res, const arb_t a1, const arb_t ba1, const arb_t z, slong prec, int real_only)
 {
     acb_t I, ca, cb, cz;
     int ok;
 
     if (_arb_hypgeom_1f1_integral(res, a1, ba1, z, prec))
         return 1;
+    if (real_only)
+        return 0;
 
     acb_init(I); acb_init(ca); acb_init(cb); acb_init(cz);
     acb_set_arb(ca, a1);
@@ -60,8 +62,10 @@ _arb_hypgeom_1f1_integral_any(arb_t res, const arb_t a1, const arb_t ba1, const 
     return ok;
 }
 
+/* (real_only: without the integral for complex parameters, which
+   _acb_hypgeom_euler_integrate tries next by itself) */
 void
-arb_hypgeom_1f1_integration(arb_t res, const arb_t a, const arb_t b, const arb_t z, int regularized, slong prec)
+_arb_hypgeom_1f1_integration(arb_t res, const arb_t a, const arb_t b, const arb_t z, int regularized, slong prec, int real_only)
 {
     arb_t t, a1, ba1, I;
     slong wp = integration_wp(a, b, z, prec);
@@ -79,7 +83,7 @@ arb_hypgeom_1f1_integration(arb_t res, const arb_t a, const arb_t b, const arb_t
     ok = arb_is_finite(z);
     ok = ok && arb_is_nonnegative(a1);
     ok = ok && arb_is_nonnegative(ba1);
-    ok = ok && _arb_hypgeom_1f1_integral_any(I, a1, ba1, z, prec);
+    ok = ok && _arb_hypgeom_1f1_integral_any(I, a1, ba1, z, prec, real_only);
 
     if (!ok)
     {
@@ -104,4 +108,10 @@ arb_hypgeom_1f1_integration(arb_t res, const arb_t a, const arb_t b, const arb_t
     arb_clear(a1);
     arb_clear(ba1);
     arb_clear(I);
+}
+
+void
+arb_hypgeom_1f1_integration(arb_t res, const arb_t a, const arb_t b, const arb_t z, int regularized, slong prec)
+{
+    _arb_hypgeom_1f1_integration(res, a, b, z, regularized, prec, 0);
 }

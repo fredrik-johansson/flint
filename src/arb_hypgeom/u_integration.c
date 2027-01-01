@@ -39,13 +39,15 @@ integration_wp(const arb_t a, const arb_t b, const arb_t z, slong prec)
    on the real interval (exp_log_integration.c), and for parameters
    which are too large for that, by the one for complex parameters. */
 static int
-_arb_hypgeom_u_integral_any(arb_t res, const arb_t a1, const arb_t ba1, const arb_t z, slong prec)
+_arb_hypgeom_u_integral_any(arb_t res, const arb_t a1, const arb_t ba1, const arb_t z, slong prec, int real_only)
 {
     acb_t I, ca, cb, cz;
     int ok;
 
     if (_arb_hypgeom_u_integral(res, a1, ba1, z, prec))
         return 1;
+    if (real_only)
+        return 0;
 
     acb_init(I); acb_init(ca); acb_init(cb); acb_init(cz);
     acb_set_arb(ca, a1);
@@ -59,7 +61,7 @@ _arb_hypgeom_u_integral_any(arb_t res, const arb_t a1, const arb_t ba1, const ar
 }
 
 static int
-_arb_hypgeom_u_integration(arb_t res, const arb_t a, const arb_t b, const arb_t z, slong prec)
+_arb_hypgeom_u_integration_any(arb_t res, const arb_t a, const arb_t b, const arb_t z, slong prec, int real_only)
 {
     arb_t t, a1, ba1, I;
     slong wp = integration_wp(a, b, z, prec);
@@ -77,7 +79,7 @@ _arb_hypgeom_u_integration(arb_t res, const arb_t a, const arb_t b, const arb_t 
     ok = arb_is_finite(z) && arb_is_positive(z);
     ok = ok && arb_is_nonnegative(a1);
     ok = ok && arb_is_finite(b);
-    ok = ok && _arb_hypgeom_u_integral_any(I, a1, ba1, z, prec);
+    ok = ok && _arb_hypgeom_u_integral_any(I, a1, ba1, z, prec, real_only);
 
     if (!ok)
     {
@@ -99,12 +101,12 @@ _arb_hypgeom_u_integration(arb_t res, const arb_t a, const arb_t b, const arb_t 
 }
 
 void
-arb_hypgeom_u_integration(arb_t res, const arb_t a, const arb_t b, const arb_t z, slong prec)
+_arb_hypgeom_u_integration_real(arb_t res, const arb_t a, const arb_t b, const arb_t z, slong prec, int real_only)
 {
     arb_t res2;
     arb_init(res2);
 
-    if (!_arb_hypgeom_u_integration(res2, a, b, z, prec))
+    if (!_arb_hypgeom_u_integration_any(res2, a, b, z, prec, real_only))
     {
         arb_t c, d;
         arb_init(c);
@@ -114,7 +116,7 @@ arb_hypgeom_u_integration(arb_t res, const arb_t a, const arb_t b, const arb_t z
         arb_sub_ui(d, b, 2, prec);
         arb_neg(d, d);
 
-        if (_arb_hypgeom_u_integration(res2, c, d, z, prec))
+        if (_arb_hypgeom_u_integration_any(res2, c, d, z, prec, real_only))
         {
             arb_sub_ui(c, b, 1, prec);
             arb_neg(c, c);
@@ -128,4 +130,10 @@ arb_hypgeom_u_integration(arb_t res, const arb_t a, const arb_t b, const arb_t z
 
     arb_swap(res, res2);
     arb_clear(res2);
+}
+
+void
+arb_hypgeom_u_integration(arb_t res, const arb_t a, const arb_t b, const arb_t z, slong prec)
+{
+    _arb_hypgeom_u_integration_real(res, a, b, z, prec, 0);
 }

@@ -200,6 +200,13 @@ void _arb_hypgeom_poly_get_vec(arb_ptr res, const arb_poly_t f, slong len);
    arb_hypgeom_gamma_upper_fmpq_jet, for a non-dyadic rational s by the
    series with the rational parameter or the real bit-burst kernels;
    returns 0 (res unset) where neither applies (gamma_upper_rational.c) */
+/* arb_hypgeom_1f1_integration, _u_integration, _2f1_integration; with
+   real_only, without the integrals for complex parameters where the real
+   engine declines (_acb_hypgeom_euler_integrate tries those next) */
+void _arb_hypgeom_1f1_integration(arb_t res, const arb_t a, const arb_t b, const arb_t z, int regularized, slong prec, int real_only);
+void _arb_hypgeom_u_integration_real(arb_t res, const arb_t a, const arb_t b, const arb_t z, slong prec, int real_only);
+void _arb_hypgeom_2f1_integration_real(arb_t res, const arb_t a, const arb_t b, const arb_t c, const arb_t z, int regularized, slong prec, int real_only);
+
 /* The Lagrange extension on the progression 0, 1, ... (lagrange_ext.c):
    from f(0..n) of a polynomial of degree <= n, Den f(n + 1 + k), k < m */
 typedef struct

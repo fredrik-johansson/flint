@@ -43,13 +43,15 @@ integration_wp(const arb_t a, const arb_t b, const arb_t c, const arb_t z, slong
    parameters. */
 static int
 _arb_hypgeom_2f1_integral_any(arb_t res, const arb_t b1, const arb_t cb1, const arb_t nega,
-    const arb_t z, slong prec)
+    const arb_t z, slong prec, int real_only)
 {
     acb_t I, cb, cc, ca, cz;
     int ok;
 
     if (_arb_hypgeom_2f1_integral(res, b1, cb1, nega, z, prec))
         return 1;
+    if (real_only)
+        return 0;
 
     acb_init(I); acb_init(cb); acb_init(cc); acb_init(ca); acb_init(cz);
     acb_set_arb(cb, b1);
@@ -64,7 +66,7 @@ _arb_hypgeom_2f1_integral_any(arb_t res, const arb_t b1, const arb_t cb1, const 
 }
 
 static int
-_arb_hypgeom_2f1_integration(arb_t res, const arb_t a, const arb_t b, const arb_t c, const arb_t z, int regularized, slong prec)
+_arb_hypgeom_2f1_integration_any(arb_t res, const arb_t a, const arb_t b, const arb_t c, const arb_t z, int regularized, slong prec, int real_only)
 {
     arb_t t, b1, cb1, nega, I;
     slong wp = integration_wp(a, b, c, z, prec);
@@ -85,7 +87,7 @@ _arb_hypgeom_2f1_integration(arb_t res, const arb_t a, const arb_t b, const arb_
     ok = arb_is_finite(z) && arb_lt(z, t);
     ok = ok && arb_is_nonnegative(b1);
     ok = ok && arb_is_nonnegative(cb1);
-    ok = ok && _arb_hypgeom_2f1_integral_any(I, b1, cb1, nega, z, prec);
+    ok = ok && _arb_hypgeom_2f1_integral_any(I, b1, cb1, nega, z, prec, real_only);
 
     if (!ok)
     {
@@ -116,22 +118,28 @@ _arb_hypgeom_2f1_integration(arb_t res, const arb_t a, const arb_t b, const arb_
 }
 
 void
-arb_hypgeom_2f1_integration(arb_t res, const arb_t a, const arb_t b, const arb_t c, const arb_t z, int regularized, slong prec)
+_arb_hypgeom_2f1_integration_real(arb_t res, const arb_t a, const arb_t b, const arb_t c, const arb_t z, int regularized, slong prec, int real_only)
 {
     arb_t res2;
     arb_init(res2);
 
     if (arf_cmp(arb_midref(a), arb_midref(b)) < 0)
     {
-        if (!_arb_hypgeom_2f1_integration(res2, a, b, c, z, regularized, prec))
-            _arb_hypgeom_2f1_integration(res2, b, a, c, z, regularized, prec);
+        if (!_arb_hypgeom_2f1_integration_any(res2, a, b, c, z, regularized, prec, real_only))
+            _arb_hypgeom_2f1_integration_any(res2, b, a, c, z, regularized, prec, real_only);
     }
     else
     {
-        if (!_arb_hypgeom_2f1_integration(res2, b, a, c, z, regularized, prec))
-            _arb_hypgeom_2f1_integration(res2, a, b, c, z, regularized, prec);
+        if (!_arb_hypgeom_2f1_integration_any(res2, b, a, c, z, regularized, prec, real_only))
+            _arb_hypgeom_2f1_integration_any(res2, a, b, c, z, regularized, prec, real_only);
     }
 
     arb_swap(res, res2);
     arb_clear(res2);
+}
+
+void
+arb_hypgeom_2f1_integration(arb_t res, const arb_t a, const arb_t b, const arb_t c, const arb_t z, int regularized, slong prec)
+{
+    _arb_hypgeom_2f1_integration_real(res, a, b, c, z, regularized, prec, 0);
 }
