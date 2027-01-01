@@ -663,6 +663,27 @@ and gcds return it. The cost is dominated by the gcds over the `tca`
 field of the factors of the norms over the extensions, which limits the
 absolute splitting to polynomials and extensions of small degree.
 
+The factorization is proven. The formal arithmetic of a tower computes
+over the field of its generators as formal symbols, which is the field
+of the numbers they represent when the algebraic steps are proven
+irreducible (they are made so) and the transcendental generators are
+algebraically independent. A factor is therefore returned as
+irreducible only if it is so whatever the relations between the
+generators (in one variable, of total degree 1, of degree 1 in a
+variable whose coefficient is a number, or with an indecomposable
+Newton polytope), or if the transcendental generators of its
+coefficients are proven independent: by their status, or together by
+Schanuel's theorem with the conditions of `_gr_tower_schanuel_independent`
+(as for $\pi$, $e$ and logarithms of algebraic numbers). Values of
+special functions such as $\Gamma(1/3)$, whose independence is
+conjectural, otherwise lead to `GR_UNABLE`: $x^2 + \Gamma(1/3) y^2 + 1$ is
+not factored, while $x^2 - \Gamma(1/3) y^2$ is, into linear factors. With
+the flag `GR_FACTOR_PARTIAL`, such factors are returned unproven, and a
+factor which cannot be split within the effort limits is returned as it
+is (the irreducible factors over the field of the coefficients, when
+the absolute splitting fails), the product of the factors still being
+exactly `A`.
+
 When the root finding of `tca_poly_factor` fails, the univariate
 factorization is done in the same way, the polynomial being viewed as
 a polynomial in one variable.

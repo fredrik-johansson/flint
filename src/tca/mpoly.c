@@ -53,6 +53,17 @@
     4. In the real fields, the absolute factors whose coefficients are not
        all real are multiplied by their complex conjugates.
 
+    5. The factors are proven irreducible as polynomials over the numbers
+       (_proven_irreducible): unless a factor is irreducible whatever the
+       relations between the generators (one variable, total degree 1,
+       degree 1 in a variable with a number as its coefficient; the
+       reductions have already taken the indecomposable Newton polytopes),
+       the transcendental generators of its coefficients must be proven
+       algebraically independent, the formal field of their tower being
+       then that of the numbers. Otherwise GR_UNABLE, or, with
+       GR_FACTOR_PARTIAL, the factors as found; with that flag, a
+       polynomial which cannot be split is also kept as it is.
+
     The towers may change under the computation (a relation found by a
     zero test): the flat fields record the layout of U and fail with
     GR_UNABLE when it changed, and the factorization is then repeated.
@@ -65,6 +76,7 @@
 #include "nmod_poly_factor.h"
 #include "gr_mpoly.h"
 #include "tca/impl.h"
+#include "gr_tower/impl.h"
 
 #define TCA_MPOLY_POINT_TRIES 32
 #define TCA_MPOLY_ATTEMPTS 3
@@ -1018,7 +1030,7 @@ _roots(gr_vec_t roots, const gr_poly_t q, gr_ctx_t ctx)
     return status;
 }
 
-static int _absolute_full(gr_mpoly_vec_t Af, const gr_mpoly_t A, gr_mpoly_ctx_t Actx, int * stale, flint_rand_t state, slong depth);
+static int _absolute_full(gr_mpoly_vec_t Af, const gr_mpoly_t A, gr_mpoly_ctx_t Actx, int * stale, flint_rand_t state, slong depth, int partial);
 
 /*
     Appends to Af the absolute factors of P (irreducible over the field L
@@ -1281,7 +1293,7 @@ _absolute_factors(gr_mpoly_vec_t Af, const gr_mpoly_t P, gr_mpoly_ctx_t Actx,
                 else if (status == GR_SUCCESS)
                 {
                     slong start2 = Af->length;
-                    status = _absolute_full(Af, Q, Actx, stale, state, depth + 1);
+                    status = _absolute_full(Af, Q, Actx, stale, state, depth + 1, 0);
                     if (status == GR_SUCCESS && Af->length - start2 != r - (start2 - start))
                         status = GR_UNABLE;
                 }
@@ -1438,32 +1450,42 @@ typedef struct
 {
     int real;
     int stale;
+    int partial;    /* GR_FACTOR_PARTIAL */
+    int last;       /* the last attempt: no retry follows a stale tower */
 }
 _core_data;
 
 /* appends to Af the absolute factors of A (squarefree and primitive in
    each variable): the factors over the field of the coefficients of A,
-   each split absolutely */
+   each split absolutely. With partial set, a polynomial which cannot be
+   split (a factor over that field which cannot be split absolutely, or
+   A itself) is appended as it is, unless the tower became stale. */
 static int
-_absolute_full(gr_mpoly_vec_t Af, const gr_mpoly_t A, gr_mpoly_ctx_t Actx, int * stale, flint_rand_t state, slong depth)
+_absolute_full(gr_mpoly_vec_t Af, const gr_mpoly_t A, gr_mpoly_ctx_t Actx, int * stale, flint_rand_t state, slong depth, int partial)
 {
     gr_ctx_struct * ctx = GR_MPOLY_CCTX(Actx);
     gr_tower_flat_struct * U;
     gr_mpoly_flat_field_struct FF;
     gr_mpoly_vec_t Lf;
-    slong i;
+    slong i, start = Af->length;
     int status;
 
     if (depth > GR_MPOLY_NVARS(Actx) + 8 + gr_mpoly_total_degree_si(A, Actx))
-        return GR_UNABLE;
+    {
+        status = GR_UNABLE;
+        goto unsplit;
+    }
 
     U = _coeff_tower(A->coeffs, A->length, ctx);
     if (U == NULL)
-        return GR_UNABLE;
+    {
+        status = GR_UNABLE;
+        goto unsplit;
+    }
 
     status = _ff_init(&FF, U, GR_MPOLY_NVARS(Actx), stale, ctx);
     if (status != GR_SUCCESS)
-        return status;
+        goto unsplit;
 
     if (FF.k > 0)
     {
@@ -1473,7 +1495,8 @@ _absolute_full(gr_mpoly_vec_t Af, const gr_mpoly_t A, gr_mpoly_ctx_t Actx, int *
         if (!GR_TOWER_WITHIN_N(D * gr_mpoly_total_degree_si(A, Actx), TCA_MPOLY_NORM_DEGREE_LIMIT))
         {
             _ff_clear(&FF);
-            return GR_UNABLE;
+            status = GR_UNABLE;
+            goto unsplit;
         }
     }
 
@@ -1482,11 +1505,124 @@ _absolute_full(gr_mpoly_vec_t Af, const gr_mpoly_t A, gr_mpoly_ctx_t Actx, int *
     /* the factors over L, then each absolutely */
     status = _gr_mpoly_factor_irred_flat(Lf, A, Actx, &FF);
     for (i = 0; i < Lf->length && status == GR_SUCCESS; i++)
+    {
+        slong len = Af->length;
+
         status = _absolute_factors(Af, Lf->entries + i, Actx, U, &FF, stale, state, depth);
+
+        if (status == GR_UNABLE && partial && !*stale)
+        {
+            gr_mpoly_vec_set_length(Af, len + 1, Actx);
+            status = gr_mpoly_set(Af->entries + len, Lf->entries + i, Actx);
+        }
+    }
 
     gr_mpoly_vec_clear(Lf, Actx);
     _ff_clear(&FF);
+
+unsplit:
+    if (status == GR_UNABLE && partial && !*stale)
+    {
+        gr_mpoly_vec_set_length(Af, start + 1, Actx);
+        status = gr_mpoly_set(Af->entries + start, A, Actx);
+    }
+
     return status;
+}
+
+/* whether the transcendental generators of U are proven algebraically
+   independent: by their status, or together by Schanuel's theorem */
+static int
+_independent_gens(gr_tower_flat_struct * U)
+{
+    gr_tower_struct * T = U->T;
+    int * mark;
+    slong d;
+    int res;
+
+    for (d = 0; d < T->num_gens; d++)
+        if (T->gens[d].kind != GR_TOWER_ALGEBRAIC && T->gens[d].status != GR_TOWER_STATUS_PROVEN)
+            break;
+    if (d == T->num_gens)
+        return 1;
+
+    mark = flint_malloc(sizeof(int) * T->num_gens);
+    for (d = 0; d < T->num_gens; d++)
+        mark[d] = 1;
+    res = _gr_tower_schanuel_independent(mark, U);
+    flint_free(mark);
+    return res;
+}
+
+/*
+    Whether the factor f, found irreducible (absolutely, or in the real
+    field over the reals) by the formal arithmetic of the towers, is
+    proven irreducible as a polynomial over the complex (or real) numbers.
+    The formal field of a tower is isomorphic to the field of the numbers
+    it represents when its algebraic steps are proven irreducible and its
+    transcendental generators algebraically independent; the
+    irreducibility of f over the algebraic closure of the formal field of
+    its coefficients then holds for the numbers. Without the independence,
+    a relation between the generators could make f reducible, except that
+    a polynomial in one variable (over the complex field, of degree 1), of
+    total degree 1, or of degree 1 in some variable whose coefficient is a
+    number, is irreducible whatever the coefficients.
+*/
+static int
+_proven_irreducible(const gr_mpoly_t f, gr_mpoly_ctx_t Actx)
+{
+    gr_ctx_struct * ctx = GR_MPOLY_CCTX(Actx);
+    slong n = GR_MPOLY_NVARS(Actx), i, v, nv, * degs, * e;
+    gr_tower_flat_struct * U;
+    int res = 0;
+
+    degs = flint_malloc(2 * FLINT_MAX(n, 1) * sizeof(slong));
+    e = degs + FLINT_MAX(n, 1);
+    gr_mpoly_degrees_si(degs, f, Actx);
+
+    for (nv = 0, i = 0; i < n; i++)
+        nv += (degs[i] > 0);
+
+    if (nv <= 1 || gr_mpoly_total_degree_si(f, Actx) <= 1)
+    {
+        res = 1;
+        goto cleanup;
+    }
+
+    /* degree 1 in x_v, the coefficient of x_v a number: x_v is the only
+       monomial of f divisible by x_v */
+    for (v = 0; v < n && !res; v++)
+    {
+        slong count = 0, total = 0;
+
+        if (degs[v] != 1)
+            continue;
+
+        for (i = 0; i < f->length; i++)
+        {
+            slong j, t = 0;
+            mpoly_get_monomial_si(e, f->exps + mpoly_words_per_exp(f->bits, GR_MPOLY_MCTX(Actx)) * i,
+                                    f->bits, GR_MPOLY_MCTX(Actx));
+            for (j = 0; j < n; j++)
+                t += e[j];
+            if (e[v] == 1)
+            {
+                count++;
+                total = t;
+            }
+        }
+        res = (count == 1 && total == 1);
+    }
+
+    if (res)
+        goto cleanup;
+
+    U = _coeff_tower(f->coeffs, f->length, ctx);
+    res = (U != NULL && _independent_gens(U));
+
+cleanup:
+    flint_free(degs);
+    return res;
 }
 
 static int
@@ -1505,13 +1641,26 @@ _tca_mpoly_factor_core(gr_mpoly_vec_t Af, gr_mpoly_t A, gr_mpoly_ctx_t Actx, voi
     flint_rand_init(state);
 
     gr_mpoly_vec_set_length(Af, 0, Actx);
-    status = _absolute_full(Af, A, Actx, &D->stale, state, 0);
+    status = _absolute_full(Af, A, Actx, &D->stale, state, 0, D->partial);
 
     if (status == GR_SUCCESS && D->real)
         status = _real_pairs(Af, Actx);
 
     for (i = 0; i < Af->length && status == GR_SUCCESS; i++)
         status |= gr_mpoly_canonical_associate(Af->entries + i, NULL, Af->entries + i, Actx);
+
+    /* by default, only factorizations proven irreducible are returned */
+    for (i = 0; i < Af->length && status == GR_SUCCESS && !D->partial; i++)
+        if (!_proven_irreducible(Af->entries + i, Actx))
+            status = GR_UNABLE;
+
+    /* with GR_FACTOR_PARTIAL, A unsplit rather than nothing (also when the
+       tower became stale in the last attempt) */
+    if (status == GR_UNABLE && D->partial && (!D->stale || D->last))
+    {
+        gr_mpoly_vec_set_length(Af, 1, Actx);
+        status = gr_mpoly_canonical_associate(Af->entries, NULL, A, Actx);
+    }
 
     flint_rand_clear(state);
     _tca_unlock(ctx);
@@ -1520,7 +1669,7 @@ _tca_mpoly_factor_core(gr_mpoly_vec_t Af, gr_mpoly_t A, gr_mpoly_ctx_t Actx, voi
 
 int
 tca_mpoly_factor(gr_ptr c, gr_mpoly_vec_t fac, fmpz_vec_t exp, const gr_mpoly_t A,
-                    int FLINT_UNUSED(flags), gr_mpoly_ctx_t Actx)
+                    int flags, gr_mpoly_ctx_t Actx)
 {
     gr_ctx_struct * ctx = GR_MPOLY_CCTX(Actx);
     _core_data D;
@@ -1528,10 +1677,12 @@ tca_mpoly_factor(gr_ptr c, gr_mpoly_vec_t fac, fmpz_vec_t exp, const gr_mpoly_t 
     int status = GR_SUCCESS;
 
     D.real = (VIEW(ctx)->field_flags & TCA_REAL) != 0;
+    D.partial = (flags & GR_FACTOR_PARTIAL) != 0;
 
     for (attempt = 0; attempt < TCA_MPOLY_ATTEMPTS; attempt++)
     {
         D.stale = 0;
+        D.last = (attempt == TCA_MPOLY_ATTEMPTS - 1);
         status = _gr_mpoly_factor_reduce(c, fac, exp, A, Actx, _tca_mpoly_factor_core, &D);
         if (status != GR_UNABLE || !D.stale)
             break;
@@ -1567,6 +1718,9 @@ _tca_poly_factor_absolute(gr_ptr c, gr_vec_t fac, fmpz_vec_t mult, const gr_poly
         return GR_DOMAIN;
 
     D.real = (VIEW(ctx)->field_flags & TCA_REAL) != 0;
+    /* (the factors in one variable are proven irreducible in any case) */
+    D.partial = 0;
+    D.last = 0;
 
     gr_ctx_init_gr_poly(pctx, ctx);
     gr_mpoly_ctx_init(ctx1, ctx, 1, ORD_LEX);

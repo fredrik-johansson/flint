@@ -1068,7 +1068,10 @@ int gr_mpoly_factor_generic(gr_ptr c, gr_mpoly_vec_t fac, fmpz_vec_t exp, const 
 
 Sets `c`, `fac` and `exp` to the factorization of `A` into irreducible
 factors, calling the kernel method `GR_METHOD_MPOLY_FACTOR`, whose default
-is `gr_mpoly_factor_generic`. `flags` is reserved and should be zero.
+is `gr_mpoly_factor_generic`. `flags` is 0, or `GR_FACTOR_PARTIAL` to
+accept factors which could not be split further or not be proven
+irreducible (see `gr_factor`); by default only proven factorizations are
+returned.
 The generic version uses the reductions with the core
 `_gr_mpoly_factor_irred_generic`, which handles finite fields: over other
 fields it returns `GR_UNABLE` when a factor in two or more variables is

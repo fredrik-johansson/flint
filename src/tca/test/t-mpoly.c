@@ -67,30 +67,31 @@ _tm_rand(gr_mpoly_t A, flint_rand_t state, slong len, ulong deg, int alg, gr_mpo
 
 /* parses s as a polynomial in x, y, z (the first variables of ctx) with
    the constants S = sqrt(pi), R = sqrt(e), P = pi, E = e, W = sqrt(2),
-   I = i (0 in the real field) */
+   I = i (0 in the real field), G = Gamma(1/3) (whose algebraic
+   independence from pi is conjectural) */
 static void
 _tm_parse(gr_mpoly_t A, const char * str, gr_mpoly_ctx_t ctx)
 {
     gr_ctx_struct * K = GR_MPOLY_CCTX(ctx);
     slong n = GR_MPOLY_NVARS(ctx), i;
-    const char * names[] = {"x", "y", "z", "S", "R", "P", "E", "W", "I"};
-    const char * vn[9];
+    const char * names[] = {"x", "y", "z", "S", "R", "P", "E", "W", "I", "G"};
+    const char * vn[10];
     gr_mpoly_ctx_t c6;
     gr_mpoly_t B;
-    gr_mpoly_struct * C[9];
-    gr_mpoly_struct V[9];
+    gr_mpoly_struct * C[10];
+    gr_mpoly_struct V[10];
     gr_ptr t;
 
     GR_TMP_INIT(t, K);
     for (i = 0; i < n; i++)
         vn[i] = names[i];
-    for (i = 0; i < 6; i++)
+    for (i = 0; i < 7; i++)
         vn[n + i] = names[3 + i];
-    gr_mpoly_ctx_init(c6, K, n + 6, ORD_LEX);
+    gr_mpoly_ctx_init(c6, K, n + 7, ORD_LEX);
     GR_MUST_SUCCEED(gr_ctx_set_gen_names(c6, vn));
     gr_mpoly_init(B, c6);
     GR_MUST_SUCCEED(gr_set_str(B, str, c6));
-    for (i = 0; i < n + 6; i++)
+    for (i = 0; i < n + 7; i++)
     {
         gr_mpoly_init(V + i, ctx);
         C[i] = V + i;
@@ -115,8 +116,12 @@ _tm_parse(gr_mpoly_t A, const char * str, gr_mpoly_ctx_t ctx)
     if (gr_i(t, K) != GR_SUCCESS)
         GR_MUST_SUCCEED(gr_zero(t, K));
     GR_MUST_SUCCEED(gr_mpoly_set_scalar(V + n + 5, t, ctx));
+    GR_MUST_SUCCEED(gr_set_ui(t, 1, K));
+    GR_MUST_SUCCEED(gr_div_ui(t, t, 3, K));
+    GR_MUST_SUCCEED(gr_gamma(t, t, K));
+    GR_MUST_SUCCEED(gr_mpoly_set_scalar(V + n + 6, t, ctx));
     GR_MUST_SUCCEED(gr_mpoly_compose_gr_mpoly(A, B, C, c6, ctx));
-    for (i = 0; i < n + 6; i++)
+    for (i = 0; i < n + 7; i++)
         gr_mpoly_clear(V + i, ctx);
     gr_mpoly_clear(B, c6);
     gr_mpoly_ctx_clear(c6);
@@ -126,7 +131,7 @@ _tm_parse(gr_mpoly_t A, const char * str, gr_mpoly_ctx_t ctx)
 /* the factorization of A: its product is A, the factors are canonical
    and not constant; returns the number of factors with multiplicities */
 static slong
-_tm_count(const gr_mpoly_t A, gr_mpoly_ctx_t ctx)
+_tm_count_flags(const gr_mpoly_t A, int flags, int allow_unable, gr_mpoly_ctx_t ctx)
 {
     gr_ctx_struct * K = GR_MPOLY_CCTX(ctx);
     gr_mpoly_vec_t fac;
@@ -142,7 +147,12 @@ _tm_count(const gr_mpoly_t A, gr_mpoly_ctx_t ctx)
     gr_mpoly_init(T, ctx);
     GR_TMP_INIT(c, K);
 
-    status = gr_mpoly_factor(c, fac, exp, A, 0, ctx);
+    status = gr_mpoly_factor(c, fac, exp, A, flags, ctx);
+    if (status == GR_UNABLE && allow_unable)
+    {
+        total = -1;
+        goto cleanup;
+    }
     ok = (status == GR_SUCCESS);
     if (ok)
     {
@@ -170,12 +180,52 @@ _tm_count(const gr_mpoly_t A, gr_mpoly_ctx_t ctx)
         flint_abort();
     }
 
+cleanup:
     GR_TMP_CLEAR(c, K);
     gr_mpoly_clear(P, ctx);
     gr_mpoly_clear(T, ctx);
     gr_mpoly_vec_clear(fac, ctx);
     fmpz_vec_clear(exp);
     return total;
+}
+
+static slong
+_tm_count(const gr_mpoly_t A, gr_mpoly_ctx_t ctx)
+{
+    return _tm_count_flags(A, 0, 0, ctx);
+}
+
+/* the number of factors of s with the given flags, or -1 for GR_UNABLE */
+static slong
+_tm_count_str_flags(const char * s, slong nvars, int flags, gr_ctx_t K)
+{
+    gr_mpoly_ctx_t ctx;
+    gr_mpoly_t A;
+    slong n;
+
+    gr_mpoly_ctx_init(ctx, K, nvars, ORD_LEX);
+    gr_mpoly_init(A, ctx);
+    _tm_parse(A, s, ctx);
+    n = _tm_count_flags(A, flags, 1, ctx);
+    gr_mpoly_clear(A, ctx);
+    gr_mpoly_ctx_clear(ctx);
+    return n;
+}
+
+/* the numbers of factors of s by default (-1 for GR_UNABLE) and with
+   GR_FACTOR_PARTIAL, over the complex field C */
+static void
+_tm_expect_proof(const char * s, slong nvars, slong ndefault, slong npartial, gr_ctx_t C)
+{
+    slong n0 = _tm_count_str_flags(s, nvars, 0, C);
+    slong n1 = _tm_count_str_flags(s, nvars, GR_FACTOR_PARTIAL, C);
+
+    if (n0 != ndefault || n1 != npartial)
+    {
+        flint_printf("FAIL: proven factorization of %s: %wd factors (expected %wd), "
+                     "partial %wd (expected %wd)\n", s, n0, ndefault, n1, npartial);
+        flint_abort();
+    }
 }
 
 static slong
@@ -318,6 +368,42 @@ TEST_FUNCTION_START(tca_mpoly, state)
 
         gr_ctx_clear(C);
         gr_ctx_clear(R);
+    }
+
+    /* factorizations not proven irreducible: the independence of
+       Gamma(1/3) and pi is conjectural. By default GR_UNABLE unless every
+       factor is irreducible whatever the relations between the constants
+       (in one variable, of total degree 1, of degree 1 in a variable with
+       a number as its coefficient, or with an indecomposable Newton
+       polytope); with GR_FACTOR_PARTIAL, the factors found */
+    {
+        gr_ctx_t C;
+
+        gr_ctx_init_tca(C, QQ, 0);
+
+        _tm_expect_proof("x^2 + G*y^2 + 1", 2, -1, 1, C);
+        _tm_expect_proof("x^2 + G*P*y^2 + P", 2, -1, 1, C);
+        _tm_expect_proof("x^2 - G*y^2", 2, 2, 2, C);
+        _tm_expect_proof("(x + G*y + 1)*(x + y^2 + P)", 2, 2, 2, C);
+        _tm_expect_proof("(x^2 + G*y^2 + 1)*(x^2 - P*y^2)", 2, -1, 3, C);
+        _tm_expect_proof("(x^2 + G*y^2 + 1)*(x - P)^2*(y + G)", 2, -1, 4, C);
+        _tm_expect_proof("x^2 + P*y^2 + E", 2, 1, 1, C);
+        _tm_expect_proof("x^2 - (G + P)*y^2 + 2*G*P", 2, -1, 1, C);
+        /* beyond the effort limits of the absolute splitting (extensions of
+           degree 4): with GR_FACTOR_PARTIAL, a factorization whose factors
+           need not be split (checked by its product) */
+        if (_tm_count_str_flags("(x^2 + y + 1)^4 - P*y^4", 2, GR_FACTOR_PARTIAL, C) < 1 ||
+            _tm_count_str_flags("(x^2 + y^2 + W)^4 - E*y^8", 2, GR_FACTOR_PARTIAL, C) < 1)
+        {
+            flint_printf("FAIL: partial factorization\n");
+            flint_abort();
+        }
+
+        /* irreducible by the Newton polytope, whatever the coefficients */
+        _tm_expect_proof("x^2 + G*y^3 + 1", 2, 1, 1, C);
+        _tm_expect_proof("x^2*z + y^2 + G", 3, 1, 1, C);
+
+        gr_ctx_clear(C);
     }
 
     /* x^2 - pi y^2 = (x - sqrt(pi) y)(x + sqrt(pi) y), with the readable
