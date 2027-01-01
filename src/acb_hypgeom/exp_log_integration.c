@@ -1183,6 +1183,23 @@ cel_end_series(cel_ctx * ctx, int s, const acb_t E, const acb_t tau1, int rev)
     return ok;
 }
 
+typedef struct
+{
+    cel_local * W;
+    double cdre;
+}
+cel_plan_data;
+
+/* the log of the bound for the ellipse parameter X (NaN: none) */
+static double
+cel_plan_logM(double X, void * vd)
+{
+    const cel_plan_data * D = vd;
+    double est = cel_local_est(D->W, X, D->cdre);
+
+    return (est < INFINITY) ? est : NAN;
+}
+
 /* The number of nodes for the chord [m - h, m + h] (estimates): of the
    smallest rule whose error bound, minimised over the ellipse parameter
    X, is below the tolerance; 0 for a cell which is negligible (if this
@@ -1193,8 +1210,9 @@ cel_cell_plan(int * rule, double * bestX, const cel_ctx * ctx, cel_cd md, cel_cd
     static const double Xs[] = { 1.25, 1.5, 2.0, 3.0, 4.0, 6.0, 8.0, 12.0, 24.0,
         1e2, 1e3, 1e4, 1e6, 1e8 };
     cel_local W;
-    double bestn = INFINITY, ah = cel_abs(hd), est;
-    int ix, gi;
+    cel_plan_data D;
+    double bestn, ah = cel_abs(hd), est;
+    int gi;
 
     cel_local_init(&W, ctx->K, md, hd, -1);
 
@@ -1205,29 +1223,13 @@ cel_cell_plan(int * rule, double * bestX, const cel_ctx * ctx, cel_cd md, cel_cd
             return 0.0;
     }
 
-    for (ix = 0; ix < (int) (sizeof(Xs) / sizeof(double)); ix++)
-    {
-        double X = Xs[ix], rho = X + sqrt(X * X - 1.0), need;
+    D.W = &W;
+    D.cdre = ctx->cd.re;
+    bestn = _acb_calc_gl_nodes_est(bestX, Xs, sizeof(Xs) / sizeof(double), cel_plan_logM, &D,
+        log(ah), ctx->logtol, 0.5, 1);
 
-        est = cel_local_est(&W, X, ctx->cd.re);
-        if (!(est < INFINITY))
-            break;
-        need = log(64.0 / 15.0) + est + log(ah) - log(rho - 1.0) - ctx->logtol + 0.5;
-        need = 0.5 * (need / log(rho) + 1.0);
-        if (need < bestn)
-        {
-            bestn = need;
-            *bestX = X;
-        }
-        else if (need > 1.5 * bestn + 2.0)
-            break;
-    }
-
-    for (gi = 0; gi <= ctx->imax; gi++)
-        if (_acb_calc_gl_steps[gi] >= bestn)
-            break;
-
-    if (gi > ctx->imax)
+    gi = _acb_calc_gl_rule_index(bestn, ctx->imax);
+    if (gi < 0)
         return INFINITY;
 
     *rule = gi;

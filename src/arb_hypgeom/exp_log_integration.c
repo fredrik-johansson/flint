@@ -745,6 +745,26 @@ el_end_series(el_ctx * ctx, const arb_t l, double ld)
     return ok;
 }
 
+typedef struct
+{
+    const el_ctx * ctx;
+    double md, hd, dc;
+}
+el_plan_data;
+
+/* the log of the bound on the disk of radius hd X (NaN: from here the
+   disks reach the singularities) */
+static double
+el_plan_logM(double X, void * vd)
+{
+    const el_plan_data * D = vd;
+    double Rd = D->hd * X;
+
+    if (!(Rd < 0.98 * D->dc))
+        return NAN;
+    return el_bound_est(D->ctx->K, D->md, Rd, 1.0 - 1.0 / (X * X), D->ctx->cd);
+}
+
 /* The number of nodes for the cell [m - h, m + h] (estimates): of the
    smallest rule whose error bound, minimised over the ellipse parameter
    X, is below the tolerance; 0 for a cell which is negligible (if this
@@ -755,8 +775,9 @@ el_cell_plan(int * rule, double * bestX, const el_ctx * ctx, double md, double h
     static const double Xs[] = { 1.25, 1.5, 2.0, 3.0, 4.0, 6.0, 8.0, 12.0, 24.0,
         1e2, 1e3, 1e4, 1e6, 1e8 };
     const el_kernel * K = ctx->K;
-    double dc = el_dist(K, md), bestn = INFINITY;
-    int ix, gi;
+    double dc = el_dist(K, md), bestn;
+    el_plan_data D;
+    int gi;
 
     if (negl && hd < dc
         && log(2.0 * hd) + el_bound_est(K, md, hd, -1.0, ctx->cd) <= ctx->logtol - 1.0)
@@ -765,27 +786,15 @@ el_cell_plan(int * rule, double * bestX, const el_ctx * ctx, double md, double h
     if (!(hd <= EL_THETA * dc))
         return INFINITY;
 
-    for (ix = 0; ix < (int) (sizeof(Xs) / sizeof(double)); ix++)
-    {
-        double X = Xs[ix], rho = X + sqrt(X * X - 1.0), Rd = hd * X, need;
+    D.ctx = ctx;
+    D.md = md;
+    D.hd = hd;
+    D.dc = dc;
+    bestn = _acb_calc_gl_nodes_est(bestX, Xs, sizeof(Xs) / sizeof(double), el_plan_logM, &D,
+        log(hd), ctx->logtol, 0.5, 0);
 
-        if (!(Rd < 0.98 * dc))
-            break;
-        need = log(64.0 / 15.0) + el_bound_est(K, md, Rd, 1.0 - 1.0 / (X * X), ctx->cd) + log(hd)
-            - log(rho - 1.0) - ctx->logtol + 0.5;
-        need = 0.5 * (need / log(rho) + 1.0);
-        if (need < bestn)
-        {
-            bestn = need;
-            *bestX = X;
-        }
-    }
-
-    for (gi = 0; gi <= ctx->imax; gi++)
-        if (_acb_calc_gl_steps[gi] >= bestn)
-            break;
-
-    if (gi > ctx->imax)
+    gi = _acb_calc_gl_rule_index(bestn, ctx->imax);
+    if (gi < 0)
         return INFINITY;
 
     *rule = gi;

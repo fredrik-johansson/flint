@@ -220,6 +220,44 @@ typedef struct
 }
 sdq_ctx;
 
+typedef struct
+{
+    const sd_problem * P;
+    const sd_frame * F;
+    cd m;
+    double ah, r0, A, B, D, base;
+}
+sdq_choose_data;
+
+/* the log of the estimated supremum on the disk of radius ah X + r0 (NaN
+   from R > 300) */
+static double
+sdq_choose_logM(double X, void * vd)
+{
+    const sdq_choose_data * Q = vd;
+    const sd_problem * P = Q->P;
+    const sd_frame * F = Q->F;
+    double R = Q->ah * X + Q->r0, sh, chm1, shmr, size, ball, round, A = Q->A, B = Q->B, D = Q->D;
+
+    if (R > 300.0)
+        return NAN;
+
+    /* cosh R - 1 and sinh R - R, rounded up */
+    sh = sinh(0.5 * R);
+    chm1 = 2.0 * sh * sh;
+    shmr = (R < 0.5) ? R * R * R * 0.17 : sinh(R) - R;
+    size = _acb_hypgeom_sd_size(F, Q->m.re - R, Q->m.re + R);
+    ball = _acb_hypgeom_sd_ball(F, Q->m.re - R, Q->m.re + R);
+    /* (the rounding of the estimate: of the terms of phi, or in a
+       frame with rel = 1 of those of its variation) */
+    if (!F->rel)
+        round = 64.0 * SD_EPS * (size + P->anu * R);
+    else
+        round = 64.0 * SD_EPS * (D * R + A * chm1 + B * shmr);
+
+    return Q->base + (D * R + A * chm1 + B * shmr) * (1.0 + 1e-12) + ball + P->rnu * R + round;
+}
+
 /* Heuristic (in double precision; the error bound of the rule chosen
    is computed rigorously by sdq_gl_error).  The smallest rule (its
    index, or -1) whose error is estimated to be below exp(logtol) on any
@@ -237,62 +275,31 @@ sdq_choose(double * Xbest, double * nreq, const sdq_ctx * ctx, cd m, double ah, 
     const sd_problem * P = ctx->P;
     const sd_frame * F = ctx->F;
     cd phi, d1, d2;
-    double am = cd_abs(cd_add(F->w0, m)), A, B, D, base, bestn = INFINITY;
-    int ix, i;
+    double am = cd_abs(cd_add(F->w0, m)), bestn;
+    sdq_choose_data Q;
 
     _acb_hypgeom_sd_phi(&phi, &d1, &d2, P, F, m);
-    A = cd_abs(d2);
-    B = cd_abs(_acb_hypgeom_sd_phi3(P, F, m, d1));
-    D = cd_abs(d1);
-    base = phi.re - top + log(64.0 / 15.0) + log(ah) - logtol + P->rnu * am;
+    Q.P = P;
+    Q.F = F;
+    Q.m = m;
+    Q.ah = ah;
+    Q.r0 = r0;
+    Q.A = cd_abs(d2);
+    Q.B = cd_abs(_acb_hypgeom_sd_phi3(P, F, m, d1));
+    Q.D = cd_abs(d1);
+    Q.base = phi.re - top + P->rnu * am;
     /* (the rounding of the estimate) */
     if (!F->rel)
-        base += 64.0 * SD_EPS * (P->anu * am + fabs(top) + 1.0);
+        Q.base += 64.0 * SD_EPS * (P->anu * am + fabs(top) + 1.0);
     else
-        base += 4.0 * _acb_hypgeom_sd_margin(P, F, m) + 64.0 * SD_EPS * (fabs(top) + 1.0);
+        Q.base += 4.0 * _acb_hypgeom_sd_margin(P, F, m) + 64.0 * SD_EPS * (fabs(top) + 1.0);
 
-    for (ix = 0; ix < (int) (sizeof(Xs) / sizeof(double)); ix++)
-    {
-        double X = Xs[ix], rho = X + sqrt(X * X - 1.0), lrho = log(rho), R = ah * X + r0;
-        double sh, chm1, shmr, need, n, size, ball, round;
-
-        if (R > 300.0)
-            break;
-
-        /* cosh R - 1 and sinh R - R, rounded up */
-        sh = sinh(0.5 * R);
-        chm1 = 2.0 * sh * sh;
-        shmr = (R < 0.5) ? R * R * R * 0.17 : sinh(R) - R;
-        size = _acb_hypgeom_sd_size(F, m.re - R, m.re + R);
-        ball = _acb_hypgeom_sd_ball(F, m.re - R, m.re + R);
-        /* (the rounding of the estimate: of the terms of phi, or in a
-           frame with rel = 1 of those of its variation) */
-        if (!F->rel)
-            round = 64.0 * SD_EPS * (size + P->anu * R);
-        else
-            round = 64.0 * SD_EPS * (D * R + A * chm1 + B * shmr);
-
-        /* (2n-1) log rho >= log(64/15) + log M + log(ah) - log(rho-1) - logtol */
-        need = base + (D * R + A * chm1 + B * shmr) * (1.0 + 1e-12)
-            + ball + P->rnu * R + round - log(rho - 1.0);
-        n = 0.5 * (need / lrho + 1.0);
-
-        /* (the requirement first decreases and then increases with X) */
-        if (!(n < bestn))
-            break;
-        bestn = n;
-        *Xbest = X;
-    }
+    /* (the requirement first decreases and then increases with X) */
+    bestn = _acb_calc_gl_nodes_est(Xbest, Xs, sizeof(Xs) / sizeof(double), sdq_choose_logM, &Q,
+        log(ah), logtol, 0.0, 2);
 
     *nreq = fmax(bestn, 1.0);
-
-    for (i = 0; i <= ctx->imax; i++)
-        if (sdq_steps[i] >= bestn)
-            break;
-    if (i > ctx->imax)
-        return -1;
-
-    return i;
+    return _acb_calc_gl_rule_index(bestn, ctx->imax);
 }
 
 static int

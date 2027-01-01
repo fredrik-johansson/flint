@@ -54,6 +54,25 @@ void _acb_calc_gl_nodes_dfloat(const void ** x, const void ** w, int N, slong i)
    such as the disk of radius ah X around the midpoint; X > 1. */
 void _acb_calc_gl_error_bound(mag_t err, const mag_t M, const mag_t ah, double X, slong n);
 
+/* The choice of a rule (estimates in double precision, gl_choose.c):
+   the least real n with
+
+       (2n - 1) log rho >= log(64/15) + log M(X) + logh - log(rho - 1) - logtol + slack
+
+   over the ellipse parameters X = Xs[0], Xs[1], ..., ending at the first
+   X for which logM(X, data) (an estimate of log M(X), as for
+   _acb_calc_gl_error_bound) is NaN; with stop = 1 also where the
+   requirement exceeds 1.5 times the best so far plus 2, with stop = 2
+   where it no longer decreases (as for a unimodal requirement).  Sets
+   *bestX and returns n (INFINITY if no X applies). */
+double _acb_calc_gl_nodes_est(double * bestX, const double * Xs, slong nX,
+    double (* logM)(double X, void * data), void * data,
+    double logh, double logtol, double slack, int stop);
+
+/* The index of the least tabulated rule with at least n nodes, if it is
+   at most imax, or -1. */
+int _acb_calc_gl_rule_index(double n, int imax);
+
 /* res = the value of the rule i for the integral of
    exp(sum_{j < nc} c_j w^j) over the chord between two complex doubles
    in dNb arithmetic; scratch must
