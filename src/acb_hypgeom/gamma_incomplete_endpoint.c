@@ -72,9 +72,10 @@ acb_add_exact_bounded(acb_t z1, const acb_t z, const acb_t x1, slong prec)
     return !inexact;
 }
 
-/* max(0, e) with |x| < 2^e (WORD_MAX / 4 if not finite or huge) */
-static slong
-_abs_exp(const acb_t x)
+/* max(0, e) with |x| < 2^e (WORD_MAX / 4 if not finite or huge); also
+   bessel_j.c */
+slong
+_acb_hypgeom_abs_exp(const acb_t x)
 {
     mag_t m;
     slong e;
@@ -441,11 +442,11 @@ _acb_hypgeom_gamma_incomplete_endpoint(acb_t res, const acb_t s, const acb_t z,
     acb_add_error_mag(S, err);
 
     /* the piece W = e^(s log z - z) / (z - sigma) * S */
-    wpe = wp + FLINT_MIN(_abs_exp(z) + FLINT_BIT_COUNT(_abs_exp(z)) + _abs_exp(s) + 8, 10 * prec + 1000);
+    wpe = wp + FLINT_MIN(_acb_hypgeom_abs_exp(z) + FLINT_BIT_COUNT(_acb_hypgeom_abs_exp(z)) + _acb_hypgeom_abs_exp(s) + 8, 10 * prec + 1000);
     acb_log(lz, z, wpe);
     acb_mul(P, s, lz, wpe);
     acb_sub(P, P, z, wpe);
-    acb_exp(P, P, wp + FLINT_MIN(_abs_exp(P), 10 * prec + 1000));
+    acb_exp(P, P, wp + FLINT_MIN(_acb_hypgeom_abs_exp(P), 10 * prec + 1000));
     acb_mul(P, P, q1, wp);
     acb_mul(S, S, P, wp);
 
@@ -475,7 +476,7 @@ _acb_hypgeom_gamma_incomplete_endpoint(acb_t res, const acb_t s, const acb_t z,
     else
     {
         acb_t g;
-        slong e = _abs_exp(s);
+        slong e = _acb_hypgeom_abs_exp(s);
 
         acb_init(g);
         acb_gamma(g, s, wp + ((e >= 44) ? FLINT_MIN(e, 4000) : 0));
@@ -594,7 +595,7 @@ _acb_hypgeom_gamma_incomplete_endpoint_jet(acb_ptr res, const acb_t s, const acb
     acb_div(mu, u, z, wp);
 
     /* the radius */
-    wpe = wp + FLINT_MIN(_abs_exp(z) + FLINT_BIT_COUNT(_abs_exp(z)) + _abs_exp(s) + 8, 10 * prec + 1000);
+    wpe = wp + FLINT_MIN(_acb_hypgeom_abs_exp(z) + FLINT_BIT_COUNT(_acb_hypgeom_abs_exp(z)) + _acb_hypgeom_abs_exp(s) + 8, 10 * prec + 1000);
     acb_log(lz, z, wpe);
     lzd = hypot(log(hypot(zr, zi)), atan2(zi, zr));
     red = fmin(0.125, 0.5 / fmax(1.0, lzd));
@@ -773,7 +774,7 @@ _acb_hypgeom_gamma_incomplete_endpoint_jet(acb_ptr res, const acb_t s, const acb
        sup on the disk */
     acb_mul(P0, s, lz, wpe);
     acb_sub(P0, P0, z, wpe);
-    acb_exp(P0, P0, wp + FLINT_MIN(_abs_exp(P0), 10 * prec + 1000));
+    acb_exp(P0, P0, wp + FLINT_MIN(_acb_hypgeom_abs_exp(P0), 10 * prec + 1000));
     acb_set(P, P0);
     for (k = 1; k < len; k++)
     {
@@ -790,11 +791,11 @@ _acb_hypgeom_gamma_incomplete_endpoint_jet(acb_ptr res, const acb_t s, const acb
     {
         acb_t q, v;
         acb_init(q); acb_init(v);
-        acb_mul(q, sb, lz, 64 + _abs_exp(sb) + _abs_exp(lz));
-        acb_sub(q, q, z, 64 + _abs_exp(z));
+        acb_mul(q, sb, lz, 64 + _acb_hypgeom_abs_exp(sb) + _acb_hypgeom_abs_exp(lz));
+        acb_sub(q, q, z, 64 + _acb_hypgeom_abs_exp(z));
         acb_exp(q, q, 64);
         acb_sub_ui(v, sb, 1, 64);
-        acb_sub(v, z, v, 64 + _abs_exp(z));
+        acb_sub(v, z, v, 64 + _acb_hypgeom_abs_exp(z));
         acb_div(q, q, v, 64);
         acb_get_mag(tmp, q);
         acb_clear(q); acb_clear(v);
@@ -814,7 +815,7 @@ _acb_hypgeom_gamma_incomplete_endpoint_jet(acb_ptr res, const acb_t s, const acb
             goto cleanup;
         /* + Gamma(s + e) */
         {
-            slong e = _abs_exp(s);
+            slong e = _acb_hypgeom_abs_exp(s);
             acb_ptr h = _acb_vec_init(2);
             acb_set(h, s);
             acb_one(h + 1);

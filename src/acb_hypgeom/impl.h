@@ -22,6 +22,9 @@
           arf_get_d(arb_midref(acb_imagref(x)), ARF_RND_NEAR))
 
 int _mag_gt_norm_ui(const mag_t a, const mag_t b, const mag_t c, ulong n);
+/* max(0, e) with |x| < 2^e, WORD_MAX / 4 if not finite or huge
+   (gamma_incomplete_endpoint.c) */
+slong _acb_hypgeom_abs_exp(const acb_t x);
 
 void acb_hypgeom_gamma_stirling_choose_param(int * reflect, slong * r, slong * n, const acb_t z, int use_reflect, int digamma, slong prec);
 void acb_hypgeom_gamma_stirling_inner(acb_t s, const acb_t z, slong N, slong prec);

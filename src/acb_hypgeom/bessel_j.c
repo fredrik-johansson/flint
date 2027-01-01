@@ -301,25 +301,6 @@ acb_hypgeom_bessel_j_asymp_prefactors_fallback(acb_t Ap, acb_t Am, acb_t C,
     acb_clear(v);
 }
 
-/* max(0, e) with |x| < 2^e (WORD_MAX / 4 if not finite or huge) */
-static slong
-_bessel_abs_exp(const acb_t x)
-{
-    mag_t m;
-    slong e;
-
-    mag_init(m);
-    acb_get_mag(m, x);
-    if (mag_cmp_2exp_si(m, 0) <= 0)
-        e = 0;
-    else if (mag_is_inf(m) || mag_cmp_2exp_si(m, WORD_MAX / 8) >= 0)
-        e = WORD_MAX / 4;
-    else
-        e = MAG_EXP(m);
-    mag_clear(m);
-    return e;
-}
-
 /* Which branch of Log(+-iz) relative to Log(z): z^nu (iz)^(-nu) =
    exp(pi i nu (-1/2 + 2 e1)) and z^nu (-iz)^(-nu) = exp(pi i nu (1/2 - 2 e2))
    with e1 = [arg(z) > pi/2] and e2 = [arg(z) <= -pi/2]; returns 0 if
@@ -355,8 +336,8 @@ acb_hypgeom_bessel_j_asymp_prefactors(acb_t Ap, acb_t Am, acb_t C,
     int e1, e2;
 
     if (arb_is_positive(acb_realref(z))
-        && _bessel_abs_exp(z) < 16 * prec + 4096
-        && _bessel_abs_exp(nu) < 16 * prec + 4096)
+        && _acb_hypgeom_abs_exp(z) < 16 * prec + 4096
+        && _acb_hypgeom_abs_exp(nu) < 16 * prec + 4096)
     {
         slong wp;
 
@@ -365,7 +346,7 @@ acb_hypgeom_bessel_j_asymp_prefactors(acb_t Ap, acb_t Am, acb_t C,
 
         /* -(2nu+1)/4 * pi + z, to the working precision after the binary
            point (the bits of |z| and |nu| cancel in the exponential) */
-        wp = prec + 16 + _bessel_abs_exp(z) + _bessel_abs_exp(nu);
+        wp = prec + 16 + _acb_hypgeom_abs_exp(z) + _acb_hypgeom_abs_exp(nu);
         acb_mul_2exp_si(t, nu, 1);
         acb_add_ui(t, t, 1, wp);
         acb_mul_2exp_si(t, t, -2);
