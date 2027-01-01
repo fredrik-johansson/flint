@@ -143,6 +143,7 @@ typedef enum
     GR_METHOD_CTX_GEN_NAME,
 
     GR_METHOD_CTX_BASE,
+    GR_METHOD_CTX_FRACTION_DOMAIN,
     GR_METHOD_CTX_CARDINALITY_FMPZ,
 
     GR_METHOD_INIT,
@@ -294,6 +295,8 @@ typedef enum
 
     GR_METHOD_FACTOR,
 
+    GR_METHOD_GET_FRACTION,
+    GR_METHOD_SET_FRACTION,
     GR_METHOD_NUMERATOR,
     GR_METHOD_DENOMINATOR,
 
@@ -1190,6 +1193,7 @@ GR_INLINE slong _gr_ctx_get_real_prec(gr_ctx_t ctx)
 }
 
 GR_INLINE gr_ptr gr_ctx_base(gr_ctx_t ctx) { return GR_CTX_BASE(ctx, CTX_BASE)(ctx); }
+GR_INLINE gr_ptr gr_ctx_fraction_domain(gr_ctx_t ctx) { return GR_CTX_BASE(ctx, CTX_FRACTION_DOMAIN)(ctx); }
 
 
 GR_INLINE void gr_init(gr_ptr res, gr_ctx_t ctx) { GR_INIT_CLEAR_OP(ctx, INIT)(res, ctx); }
@@ -1362,6 +1366,8 @@ GR_INLINE WARN_UNUSED_RESULT int gr_sgn_im(int * res, gr_srcptr x, gr_ctx_t ctx)
 GR_INLINE truth_t gr_is_real(gr_srcptr x, gr_ctx_t ctx) { return GR_UNARY_PREDICATE(ctx, IS_REAL)(x, ctx); }
 GR_INLINE WARN_UNUSED_RESULT int gr_arg(gr_ptr res, gr_srcptr x, gr_ctx_t ctx) { return GR_UNARY_OP(ctx, ARG)(res, x, ctx); }
 GR_INLINE WARN_UNUSED_RESULT int gr_canonical_associate(gr_ptr res1, gr_ptr res2, gr_srcptr x, gr_ctx_t ctx) { return GR_BINARY_UNARY_OP(ctx, CANONICAL_ASSOCIATE)(res1, res2, x, ctx); }
+GR_INLINE WARN_UNUSED_RESULT int gr_get_fraction(gr_ptr num, gr_ptr den, gr_srcptr x, gr_ctx_t ctx) { return GR_BINARY_UNARY_OP(ctx, GET_FRACTION)(num, den, x, ctx); }
+GR_INLINE WARN_UNUSED_RESULT int gr_set_fraction(gr_ptr res, gr_srcptr num, gr_srcptr den, gr_ctx_t ctx) { return GR_BINARY_OP(ctx, SET_FRACTION)(res, num, den, ctx); }
 
 GR_INLINE WARN_UNUSED_RESULT int gr_pos_inf(gr_ptr res, gr_ctx_t ctx) { return GR_CONSTANT_OP(ctx, POS_INF)(res, ctx); }
 GR_INLINE WARN_UNUSED_RESULT int gr_neg_inf(gr_ptr res, gr_ctx_t ctx) { return GR_CONSTANT_OP(ctx, NEG_INF)(res, ctx); }

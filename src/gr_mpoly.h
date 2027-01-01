@@ -696,6 +696,7 @@ WARN_UNUSED_RESULT int _gr_mpoly_zip_tvand_solve(gr_ptr x, gr_srcptr w, gr_srcpt
 
 WARN_UNUSED_RESULT int gr_mpoly_resultant(gr_mpoly_t R, const gr_mpoly_t A, const gr_mpoly_t B, slong var, gr_mpoly_ctx_t ctx);
 WARN_UNUSED_RESULT int gr_mpoly_discriminant(gr_mpoly_t D, const gr_mpoly_t A, slong var, gr_mpoly_ctx_t ctx);
+WARN_UNUSED_RESULT int _gr_mpoly_resultant_clear_den(gr_mpoly_t R, const gr_mpoly_t A, const gr_mpoly_t B, slong var, int check_cutoff, gr_mpoly_ctx_t ctx);
 WARN_UNUSED_RESULT int gr_mpoly_resultant_kronecker(gr_mpoly_t R, const gr_mpoly_t A, const gr_mpoly_t B, slong var, gr_mpoly_ctx_t ctx);
 WARN_UNUSED_RESULT int _gr_mpoly_resultant_kronecker(gr_mpoly_t R, const gr_mpoly_t A, const gr_mpoly_t B, slong var, int check_cutoff, gr_mpoly_ctx_t ctx);
 

@@ -14,5 +14,8 @@
 int
 gr_mat_rref_den(slong * res_rank, gr_mat_t R, gr_ptr den, const gr_mat_t A, gr_ctx_t ctx)
 {
+    if (_gr_mat_clear_den_suits(A->r, A->c, 3, ctx))
+        return gr_mat_rref_den_clear_den(res_rank, R, den, A, ctx);
+
     return gr_mat_rref_den_fflu(res_rank, R, den, A, ctx);
 }

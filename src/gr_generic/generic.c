@@ -157,6 +157,21 @@ gr_ptr gr_generic_ctx_base(gr_ctx_t ctx)
     return NULL;
 }
 
+gr_ptr gr_generic_ctx_fraction_domain(gr_ctx_t FLINT_UNUSED(ctx))
+{
+    return NULL;
+}
+
+int gr_generic_get_fraction(gr_ptr FLINT_UNUSED(num), gr_ptr FLINT_UNUSED(den), gr_srcptr FLINT_UNUSED(x), gr_ctx_t FLINT_UNUSED(ctx))
+{
+    return GR_UNABLE;
+}
+
+int gr_generic_set_fraction(gr_ptr FLINT_UNUSED(res), gr_srcptr FLINT_UNUSED(num), gr_srcptr FLINT_UNUSED(den), gr_ctx_t FLINT_UNUSED(ctx))
+{
+    return GR_UNABLE;
+}
+
 /*
     GR_DOMAIN for an infinite structure. A finite one is assumed to be a
     finite field, of order fq_order; other structures (Z/nZ, the group of
@@ -3182,6 +3197,9 @@ const gr_method_tab_input _gr_generic_methods[] =
 
     {GR_METHOD_CTX_NGENS,               (gr_funcptr) gr_generic_ctx_ngens_0},
     {GR_METHOD_CTX_BASE,                (gr_funcptr) gr_generic_ctx_base},
+    {GR_METHOD_CTX_FRACTION_DOMAIN,     (gr_funcptr) gr_generic_ctx_fraction_domain},
+    {GR_METHOD_GET_FRACTION,            (gr_funcptr) gr_generic_get_fraction},
+    {GR_METHOD_SET_FRACTION,            (gr_funcptr) gr_generic_set_fraction},
     {GR_METHOD_CTX_CARDINALITY_FMPZ,    (gr_funcptr) gr_generic_ctx_cardinality_fmpz},
 
     {GR_METHOD_INIT,                    (gr_funcptr) gr_generic_init},

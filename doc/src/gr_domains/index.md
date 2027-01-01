@@ -644,10 +644,11 @@ rational functions with $n$ = `nvars`, with elements of type
 `fmpz_mpoly_q_struct` (see [`fmpz_mpoly_q`](fmpz_mpoly_q)). Declared
 only if `fmpz_mpoly_q.h` is included before `gr.h`. The gcds of
 polynomials over the field (`gr_poly_gcd`, `gr_mpoly_gcd`) are those of
-`fmpz_mpoly` with the denominators cleared, and the determinant and the
-solution of linear systems (`gr_mat_det`, `gr_mat_nonsingular_solve`)
-are computed by fraction-free elimination over $\mathbb{Z}[x_1, \ldots,
-x_n]$ with the rows scaled by the lcms of their denominators.
+`fmpz_mpoly` with the denominators cleared. Its fraction domain
+(`gr_ctx_fraction_domain`) is the `fmpz_mpoly` ring of the same
+variables, through which the generic linear algebra (determinants,
+solving, rank, rref, characteristic polynomials) and resultants work,
+with the denominators cleared.
 :::
 
 ::: function

@@ -126,6 +126,12 @@ gr_mpoly_ctx_is_integral_domain(gr_mpoly_ctx_t ctx)
     return gr_ctx_is_integral_domain(GR_MPOLY_CCTX(ctx));
 }
 
+static truth_t
+gr_mpoly_ctx_is_exact(gr_mpoly_ctx_t ctx)
+{
+    return gr_ctx_is_exact(GR_MPOLY_CCTX(ctx));
+}
+
 truth_t
 gr_mpoly_ctx_is_field(gr_mpoly_ctx_t ctx)
 {
@@ -352,6 +358,7 @@ gr_method_tab_input _gr_mpoly_methods_input[] =
     {GR_METHOD_CTX_IS_ZERO_RING,     (gr_funcptr) gr_mpoly_ctx_is_zero_ring},
     {GR_METHOD_CTX_IS_COMMUTATIVE_RING, (gr_funcptr) gr_mpoly_ctx_is_commutative_ring},
     {GR_METHOD_CTX_IS_INTEGRAL_DOMAIN,  (gr_funcptr) gr_mpoly_ctx_is_integral_domain},
+    {GR_METHOD_CTX_IS_EXACT,            (gr_funcptr) gr_mpoly_ctx_is_exact},
     {GR_METHOD_CTX_IS_FIELD,            (gr_funcptr) gr_mpoly_ctx_is_field},
     {GR_METHOD_CTX_IS_THREADSAFE,       (gr_funcptr) gr_mpoly_ctx_is_threadsafe},
     {GR_METHOD_CTX_IS_FINITE_CHARACTERISTIC,     (gr_funcptr) gr_mpoly_ctx_is_finite_characteristic},

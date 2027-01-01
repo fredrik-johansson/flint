@@ -85,6 +85,14 @@ static truth_t _gr_fraction_ctx_is_exact(gr_ctx_t ctx) { return gr_ctx_is_exact(
 
 static gr_ptr _gr_fraction_ctx_base(gr_ctx_t ctx) { return GR_FRACTION_DOMAIN_CTX(ctx); }
 
+static int
+_gr_fraction_get_fraction(gr_ptr num, gr_ptr den, gr_srcptr x, gr_fraction_ctx_t ctx)
+{
+    int status = gr_set(num, NUMER(x, ctx), DOMAIN(ctx));
+    status |= gr_set(den, DENOM(x, ctx), DOMAIN(ctx));
+    return status;
+}
+
 static void
 _gr_fraction_init(gr_ptr x, gr_fraction_ctx_t ctx)
 {
@@ -1141,6 +1149,27 @@ _gr_fraction_height_bits(slong * res, gr_srcptr x, gr_fraction_ctx_t ctx)
     return status;
 }
 
+/* res = num / den (made canonical by the division) */
+static int
+_gr_fraction_set_fraction(gr_ptr res, gr_srcptr num, gr_srcptr den, gr_fraction_ctx_t ctx)
+{
+    gr_ptr a, b;
+    int status;
+
+    if (gr_is_zero(den, DOMAIN(ctx)) == T_TRUE)
+        return GR_DOMAIN;
+
+    GR_TMP_INIT2(a, b, ctx);
+    status = gr_set(NUMER(a, ctx), num, DOMAIN(ctx));
+    status |= gr_one(DENOM(a, ctx), DOMAIN(ctx));
+    status |= gr_set(NUMER(b, ctx), den, DOMAIN(ctx));
+    status |= gr_one(DENOM(b, ctx), DOMAIN(ctx));
+    if (status == GR_SUCCESS)
+        status = _gr_fraction_div(res, a, b, ctx);
+    GR_TMP_CLEAR2(a, b, ctx);
+    return status;
+}
+
 gr_method_tab_input _gr_fraction_methods_input[] =
 {
     {GR_METHOD_CTX_WRITE,       (gr_funcptr) _gr_fraction_ctx_write},
@@ -1233,6 +1262,9 @@ gr_method_tab_input _gr_fraction_methods_input[] =
     {GR_METHOD_POW_UI,          (gr_funcptr) _gr_fraction_pow_ui},
     {GR_METHOD_POW_FMPZ,        (gr_funcptr) _gr_fraction_pow_fmpz},
 
+    {GR_METHOD_CTX_FRACTION_DOMAIN, (gr_funcptr) _gr_fraction_ctx_base},
+    {GR_METHOD_GET_FRACTION,    (gr_funcptr) _gr_fraction_get_fraction},
+    {GR_METHOD_SET_FRACTION,    (gr_funcptr) _gr_fraction_set_fraction},
     {GR_METHOD_NUMERATOR,       (gr_funcptr) _gr_fraction_numerator},
     {GR_METHOD_DENOMINATOR,     (gr_funcptr) _gr_fraction_denominator},
 

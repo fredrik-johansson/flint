@@ -654,7 +654,9 @@ Solve $AX = B$ for a square matrix $A$. Return `GR_DOMAIN` if $A$ is
 singular, even if the system has solutions, and if $X$ does not have
 entries in $R$. `gr_mat_nonsingular_solve` calls the ring method
 `GR_METHOD_MAT_NONSINGULAR_SOLVE`, whose default
-`gr_mat_nonsingular_solve_generic` uses the LU version over inexact rings
+`gr_mat_nonsingular_solve_generic` uses `gr_mat_nonsingular_solve_clear_den`
+over fields with a fraction domain (from size 2, 5 over $\mathbb{Q}$),
+the LU version over inexact rings
 and rings that pretend to be fields (`gr_ctx_is_pretend_field`, which
 includes fields) and the fraction-free LU version otherwise; it is
 available to the implementation of a ring which handles some cases
@@ -705,7 +707,44 @@ int gr_mat_det_fflu(gr_ptr res, const gr_mat_t mat, gr_ctx_t ctx)
 
 Set `res` to the determinant of a square matrix (`GR_DOMAIN` otherwise),
 with the division-free Berkowitz algorithm, cofactor expansion, LU
-decomposition or fraction-free LU decomposition. See [](gr_mat/det).
+decomposition or fraction-free LU decomposition. The defaults use
+`gr_mat_det_clear_den` over a field with a fraction domain (from size 3,
+5 over $\mathbb{Q}$); otherwise cofactor expansion up to size 4, then
+`gr_mat_det_generic` fraction-free LU over exact integral domains (about
+twice as fast as the Berkowitz algorithm over polynomial rings) and the
+Berkowitz algorithm over other rings, `gr_mat_det_generic_field` LU. See
+[](gr_mat/det).
+:::
+
+::: function
+int gr_mat_det_clear_den(gr_ptr res, const gr_mat_t A, gr_ctx_t ctx)
+int gr_mat_nonsingular_solve_clear_den(gr_mat_t X, const gr_mat_t A, const gr_mat_t B, gr_ctx_t ctx)
+int gr_mat_rank_clear_den(slong * rank, const gr_mat_t A, gr_ctx_t ctx)
+int gr_mat_rref_den_clear_den(slong * res_rank, gr_mat_t R, gr_ptr den, const gr_mat_t A, gr_ctx_t ctx)
+int _gr_mat_charpoly_clear_den(gr_ptr res, const gr_mat_t A, gr_ctx_t ctx)
+int gr_mat_charpoly_clear_den(gr_poly_t res, const gr_mat_t A, gr_ctx_t ctx)
+int _gr_mat_clear_den_suits(slong r, slong c, slong cutoff, gr_ctx_t ctx)
+
+Over a field $K$ with a fraction domain $R$ (`gr_ctx_fraction_domain`,
+else `GR_UNABLE`), through $R$: the rows are scaled by the lcms of the
+denominators of their entries (the whole matrix by the lcm $d$ of all
+of them for the characteristic polynomial), the algorithm runs over $R$
+(the determinant method of $R$, fraction-free solving with a
+denominator, fraction-free rank and rref), whose exact divisions replace
+the normalizations of fractions that every operation over $K$ does, and
+the result is converted back; the characteristic polynomial of $M / d$
+is $d^{-n} \chi_M(d x)$, that of $M$ by the method of $R$. The rref
+version returns $\mathit{den} = 1$. Measured with random entries of
+degree 1 over $\mathbb{Q}(t)$, $\mathbb{Q}(t, u)$ and
+$\operatorname{Frac}(\mathbb{Z}[x])$, $12 \times 12$: rank, rref and
+solving 2–5 times faster, the characteristic polynomial 4–9 times and,
+over the generic fraction field, the determinant 18 times. The defaults
+`gr_mat_det_generic`, `gr_mat_nonsingular_solve_generic`, `gr_mat_rank`,
+`gr_mat_rref`, `gr_mat_rref_den` and `_gr_mat_charpoly_generic` use them
+when `_gr_mat_clear_den_suits` says so: from size 5 over $\mathbb{Q}$
+(whose own methods cover the determinant and the characteristic
+polynomial), and from size `cutoff` otherwise (2 for solving, 3 for the
+rest).
 :::
 
 ::: function
@@ -739,7 +778,9 @@ int gr_mat_rank_fflu(slong * rank, const gr_mat_t A, gr_ctx_t ctx)
 Set `rank` to the rank of $A$, by LU decomposition or by fraction-free
 LU decomposition. `gr_mat_rank` uses LU over finite fields (and finite
 rings pretending to be fields), fraction-free LU over other integral
-domains, which keeps the entries small over $\Z$ and $\mathbb{Q}$, and returns
+domains, which keeps the entries small over $\Z$ and $\mathbb{Q}$ (over
+fields with a fraction domain, `gr_mat_rank_clear_den` from size 3, 5
+over $\mathbb{Q}$), and returns
 `GR_DOMAIN` for rings that are known not to be integral domains, where
 the rank is not defined here. The *lu* and *fflu* versions do not check
 the ring; any failure of the decomposition (an impossible inverse, an
@@ -841,7 +882,9 @@ int gr_mat_charpoly_generic(gr_poly_t res, const gr_mat_t mat, gr_ctx_t ctx)
 Set `res` to the characteristic polynomial $\det(xI - A)$ of a square
 matrix (`GR_DOMAIN` otherwise). `_gr_mat_charpoly` calls the ring method
 `GR_METHOD_MAT_CHARPOLY`; the default `_gr_mat_charpoly_generic` uses
-Berkowitz's algorithm, which works over any commutative ring. Rings
+`_gr_mat_charpoly_clear_den` over fields with a fraction domain (from
+size 3) and otherwise Berkowitz's algorithm, which works over any
+commutative ring. Rings
 with fast arithmetic override it: `nmod` and `fmpz_mod` use Danilevsky's
 algorithm above dimension 8 (16 for `fmpz_mod`), falling back to
 Berkowitz when it meets a non-invertible pivot; `fq` and its variants

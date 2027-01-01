@@ -100,6 +100,9 @@ slong gr_generic_ctx_ngens_0(slong * ngens, gr_ctx_t ctx);
 slong gr_generic_ctx_ngens_1(slong * ngens, gr_ctx_t ctx);
 
 gr_ptr gr_generic_ctx_base(gr_ctx_t ctx);
+gr_ptr gr_generic_ctx_fraction_domain(gr_ctx_t ctx);
+WARN_UNUSED_RESULT int gr_generic_get_fraction(gr_ptr num, gr_ptr den, gr_srcptr x, gr_ctx_t ctx);
+WARN_UNUSED_RESULT int gr_generic_set_fraction(gr_ptr res, gr_srcptr num, gr_srcptr den, gr_ctx_t ctx);
 
 WARN_UNUSED_RESULT int gr_generic_ctx_cardinality_fmpz(fmpz_t res, gr_ctx_t ctx);
 

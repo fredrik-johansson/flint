@@ -96,6 +96,9 @@ gr_mat_rank(slong * rank, const gr_mat_t A, gr_ctx_t ctx)
         return GR_SUCCESS;
     }
 
+    if (_gr_mat_clear_den_suits(A->r, A->c, 3, ctx))
+        return gr_mat_rank_clear_den(rank, A, ctx);
+
     dom = gr_ctx_is_field(ctx);
 
     /* (a finite ring pretending to be a field: LU, whose pivot

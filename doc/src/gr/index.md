@@ -1056,6 +1056,27 @@ reduced numerator and the canonical denominator; the default is $p = x$
 and $q = 1$.
 :::
 
+::: function
+gr_ptr gr_ctx_fraction_domain(gr_ctx_t ctx)
+int gr_get_fraction(gr_ptr num, gr_ptr den, gr_srcptr x, gr_ctx_t ctx)
+int gr_set_fraction(gr_ptr res, gr_srcptr num, gr_srcptr den, gr_ctx_t ctx)
+
+`gr_ctx_fraction_domain` returns a pointer to the context of an
+integral domain $R$ with gcds of which the field `ctx` is presented as
+the fraction field, or `NULL` if it declares none. The context belongs
+to `ctx`. Such fields are $\mathbb{Q}$ (with $R = \mathbb{Z}$), the
+rational function fields `gr_ctx_init_fmpz_mpoly_q` (with $R$ the
+`fmpz_mpoly` ring of the same variables) and the fraction fields
+`gr_ctx_init_gr_fraction` (with $R$ the domain). `gr_get_fraction` sets
+`num` and `den`, elements of $R$, with $x = \mathit{num} /
+\mathit{den}$ (in lowest terms); `gr_set_fraction` sets `res` to
+$\mathit{num} / \mathit{den}$, returning `GR_DOMAIN` if the denominator
+is zero. The defaults return `GR_UNABLE`. The generic algorithms of
+linear algebra, resultants and gcds use them to clear denominators and
+work over $R$ (see `gr_mat_det_clear_den` and
+`_gr_poly_resultant_clear_den`).
+:::
+
 ## Integer, real and complex parts {#parts}
 
 These functions are defined for subrings of $\mathbb{C}$ (and some for

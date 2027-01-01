@@ -1283,6 +1283,38 @@ _gr_fmpq_height_bits(slong * res, const fmpq_t x, const gr_ctx_t FLINT_UNUSED(ct
     return GR_SUCCESS;
 }
 
+/* Q = Frac(Z): the integers, a context of static lifetime */
+static gr_ctx_t _gr_fmpq_domain_ZZ;
+static int _gr_fmpq_domain_ZZ_initialized = 0;
+
+static gr_ptr
+_gr_fmpq_ctx_fraction_domain(gr_ctx_t FLINT_UNUSED(ctx))
+{
+    if (!_gr_fmpq_domain_ZZ_initialized)
+    {
+        gr_ctx_init_fmpz(_gr_fmpq_domain_ZZ);
+        _gr_fmpq_domain_ZZ_initialized = 1;
+    }
+    return _gr_fmpq_domain_ZZ;
+}
+
+static int
+_gr_fmpq_get_fraction(fmpz_t num, fmpz_t den, const fmpq_t x, const gr_ctx_t FLINT_UNUSED(ctx))
+{
+    fmpz_set(num, fmpq_numref(x));
+    fmpz_set(den, fmpq_denref(x));
+    return GR_SUCCESS;
+}
+
+static int
+_gr_fmpq_set_fraction(fmpq_t res, const fmpz_t num, const fmpz_t den, const gr_ctx_t FLINT_UNUSED(ctx))
+{
+    if (fmpz_is_zero(den))
+        return GR_DOMAIN;
+    fmpq_set_fmpz_frac(res, num, den);
+    return GR_SUCCESS;
+}
+
 gr_method_tab_input _fmpq_methods_input[] =
 {
     {GR_METHOD_CTX_WRITE,       (gr_funcptr) _gr_fmpq_ctx_write},
@@ -1351,6 +1383,9 @@ gr_method_tab_input _fmpq_methods_input[] =
     {GR_METHOD_SQRT,            (gr_funcptr) _gr_fmpq_sqrt},
     {GR_METHOD_RSQRT,           (gr_funcptr) _gr_fmpq_rsqrt},
     {GR_METHOD_FACTOR,          (gr_funcptr) _gr_fmpq_factor},
+    {GR_METHOD_CTX_FRACTION_DOMAIN, (gr_funcptr) _gr_fmpq_ctx_fraction_domain},
+    {GR_METHOD_GET_FRACTION,    (gr_funcptr) _gr_fmpq_get_fraction},
+    {GR_METHOD_SET_FRACTION,    (gr_funcptr) _gr_fmpq_set_fraction},
     {GR_METHOD_NUMERATOR,       (gr_funcptr) _gr_fmpq_numerator},
     {GR_METHOD_DENOMINATOR,     (gr_funcptr) _gr_fmpq_denominator},
     {GR_METHOD_FLOOR,           (gr_funcptr) _gr_fmpq_floor},

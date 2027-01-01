@@ -1408,12 +1408,21 @@ int _gr_poly_gcd_hgcd(gr_ptr G, slong * _lenG, gr_srcptr A, slong lenA, gr_srcpt
 int gr_poly_gcd_hgcd(gr_poly_t G, const gr_poly_t A, const gr_poly_t B, slong inner_cutoff, slong cutoff, gr_ctx_t ctx)
 int _gr_poly_gcd_subresultant(gr_ptr G, slong * lenG, gr_srcptr A, slong lenA, gr_srcptr B, slong lenB, gr_ctx_t ctx)
 int gr_poly_gcd_subresultant(gr_poly_t G, const gr_poly_t A, const gr_poly_t B, gr_ctx_t ctx)
+int _gr_poly_gcd_clear_den(gr_ptr G, slong * lenG, gr_srcptr A, slong lenA, gr_srcptr B, slong lenB, gr_ctx_t ctx)
 
 Set $G$ to a greatest common divisor of $A$ and $B$. The non-underscore
 functions return the canonical associate (the monic GCD over a field,
 the GCD with positive leading coefficient over $\Z$), the zero
 polynomial if both inputs are zero, and `GR_UNABLE` if a leading
-coefficient is not provably nonzero. See [](gr_poly/gcd).
+coefficient is not provably nonzero. The *clear_den* version works over
+a field with a fraction domain $R$ (`gr_ctx_fraction_domain`, else
+`GR_UNABLE`): the gcd over $R$ of the numerators of $A$ and $B$ with
+their denominators cleared, by the method of $R$ (not canonical). The
+default `_gr_poly_gcd_generic` uses it over such fields (which do not
+have a method of their own, as $\mathbb{Q}$ and $\mathbb{Q}(t)$ do):
+over $\operatorname{Frac}(\mathbb{Z}[x])$ 2 times faster than the
+Euclidean algorithm over the field in degree 1 and 27 times in degree 9.
+See [](gr_poly/gcd).
 :::
 
 ::: function
@@ -1528,6 +1537,7 @@ int gr_poly_resultant_subresultant(gr_ptr res, const gr_poly_t f, const gr_poly_
 int _gr_poly_resultant_sylvester(gr_ptr res, gr_srcptr poly1, slong len1, gr_srcptr poly2, slong len2, gr_ctx_t ctx)
 int gr_poly_resultant_sylvester(gr_ptr res, const gr_poly_t f, const gr_poly_t g, gr_ctx_t ctx)
 int _gr_poly_resultant_small(gr_ptr res, gr_srcptr poly1, slong len1, gr_srcptr poly2, slong len2, gr_ctx_t ctx)
+int _gr_poly_resultant_clear_den(gr_ptr res, gr_srcptr poly1, slong len1, gr_srcptr poly2, slong len2, gr_ctx_t ctx)
 int gr_poly_resultant_small(gr_ptr res, const gr_poly_t f, const gr_poly_t g, gr_ctx_t ctx)
 
 Set `res` to the resultant of $f$ and $g$. The non-underscore functions
@@ -1555,7 +1565,18 @@ The underscore functions require $\mathit{len1} \ge \mathit{len2} \ge
   for larger inputs.
 
 `gr_poly_resultant` calls the ring method `GR_METHOD_POLY_RESULTANT`.
-The default `_gr_poly_resultant_generic` tries the *small* formulas;
+The *clear_den* version works over a field with a fraction domain $R$
+(`gr_ctx_fraction_domain`): with $A = a / d_A$, $B = b / d_B$ over $R$,
+$\operatorname{res}(A, B) = \operatorname{res}(a, b) / (d_A^{\deg B}
+d_B^{\deg A})$, the resultant over $R$ by the method of $R$ (over
+$\mathbb{Z}$ `fmpz_poly_resultant`); it returns `GR_UNABLE` without a
+fraction domain. Measured over $\mathbb{Q}$ in degree 19, 80 times faster
+than the Euclidean algorithm over the field, and over $\mathbb{Q}(t)$ and
+$\operatorname{Frac}(\mathbb{Z}[x])$ in degree 9, 25 and 40 times faster
+than the subresultants over the field.
+The default `_gr_poly_resultant_generic` uses it from length 5 over
+$\mathbb{Q}$ and from length 3 over other fraction fields, after the
+*small* formulas; otherwise it tries the *small* formulas;
 over finite rings and fields it then uses the half-gcd algorithm when
 both lengths are at least 200 (inner cutoff 100) and the Euclidean
 algorithm otherwise; if that fails or the ring is not a field, it uses

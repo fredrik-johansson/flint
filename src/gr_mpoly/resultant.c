@@ -689,6 +689,78 @@ _degree_si_checked(slong * d, const mpoly_ctx_t mctx, const ulong * exps,
     }
 }
 
+/* over K = Frac(D) (gr_ctx_fraction_domain): res(A, B) =
+   res(dA A, dB B) / (dA^deg B dB^deg A) with dA A and dB B over D */
+static int
+_mpoly_clear_den(gr_mpoly_t a, gr_ptr d, const gr_mpoly_t A, gr_mpoly_ctx_t dctx, gr_mpoly_ctx_t ctx)
+{
+    slong N = mpoly_words_per_exp(A->bits, GR_MPOLY_MCTX(ctx));
+    int status;
+
+    gr_mpoly_fit_length_reset_bits(a, A->length, A->bits, dctx);
+    status = _gr_vec_get_fraction_common(a->coeffs, d, A->coeffs, A->length, GR_MPOLY_CCTX(ctx));
+    mpoly_copy_monomials(a->exps, A->exps, A->length, N);
+    _gr_mpoly_set_length(a, A->length, dctx);
+    return status;
+}
+
+int
+_gr_mpoly_resultant_clear_den(gr_mpoly_t R, const gr_mpoly_t A, const gr_mpoly_t B,
+                                        slong var, int check_cutoff, gr_mpoly_ctx_t ctx)
+{
+    gr_ctx_struct * K = GR_MPOLY_CCTX(ctx);
+    gr_ctx_struct * D = gr_ctx_fraction_domain(K);
+    gr_mpoly_ctx_t dctx;
+    gr_mpoly_t a, b, r;
+    gr_ptr dA, dB;
+    slong degA, degB, i, N;
+    int status;
+
+    if (D == NULL)
+        return GR_UNABLE;
+    if (!_degree_si_checked(&degA, GR_MPOLY_MCTX(ctx), A->exps, A->length, A->bits, var) ||
+        !_degree_si_checked(&degB, GR_MPOLY_MCTX(ctx), B->exps, B->length, B->bits, var))
+        return GR_UNABLE;
+
+    /* (measured over Q(t) and Frac(Z[x]) in two variables: from degree 2
+       in var, total degree 4 some 8 times faster than the subresultants
+       over the field; 40% slower in degree 1) */
+    if (check_cutoff && FLINT_MIN(degA, degB) < 2)
+        return GR_UNABLE;
+
+    gr_mpoly_ctx_init(dctx, D, GR_MPOLY_NVARS(ctx), GR_MPOLY_MCTX(ctx)->ord);
+    gr_mpoly_init(a, dctx);
+    gr_mpoly_init(b, dctx);
+    gr_mpoly_init(r, dctx);
+    GR_TMP_INIT2(dA, dB, D);
+
+    status = _mpoly_clear_den(a, dA, A, dctx, ctx);
+    status |= _mpoly_clear_den(b, dB, B, dctx, ctx);
+    if (status == GR_SUCCESS)
+        status = gr_mpoly_resultant(r, a, b, var, dctx);
+    if (status == GR_SUCCESS)
+    {
+        status |= gr_pow_ui(dA, dA, FLINT_MAX(degB, 0), D);
+        status |= gr_pow_ui(dB, dB, FLINT_MAX(degA, 0), D);
+        status |= gr_mul(dA, dA, dB, D);
+
+        N = mpoly_words_per_exp(r->bits, GR_MPOLY_MCTX(ctx));
+        gr_mpoly_fit_length_reset_bits(R, r->length, r->bits, ctx);
+        for (i = 0; i < r->length && status == GR_SUCCESS; i++)
+            status |= gr_set_fraction(GR_ENTRY(R->coeffs, i, K->sizeof_elem),
+                            GR_ENTRY(r->coeffs, i, D->sizeof_elem), dA, K);
+        mpoly_copy_monomials(R->exps, r->exps, r->length, N);
+        _gr_mpoly_set_length(R, r->length, ctx);
+    }
+
+    GR_TMP_CLEAR2(dA, dB, D);
+    gr_mpoly_clear(a, dctx);
+    gr_mpoly_clear(b, dctx);
+    gr_mpoly_clear(r, dctx);
+    gr_mpoly_ctx_clear(dctx);
+    return status;
+}
+
 int
 gr_mpoly_resultant(gr_mpoly_t R, const gr_mpoly_t A, const gr_mpoly_t B,
                                         slong var, gr_mpoly_ctx_t ctx)
@@ -745,6 +817,10 @@ gr_mpoly_resultant(gr_mpoly_t R, const gr_mpoly_t A, const gr_mpoly_t B,
 
         return ok ? GR_SUCCESS : GR_UNABLE;
     }
+
+    if (gr_ctx_fraction_domain(cctx) != NULL &&
+        _gr_mpoly_resultant_clear_den(R, A, B, var, 1, ctx) == GR_SUCCESS)
+        return GR_SUCCESS;
 
     if (_gr_mpoly_resultant_kronecker(R, A, B, var, 1, ctx) == GR_SUCCESS)
         return GR_SUCCESS;

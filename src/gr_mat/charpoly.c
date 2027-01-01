@@ -16,6 +16,9 @@
 int
 _gr_mat_charpoly_generic(gr_ptr cp, const gr_mat_t mat, gr_ctx_t ctx)
 {
+    if (_gr_mat_clear_den_suits(mat->r, mat->c, 3, ctx))
+        return _gr_mat_charpoly_clear_den(cp, mat, ctx);
+
     return _gr_mat_charpoly_berkowitz(cp, mat, ctx);
 }
 

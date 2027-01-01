@@ -1136,6 +1136,22 @@ _gr_fmpz_poly_taylor_shift(fmpz * res, const fmpz * poly, slong len, const fmpz_
     return GR_SUCCESS;
 }
 
+/* the multimodular resultant; lenA >= lenB >= 1 with nonzero leading
+   coefficients */
+static int
+_gr_fmpz_poly_resultant(fmpz_t res, const fmpz * A, slong lenA, const fmpz * B, slong lenB, gr_ctx_t FLINT_UNUSED(ctx))
+{
+    if (lenA < lenB)
+    {
+        _fmpz_poly_resultant(res, B, lenB, A, lenA);
+        if (((lenA - 1) * (lenB - 1)) & 1)
+            fmpz_neg(res, res);
+    }
+    else
+        _fmpz_poly_resultant(res, A, lenA, B, lenB);
+    return GR_SUCCESS;
+}
+
 /* assumes lenA >= lenB >= 1 with nonzero leading coefficients;
    (_fmpz_poly_gcd does not call back into gr_poly) */
 static int
@@ -1439,6 +1455,7 @@ gr_method_tab_input _fmpz_methods_input[] =
     {GR_METHOD_POLY_DIVEXACT,   (gr_funcptr) _gr_fmpz_poly_divexact2},
     {GR_METHOD_POLY_TAYLOR_SHIFT, (gr_funcptr) _gr_fmpz_poly_taylor_shift},
     {GR_METHOD_POLY_GCD,        (gr_funcptr) _gr_fmpz_poly_gcd},
+    {GR_METHOD_POLY_RESULTANT,  (gr_funcptr) _gr_fmpz_poly_resultant},
     {GR_METHOD_POLY_INV_SERIES_BASECASE, (gr_funcptr) _gr_fmpz_poly_inv_series_basecase},
     {GR_METHOD_POLY_FACTOR,     (gr_funcptr) _gr_fmpz_poly_factor},
     {GR_METHOD_POLY_ROOTS,      (gr_funcptr) _gr_fmpz_roots_gr_poly},

@@ -1160,7 +1160,23 @@ $\mathbb{Z}$. When the inputs are large enough it uses
 `gr_mpoly_resultant_kronecker`, with a cutoff that depends on the ring;
 otherwise, and over the rings where that does not apply, it uses
 `gr_mpoly_univar_resultant`, which needs exact division in the
-coefficient ring. The resultant of a zero polynomial is zero.
+coefficient ring. Over other fields with a fraction domain
+(`gr_ctx_fraction_domain`), it uses `_gr_mpoly_resultant_clear_den`
+when both degrees in `var` are at least 2. The resultant of a zero
+polynomial is zero.
+:::
+
+::: function
+int _gr_mpoly_resultant_clear_den(gr_mpoly_t R, const gr_mpoly_t A, const gr_mpoly_t B, slong var, int check_cutoff, gr_mpoly_ctx_t ctx)
+
+Over a coefficient field $K$ with a fraction domain $D$: the resultant
+of $d_A A$ and $d_B B$ (the denominators of the coefficients cleared) over
+$D$, by `gr_mpoly_resultant`, divided by $d_A^{\deg B} d_B^{\deg A}$.
+Returns `GR_UNABLE` without a fraction domain, for degrees that do not fit
+a `slong`, and, if `check_cutoff` is set, when a degree in `var` is below
+2 (measured over $\mathbb{Q}(t)$ and $\operatorname{Frac}(\mathbb{Z}[x])$
+in two variables: from degree 2, total degree 4 some 8 times faster
+than the subresultants over the field).
 :::
 
 ::: function

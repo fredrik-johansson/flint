@@ -15,7 +15,9 @@
 int
 gr_mat_det_generic_field(gr_ptr res, const gr_mat_t A, gr_ctx_t ctx)
 {
-    if (A->r <= 4)
+    if (_gr_mat_clear_den_suits(A->r, A->c, 3, ctx))
+        return gr_mat_det_clear_den(res, A, ctx);
+    else if (A->r <= 4)
         return gr_mat_det_cofactor(res, A, ctx);
     else
         return gr_mat_det_lu(res, A, ctx);
@@ -30,11 +32,19 @@ gr_mat_det_generic_integral_domain(gr_ptr res, const gr_mat_t A, gr_ctx_t ctx)
         return gr_mat_det_fflu(res, A, ctx);
 }
 
+/* Over a field with a fraction domain, through the domain; over the
+   other exact integral domains, fraction-free LU, about twice as fast as
+   the division-free Berkowitz algorithm from n = 5 over Z[x], Z[x, y]
+   (measured with entries of degree 2) */
 int
 gr_mat_det_generic(gr_ptr res, const gr_mat_t A, gr_ctx_t ctx)
 {
-    if (A->r <= 4)
+    if (_gr_mat_clear_den_suits(A->r, A->c, 3, ctx))
+        return gr_mat_det_clear_den(res, A, ctx);
+    else if (A->r <= 4)
         return gr_mat_det_cofactor(res, A, ctx);
+    else if (gr_ctx_is_integral_domain(ctx) == T_TRUE && gr_ctx_is_exact(ctx) == T_TRUE)
+        return gr_mat_det_fflu(res, A, ctx);
     else
         return gr_mat_det_berkowitz(res, A, ctx);
 }

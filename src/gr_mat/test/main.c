@@ -11,6 +11,7 @@
 
 /* Include functions *********************************************************/
 
+#include "t-clear_den.c"
 #include "t-adjugate.c"
 #include "t-eig_qr.c"
 #include "t-charpoly.c"
@@ -85,6 +86,7 @@
 
 test_struct tests[] =
 {
+    TEST_FUNCTION(gr_mat_clear_den),
     TEST_FUNCTION(gr_mat_adjugate),
     TEST_FUNCTION(gr_mat_eig_qr),
     TEST_FUNCTION(gr_mat_charpoly),

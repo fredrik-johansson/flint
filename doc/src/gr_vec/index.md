@@ -435,6 +435,15 @@ Sets `res` to the largest `gr_height_bits` of the entries, and to 0 for
 an empty vector.
 :::
 
+::: function
+int _gr_vec_get_fraction_common(gr_ptr num, gr_ptr den, gr_srcptr vec, slong len, gr_ctx_t ctx)
+
+Over a field `ctx` with a fraction domain $R$ (`gr_ctx_fraction_domain`),
+writes `vec` as $\mathit{num} / \mathit{den}$ with the vector `num` and
+the common denominator `den` over $R$, the lcm of the denominators of
+the entries. Returns `GR_UNABLE` if `ctx` has no fraction domain.
+:::
+
 ## Dot products {#dot}
 
 The function page [](gr_vec/dot) explains the arguments, aliasing and

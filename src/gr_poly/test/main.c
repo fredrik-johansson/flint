@@ -11,6 +11,7 @@
 
 /* Include functions *********************************************************/
 
+#include "t-clear_den.c"
 #include "t-atan_series.c"
 #include "t-bessel_j_series.c"
 #include "t-compose.c"
@@ -116,6 +117,7 @@
 
 test_struct tests[] =
 {
+    TEST_FUNCTION(gr_poly_clear_den),
     TEST_FUNCTION(gr_poly_atan_series),
     TEST_FUNCTION(gr_poly_bessel_j_series),
     TEST_FUNCTION(gr_poly_compose),
