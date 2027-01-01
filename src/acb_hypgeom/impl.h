@@ -680,6 +680,8 @@ int _acb_hypgeom_bessel_bb_better(int kind, const acb_t nu, const acb_t z, slong
 int _acb_hypgeom_bessel_bb_candidate(const acb_t nu, const acb_t z, slong prec);
 /* the series is worth considering (bessel.c) */
 int _acb_hypgeom_bessel_series_plausible(double nser, double nlim, slong goal);
+/* the range of the forward recurrence of Y_n, K_n (bessel.c) */
+int _acb_hypgeom_bessel_yk_int_rec_range(int kind, double num, double zn, double kzmax, slong prec);
 /* whether the terms of the Hankel expansion first grow for long (bessel.c) */
 int _acb_hypgeom_bessel_asymp_grows_first(double num, double zn, slong prec);
 /* the cancellation of the series of J in its implementation (bessel_model.c) */

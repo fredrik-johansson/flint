@@ -2286,11 +2286,8 @@ bessel_jet_nu(acb_ptr res, int kind, const acb_t nu, const acb_t z, slong len, s
         double an = fabs(arf_get_d(arb_midref(acb_realref(m)), ARF_RND_NEAR));
         double az = ACB_HYPGEOM_ABS_D(mz);
         intrec = (kind == ACB_HYPGEOM_KIND_BESSEL_Y || kind == ACB_HYPGEOM_KIND_BESSEL_K)
-            && prec >= 256 && acb_is_real(m) && acb_is_int(m) && acb_bits(mz) <= 256
-            && an >= FLINT_MIN(0.5 * prec, (kind == ACB_HYPGEOM_KIND_BESSEL_Y) ? 4000.0 : 2000.0)
-            && an <= ((kind == ACB_HYPGEOM_KIND_BESSEL_Y) ? 8.0 : 3.0) * prec
-            && az <= 2.0 * an
-            && az >= ((kind == ACB_HYPGEOM_KIND_BESSEL_Y) ? 0.25 : 0.0) * an;
+            && acb_is_real(m) && acb_is_int(m) && acb_bits(mz) <= 256
+            && _acb_hypgeom_bessel_yk_int_rec_range(kind, an, az, 2.0, prec);
     }
 
     /* (J and I at a negative integer order -n: by the reflection to n,

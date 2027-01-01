@@ -227,6 +227,22 @@ _acb_hypgeom_bessel_bb_candidate(const acb_t nu, const acb_t z, slong prec)
         && acb_bits(nu) <= prec / 256 && acb_bits(z) >= 256;
 }
 
+/* the range of the forward recurrence of Y_n, K_n from the orders 0 and
+   1 (see bessel_stage_easy): n from min(prec / 2, 4000) (K: 2000) to 8
+   prec (K: 3 prec), |z| from n / 4 (K: 0) to 2 n (K: kzmax n; the jets
+   take 2), from 256 bits */
+int
+_acb_hypgeom_bessel_yk_int_rec_range(int kind, double num, double zn, double kzmax, slong prec)
+{
+    int Y = (kind == KIND_Y);
+
+    return prec >= 256
+        && num >= FLINT_MIN(0.5 * prec, Y ? 4000.0 : 2000.0)
+        && num <= (Y ? 8.0 : 3.0) * prec
+        && zn <= (Y ? 2.0 : kzmax) * num
+        && zn >= (Y ? 0.25 : 0.0) * num;
+}
+
 /* whether the terms of the Hankel expansion first grow for some
    |nu|^2 / (2|z|) terms, a long sum where J and Y one by one have
    cheaper methods (|z| ~ |nu|^1.5 for |nu| from 2^8 to 2^24: up to 16
@@ -868,12 +884,9 @@ bessel_stage_easy(bessel_state * S)
            Y_n(z), n = 10000, z = 8000 - 1846i at 8192 bits 0.83 against
            0.03 s, K 1.2 against 0.02 s */
         else if ((S->kind == KIND_Y || S->kind == KIND_K) && !S->inexact && !S->scaled
-            && S->prec >= 256 && acb_is_int(S->nu) && acb_is_real(S->nu)
+            && acb_is_int(S->nu) && acb_is_real(S->nu)
             && arb_is_positive(acb_realref(S->z)) && acb_bits(S->z) <= 256
-            && S->num >= FLINT_MIN(0.5 * S->prec, (S->kind == KIND_Y) ? 4000.0 : 2000.0)
-            && S->num <= ((S->kind == KIND_Y) ? 8.0 : 3.0) * S->prec
-            && S->zn <= ((S->kind == KIND_Y) ? 2.0 : 1.6) * S->num
-            && S->zn >= ((S->kind == KIND_Y) ? 0.25 : 0.0) * S->num
+            && _acb_hypgeom_bessel_yk_int_rec_range(S->kind, S->num, S->zn, 1.6, S->prec)
             && _acb_hypgeom_bessel_note('r', S->prec) && _acb_hypgeom_bessel_yk_int_rec(S->res, S->kind, S->nu, S->z, S->prec))
         {
             S->easy = 4;
