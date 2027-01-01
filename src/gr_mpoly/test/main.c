@@ -25,6 +25,7 @@
 #include "t-pow.c"
 #include "t-views.c"
 #include "t-deflate.c"
+#include "t-derivative.c"
 #include "t-divexact.c"
 #include "t-divides.c"
 #include "t-divides_heap_threaded.c"
@@ -66,6 +67,7 @@ test_struct tests[] =
     TEST_FUNCTION(gr_mpoly_pow),
     TEST_FUNCTION(gr_mpoly_views),
     TEST_FUNCTION(gr_mpoly_deflate),
+    TEST_FUNCTION(gr_mpoly_derivative),
     TEST_FUNCTION(gr_mpoly_divexact),
     TEST_FUNCTION(gr_mpoly_divides),
     TEST_FUNCTION(gr_mpoly_divides_heap_threaded),

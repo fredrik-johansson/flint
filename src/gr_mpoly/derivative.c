@@ -12,33 +12,55 @@
 /* Based on src/fmpz_mpoly/derivative.c */
 
 #include "fmpz.h"
+#include "nmod.h"
 #include "mpoly.h"
 #include "gr_mpoly.h"
 
-static int
+/* x^c -> c*x^(c-1); terms with c zero, or zero in the ring (charp is the
+   characteristic if it is a word, else 0), give nothing; with nonzero set,
+   the other products are known to be nonzero */
+FLINT_STATIC_NOINLINE int
 _gr_mpoly_derivative_sp(gr_ptr coeff1, ulong * exp1, slong * len1,
                         gr_srcptr coeff2, const ulong * exp2, slong len2,
                         flint_bitcnt_t bits, slong N, slong offset, slong shift,
-                        ulong * oneexp, gr_ctx_t cctx)
+                        ulong * oneexp, ulong charp, int nonzero, gr_ctx_t cctx)
 {
     int status = GR_SUCCESS;
-    slong i;
+    slong i, k, sz = cctx->sizeof_elem;
     ulong mask = (-UWORD(1)) >> (FLINT_BITS - bits);
+    gr_method_binary_op_ui mul_ui = GR_BINARY_OP_UI(cctx, MUL_UI);
+    nmod_t mod;
 
-    /* x^c -> c*x^(c-1) */
-    *len1 = 0;
+    nmod_init(&mod, charp != 0 ? charp : 1);
+
+    k = 0;
     for (i = 0; i < len2; i++)
     {
         ulong c = (exp2[N*i + offset] >> shift) & mask;
-        gr_ptr c1 = GR_ENTRY(coeff1, *len1, cctx->sizeof_elem);
-        status |= gr_mul_ui(c1, GR_ENTRY(coeff2, i, cctx->sizeof_elem), c, cctx);
-        if (gr_is_zero(c1, cctx) != T_TRUE)
+        gr_ptr c1;
+
+        if (c == 0)
+            continue;
+        if (charp != 0)
         {
-            mpoly_monomial_sub(exp1 + N*(*len1), exp2 + N*i, oneexp, N);
-            (*len1)++;
+            NMOD_RED(c, c, mod);
+            if (c == 0)
+                continue;
+        }
+
+        c1 = GR_ENTRY(coeff1, k, sz);
+        status |= mul_ui(c1, GR_ENTRY(coeff2, i, sz), c, cctx);
+        if (nonzero || gr_is_zero(c1, cctx) != T_TRUE)
+        {
+            if (N == 1)
+                exp1[k] = exp2[i] - oneexp[0];
+            else
+                mpoly_monomial_sub(exp1 + N*k, exp2 + N*i, oneexp, N);
+            k++;
         }
     }
 
+    *len1 = k;
     return status;
 }
 
@@ -100,9 +122,34 @@ gr_mpoly_derivative(gr_mpoly_t A, const gr_mpoly_t B, slong var,
     {
         mpoly_gen_monomial_offset_shift_sp(oneexp, &offset, &shift,
                                            var, bits, mctx);
+        ulong charp = 0;
+        int nonzero = 0;
+
+        /* the characteristic, and whether products can vanish, for long
+           inputs (the queries cost more than a few terms) */
+        if (B->length > 16)
+        {
+            if (cctx->which_ring == GR_CTX_NMOD)
+            {
+                charp = NMOD_CTX(cctx).n;
+            }
+            else if (gr_ctx_is_finite_characteristic(cctx) == T_TRUE)
+            {
+                fmpz_t p;
+                fmpz_init(p);
+                if (gr_ctx_fq_prime(p, cctx) == GR_SUCCESS && fmpz_abs_fits_ui(p))
+                    charp = fmpz_get_ui(p);
+                fmpz_clear(p);
+            }
+
+            /* in an integral domain c*a is nonzero for c nonzero in it */
+            nonzero = (charp != 0 || gr_ctx_is_finite_characteristic(cctx) == T_FALSE) &&
+                      (gr_ctx_is_integral_domain(cctx) == T_TRUE);
+        }
+
         status |= _gr_mpoly_derivative_sp(A->coeffs, A->exps, &len1,
                                           B->coeffs, B->exps, B->length,
-                                          bits, N, offset, shift, oneexp, cctx);
+                                          bits, N, offset, shift, oneexp, charp, nonzero, cctx);
     }
     else
     {

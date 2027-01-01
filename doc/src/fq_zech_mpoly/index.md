@@ -239,20 +239,22 @@ coefficient (throwing if `B` is zero).
 void fq_zech_mpoly_derivative(fq_zech_mpoly_t A, const fq_zech_mpoly_t B, slong var, const fq_zech_mpoly_ctx_t ctx)
 
 Sets `A` to the derivative of `B` with respect to the variable of index
-`var`.
+`var`. This is a wrapper of `gr_mpoly_derivative`.
 :::
 
 ::: function
 void fq_zech_mpoly_evaluate_one_fq_zech(fq_zech_mpoly_t A, const fq_zech_mpoly_t B, slong var, const fq_zech_t val, const fq_zech_mpoly_ctx_t ctx)
 
-Sets `A` to `B` with the variable of index `var` replaced by `val`.
+Sets `A` to `B` with the variable of index `var` replaced by `val`. This
+is a wrapper of `gr_mpoly_evaluate_one`.
 :::
 
 ::: function
 void fq_zech_mpoly_mul(fq_zech_mpoly_t A, const fq_zech_mpoly_t B, const fq_zech_mpoly_t C, const fq_zech_mpoly_ctx_t ctx)
 void fq_zech_mpoly_mul_johnson(fq_zech_mpoly_t poly1, const fq_zech_mpoly_t poly2, const fq_zech_mpoly_t poly3, const fq_zech_mpoly_ctx_t ctx)
 
-Set `A` to $B C$ by Johnson's heap algorithm [@Joh1974].
+Set `A` to $B C$. These are wrappers of `gr_mpoly_mul` and
+`gr_mpoly_mul_heap` (Johnson's heap algorithm [@Joh1974]).
 :::
 
 ::: function
@@ -267,8 +269,9 @@ int fq_zech_mpoly_divides(fq_zech_mpoly_t Q, const fq_zech_mpoly_t A, const fq_z
 int fq_zech_mpoly_divides_monagan_pearce(fq_zech_mpoly_t poly1, const fq_zech_mpoly_t poly2, const fq_zech_mpoly_t poly3, const fq_zech_mpoly_ctx_t ctx)
 
 If `B` divides `A`, set `Q` (`poly1`) to the quotient and return 1;
-otherwise return 0. Uses the heap algorithm of Monagan and Pearce
-[@MonPea2011].
+otherwise return 0 and set `Q` to zero. These are wrappers of
+`gr_mpoly_divides` and `gr_mpoly_divides_heap` (the heap algorithm of
+Monagan and Pearce [@MonPea2011]). Throws if `B` is zero.
 :::
 
 ::: function
@@ -276,6 +279,8 @@ void fq_zech_mpoly_divrem(fq_zech_mpoly_t Q, fq_zech_mpoly_t R, const fq_zech_mp
 void fq_zech_mpoly_divrem_monagan_pearce(fq_zech_mpoly_t q, fq_zech_mpoly_t r, const fq_zech_mpoly_t poly2, const fq_zech_mpoly_t poly3, const fq_zech_mpoly_ctx_t ctx)
 
 Set `Q` and `R` to the quotient and remainder of `A` divided by `B`.
+These are wrappers of `gr_mpoly_divrem` and `gr_mpoly_divrem_heap`.
+Throws if `B` is zero.
 :::
 
 ## Greatest common divisors {#gcd}
@@ -325,7 +330,6 @@ Access the terms of the univariate representation.
 ## Internal functions {#internal}
 
 ::: function
-void _fq_zech_mpoly_fit_length(fq_zech_struct ** coeff, ulong ** exps, slong * alloc, slong len, slong N, const fq_zech_ctx_t fqctx)
 void _fq_zech_mpoly_set_length(fq_zech_mpoly_t A, slong newlen, const fq_zech_mpoly_ctx_t ctx)
 
 Ensure room for `len` coefficients and exponent vectors of `N` words (the

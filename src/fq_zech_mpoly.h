@@ -167,10 +167,6 @@ void fq_zech_mpoly_init3(fq_zech_mpoly_t A, slong alloc,
 void fq_zech_mpoly_fit_length(fq_zech_mpoly_t A, slong length,
                                                 const fq_zech_mpoly_ctx_t ctx);
 
-void _fq_zech_mpoly_fit_length(fq_zech_struct ** coeff,
-                              ulong ** exps, slong * alloc, slong len, slong N,
-                                                    const fq_zech_ctx_t fqctx);
-
 void fq_zech_mpoly_fit_length_reset_bits(fq_zech_mpoly_t A,
                 slong len, flint_bitcnt_t bits, const fq_zech_mpoly_ctx_t ctx);
 

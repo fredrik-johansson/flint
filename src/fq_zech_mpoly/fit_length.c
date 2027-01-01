@@ -13,23 +13,6 @@
 #include "mpoly.h"
 #include "fq_zech_mpoly.h"
 
-void _fq_zech_mpoly_fit_length(fq_zech_struct ** coeff,
-                              ulong ** exps, slong * alloc, slong len, slong N,
-                                                     const fq_zech_ctx_t fqctx)
-{
-    if (len > *alloc)
-    {
-        slong i;
-        len = FLINT_MAX(len, 2*(*alloc));
-        (* coeff) = (fq_zech_struct *) flint_realloc(* coeff,
-                                                   len*sizeof(fq_zech_struct));
-        (* exps) = (ulong *) flint_realloc(*exps, len*N*sizeof(ulong));
-        for (i = *alloc; i < len; i++)
-            fq_zech_init((* coeff) + i, fqctx);
-        (* alloc) = len;
-    }
-}
-
 void fq_zech_mpoly_fit_length(fq_zech_mpoly_t A, slong length,
                                                  const fq_zech_mpoly_ctx_t ctx)
 {

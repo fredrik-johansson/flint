@@ -9,11 +9,21 @@
     (at your option) any later version.  See <https://www.gnu.org/licenses/>.
 */
 
-#include "fq_zech_mpoly.h"
+#include "gr_view.h"
 
 void fq_zech_mpoly_mul(fq_zech_mpoly_t A, const fq_zech_mpoly_t B,
-                        const fq_zech_mpoly_t C, const fq_zech_mpoly_ctx_t ctx)
+                         const fq_zech_mpoly_t C, const fq_zech_mpoly_ctx_t ctx)
 {
-    /* nothing fancy for now */
-    fq_zech_mpoly_mul_johnson(A, B, C, ctx);
+    gr_ctx_t cctx;
+    gr_mpoly_ctx_t gctx;
+    gr_mpoly_t a, b, c;
+    int alias = (A == B || A == C);
+    slong oldlen;
+
+    _fq_zech_mpoly_gr_view(gctx, cctx, ctx);
+    _fq_zech_mpoly_gr_in(b, B, gctx);
+    _fq_zech_mpoly_gr_in(c, C, gctx);
+    oldlen = _fq_zech_mpoly_gr_out_start(a, A, alias, gctx);
+    GR_MUST_SUCCEED(gr_mpoly_mul(a, b, c, gctx));
+    _fq_zech_mpoly_gr_out_finish(a, A, alias, oldlen, gctx);
 }
