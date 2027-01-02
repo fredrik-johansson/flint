@@ -2713,116 +2713,6 @@ _skel_step(gr_poly_t ai, gr_ptr cur, gr_srcptr u, const gr_mpoly_t A,
     return status;
 }
 
-/*
-    g[i] = the monic gcd of P[i] and Q[i] (nonzero, len P[i] >= len Q[i];
-    both clobbered) for i < n, over a field. The remainder sequences of
-    images at random points run through the same lengths: while those of
-    all pairs agree, one inversion serves the leading coefficients of all
-    (Montgomery's trick, 3 (n - 1) multiplications), where the Euclidean
-    algorithm of each pair would invert at every step (the inversions took
-    most of the univariate gcds of Zippel's images, of degrees 14 and gcds
-    of degree 7 at 5 to 8 points); where the lengths part, or an inversion
-    fails, each pair goes on alone. Only below BATCH_GCD_MAX_LEN: the
-    lockstep is Euclidean, where _gr_poly_gcd alone takes nmod_poly's
-    Euclidean algorithm in Montgomery form from length 32 and its HGCD
-    from about 700 (on 6 pairs of a 62-bit prime the lockstep took 0.83 to
-    0.93 times the time from length 16 to 128, 1.04 at 8). GR_UNABLE only
-    as _gr_poly_gcd.
-*/
-#define BATCH_GCD_MAX_LEN 128
-
-static int
-_batch_gcd(gr_poly_struct * g, gr_poly_struct * P, gr_poly_struct * Q,
-                                                    slong n, gr_ctx_t cctx)
-{
-    slong i, lenP, lenQ, sz = cctx->sizeof_elem;
-    gr_ptr pr, inv, c;
-    gr_poly_t quo, rem;
-    int status = GR_SUCCESS, together = (n > 1);
-
-    GR_TMP_INIT_VEC(pr, 2 * n, cctx);
-    inv = GR_ENTRY(pr, n, sz);
-    GR_TMP_INIT(c, cctx);
-    gr_poly_init(quo, cctx);
-    gr_poly_init(rem, cctx);
-
-    while (together && status == GR_SUCCESS)
-    {
-        lenP = P[0].length;
-        lenQ = Q[0].length;
-        for (i = 1; i < n; i++)
-            if (P[i].length != lenP || Q[i].length != lenQ)
-                together = 0;
-        if (!together || lenQ <= 1)
-            break;
-        if (lenQ > BATCH_GCD_MAX_LEN)
-        {
-            together = 0;
-            break;
-        }
-
-        /* the inverses of the leading coefficients of the Q[i] */
-        status |= gr_set(pr, GR_ENTRY(Q[0].coeffs, lenQ - 1, sz), cctx);
-        for (i = 1; i < n; i++)
-            status |= gr_mul(GR_ENTRY(pr, i, sz), GR_ENTRY(pr, i - 1, sz),
-                             GR_ENTRY(Q[i].coeffs, lenQ - 1, sz), cctx);
-        if (status != GR_SUCCESS || gr_inv(c, GR_ENTRY(pr, n - 1, sz), cctx) != GR_SUCCESS)
-        {
-            status = GR_SUCCESS;
-            together = 0;
-            break;
-        }
-        for (i = n - 1; i > 0; i--)
-        {
-            status |= gr_mul(GR_ENTRY(inv, i, sz), c, GR_ENTRY(pr, i - 1, sz), cctx);
-            status |= gr_mul(c, c, GR_ENTRY(Q[i].coeffs, lenQ - 1, sz), cctx);
-        }
-        status |= gr_set(inv, c, cctx);
-
-        /* P[i], Q[i] = Q[i], P[i] mod Q[i] */
-        gr_poly_fit_length(quo, lenP - lenQ + 1, cctx);
-        for (i = 0; i < n && status == GR_SUCCESS; i++)
-        {
-            gr_poly_fit_length(rem, lenQ - 1, cctx);
-            status |= _gr_poly_divrem_basecase_preinv1(quo->coeffs, rem->coeffs,
-                    P[i].coeffs, lenP, Q[i].coeffs, lenQ, GR_ENTRY(inv, i, sz), cctx);
-            _gr_poly_set_length(rem, lenQ - 1, cctx);
-            _gr_poly_normalise(rem, cctx);
-            gr_poly_swap(P + i, Q + i, cctx);
-            gr_poly_swap(Q + i, rem, cctx);
-        }
-    }
-
-    for (i = 0; i < n && status == GR_SUCCESS; i++)
-    {
-        if (Q[i].length == 0)
-        {
-            gr_poly_swap(g + i, P + i, cctx);
-        }
-        else if (Q[i].length == 1)
-        {
-            status |= gr_poly_one(g + i, cctx);
-        }
-        else
-        {
-            slong lenG;
-            gr_poly_fit_length(g + i, Q[i].length, cctx);
-            status |= _gr_poly_gcd(g[i].coeffs, &lenG, P[i].coeffs, P[i].length,
-                                        Q[i].coeffs, Q[i].length, cctx);
-            _gr_poly_set_length(g + i, lenG, cctx);
-        }
-        if (status == GR_SUCCESS && g[i].length > 0)
-            status |= gr_poly_make_monic(g + i, g + i, cctx);
-    }
-
-    gr_poly_clear(quo, cctx);
-    gr_poly_clear(rem, cctx);
-    GR_TMP_CLEAR(c, cctx);
-    GR_TMP_CLEAR_VEC(pr, 2 * n, cctx);
-
-    return status;
-}
-
 #define SKEL_ATTEMPTS 3
 
 /*
@@ -2980,7 +2870,7 @@ _skel_image(gr_mpoly_t G, const gr_mpoly_t A, const gr_mpoly_t B,
         if (bad)
             continue;
 
-        if (_batch_gcd(g, ia, ib, S, cctx) != GR_SUCCESS)
+        if (gr_poly_gcd_batch(g, ia, ib, S, cctx) != GR_SUCCESS)
         {
             status = GR_SUCCESS;
             continue;

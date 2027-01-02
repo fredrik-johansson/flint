@@ -1426,6 +1426,25 @@ See [](gr_poly/gcd).
 :::
 
 ::: function
+int gr_poly_gcd_batch(gr_poly_struct * G, const gr_poly_struct * A, const gr_poly_struct * B, slong n, gr_ctx_t ctx)
+
+Sets `G[i]` to `gr_poly_gcd(A[i], B[i])` for $0 \le i < n$; the return
+value is the bitwise or of the statuses. `G` may be the same array as `A`
+or `B`. Over a field, the pairs of nonzero polynomials go together: the
+remainder sequences of images of one polynomial at random points, or
+modulo random primes, mostly run through the same lengths, and while
+those of all pairs agree, one inversion (Montgomery's trick) serves the
+leading coefficients of all of them at each step, where the Euclidean
+algorithm of each pair would invert at every step. A pair whose lengths
+part from the others goes on alone. Over `nmod` rings this is
+`_nmod_poly_gcd_batch`; over other fields the lockstep runs only while
+the shorter polynomials have at most 128 coefficients (on 6 pairs over
+the generic ring of a 62-bit prime field it took 0.83 to 0.93 times the
+time of separate gcds from length 16 to 128). Over other rings each pair
+goes alone.
+:::
+
+::: function
 int _gr_poly_xgcd(slong * lenG, gr_ptr G, gr_ptr S, gr_ptr T, gr_srcptr A, slong lenA, gr_srcptr B, slong lenB, gr_ctx_t ctx)
 int gr_poly_xgcd(gr_poly_t G, gr_poly_t S, gr_poly_t T, const gr_poly_t A, const gr_poly_t B, gr_ctx_t ctx)
 int _gr_poly_xgcd_generic(slong * lenG, gr_ptr G, gr_ptr S, gr_ptr T, gr_srcptr A, slong lenA, gr_srcptr B, slong lenB, gr_ctx_t ctx)

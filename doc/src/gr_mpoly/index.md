@@ -803,12 +803,13 @@ systems), falling back to the full image when that fails, if the
 evaluations for an image (the points, at least the largest group of
 terms of equal degree in the main variable, times the terms of the
 inputs) cost less than the estimate of the dense recursion. The
-univariate GCDs at the points of an image run in lockstep while their
-remainder sequences have the same lengths, as they do at random points:
-one inversion (Montgomery's trick) serves the leading coefficients of
-all at each step, where each Euclidean algorithm would invert its own
-(about 7% of the time of a GCD over $\mathbb{Z}$ with 1024-bit
-coefficients, whose images had 5 to 8 points of degree 14).
+univariate GCDs at the points of an image run together
+(`gr_poly_gcd_batch`) while their remainder sequences have the same
+lengths, as they do at random points: one inversion (Montgomery's trick)
+serves the leading coefficients of all at each step, where each
+Euclidean algorithm would invert its own (about 7% of the time of a GCD
+over $\mathbb{Z}$ with 1024-bit coefficients, whose images had 5 to 8
+points of degree 14).
 :::
 
 ::: function

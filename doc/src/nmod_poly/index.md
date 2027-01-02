@@ -1408,6 +1408,40 @@ crash; such moduli are not prime and therefore not supported anyway.
 :::
 
 ::: function
+void _nmod_poly_gcd_batch(nn_ptr * G, slong * lenG, nn_srcptr * A, const slong * lenA, nn_srcptr * B, const slong * lenB, slong n, const nmod_t * mods, slong ms)
+
+Sets `G[i]` (with space for `lenB[i]` coefficients) to the monic GCD of
+(`A[i]`, `lenA[i]`) and (`B[i]`, `lenB[i]`), and `lenG[i]` to its length,
+for $0 \le i < n$, modulo the prime `mods[i * ms]`: one modulus if `ms`
+is 0, one per pair if it is 1. Requires $\mathit{lenA}[i] \ge
+\mathit{lenB}[i] \ge 1$ with nonzero leading coefficients; no aliasing
+of outputs with inputs.
+
+The pairs with the lengths of the first one, shorter than the HGCD
+cutoff, run the Euclidean algorithm in lockstep: the remainder sequences
+of images of one pair of polynomials at random points, or modulo random
+primes, almost always run through the same lengths. With one modulus, one
+inversion (Montgomery's trick) serves the leading coefficients of all
+pairs at each step. For odd moduli of $\bits/2$ to $\bits - 1$ bits, the
+divisions run in Montgomery arithmetic, where each coefficient of a
+remainder takes two products and one reduction (one bit more than
+`NMOD_POLY_GCD_EUCLIDEAN_USE_REDC_FAST` allows, as the reductions are
+full). A pair whose remainder length parts from the most, and every other
+pair, goes alone by `_nmod_poly_gcd`.
+
+::: details
+Against separate calls of `_nmod_poly_gcd` and a scalar multiplication to
+make the GCDs monic, with GCDs of half the length: with one 62-bit
+modulus, 6 pairs took 0.5 to 0.8 times the time from length 8 to 256, and
+16 pairs 0.35 to 0.7; one 63-bit modulus 0.5 to 0.75, one 20-bit one 0.8
+to 1; 16 pairs of 16 different 62-bit primes 0.8 to 1 (in noisy timings). The lanes in
+a structure of arrays (coefficient $j$ of pair $l$ at $jn + l$, the pairs
+innermost, with Shoup's multiplication), for the overlap of the latencies
+of their divisions, lost to this at every length.
+:::
+:::
+
+::: function
 slong _nmod_poly_gcd_hgcd(nn_ptr G, nn_srcptr A, slong lenA, nn_srcptr B, slong lenB, nmod_t mod)
 void nmod_poly_gcd_hgcd(nmod_poly_t G, const nmod_poly_t A, const nmod_poly_t B)
 

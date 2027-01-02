@@ -52,6 +52,7 @@
 #include "t-is_irreducible.c"
 #include "t-roots_finite_field.c"
 #include "t-gcd.c"
+#include "t-gcd_batch.c"
 #include "t-gcd_euclidean.c"
 #include "t-gcd_hgcd.c"
 #include "t-gcd_subresultant.c"
@@ -158,6 +159,7 @@ test_struct tests[] =
     TEST_FUNCTION(gr_poly_is_irreducible),
     TEST_FUNCTION(gr_poly_roots_finite_field),
     TEST_FUNCTION(gr_poly_gcd),
+    TEST_FUNCTION(gr_poly_gcd_batch),
     TEST_FUNCTION(gr_poly_gcd_euclidean),
     TEST_FUNCTION(gr_poly_gcd_hgcd),
     TEST_FUNCTION(gr_poly_gcd_subresultant),
