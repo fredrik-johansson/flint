@@ -2129,6 +2129,9 @@ gamma_int_sum(arb_t res, ulong n, const arb_t x, int upper, slong prec)
     arb_t S, t;
     slong wp = prec + 6 + FLINT_BIT_COUNT(n);
 
+    /* (e^-x to relative accuracy needs the bits of the exponent of x) */
+    wp += FLINT_MIN(FLINT_MAX(arf_abs_bound_lt_2exp_si(arb_midref(x)), 0), 4 * prec + 64);
+
     fmpq_init(b);
     arb_init(S);
     arb_init(t);
@@ -3455,8 +3458,9 @@ gamma_half_erfc(arb_t res, const arb_t s, const arb_t z, int upper, int regulari
 
         if (n > 0)
         {
+            /* (e^-z with the bits of the exponent of z) */
             arb_neg(t, z);
-            arb_exp(t, t, wp);
+            arb_exp(t, t, wp + FLINT_MAX(arf_abs_bound_lt_2exp_si(arb_midref(z)), 0));
             arb_mul(t, t, x, wp);
 
             for (j = 0; j < n; j++)
