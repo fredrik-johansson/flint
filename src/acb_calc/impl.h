@@ -25,7 +25,7 @@ extern "C" {
    steps of about 2^(1/2) (1, 2, 4, 6, 8, 12, 16, 22, 32, ...). */
 #define ACB_CALC_GL_STEPS 38
 
-extern const slong _acb_calc_gl_steps[ACB_CALC_GL_STEPS];
+FLINT_DLL extern const slong _acb_calc_gl_steps[ACB_CALC_GL_STEPS];
 
 /* Sets *x and *w to the (n + 1) / 2 nonnegative nodes of the rule with
    n = _acb_calc_gl_steps[i] nodes, in decreasing order, and to their
