@@ -645,6 +645,7 @@ WARN_UNUSED_RESULT int _gr_mpoly_gcd_bma(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly
 WARN_UNUSED_RESULT int _gr_mpoly_gcd_zippel2(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar, const gr_mpoly_t A, const gr_mpoly_t B, gr_mpoly_ctx_t ctx);
 WARN_UNUSED_RESULT int _gr_mpoly_gcd_extension(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar, const gr_mpoly_t A, const gr_mpoly_t B, const fmpz_t q, int zippel2, gr_mpoly_ctx_t ctx);
 WARN_UNUSED_RESULT int _gr_mpoly_gcd_separate(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar, const gr_mpoly_t A, const gr_mpoly_t B, gr_mpoly_ctx_t ctx);
+WARN_UNUSED_RESULT int _gr_mpoly_gcd_separate_ratio(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar, const gr_mpoly_t A, const gr_mpoly_t B, double ratio, gr_mpoly_ctx_t ctx);
 WARN_UNUSED_RESULT int _gr_mpoly_gcd_cofactors_reduce(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar, const gr_mpoly_t A, const gr_mpoly_t B, gr_mpoly_ctx_t ctx, gr_mpoly_gcd_core_func core, void * data);
 WARN_UNUSED_RESULT int _gr_mpoly_gcd_cofactors_algo(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar, const gr_mpoly_t A, const gr_mpoly_t B, unsigned int algo, gr_mpoly_ctx_t ctx);
 WARN_UNUSED_RESULT int gr_mpoly_gcd_cofactors_generic(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar, const gr_mpoly_t A, const gr_mpoly_t B, gr_mpoly_ctx_t ctx);

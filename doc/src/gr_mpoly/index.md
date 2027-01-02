@@ -751,8 +751,10 @@ variables of only one input, univariate inputs) with a generic core:
 - over fields, Brown's dense interpolation (`_gr_mpoly_gcd_brown`, with
   Zippel's sparse images where the images are sparse); over finite fields
   also Hensel lifting (`_gr_mpoly_gcd_hensel`), Zippel's algorithm with two
-  main variables (`_gr_mpoly_gcd_zippel2`) and the computation in an
-  extension of a small field (`_gr_mpoly_gcd_extension`), chosen by the
+  main variables (`_gr_mpoly_gcd_zippel2`), the separation of terms for a
+  GCD with many more terms than a cofactor (`_gr_mpoly_gcd_separate`) and
+  the computation in an extension of a small field
+  (`_gr_mpoly_gcd_extension`), chosen by the
   rules of [](algorithms/multivariate/modp-gcd#choice);
 - over $\mathbb{Z}$, the Berlekamp–Massey algorithm (`_gr_mpoly_gcd_bma`)
   for sparse inputs in five or more variables, else the multimodular
@@ -945,11 +947,15 @@ for dense images. Sets `G` (not canonical) and the cofactors, or returns
 
 ::: function
 int _gr_mpoly_gcd_separate(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar, const gr_mpoly_t A, const gr_mpoly_t B, gr_mpoly_ctx_t ctx)
+int _gr_mpoly_gcd_separate_ratio(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar, const gr_mpoly_t A, const gr_mpoly_t B, double ratio, gr_mpoly_ctx_t ctx)
 
-Experimental: the sparse GCD by separating terms of Huang and Monagan
-(ISSAC 2024), for nonzero `A` and `B` with exponents of at most one word,
-over a finite field of at least $2^{16}$ elements; not called by the
-dispatch. With `A` and `B` divided by their monomial contents, distinct
+The sparse GCD by separating terms of Huang and Monagan (ISSAC 2024), for
+nonzero `A` and `B` with exponents of at most one word, over a finite
+field of at least $2^{16}$ elements. The dispatch calls it when a cofactor
+is much smaller than the GCD ([](algorithms/multivariate/modp-gcd#choice)),
+through `_gr_mpoly_gcd_separate_ratio`, which returns `GR_UNABLE` unless
+in a first univariate image a cofactor has `ratio` times fewer terms than
+the GCD (with `ratio` 0, the same as `_gr_mpoly_gcd_separate`). With `A` and `B` divided by their monomial contents, distinct
 random $\alpha_l$ and a random vector $s$, the substitution
 $x_l \to (z - \alpha_l) y^{s_l}$ maps a term $c x^e$ to
 $c \prod_l (z - \alpha_l)^{e_l} y^{s \cdot e}$: a term of `G` alone in its

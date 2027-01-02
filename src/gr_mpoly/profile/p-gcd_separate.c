@@ -10,7 +10,7 @@
 */
 
 /*
-    Times the experimental _gr_mpoly_gcd_separate against
+    Times _gr_mpoly_gcd_separate against
     gr_mpoly_gcd_cofactors_generic and the method of the ring (the typed
     module: Brown, Zippel, Hensel) on sparse inputs A = P G, B = Q G:
 

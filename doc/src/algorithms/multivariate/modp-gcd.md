@@ -177,10 +177,9 @@ and $G' \mid H$; as before $G'$ and $H$ differ by a unit, using that
 $G'$, a divisor of the primitive $A$, is primitive.
 :::
 
-The early tests cost a division each and are only made while $\deg M <
-\lambda$; `mpoly_gcd_info_get_brown_upper_limit` sets $\lambda$ to at
-most half of $\beta$, smaller for dense inputs, and to 0 (no early
-termination) when no reliable degree bounds are known. The version over $\Z$,
+The early tests cost a division each and are only made while $\deg M$ is
+below Brown's bound $\beta$, after which no division is needed; a test
+that failed is not repeated until the set of stable interpolants changes. The version over $\Z$,
 [](algorithms/multivariate/gcd#alg-brown), combines images modulo
 word-size primes computed by this algorithm and replaces the
 divisibility tests by a bound on the coefficients.
@@ -310,8 +309,9 @@ $\mathbb{F}_m$.
 same shape, deflation, variables present in only one input, the
 univariate case) it computes degree bounds by evaluation, which may show
 at once that the GCD is 1 or one of the inputs, and chooses among Brown's
-algorithm (with sparse Zippel images), Zippel2, Hensel lifting and an
-extension of the field by the density of the inputs, their degrees
+algorithm (with sparse Zippel images), Zippel2, Hensel lifting, the
+separation of terms and an extension of the field by the density of the
+inputs, the relative sizes of the GCD and the cofactors, their degrees
 compared with the number of points of the field, and the estimated cost
 of the dense recursion. Each algorithm returns failure rather than an
 incorrect result, and the next one is tried. The returned GCD is monic,
@@ -327,6 +327,13 @@ of `src/gr_mpoly/gcd.c` that set them:
   elements, with Zech logarithms for inputs of `EST_ZECH_MIN_TERMS` terms
   or more, or where the univariate GCDs of a round reach twice the size of
   the table.
+- *Separating terms.* Over fields of at least $2^{16}$ elements, for
+  inputs of at least `SEP_MIN_TERMS` terms in at least `SEP_MIN_VARS`
+  variables, when in one univariate image (exponents $s \cdot e$ with
+  random $s_l < 8$) a cofactor has `SEP_RATIO` times fewer terms than the
+  GCD: `_gr_mpoly_gcd_separate` then interpolates the cofactor. This test
+  comes after the degree bounds and costs a few percent of the GCD when it
+  fails.
 - *Hensel lifting at zero.* Over fields of at least
   `HENSEL_MIN_CARDINALITY` elements, for sparse inputs (filling less than
   1/`HENSEL_SPARSITY` of their degree boxes) whose leading coefficients in

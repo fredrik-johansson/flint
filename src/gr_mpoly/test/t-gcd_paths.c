@@ -56,7 +56,7 @@ _gcd_paths_check(const char * what, const gr_mpoly_t G, const gr_mpoly_t Abar,
 
 TEST_FUNCTION_START(gr_mpoly_gcd_paths, state)
 {
-    slong iter, z2_ok = 0, z2_tried = 0, ext_ok = 0, ext_tried = 0;
+    slong iter, z2_ok = 0, z2_tried = 0, ext_ok = 0, ext_tried = 0, sep_ok = 0, sep_tried = 0;
 
     /* Zippel2 over prime fields with enough points, sparse inputs in 3 to
        5 variables */
@@ -219,6 +219,53 @@ TEST_FUNCTION_START(gr_mpoly_gcd_paths, state)
         gr_mpoly_clear(Abar, ctx); gr_mpoly_clear(Bbar, ctx); gr_mpoly_clear(G1, ctx);
         gr_mpoly_ctx_clear(ctx);
         gr_ctx_clear(cctx);
+    }
+
+    /* separating terms, through the dispatch: a gcd with many more terms
+       than the cofactors, in 6 variables */
+    for (iter = 0; iter < 2; iter++)
+    {
+        gr_ctx_t cctx;
+        gr_mpoly_ctx_t ctx;
+        gr_mpoly_t A, B, C, P, Q, G, Abar, Bbar;
+        int status = GR_SUCCESS;
+
+        gr_ctx_init_nmod(cctx, n_randprime(state, 40 + n_randint(state, 20), 1));
+        gr_mpoly_ctx_init(ctx, cctx, 6, ORD_LEX);
+        gr_mpoly_init(A, ctx); gr_mpoly_init(B, ctx); gr_mpoly_init(C, ctx);
+        gr_mpoly_init(P, ctx); gr_mpoly_init(Q, ctx); gr_mpoly_init(G, ctx);
+        gr_mpoly_init(Abar, ctx); gr_mpoly_init(Bbar, ctx);
+
+        status |= gr_mpoly_randtest_bound(C, state, 300, 6, ctx);
+        status |= gr_mpoly_randtest_bound(P, state, 8, 6, ctx);
+        status |= gr_mpoly_randtest_bound(Q, state, 8, 6, ctx);
+        status |= gr_mpoly_mul(A, P, C, ctx);
+        status |= gr_mpoly_mul(B, Q, C, ctx);
+
+        if (status == GR_SUCCESS && A->length > 0 && B->length > 0)
+        {
+            status = _gr_mpoly_gcd_separate_ratio(G, Abar, Bbar, A, B, 3.0, ctx);
+            if (status == GR_SUCCESS)
+            {
+                sep_ok++;
+                _gcd_paths_check("separate (ratio)", G, Abar, Bbar, A, B, C, ctx);
+            }
+            sep_tried++;
+            GR_MUST_SUCCEED(gr_mpoly_gcd_cofactors(G, Abar, Bbar, A, B, ctx));
+            _gcd_paths_check("separate (dispatch)", G, Abar, Bbar, A, B, C, ctx);
+        }
+
+        gr_mpoly_clear(A, ctx); gr_mpoly_clear(B, ctx); gr_mpoly_clear(C, ctx);
+        gr_mpoly_clear(P, ctx); gr_mpoly_clear(Q, ctx); gr_mpoly_clear(G, ctx);
+        gr_mpoly_clear(Abar, ctx); gr_mpoly_clear(Bbar, ctx);
+        gr_mpoly_ctx_clear(ctx);
+        gr_ctx_clear(cctx);
+    }
+
+    if (flint_test_multiplier() >= 1 && sep_ok == 0)
+    {
+        flint_printf("FAIL: separating terms %wd of %wd\n", sep_ok, sep_tried);
+        flint_abort();
     }
 
     if (flint_test_multiplier() >= 1 &&

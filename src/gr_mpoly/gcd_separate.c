@@ -107,6 +107,8 @@ typedef struct
                            A / G, 2 for B / G (essential parts) */
     slong * rbound;     /* upper bounds for its degrees, */
     slong rtbound;      /* and its total degree */
+    slong cnt[3];       /* the terms of the univariate images of G, A / G
+                           and B / G by _sep_choose_target (-1: unknown) */
     ulong * s;
     gr_ptr alpha;       /* nvars distinct roots */
     gr_ptr z0;
@@ -1295,6 +1297,7 @@ _sep_choose_target(_sep_struct * W)
     int status = GR_SUCCESS;
 
     _sep_set_target(W, 0);
+    W->cnt[0] = W->cnt[1] = W->cnt[2] = -1;
 
     GR_TMP_INIT(b, cctx);
     GR_TMP_INIT_VEC(bv, n, cctx);
@@ -1325,6 +1328,9 @@ _sep_choose_target(_sep_struct * W)
         cnt[2] = _sep_nonzero(q, cctx);
         if (status == GR_SUCCESS)
         {
+            W->cnt[0] = cnt[0];
+            W->cnt[1] = cnt[1];
+            W->cnt[2] = cnt[2];
             if (cnt[1] < cnt[0] && cnt[1] <= cnt[2])
                 _sep_set_target(W, 1);
             else if (cnt[2] < cnt[0] && cnt[2] < cnt[1])
@@ -1344,8 +1350,9 @@ _sep_choose_target(_sep_struct * W)
 }
 
 int
-_gr_mpoly_gcd_separate(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
-            const gr_mpoly_t A, const gr_mpoly_t B, gr_mpoly_ctx_t ctx)
+_gr_mpoly_gcd_separate_ratio(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
+            const gr_mpoly_t A, const gr_mpoly_t B, double ratio,
+            gr_mpoly_ctx_t ctx)
 {
     gr_ctx_struct * cctx = GR_MPOLY_CCTX(ctx);
     slong n = GR_MPOLY_NVARS(ctx), sz = cctx->sizeof_elem;
@@ -1424,6 +1431,30 @@ _gr_mpoly_gcd_separate(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
     {
         W->pw[l] = flint_malloc((W->maxdeg[l] + 1) * sz);
         _gr_vec_init(W->pw[l], W->maxdeg[l] + 1, cctx);
+    }
+
+    /* with ratio: only if a cofactor has ratio times fewer terms than G in
+       a univariate image, before the degree bounds (a test costing a few
+       percent of the GCD; with s_l < SEP_N0, terms of G collide in the
+       image, and the counts of G are the smaller) */
+    if (ratio > 0)
+    {
+        for (l = 0; l < n; l++)
+        {
+            W->bound[l] = W->maxdeg[l];
+            W->s[l] = (W->maxdeg[l] == 0) ? 0 : n_randint(state, SEP_N0);
+        }
+        W->tbound = FLINT_MAX(SA->tdeg, SB->tdeg);
+        _sep_set_ydeg(SA, W->s, n);
+        _sep_set_ydeg(SB, W->s, n);
+        status |= _sep_points(W);
+        status |= _sep_choose_target(W);
+        if (status != GR_SUCCESS || W->target == 0 || W->cnt[W->target] < 0 ||
+            (double) W->cnt[0] < ratio * (double) W->cnt[W->target])
+        {
+            status = GR_UNABLE;
+            goto cleanup;
+        }
     }
 
     /* the degree bounds */
@@ -1709,4 +1740,11 @@ cleanup:
     flint_free(minA);
 
     return status;
+}
+
+int
+_gr_mpoly_gcd_separate(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
+            const gr_mpoly_t A, const gr_mpoly_t B, gr_mpoly_ctx_t ctx)
+{
+    return _gr_mpoly_gcd_separate_ratio(G, Abar, Bbar, A, B, 0, ctx);
 }
