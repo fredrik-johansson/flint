@@ -831,6 +831,17 @@ it is divided into both inputs over $\mathbb{Z}$ instead, if these
 divisions (about the terms and words of $H$ per term of the inputs) cost
 less than the primes the heights still need. Sets `G` canonical (with a positive leading
 coefficient), or returns `GR_UNABLE`.
+
+Where the inputs have coefficients of more than one word and their
+heights call for at least 8 primes, the coefficients are reduced modulo
+batches of primes at once by the remainder trees of `fmpz_multi_mod_ui`
+(batches doubling from 8 to 256 primes, up to the number the heights
+call for, then by a quarter of the primes so far). Each image is merged
+into $H$ and the cofactors with one inverse of the product of the earlier
+primes per prime, the coefficients that the image leaves unchanged
+untouched. On $\gcd(GA, GB)$ in three variables, coefficients of 1024
+and 8192 bits, this takes 0.8 and 0.73 times the time of one reduction
+and one `fmpz_CRT_ui` per coefficient and prime.
 :::
 
 ::: function

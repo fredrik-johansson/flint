@@ -356,5 +356,82 @@ TEST_FUNCTION_START(gr_mpoly_gcd_paths, state)
         flint_abort();
     }
 
+    /* the multimodular gcd over Z with coefficients of hundreds to
+       thousands of bits: the residues in batches of primes (remainder
+       trees) and the CRT merges over many primes; a common factor C of
+       large or small coefficients, so that the gcd needs many primes or
+       stops early by division */
+    for (iter = 0; iter < 6 * flint_test_multiplier(); iter++)
+    {
+        gr_ctx_t cctx;
+        gr_mpoly_ctx_t ctx;
+        gr_mpoly_t A, B, C, G, Abar, Bbar, T;
+        slong i, nvars = 3;
+        flint_bitcnt_t cbits = 300 + n_randint(state, 3000);
+        int status = GR_SUCCESS;
+
+        gr_ctx_init_fmpz(cctx);
+        gr_mpoly_ctx_init(ctx, cctx, nvars, mpoly_ordering_randtest(state));
+        gr_mpoly_init(A, ctx); gr_mpoly_init(B, ctx); gr_mpoly_init(C, ctx);
+        gr_mpoly_init(G, ctx); gr_mpoly_init(Abar, ctx); gr_mpoly_init(Bbar, ctx);
+        gr_mpoly_init(T, ctx);
+
+        status |= gr_mpoly_randtest_bound(A, state, 6 + n_randint(state, 8), 5, ctx);
+        status |= gr_mpoly_randtest_bound(B, state, 6 + n_randint(state, 8), 5, ctx);
+        status |= gr_mpoly_randtest_bound(C, state, 2 + n_randint(state, 5), 4, ctx);
+        for (i = 0; i < A->length; i++)
+            fmpz_randtest_not_zero((fmpz *) A->coeffs + i, state, cbits);
+        for (i = 0; i < B->length; i++)
+            fmpz_randtest_not_zero((fmpz *) B->coeffs + i, state, cbits);
+        for (i = 0; i < C->length; i++)
+            fmpz_randtest_not_zero((fmpz *) C->coeffs + i, state,
+                                    n_randint(state, 2) ? cbits : 10);
+        _gr_mpoly_normalise(A, ctx);
+        _gr_mpoly_normalise(B, ctx);
+        _gr_mpoly_normalise(C, ctx);
+        status |= gr_mpoly_mul(A, A, C, ctx);
+        status |= gr_mpoly_mul(B, B, C, ctx);
+        if (status != GR_SUCCESS || A->length == 0 || B->length == 0)
+            goto big_cleanup;
+
+        status = gr_mpoly_gcd_cofactors(G, Abar, Bbar, A, B, ctx);
+        if (status != GR_SUCCESS)
+        {
+            flint_printf("FAIL: large coefficients, status %d\n", status);
+            flint_abort();
+        }
+        status |= gr_mpoly_mul(T, G, Abar, ctx);
+        if (gr_mpoly_equal(T, A, ctx) != T_TRUE)
+        {
+            flint_printf("FAIL: large coefficients, G Abar != A\n");
+            flint_abort();
+        }
+        status |= gr_mpoly_mul(T, G, Bbar, ctx);
+        if (gr_mpoly_equal(T, B, ctx) != T_TRUE)
+        {
+            flint_printf("FAIL: large coefficients, G Bbar != B\n");
+            flint_abort();
+        }
+        if (gr_mpoly_divides(T, G, C, ctx) != GR_SUCCESS)
+        {
+            flint_printf("FAIL: large coefficients, C does not divide G\n");
+            flint_abort();
+        }
+        /* the cofactors coprime: their gcd 1 */
+        status |= gr_mpoly_gcd(T, Abar, Bbar, ctx);
+        if (status != GR_SUCCESS || gr_mpoly_is_one(T, ctx) != T_TRUE)
+        {
+            flint_printf("FAIL: large coefficients, the cofactors are not coprime\n");
+            flint_abort();
+        }
+
+    big_cleanup:
+        gr_mpoly_clear(A, ctx); gr_mpoly_clear(B, ctx); gr_mpoly_clear(C, ctx);
+        gr_mpoly_clear(G, ctx); gr_mpoly_clear(Abar, ctx); gr_mpoly_clear(Bbar, ctx);
+        gr_mpoly_clear(T, ctx);
+        gr_mpoly_ctx_clear(ctx);
+        gr_ctx_clear(cctx);
+    }
+
     TEST_FUNCTION_END(state);
 }

@@ -5749,8 +5749,163 @@ _reduce_mod(gr_mpoly_t Ap, gr_mpoly_ctx_t pctx, const gr_mpoly_t A,
 }
 
 /*
+    The residues of the coefficients of A and B (and gamma) modulo a batch
+    of consecutive primes of _multimod_prime, for inputs with coefficients
+    of more than one word: each such coefficient is reduced modulo all of
+    them at once by the remainder tree of fmpz_multi_mod_ui, 0.4 to 0.6
+    times the time of one reduction per prime from two words on (for 8 to
+    128 primes, coefficients of 512 to 8192 bits), the others by one
+    division per prime. The batches double from MULTIMOD_BATCH_FIRST up to
+    MULTIMOD_BATCH_MAX primes and MULTIMOD_BATCH_WORDS words of residues
+    per input, not beyond the estimate est of the primes needed (the
+    heights of the inputs) while it lasts, then by a quarter of the primes
+    so far: a small gcd found by division after a few primes wastes at
+    most MULTIMOD_BATCH_FIRST reductions, and for one of the heights of the
+    inputs (295 primes on inputs of 16000 bits) the batches overshoot by
+    about a tenth.
+*/
+#define MULTIMOD_BATCH_FIRST 8
+#define MULTIMOD_BATCH_MAX 256
+#define MULTIMOD_BATCH_WORDS (WORD(1) << 20)
+
+typedef struct
+{
+    slong first, num;       /* the primes of indices first, ..., first + num - 1 */
+    slong est;              /* the estimate of the primes needed */
+    ulong last;             /* the last of them (0 before the first batch) */
+    ulong * primes;
+    ulong * ra, * rb;       /* num rows of A->length and B->length residues */
+    ulong * rg;             /* those of gamma */
+}
+_mm_batch_struct;
+
+static int
+_mm_batch_wanted(const gr_mpoly_t A, const gr_mpoly_t B)
+{
+    /* (negative where some coefficient is) */
+    return FLINT_ABS(_fmpz_vec_max_bits(ZC(A), A->length)) > FLINT_BITS - 2 ||
+           FLINT_ABS(_fmpz_vec_max_bits(ZC(B), B->length)) > FLINT_BITS - 2;
+}
+
+static void
+_mm_batch_init(_mm_batch_struct * Bt)
+{
+    Bt->first = Bt->num = Bt->est = 0;
+    Bt->last = 0;
+    Bt->primes = Bt->ra = Bt->rb = Bt->rg = NULL;
+}
+
+static void
+_mm_batch_clear(_mm_batch_struct * Bt)
+{
+    flint_free(Bt->primes);
+    flint_free(Bt->ra);
+    flint_free(Bt->rb);
+    flint_free(Bt->rg);
+}
+
+/* the residues of c modulo the num primes of C (mods) in r[0], r[stride],
+   ... */
+static void
+_mm_residues(ulong * r, slong stride, const fmpz_t c, const nmod_t * mods,
+            slong num, const fmpz_comb_t C, fmpz_comb_temp_t CT, ulong * tmp)
+{
+    slong j;
+
+    if (COEFF_IS_MPZ(*c))
+    {
+        fmpz_multi_mod_ui(tmp, c, C, CT);
+        for (j = 0; j < num; j++)
+            r[j * stride] = tmp[j];
+    }
+    else
+    {
+        for (j = 0; j < num; j++)
+            r[j * stride] = fmpz_get_nmod(c, mods[j]);
+    }
+}
+
+/* the batch starting at the prime of index first, after the previous one */
+static void
+_mm_batch_fill(_mm_batch_struct * Bt, slong first, const gr_mpoly_t A,
+                                const gr_mpoly_t B, const fmpz_t gamma)
+{
+    slong i, j, num, len = FLINT_MAX(FLINT_MAX(A->length, B->length), 1);
+    fmpz_comb_t C;
+    fmpz_comb_temp_t CT;
+    nmod_t * mods;
+    ulong * tmp, prev;
+
+    num = (Bt->num == 0) ? MULTIMOD_BATCH_FIRST : FLINT_MIN(2 * Bt->num, MULTIMOD_BATCH_MAX);
+    if (first < Bt->est)
+        num = FLINT_MIN(num, FLINT_MAX(MULTIMOD_BATCH_FIRST, Bt->est - first));
+    else
+        num = FLINT_MIN(num, FLINT_MAX(MULTIMOD_BATCH_FIRST, first / 4));
+    num = FLINT_MAX(1, FLINT_MIN(num, MULTIMOD_BATCH_WORDS / len));
+
+    prev = (Bt->num == 0) ? UWORD(1) << (FLINT_BITS - 2) : Bt->last;
+    Bt->primes = flint_realloc(Bt->primes, num * sizeof(ulong));
+    for (j = 0; j < num; j++)
+        Bt->primes[j] = prev = _multimod_prime(first + j, prev);
+    Bt->first = first;
+    Bt->num = num;
+    Bt->last = prev;
+
+    Bt->ra = flint_realloc(Bt->ra, num * FLINT_MAX(A->length, 1) * sizeof(ulong));
+    Bt->rb = flint_realloc(Bt->rb, num * FLINT_MAX(B->length, 1) * sizeof(ulong));
+    Bt->rg = flint_realloc(Bt->rg, num * sizeof(ulong));
+
+    mods = flint_malloc(num * sizeof(nmod_t));
+    tmp = flint_malloc(num * sizeof(ulong));
+    for (j = 0; j < num; j++)
+        nmod_init(mods + j, Bt->primes[j]);
+    fmpz_comb_init2(C, Bt->primes, num, FMPZ_COMB_MOD);
+    fmpz_comb_temp_init(CT, C);
+
+    for (i = 0; i < A->length; i++)
+        _mm_residues(Bt->ra + i, A->length, ZC(A) + i, mods, num, C, CT, tmp);
+    for (i = 0; i < B->length; i++)
+        _mm_residues(Bt->rb + i, B->length, ZC(B) + i, mods, num, C, CT, tmp);
+    _mm_residues(Bt->rg, 1, gamma, mods, num, C, CT, tmp);
+
+    fmpz_comb_temp_clear(CT);
+    fmpz_comb_clear(C);
+    flint_free(mods);
+    flint_free(tmp);
+}
+
+/* Ap = A mod p from the residues r of its coefficients (zero terms
+   dropped), in the bits of A */
+static void
+_reduce_mod_residues(gr_mpoly_t Ap, gr_mpoly_ctx_t pctx, const gr_mpoly_t A,
+                                        const ulong * r, gr_mpoly_ctx_t ctx)
+{
+    slong i, k, N = mpoly_words_per_exp(A->bits, GR_MPOLY_MCTX(ctx));
+    ulong * d;
+
+    gr_mpoly_fit_length_reset_bits(Ap, A->length, A->bits, pctx);
+    d = Ap->coeffs;
+    k = 0;
+    for (i = 0; i < A->length; i++)
+    {
+        if (r[i] == 0)
+            continue;
+        d[k] = r[i];
+        mpoly_monomial_set(Ap->exps + N * k, A->exps + N * i, N);
+        k++;
+    }
+    _gr_mpoly_set_length(Ap, k, pctx);
+}
+
+/*
     H = the combination by CRT of H (mod m) and Gp (mod p, exponents in
-    H->bits), symmetric; m *= p; returns whether H changed.
+    H->bits), symmetric; m *= p; returns whether H changed. With the
+    inverse of m mod p computed once: a coefficient h becomes h + m s, s
+    in (-p/2, p/2] the residue of (g - h) / m mod p (where s = 0, as for
+    every coefficient of a stable H, h itself). For h in the symmetric
+    range of m (as the images lifted by _lift_image and the merges keep
+    it), |h + m s| <= (m - 1)/2 + m (p - 1)/2 = (m p - 1)/2, in the
+    symmetric range of m p.
 */
 static int
 _crt_merge(gr_mpoly_t H, fmpz_t m, const gr_mpoly_t Gp, ulong p,
@@ -5758,13 +5913,16 @@ _crt_merge(gr_mpoly_t H, fmpz_t m, const gr_mpoly_t Gp, ulong p,
                             gr_mpoly_ctx_t ctx)
 {
     slong i = 0, j = 0, k = 0;
-    const fmpz * hc = H->coeffs;
+    fmpz * hc = H->coeffs;
     const ulong * gc = Gp->coeffs;
     fmpz * tc;
-    fmpz_t zero;
-    int changed = 0, cmp;
+    nmod_t mod;
+    ulong minv, hp, gv, sres;
+    int changed = 0, cmp, have_h;
 
-    fmpz_init(zero);
+    nmod_init(&mod, p);
+    minv = n_invmod(fmpz_get_nmod(m, mod), p);
+
     gr_mpoly_fit_length_reset_bits(T, H->length + Gp->length, H->bits, ctx);
     tc = T->coeffs;
 
@@ -5777,28 +5935,41 @@ _crt_merge(gr_mpoly_t H, fmpz_t m, const gr_mpoly_t Gp, ulong p,
         else
             cmp = mpoly_monomial_cmp(H->exps + N * i, Gp->exps + N * j, N, cmpmask);
 
-        if (cmp > 0)
-        {
-            fmpz_CRT_ui(tc + k, hc + i, m, 0, p, 1);
-            changed |= !fmpz_equal(tc + k, hc + i);
-            mpoly_monomial_set(T->exps + N * k, H->exps + N * i, N);
-            i++;
-        }
-        else if (cmp < 0)
-        {
-            fmpz_CRT_ui(tc + k, zero, m, gc[j], p, 1);
-            changed |= !fmpz_is_zero(tc + k);
-            mpoly_monomial_set(T->exps + N * k, Gp->exps + N * j, N);
-            j++;
-        }
+        have_h = (cmp >= 0);
+        gv = (cmp <= 0) ? gc[j] : 0;
+        hp = have_h ? fmpz_get_nmod(hc + i, mod) : 0;
+        sres = nmod_mul(nmod_sub(gv, hp, mod), minv, mod);
+
+        if (have_h)
+            fmpz_swap(tc + k, hc + i);
         else
+            fmpz_zero(tc + k);
+
+        if (sres != 0)
         {
-            fmpz_CRT_ui(tc + k, hc + i, m, gc[j], p, 1);
-            changed |= !fmpz_equal(tc + k, hc + i);
-            mpoly_monomial_set(T->exps + N * k, H->exps + N * i, N);
-            i++;
-            j++;
+            changed = 1;
+            if (sres > p / 2)
+                fmpz_submul_ui(tc + k, m, p - sres);
+            else
+                fmpz_addmul_ui(tc + k, m, sres);
+#if FLINT_WANT_ASSERT
+            {
+                fmpz_t h2;
+                fmpz_init(h2);
+                fmpz_mul_2exp(h2, tc + k, 1);
+                fmpz_abs(h2, h2);
+                fmpz_submul_ui(h2, m, p);
+                FLINT_ASSERT(fmpz_sgn(h2) < 0);
+                fmpz_clear(h2);
+            }
+#endif
         }
+
+        mpoly_monomial_set(T->exps + N * k, (cmp >= 0) ? H->exps + N * i : Gp->exps + N * j, N);
+        if (cmp >= 0)
+            i++;
+        if (cmp <= 0)
+            j++;
 
         if (!fmpz_is_zero(tc + k))
             k++;
@@ -5806,7 +5977,6 @@ _crt_merge(gr_mpoly_t H, fmpz_t m, const gr_mpoly_t Gp, ulong p,
     _gr_mpoly_set_length(T, k, ctx);
     gr_mpoly_swap(H, T, ctx);
     fmpz_mul_ui(m, m, p);
-    fmpz_clear(zero);
 
     return changed;
 }
@@ -5937,9 +6107,13 @@ _gcd_multimod_algo(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
     _form_struct F;
     flint_rand_t state;
     nmod_t mod;
+    _mm_batch_struct batch;
+    int use_batch = 0;
 
     if (A->bits > FLINT_BITS || B->bits > FLINT_BITS)
         return GR_UNABLE;
+
+    _mm_batch_init(&batch);
 
     fmpz_init(cA); fmpz_init(cB); fmpz_init(g); fmpz_init(gamma);
     fmpz_init(m); fmpz_init(t);
@@ -6105,18 +6279,44 @@ _gcd_multimod_algo(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
     dA = dG + mctx->nvars;
     dB = dA + mctx->nvars;
 
+    /* the primes for a modulus of the heights of the inputs (bound without
+       the factor gamma), about those the cofactors need; batches where
+       these are at least a batch (below, the trees and the primes of a
+       batch cost more than they save: 3% more instructions on gcds of
+       2 to 4 primes) */
+    batch.est = (fmpz_bits(bound) - fmpz_bits(gamma)) / (FLINT_BITS - 2) + 1;
+    use_batch = batch.est >= MULTIMOD_BATCH_FIRST && _mm_batch_wanted(Ap, Bp);
+
     for (nprimes = 0; nprimes < MULTIMOD_MAX_PRIMES && !done && status == GR_SUCCESS; nprimes++)
     {
         ulong gp;
         int cmp, changed;
+        const ulong * ra = NULL, * rb = NULL;
 
-        p = _multimod_prime(nprimes, p);
-        nmod_init(&mod, p);
+        if (use_batch)
+        {
+            slong j;
+            if (nprimes >= batch.first + batch.num)
+                _mm_batch_fill(&batch, nprimes, Ap, Bp, gamma);
+            j = nprimes - batch.first;
+            p = batch.primes[j];
+            nmod_init(&mod, p);
+            ra = batch.ra + j * Ap->length;
+            rb = batch.rb + j * Bp->length;
+            gp = batch.rg[j];
+            if (gp == 0 || ra[0] == 0 || rb[0] == 0)
+                continue;
+        }
+        else
+        {
+            p = _multimod_prime(nprimes, p);
+            nmod_init(&mod, p);
 
-        gp = fmpz_get_nmod(gamma, mod);
-        if (gp == 0 || fmpz_get_nmod(ZC(Ap) + 0, mod) == 0 ||
-                       fmpz_get_nmod(ZC(Bp) + 0, mod) == 0)
-            continue;
+            gp = fmpz_get_nmod(gamma, mod);
+            if (gp == 0 || fmpz_get_nmod(ZC(Ap) + 0, mod) == 0 ||
+                           fmpz_get_nmod(ZC(Bp) + 0, mod) == 0)
+                continue;
+        }
 
         gr_ctx_clear(pcctx);
         gr_ctx_init_nmod(pcctx, p);
@@ -6128,8 +6328,16 @@ _gcd_multimod_algo(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
         gr_mpoly_init(Abm, pctx);
         gr_mpoly_init(Bbm, pctx);
 
-        _reduce_mod(Am, pctx, Ap, mod, ctx);
-        _reduce_mod(Bm, pctx, Bp, mod, ctx);
+        if (use_batch)
+        {
+            _reduce_mod_residues(Am, pctx, Ap, ra, ctx);
+            _reduce_mod_residues(Bm, pctx, Bp, rb, ctx);
+        }
+        else
+        {
+            _reduce_mod(Am, pctx, Ap, mod, ctx);
+            _reduce_mod(Bm, pctx, Bp, mod, ctx);
+        }
 
         /* before the first image, the degree bounds by evaluation: a gcd 1
            or one input dividing the other at once */
@@ -6398,6 +6606,7 @@ _gcd_multimod_algo(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
     }
 
 cleanup:
+    _mm_batch_clear(&batch);
     flint_free(cmpmask);
     fmpz_clear(cA); fmpz_clear(cB); fmpz_clear(g); fmpz_clear(gamma);
     fmpz_clear(m); fmpz_clear(t);
