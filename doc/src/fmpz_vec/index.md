@@ -416,6 +416,22 @@ shared by all entries; each entry is reconstructed as by
 `fmpz_multi_CRT_ui` ([](fmpz/crt)).
 :::
 
+::: function
+void _fmpz_vec_multi_mod_ui_batch(nn_ptr Ares, slong Astride, const fmpz * A, slong lenA, nn_ptr Bres, slong Bstride, const fmpz * B, slong lenB, nn_ptr Cres, slong Cstride, const fmpz * C, slong lenC, nn_srcptr primes, const nmod_t * mods, slong num_primes)
+
+Reduces the entries of up to three vectors (`A`, `B`, `C`, of which
+those of length 0 may be `NULL`) modulo the `num_primes` word-size primes
+`primes` (with `mods` their `nmod_t`): the residue of `A[j]` modulo
+`primes[k]` goes to `Ares[k * Astride + j]`, and likewise for `B` and
+`C`. An entry of one word is reduced by one division per prime; a larger
+one by the remainder tree of `fmpz_multi_mod_ui` where that pays, that is
+for at most two words per prime or for at least 16 primes (after a
+reduction modulo the product of the primes for entries of more than two
+words per prime), else by one division per prime. The work is split
+over threads when there is enough of it. Used by the multimodular GCDs
+of `fmpz_poly` and `gr_mpoly`.
+:::
+
 ## Sums, products and content {#sums}
 
 ::: function

@@ -832,16 +832,25 @@ divisions (about the terms and words of $H$ per term of the inputs) cost
 less than the primes the heights still need. Sets `G` canonical (with a positive leading
 coefficient), or returns `GR_UNABLE`.
 
-Where the inputs have coefficients of more than one word and their
-heights call for at least 8 primes, the coefficients are reduced modulo
-batches of primes at once by the remainder trees of `fmpz_multi_mod_ui`
-(batches doubling from 8 to 256 primes, up to the number the heights
-call for, then by a quarter of the primes so far). Each image is merged
-into $H$ and the cofactors with one inverse of the product of the earlier
-primes per prime, the coefficients that the image leaves unchanged
-untouched. On $\gcd(GA, GB)$ in three variables, coefficients of 1024
-and 8192 bits, this takes 0.8 and 0.73 times the time of one reduction
-and one `fmpz_CRT_ui` per coefficient and prime.
+The degree estimates before the first image (which settle a GCD 1 or
+one input dividing the other) work modulo the 20-bit prime 1048583 when
+the degrees are below $2^{12}$, else modulo the first 62-bit prime. Where
+the inputs have coefficients of more than one word, their residues come
+by `_fmpz_vec_multi_mod_ui_batch`: the first two primes alone (the
+first image and the one that checks it), then batches doubling from 2 up
+to 256 primes and up to the number the heights call for, then by a
+quarter of the primes so far. After the first prime, an $H$ whose
+coefficients are all at least 8 bits below the prime is tried at once
+by division, so that a small GCD needs a single image (a failed try
+leaves the one once $H$ is stable). Each image is merged into $H$ and
+the cofactors with one inverse of the product of the earlier primes per
+prime, the coefficients that the image leaves unchanged untouched.
+Against one reduction and one `fmpz_CRT_ui` per coefficient and prime
+and a 62-bit estimate prime: 0.79, 0.93 and 0.97 times the instructions
+on $\gcd(GA, GB)$ in three variables with coefficients of 8192, 1024 and
+256 bits; 0.78 to 0.94 on a GCD of 10-bit coefficients of inputs of 200
+to 8000 bits (the same for one of 200 bits); 0.83 to 0.88 on trivial
+GCDs.
 :::
 
 ::: function

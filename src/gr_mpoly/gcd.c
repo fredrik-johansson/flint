@@ -5749,22 +5749,19 @@ _reduce_mod(gr_mpoly_t Ap, gr_mpoly_ctx_t pctx, const gr_mpoly_t A,
 }
 
 /*
-    The residues of the coefficients of A and B (and gamma) modulo a batch
+    The residues of the coefficients of A and B (and gamma) modulo batches
     of consecutive primes of _multimod_prime, for inputs with coefficients
-    of more than one word: each such coefficient is reduced modulo all of
-    them at once by the remainder tree of fmpz_multi_mod_ui, 0.4 to 0.6
-    times the time of one reduction per prime from two words on (for 8 to
-    128 primes, coefficients of 512 to 8192 bits), the others by one
-    division per prime. The batches double from MULTIMOD_BATCH_FIRST up to
-    MULTIMOD_BATCH_MAX primes and MULTIMOD_BATCH_WORDS words of residues
-    per input, not beyond the estimate est of the primes needed (the
-    heights of the inputs) while it lasts, then by a quarter of the primes
-    so far: a small gcd found by division after a few primes wastes at
-    most MULTIMOD_BATCH_FIRST reductions, and for one of the heights of the
-    inputs (295 primes on inputs of 16000 bits) the batches overshoot by
-    about a tenth.
+    of more than one word, by _fmpz_vec_multi_mod_ui_batch (shared with
+    fmpz_poly_gcd_modular): a coefficient is reduced modulo all primes of a
+    batch at once by a remainder tree where that pays (at most two words
+    per prime, or 16 primes or more, reduced first modulo their product),
+    else by one reduction per prime. The first two primes come alone, the
+    image and the one that checks it (a small gcd needs no more); the
+    batches then double from 2 up to MULTIMOD_BATCH_MAX primes and
+    MULTIMOD_BATCH_WORDS words of residues per input, not beyond the
+    estimate est of the primes the heights of the inputs need while it
+    lasts, then by a quarter of the primes so far.
 */
-#define MULTIMOD_BATCH_FIRST 8
 #define MULTIMOD_BATCH_MAX 256
 #define MULTIMOD_BATCH_WORDS (WORD(1) << 20)
 
@@ -5804,43 +5801,25 @@ _mm_batch_clear(_mm_batch_struct * Bt)
     flint_free(Bt->rg);
 }
 
-/* the residues of c modulo the num primes of C (mods) in r[0], r[stride],
-   ... */
-static void
-_mm_residues(ulong * r, slong stride, const fmpz_t c, const nmod_t * mods,
-            slong num, const fmpz_comb_t C, fmpz_comb_temp_t CT, ulong * tmp)
-{
-    slong j;
-
-    if (COEFF_IS_MPZ(*c))
-    {
-        fmpz_multi_mod_ui(tmp, c, C, CT);
-        for (j = 0; j < num; j++)
-            r[j * stride] = tmp[j];
-    }
-    else
-    {
-        for (j = 0; j < num; j++)
-            r[j * stride] = fmpz_get_nmod(c, mods[j]);
-    }
-}
-
 /* the batch starting at the prime of index first, after the previous one */
 static void
 _mm_batch_fill(_mm_batch_struct * Bt, slong first, const gr_mpoly_t A,
                                 const gr_mpoly_t B, const fmpz_t gamma)
 {
-    slong i, j, num, len = FLINT_MAX(FLINT_MAX(A->length, B->length), 1);
-    fmpz_comb_t C;
-    fmpz_comb_temp_t CT;
+    slong j, num, len = FLINT_MAX(FLINT_MAX(A->length, B->length), 1);
     nmod_t * mods;
-    ulong * tmp, prev;
+    ulong prev;
 
-    num = (Bt->num == 0) ? MULTIMOD_BATCH_FIRST : FLINT_MIN(2 * Bt->num, MULTIMOD_BATCH_MAX);
-    if (first < Bt->est)
-        num = FLINT_MIN(num, FLINT_MAX(MULTIMOD_BATCH_FIRST, Bt->est - first));
+    if (first < 2)
+        num = 1;
     else
-        num = FLINT_MIN(num, FLINT_MAX(MULTIMOD_BATCH_FIRST, first / 4));
+    {
+        num = FLINT_MAX(2, FLINT_MIN(2 * Bt->num, MULTIMOD_BATCH_MAX));
+        if (first < Bt->est)
+            num = FLINT_MIN(num, FLINT_MAX(2, Bt->est - first));
+        else
+            num = FLINT_MIN(num, FLINT_MAX(2, first / 4));
+    }
     num = FLINT_MAX(1, FLINT_MIN(num, MULTIMOD_BATCH_WORDS / len));
 
     prev = (Bt->num == 0) ? UWORD(1) << (FLINT_BITS - 2) : Bt->last;
@@ -5856,22 +5835,13 @@ _mm_batch_fill(_mm_batch_struct * Bt, slong first, const gr_mpoly_t A,
     Bt->rg = flint_realloc(Bt->rg, num * sizeof(ulong));
 
     mods = flint_malloc(num * sizeof(nmod_t));
-    tmp = flint_malloc(num * sizeof(ulong));
     for (j = 0; j < num; j++)
         nmod_init(mods + j, Bt->primes[j]);
-    fmpz_comb_init2(C, Bt->primes, num, FMPZ_COMB_MOD);
-    fmpz_comb_temp_init(CT, C);
 
-    for (i = 0; i < A->length; i++)
-        _mm_residues(Bt->ra + i, A->length, ZC(A) + i, mods, num, C, CT, tmp);
-    for (i = 0; i < B->length; i++)
-        _mm_residues(Bt->rb + i, B->length, ZC(B) + i, mods, num, C, CT, tmp);
-    _mm_residues(Bt->rg, 1, gamma, mods, num, C, CT, tmp);
-
-    fmpz_comb_temp_clear(CT);
-    fmpz_comb_clear(C);
+    _fmpz_vec_multi_mod_ui_batch(Bt->ra, A->length, ZC(A), A->length,
+                                 Bt->rb, B->length, ZC(B), B->length,
+                                 Bt->rg, 1, gamma, 1, Bt->primes, mods, num);
     flint_free(mods);
-    flint_free(tmp);
 }
 
 /* Ap = A mod p from the residues r of its coefficients (zero terms
@@ -5996,6 +5966,28 @@ static int _gcd_core_generic(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
 */
 #define MULTIMOD_DIV_RATIO 4
 
+/*
+    After the first prime, an interpolant H whose coefficients are all at
+    least MULTIMOD_EARLY_MARGIN bits below the prime (which the symmetric
+    lift of a wrong image gives with probability about 2^-MARGIN per
+    coefficient) is tried at once by division, rather than after a second
+    prime leaves it unchanged: a small gcd then needs a single image. A
+    failed try leaves the usual one once H is stable.
+*/
+#define MULTIMOD_EARLY_MARGIN 8
+
+/* the prime of the degree estimates before the images (the first prime
+   after 2^20), for degrees below 2^12 */
+#define MULTIMOD_EST_SMALL_PRIME UWORD(1048583)
+#define MULTIMOD_EST_SMALL_DEGREE (WORD(1) << 12)
+
+static int
+_multimod_early(const gr_mpoly_t H, ulong p)
+{
+    slong hbits = FLINT_ABS(_fmpz_vec_max_bits((const fmpz *) H->coeffs, H->length));
+    return hbits + MULTIMOD_EARLY_MARGIN <= (slong) FLINT_BIT_COUNT(p) - 1;
+}
+
 static int
 _multimod_divide_first(const gr_mpoly_t H, const fmpz_t m, const fmpz_t bound)
 {
@@ -6101,6 +6093,7 @@ _gcd_multimod_algo(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
     int status = GR_SUCCESS, have_H = 0, done = 0, have_form = 0;
     int tried_est = 0, tried_a = 0, tried_b = 0, alias_A, alias_B;
     int est_ok = 0, tried_div = 0, pre_ta = 1, pre_tb = 1, coprime = 0;
+    int tried_early = 0, early;
     gr_mpoly_t HA, HB, Abm, Bbm;
     fmpz_t bound;
     slong nimages = 0, x0, * dG, * dA, * dB;
@@ -6128,21 +6121,35 @@ _gcd_multimod_algo(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
 
     /* the degree estimates first, on A and B themselves (their contents
        cost more on large coefficients): a gcd 1 needs only the content
-       gcd g, for which the coefficients of A stop at 1 */
+       gcd g, for which the coefficients of A stop at 1. Modulo a 20-bit
+       prime (the estimates are not reused as images), whose univariate
+       gcds cost less (12 to 16% fewer instructions on trivial gcds of
+       20 to 8000-bit coefficients), unless the degrees reach
+       MULTIMOD_EST_SMALL_DEGREE, where a point is unlucky too often */
     {
-        ulong p0 = _multimod_prime(0, UWORD(1) << (FLINT_BITS - 2));
+        ulong p0;
         nmod_t mod0;
+        slong j, maxdeg = 0;
+        slong * degA = flint_malloc(2 * mctx->nvars * sizeof(slong));
+        slong * degB = degA + mctx->nvars;
+
+        mpoly_degrees_si(degA, A->exps, A->length, A->bits, mctx);
+        mpoly_degrees_si(degB, B->exps, B->length, B->bits, mctx);
+        for (j = 0; j < mctx->nvars; j++)
+            maxdeg = FLINT_MAX(maxdeg, FLINT_MAX(degA[j], degB[j]));
+
+        p0 = (maxdeg < MULTIMOD_EST_SMALL_DEGREE) ? MULTIMOD_EST_SMALL_PRIME
+                        : _multimod_prime(0, UWORD(1) << (FLINT_BITS - 2));
         nmod_init(&mod0, p0);
         if (fmpz_get_nmod(ZC(A) + 0, mod0) != 0 && fmpz_get_nmod(ZC(B) + 0, mod0) != 0)
         {
-            slong j, nvars = mctx->nvars;
+            slong nvars = mctx->nvars;
             gr_ctx_t c0;
             gr_mpoly_ctx_t ctx0;
             gr_mpoly_t A0, B0;
             gr_mpoly_gcd_limits_struct Lp;
             ulong * mx = flint_malloc(2 * nvars * sizeof(ulong));
-            slong * bnd = flint_malloc(3 * nvars * sizeof(slong));
-            slong * degA = bnd + nvars, * degB = degA + nvars;
+            slong * bnd = flint_malloc(nvars * sizeof(slong));
             int one = 1;
 
             gr_ctx_init_nmod(c0, p0);
@@ -6152,8 +6159,6 @@ _gcd_multimod_algo(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
             gr_mpoly_init(B0, ctx0);
             _reduce_mod(A0, ctx0, A, mod0, ctx);
             _reduce_mod(B0, ctx0, B, mod0, ctx);
-            mpoly_degrees_si(degA, A->exps, A->length, A->bits, mctx);
-            mpoly_degrees_si(degB, B->exps, B->length, B->bits, mctx);
             for (j = 0; j < nvars; j++)
             {
                 mx[j] = degA[j];
@@ -6202,6 +6207,8 @@ _gcd_multimod_algo(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
         }
         else
             pre_ta = pre_tb = 0;
+
+        flint_free(degA);
 
         if (coprime)
         {
@@ -6280,12 +6287,9 @@ _gcd_multimod_algo(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
     dB = dA + mctx->nvars;
 
     /* the primes for a modulus of the heights of the inputs (bound without
-       the factor gamma), about those the cofactors need; batches where
-       these are at least a batch (below, the trees and the primes of a
-       batch cost more than they save: 3% more instructions on gcds of
-       2 to 4 primes) */
+       the factor gamma), about those the cofactors need */
     batch.est = (fmpz_bits(bound) - fmpz_bits(gamma)) / (FLINT_BITS - 2) + 1;
-    use_batch = batch.est >= MULTIMOD_BATCH_FIRST && _mm_batch_wanted(Ap, Bp);
+    use_batch = _mm_batch_wanted(Ap, Bp);
 
     for (nprimes = 0; nprimes < MULTIMOD_MAX_PRIMES && !done && status == GR_SUCCESS; nprimes++)
     {
@@ -6545,13 +6549,18 @@ _gcd_multimod_algo(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
             goto next;
         }
 
-        /* once stable: the primitive part of H, if it divides both; with
-           the cofactors only where these divisions, by an H of few terms
-           and words, cost less than the primes the heights still need */
-        if (!changed && !tried_div &&
+        /* once stable, or after the first prime if H is small: the
+           primitive part of H, if it divides both; with the cofactors only
+           where these divisions, by an H of few terms and words, cost less
+           than the primes the heights still need */
+        early = (changed && nimages == 1 && !tried_early && _multimod_early(H, p));
+        if (((!changed && !tried_div) || early) &&
                 _multimod_divide_first(H, m, bound))
         {
-            tried_div = 1;
+            if (early)
+                tried_early = 1;
+            else
+                tried_div = 1;
             status |= gr_mpoly_set(Gt, H, ctx);
             _fmpz_vec_content(t, ZC(Gt), Gt->length);
             if (fmpz_sgn(ZC(Gt) + 0) < 0)

@@ -213,6 +213,7 @@ void _fmpz_vec_scalar_mod_fmpz(fmpz *res, const fmpz *vec, slong len, const fmpz
 void _fmpz_vec_scalar_smod_fmpz(fmpz *res, const fmpz *vec, slong len, const fmpz_t p);
 
 void _fmpz_vec_multi_CRT_ui(fmpz * res, nn_srcptr * residues, slong len, nn_srcptr primes, slong num_primes, int sign);
+void _fmpz_vec_multi_mod_ui_batch(nn_ptr Ares, slong Astride, const fmpz * A, slong lenA, nn_ptr Bres, slong Bstride, const fmpz * B, slong lenB, nn_ptr Cres, slong Cstride, const fmpz * C, slong lenC, nn_srcptr primes, const nmod_t * mods, slong num_primes);
 
 /*  Gaussian content  ********************************************************/
 
