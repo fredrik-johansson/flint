@@ -2314,7 +2314,8 @@ gamma_core_u_kernels(gamma_state * S)
        z ~ 4 s, 1.05 against 1.7 ms); and at a nonpositive integer s also
        from 128 bits for |z| >= 20, as in the terms of approximate
        functional equations at decreasing precision (Gamma(-1, 47) at 128
-       bits: 0.25 times the cost of the other methods).  Not where the
+       bits: 0.25 times the cost of the other methods then; the |z| from
+       which it pays is _acb_hypgeom_gamma_upper_bb_fmpq_zmin_value).  Not where the
        expansion at z converges, which then costs less: Gamma(1/4, z) at
        256 bits, z = 300 pi and 1000 pi, 0.45 and 0.36 of the time; 0.53
        to 0.73 at 512 and 1024 bits for z = 1000 pi, 3000 pi, 0.55 to 0.86

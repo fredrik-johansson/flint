@@ -38,18 +38,29 @@
 
 /* The least |z| from which this pays against the series and the
    expansion at z itself (measured with z = pi c of full precision,
-   against the specialized pipeline: at a nonpositive integer, where
-   the series at z cancels by about 1.45 |z| bits, Gamma(0, 25.6) at
-   256 bits 0.15 against 0.05 ms, Gamma(-1, 41) at 4096 bits 2.1
-   against 0.84 ms, Gamma(0, 49) at 16384 bits 18 against 6.6 ms;
-   otherwise |z| ~ 64 below 16384 bits (Gamma(1/4, 128) at 256 bits 0.20
-   against 0.11 ms, Gamma(1/4, 51) 0.06 against 0.08 ms), 32 at 16384 and 8
-   from 32768 bits: Gamma(5/4, 9.4) at 65536 bits 60 against 48 ms) */
+   against the specialized pipeline).  At a nonpositive integer, where
+   the series (the limit, with 2F2) cancels by about 2.9 |z| bits, about
+   45 (prec / 128)^0.55 up to 16384 bits and 600 (16384 / prec)^0.55
+   above, against the series at the precision it needs (s = 0, -1, -5,
+   z = c (1 + pi 2^-10): at 128 bits 1.7 for c = 20, 0.5 for c = 100; at
+   256 bits 1.3 to 1.5 for c = 20, 40, 0.6 to 1.0 for c = 100; at 1024
+   bits 1.2 to 1.4 for c = 100, 0.5 for c = 300; at 4096 bits 1.0 to 1.1
+   for c = 300, 0.92 for 600; at 16384 bits 1.1 for c = 300, 0.95 for
+   600; at 65536 bits 1.16 for c = 100, 0.97 for 300, 1.7 for c = 8); the
+   cancellation had been taken as 1.45 |z| bits, and the series then
+   needed a second attempt.  Otherwise |z| ~ 64 below 16384 bits
+   (Gamma(1/4, 128) at 256 bits 0.20 against 0.11 ms, Gamma(1/4, 51) 0.06
+   against 0.08 ms), 32 at 16384 and 8 from 32768 bits: Gamma(5/4, 9.4) at
+   65536 bits 60 against 48 ms) */
 double
 _acb_hypgeom_gamma_upper_bb_fmpq_zmin(const acb_t s, slong prec)
 {
     if (acb_is_int(s) && arb_is_nonpositive(acb_realref(s)))
-        return 8.0;
+    {
+        double p = (double) prec;
+        return fmax(8.0, (prec <= 16384) ? 45.0 * pow(p / 128.0, 0.55)
+                                        : 600.0 * pow(16384.0 / p, 0.55));
+    }
     if (prec >= 32768)
         return 8.0;
     if (prec >= 16384)
