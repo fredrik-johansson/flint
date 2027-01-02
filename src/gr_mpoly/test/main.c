@@ -19,6 +19,7 @@
 #include "t-compose.c"
 #include "t-content_vars.c"
 #include "t-factor.c"
+#include "t-factor_algorithms.c"
 #include "t-factor_char0.c"
 #include "t-factor_tower.c"
 #include "t-gcd.c"
@@ -71,6 +72,7 @@ test_struct tests[] =
     TEST_FUNCTION(gr_mpoly_compose),
     TEST_FUNCTION(gr_mpoly_content_vars),
     TEST_FUNCTION(gr_mpoly_factor),
+    TEST_FUNCTION(gr_mpoly_factor_algorithms),
     TEST_FUNCTION(gr_mpoly_factor_char0),
     TEST_FUNCTION(gr_mpoly_factor_tower),
     TEST_FUNCTION(gr_mpoly_gcd),

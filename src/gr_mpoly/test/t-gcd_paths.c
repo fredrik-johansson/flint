@@ -181,7 +181,7 @@ TEST_FUNCTION_START(gr_mpoly_gcd_paths, state)
         gr_mpoly_t A, B, C, P, Q, G, Abar, Bbar, G1;
         int status = GR_SUCCESS;
 
-        gr_ctx_init_nmod(cctx, n_randprime(state, 40 + n_randint(state, 20), 1));
+        gr_ctx_init_nmod(cctx, n_randprime(state, FLINT_MIN(40 + n_randint(state, 20), FLINT_BITS - 2), 1));
         gr_mpoly_ctx_init(ctx, cctx, 3, ORD_LEX);
         gr_mpoly_init(A, ctx); gr_mpoly_init(B, ctx); gr_mpoly_init(C, ctx);
         gr_mpoly_init(P, ctx); gr_mpoly_init(Q, ctx); gr_mpoly_init(G, ctx);
@@ -249,7 +249,7 @@ TEST_FUNCTION_START(gr_mpoly_gcd_paths, state)
         gr_mpoly_t A, B, C, P, Q, G, Abar, Bbar;
         int status = GR_SUCCESS;
 
-        gr_ctx_init_nmod(cctx, n_randprime(state, 40 + n_randint(state, 20), 1));
+        gr_ctx_init_nmod(cctx, n_randprime(state, FLINT_MIN(40 + n_randint(state, 20), FLINT_BITS - 2), 1));
         gr_mpoly_ctx_init(ctx, cctx, 6, ORD_LEX);
         gr_mpoly_init(A, ctx); gr_mpoly_init(B, ctx); gr_mpoly_init(C, ctx);
         gr_mpoly_init(P, ctx); gr_mpoly_init(Q, ctx); gr_mpoly_init(G, ctx);

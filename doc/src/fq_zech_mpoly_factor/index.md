@@ -65,6 +65,8 @@ int fq_zech_mpoly_factor_algo(fq_zech_mpoly_factor_t f, const fq_zech_mpoly_t A,
 
 Set `f` to the factorisation of `A` into monic irreducible factors, with
 the constant equal to the leading coefficient of `A`, by
-`fq_nmod_mpoly_factor` after conversion (the variants are the same, kept
-for compatibility; `algo` is ignored). Return 1 for success.
+`fq_nmod_mpoly_factor` after conversion (the variants by
+`fq_nmod_mpoly_factor_zassenhaus` and the others, restricted to one
+method or to the mask `algo`). Return 1 for success, 0 where the methods
+fail.
 :::

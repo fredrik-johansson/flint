@@ -19,12 +19,13 @@
 #include "nmod_mpoly_factor.h"
 #include "gr_mpoly.h"
 
-/* the core of the generic reductions of gr_mpoly */
+/* the core of the generic reductions of gr_mpoly, by the methods of algo
+   (data) in three or more variables */
 static int
-_gr_core(gr_mpoly_vec_t Af, gr_mpoly_t A, gr_mpoly_ctx_t gctx,
-                                                    void * FLINT_UNUSED(data))
+_gr_core(gr_mpoly_vec_t Af, gr_mpoly_t A, gr_mpoly_ctx_t gctx, void * data)
 {
-    return _gr_mpoly_factor_irred_generic(Af, A, gctx);
+    return _gr_mpoly_factor_irred_generic_algo(Af, A,
+                                        *(const unsigned int *) data, gctx);
 }
 
 /* The reductions (content, separable factorization, compression, one
@@ -34,7 +35,7 @@ int nmod_mpoly_factor_algo(
     nmod_mpoly_factor_t f,
     const nmod_mpoly_t A,
     const nmod_mpoly_ctx_t ctx,
-    unsigned int FLINT_UNUSED(algo))
+    unsigned int algo)
 {
     gr_ctx_t cctx;
     gr_mpoly_ctx_t gctx;
@@ -51,7 +52,7 @@ int nmod_mpoly_factor_algo(
     fmpz_vec_init(exp, 0);
 
     status = _gr_mpoly_factor_reduce(&c, fac, exp, (const gr_mpoly_struct *) A,
-                                                       gctx, _gr_core, NULL);
+                                                       gctx, _gr_core, &algo);
 
     if (status == GR_SUCCESS)
     {

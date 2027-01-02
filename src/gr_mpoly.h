@@ -683,7 +683,13 @@ WARN_UNUSED_RESULT int _gr_mpoly_factor_separable(gr_ptr c, gr_mpoly_vec_t fac, 
 WARN_UNUSED_RESULT int gr_mpoly_factor_squarefree(gr_ptr c, gr_mpoly_vec_t fac, fmpz_vec_t exp, const gr_mpoly_t A, gr_mpoly_ctx_t ctx);
 WARN_UNUSED_RESULT int _gr_mpoly_factor_irred_bivar(gr_mpoly_vec_t Af, gr_mpoly_t A, gr_mpoly_ctx_t ctx);
 WARN_UNUSED_RESULT int _gr_mpoly_factor_irred_multivar(gr_mpoly_vec_t Af, gr_mpoly_t A, gr_mpoly_ctx_t ctx);
+WARN_UNUSED_RESULT int _gr_mpoly_factor_irred_multivar_algo(gr_mpoly_vec_t Af, gr_mpoly_t A, unsigned int algo, gr_mpoly_ctx_t ctx);
 WARN_UNUSED_RESULT int _gr_mpoly_factor_irred_generic(gr_mpoly_vec_t Af, gr_mpoly_t A, gr_mpoly_ctx_t ctx);
+WARN_UNUSED_RESULT int _gr_mpoly_factor_irred_generic_algo(gr_mpoly_vec_t Af, gr_mpoly_t A, unsigned int algo, gr_mpoly_ctx_t ctx);
+WARN_UNUSED_RESULT int _gr_mpoly_factor_algo(gr_ptr c, gr_mpoly_vec_t fac, fmpz_vec_t exp, const gr_mpoly_t A, unsigned int algo, gr_mpoly_ctx_t ctx);
+WARN_UNUSED_RESULT int gr_mpoly_factor_wang(gr_ptr c, gr_mpoly_vec_t fac, fmpz_vec_t exp, const gr_mpoly_t A, int flags, gr_mpoly_ctx_t ctx);
+WARN_UNUSED_RESULT int gr_mpoly_factor_zippel(gr_ptr c, gr_mpoly_vec_t fac, fmpz_vec_t exp, const gr_mpoly_t A, int flags, gr_mpoly_ctx_t ctx);
+WARN_UNUSED_RESULT int gr_mpoly_factor_zassenhaus(gr_ptr c, gr_mpoly_vec_t fac, fmpz_vec_t exp, const gr_mpoly_t A, int flags, gr_mpoly_ctx_t ctx);
 
 /* Extensions GF(q^k) of finite fields GF(q) (internal): the field E, with
    the Frobenius of E over GF(q) the d-th power of the absolute Frobenius;
@@ -984,6 +990,8 @@ WARN_UNUSED_RESULT int _gr_fmpq_mpoly_gcd(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpol
 WARN_UNUSED_RESULT int _gr_fmpz_mod_mpoly_gcd(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar, const gr_mpoly_t A, const gr_mpoly_t B, gr_mpoly_ctx_t ctx);
 WARN_UNUSED_RESULT int _gr_fmpz_mpoly_factor(fmpz_t c, gr_mpoly_vec_t fac, fmpz_vec_t exp, const gr_mpoly_t A, int flags, gr_mpoly_ctx_t ctx);
 WARN_UNUSED_RESULT int _gr_fmpq_mpoly_factor(fmpq_t c, gr_mpoly_vec_t fac, fmpz_vec_t exp, const gr_mpoly_t A, int flags, gr_mpoly_ctx_t ctx);
+WARN_UNUSED_RESULT int _gr_fmpz_mpoly_factor_algo(fmpz_t c, gr_mpoly_vec_t fac, fmpz_vec_t exp, const gr_mpoly_t A, unsigned int algo, gr_mpoly_ctx_t ctx);
+WARN_UNUSED_RESULT int _gr_fmpq_mpoly_factor_algo(fmpq_t c, gr_mpoly_vec_t fac, fmpz_vec_t exp, const gr_mpoly_t A, unsigned int algo, gr_mpoly_ctx_t ctx);
 
 #ifdef __cplusplus
 }

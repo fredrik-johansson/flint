@@ -197,13 +197,15 @@ int nmod_mpoly_factor_wang(nmod_mpoly_factor_t f, const nmod_mpoly_t A, const nm
 int nmod_mpoly_factor_zippel(nmod_mpoly_factor_t f, const nmod_mpoly_t A, const nmod_mpoly_ctx_t ctx)
 int nmod_mpoly_factor_algo(nmod_mpoly_factor_t f, const nmod_mpoly_t A, const nmod_mpoly_ctx_t ctx, unsigned int algo)
 
-The same as `nmod_mpoly_factor`, kept for compatibility. They used to
-restrict the method used to lift the bivariate factorisation (Zassenhaus
-recombination, Wang's leading coefficient method with dense Hensel
-lifting, sparse Hensel lifting, or the methods in the bit mask `algo` of
+Versions of `nmod_mpoly_factor` restricted to one method for the factors
+in three or more variables: the multivariate Zassenhaus algorithm (lifting
+without leading coefficient information, then recombination), Wang's
+leading coefficient method with dense Hensel lifting, sparse Hensel
+lifting in Zippel's style, or the methods in the bit mask `algo` of
 `MPOLY_FACTOR_USE_ZAS`, `MPOLY_FACTOR_USE_WANG`, `MPOLY_FACTOR_USE_ZIP`
-and `MPOLY_FACTOR_USE_ALL`); the generic factorization chooses between
-Wang's method and sparse lifting itself, and `algo` is ignored.
+and `MPOLY_FACTOR_USE_ALL` (see `_gr_mpoly_factor_irred_multivar_algo`).
+They return 0 where those methods fail; the result is otherwise that of
+`nmod_mpoly_factor`. For comparing methods and for testing.
 :::
 
 ## Internal functions {#internal}

@@ -129,11 +129,12 @@ _gr_fmpq_mpoly_gcd(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
     return status;
 }
 
-/* through fmpz_mpoly_factor with the denominators cleared: the factors
-   made monic, and c the leading coefficient of A */
+/* through fmpz_mpoly_factor (with algo, fmpz_mpoly_factor_wang and the
+   others) with the denominators cleared: the factors made monic, and c the
+   leading coefficient of A */
 int
-_gr_fmpq_mpoly_factor(fmpq_t c, gr_mpoly_vec_t fac, fmpz_vec_t exp,
-            const gr_mpoly_t A, int FLINT_UNUSED(flags), gr_mpoly_ctx_t ctx)
+_gr_fmpq_mpoly_factor_algo(fmpq_t c, gr_mpoly_vec_t fac, fmpz_vec_t exp,
+            const gr_mpoly_t A, unsigned int algo, gr_mpoly_ctx_t ctx)
 {
     fmpz_mpoly_t Z;
     fmpz_mpoly_factor_t f;
@@ -145,7 +146,10 @@ _gr_fmpq_mpoly_factor(fmpq_t c, gr_mpoly_vec_t fac, fmpz_vec_t exp,
 
     _fmpz_mpoly_set_gr_fmpq(Z, A, ctx);
 
-    if (!fmpz_mpoly_factor(f, Z, FCTX(ctx)))
+    if (!(algo == MPOLY_FACTOR_USE_WANG ? fmpz_mpoly_factor_wang(f, Z, FCTX(ctx)) :
+          algo == MPOLY_FACTOR_USE_ZIP ? fmpz_mpoly_factor_zippel(f, Z, FCTX(ctx)) :
+          algo == MPOLY_FACTOR_USE_ZAS ? fmpz_mpoly_factor_zassenhaus(f, Z, FCTX(ctx)) :
+                                         fmpz_mpoly_factor(f, Z, FCTX(ctx))))
     {
         status = GR_UNABLE;
     }
@@ -169,4 +173,11 @@ _gr_fmpq_mpoly_factor(fmpq_t c, gr_mpoly_vec_t fac, fmpz_vec_t exp,
     fmpz_mpoly_factor_clear(f, FCTX(ctx));
 
     return status;
+}
+
+int
+_gr_fmpq_mpoly_factor(fmpq_t c, gr_mpoly_vec_t fac, fmpz_vec_t exp,
+            const gr_mpoly_t A, int FLINT_UNUSED(flags), gr_mpoly_ctx_t ctx)
+{
+    return _gr_fmpq_mpoly_factor_algo(c, fac, exp, A, MPOLY_FACTOR_USE_ALL, ctx);
 }

@@ -15,6 +15,7 @@
 
 #include "fmpz.h"
 #include "fmpz_vec.h"
+#include "mpoly.h"
 #include "fmpz_mpoly.h"
 #include "fmpz_mpoly_factor.h"
 #include "gr_mpoly.h"
@@ -159,11 +160,26 @@ _gr_fmpz_mpoly_gcd(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
     return ok ? GR_SUCCESS : GR_UNABLE;
 }
 
+/* the typed factorization by the methods of algo (all of them, or one) */
+static int
+_fmpz_mpoly_factor_by(fmpz_mpoly_factor_t f, const fmpz_mpoly_t A,
+                                unsigned int algo, const fmpz_mpoly_ctx_t ctx)
+{
+    if (algo == MPOLY_FACTOR_USE_WANG)
+        return fmpz_mpoly_factor_wang(f, A, ctx);
+    if (algo == MPOLY_FACTOR_USE_ZIP)
+        return fmpz_mpoly_factor_zippel(f, A, ctx);
+    if (algo == MPOLY_FACTOR_USE_ZAS)
+        return fmpz_mpoly_factor_zassenhaus(f, A, ctx);
+    return fmpz_mpoly_factor(f, A, ctx);
+}
+
 /* the factorization of fmpz_mpoly_factor (which runs the generic reductions
-   with the typed core), so that gr_mpoly_factor works over Z */
+   with the typed core), so that gr_mpoly_factor works over Z; with algo,
+   that of fmpz_mpoly_factor_wang and the others */
 int
-_gr_fmpz_mpoly_factor(fmpz_t c, gr_mpoly_vec_t fac, fmpz_vec_t exp,
-            const gr_mpoly_t A, int FLINT_UNUSED(flags), gr_mpoly_ctx_t ctx)
+_gr_fmpz_mpoly_factor_algo(fmpz_t c, gr_mpoly_vec_t fac, fmpz_vec_t exp,
+            const gr_mpoly_t A, unsigned int algo, gr_mpoly_ctx_t ctx)
 {
     fmpz_mpoly_t Av;
     fmpz_mpoly_factor_t f;
@@ -173,7 +189,7 @@ _gr_fmpz_mpoly_factor(fmpz_t c, gr_mpoly_vec_t fac, fmpz_vec_t exp,
     _gr_mpoly_shallow_to_fmpz_mpoly(Av, A, ctx);
     fmpz_mpoly_factor_init(f, FCTX(ctx));
 
-    if (!fmpz_mpoly_factor(f, Av, FCTX(ctx)))
+    if (!_fmpz_mpoly_factor_by(f, Av, algo, FCTX(ctx)))
     {
         status = GR_UNABLE;
     }
@@ -192,4 +208,11 @@ _gr_fmpz_mpoly_factor(fmpz_t c, gr_mpoly_vec_t fac, fmpz_vec_t exp,
     fmpz_mpoly_factor_clear(f, FCTX(ctx));
 
     return status;
+}
+
+int
+_gr_fmpz_mpoly_factor(fmpz_t c, gr_mpoly_vec_t fac, fmpz_vec_t exp,
+            const gr_mpoly_t A, int FLINT_UNUSED(flags), gr_mpoly_ctx_t ctx)
+{
+    return _gr_fmpz_mpoly_factor_algo(c, fac, exp, A, MPOLY_FACTOR_USE_ALL, ctx);
 }

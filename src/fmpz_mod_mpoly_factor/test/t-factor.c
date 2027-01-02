@@ -187,7 +187,17 @@ TEST_FUNCTION_START(fmpz_mod_mpoly_factor, state)
             fmpz_mod_mpoly_mul(a, a, t, ctx);
         }
 
-        check_omega(lower, WORD_MAX, a, ctx, fmpz_mod_mpoly_factor);
+        /* the default and each algorithm alone (the same factors); the
+           dense lifting of Wang's and Zassenhaus's in few variables only,
+           as on sparse products in nine they take from seconds (Wang) to
+           minutes (Zassenhaus, upstream too) */
+        check_omega(lower, WORD_MAX, a, ctx,
+                    (i % 4 == 1 && ctx->minfo->nvars <= 5) ?
+                                  fmpz_mod_mpoly_factor_wang :
+                    i % 4 == 2 ? fmpz_mod_mpoly_factor_zippel :
+                    (i % 4 == 3 && ctx->minfo->nvars <= 3) ?
+                                  fmpz_mod_mpoly_factor_zassenhaus :
+                                  fmpz_mod_mpoly_factor);
 
         fmpz_mod_mpoly_clear(t, ctx);
         fmpz_mod_mpoly_clear(a, ctx);

@@ -4459,16 +4459,364 @@ cleanup:
     return status;
 }
 
-#define EXT_TRIES 4
+/*
+    One lift for _factor_zassenhaus: q in x0, ..., x_m, whose image at
+    x_m = alpha[m-1] (made primitive in x0 and monic) is the product of the
+    pfac. The leading coefficient in x0 of q is imposed on every factor (q
+    multiplied by its power r - 1), the factors lifted, and their contents
+    in x0 removed. *res = 1 with the factors of q in qfac, 0 if there is no
+    such lift, -1 if the point is unusable.
+*/
+static int
+_zas_try_lift(int * res, gr_mpoly_vec_t qfac, const gr_mpoly_t q,
+        const gr_mpoly_vec_t pfac, slong m, gr_srcptr alpha, gr_mpoly_ctx_t ctx)
+{
+    gr_ctx_struct * K = GR_MPOLY_CCTX(ctx);
+    slong i, r = pfac->length, sz = K->sizeof_elem;
+    slong * degs = FLINT_ARRAY_ALLOC(GR_MPOLY_NVARS(ctx), slong);
+    gr_mpoly_t lcq, lcp, t, newq;
+    int ok, status = GR_SUCCESS;
+
+    *res = -1;
+
+    gr_mpoly_init(lcq, ctx);
+    gr_mpoly_init(lcp, ctx);
+    gr_mpoly_init(t, ctx);
+    gr_mpoly_init(newq, ctx);
+
+    status |= _mpoly_get_lead0(lcq, q, ctx);
+    status |= gr_mpoly_evaluate_one(lcp, lcq, m, GR_ENTRY(alpha, m - 1, sz), ctx);
+    status |= gr_mpoly_pow_ui(t, lcq, r - 1, ctx);
+    status |= gr_mpoly_mul(newq, q, t, ctx);
+    if (status != GR_SUCCESS || lcp->length == 0)
+        goto cleanup;
+
+    gr_mpoly_degrees_si(degs, newq, ctx);
+
+    gr_mpoly_vec_set_length(qfac, r, ctx);
+    for (i = 0; i < r; i++)
+    {
+        status |= _mpoly_get_lead0(t, pfac->entries + i, ctx);
+        if (status != GR_SUCCESS)
+            goto cleanup;
+        if (gr_mpoly_divides(t, lcp, t, ctx) != GR_SUCCESS)
+            goto cleanup;
+        status |= gr_mpoly_mul(qfac->entries + i, pfac->entries + i, t, ctx);
+        status |= _mpoly_set_lead0(qfac->entries + i, qfac->entries + i, lcq, ctx);
+    }
+    if (status != GR_SUCCESS)
+        goto cleanup;
+
+    if (r < 20)
+        status |= _hlift_quartic(&ok, m, qfac->entries, r, alpha, newq, degs, ctx);
+    else
+        status |= _hlift(&ok, m, qfac->entries, r, alpha, newq, degs, ctx);
+    if (status != GR_SUCCESS)
+        goto cleanup;
+
+    if (!ok)
+    {
+        *res = 0;
+        goto cleanup;
+    }
+
+    for (i = 0; i < r; i++)
+    {
+        status |= _mpoly_content0(t, qfac->entries + i, ctx);
+        if (status == GR_SUCCESS &&
+            gr_mpoly_divides(qfac->entries + i, qfac->entries + i, t, ctx) != GR_SUCCESS)
+            goto cleanup;
+        status |= gr_mpoly_canonical_associate(qfac->entries + i, NULL,
+                                                    qfac->entries + i, ctx);
+    }
+
+    if (status == GR_SUCCESS)
+        *res = 1;
+
+cleanup:
+    gr_mpoly_clear(lcq, ctx);
+    gr_mpoly_clear(lcp, ctx);
+    gr_mpoly_clear(t, ctx);
+    gr_mpoly_clear(newq, ctx);
+    flint_free(degs);
+
+    /* a lift with no solution of the partial fractions is not an error */
+    if (status == GR_UNABLE)
+    {
+        *res = 0;
+        status = GR_SUCCESS;
+    }
+
+    return status;
+}
 
 /*
-    One try of _factor_wang (Wang's lifting, or Zippel's): over K itself
+    The multivariate Zassenhaus algorithm (as the former
+    nmod_mpoly_factor_irred_smprime_zassenhaus): A in x0, ..., xn at a random
+    point alpha for x1, ..., xn keeping the degrees and a squarefree
+    univariate image; the bivariate image in x0, x1 factored; the factors
+    lifted one variable at a time with the leading coefficient of the
+    target imposed on each, and where a lift fails, combined by trying the
+    subsets of the factors (the target factor by factor). No factorization
+    of the leading coefficient is needed. *success = 0 when the tries run
+    out.
+*/
+static int
+_factor_zassenhaus(int * success, gr_mpoly_vec_t fac, const gr_mpoly_t A,
+                            gr_mpoly_ctx_t ctx, flint_rand_t state)
+{
+    gr_ctx_struct * K = GR_MPOLY_CCTX(ctx);
+    const slong n = GR_MPOLY_NVARS(ctx) - 1;
+    slong i, j, k, m, len, sz = K->sizeof_elem;
+    slong * subset = NULL, * degs, * degeval;
+    int tries_remaining = 10, res, bsuccess, status = GR_SUCCESS;
+    gr_ptr alpha;
+    gr_mpoly_struct * Aevals;
+    gr_mpoly_vec_t qfac, pfac, tfac, dfac;
+    gr_mpoly_t t, p, q, Am;
+    gr_poly_t c;
+    _bp_t B;
+    _bp_struct * Bf = NULL;
+    slong Bflen = 0;
+    _field_info_struct F;
+
+    *success = 0;
+
+    _field_info_init(&F, K);
+    alpha = gr_heap_init_vec(n, K);
+    Aevals = FLINT_ARRAY_ALLOC(n, gr_mpoly_struct);
+    degs = FLINT_ARRAY_ALLOC(2 * (n + 1), slong);
+    degeval = degs + n + 1;
+    for (i = 0; i < n; i++)
+        gr_mpoly_init(Aevals + i, ctx);
+    gr_mpoly_vec_init(pfac, 0, ctx);
+    gr_mpoly_vec_init(qfac, 0, ctx);
+    gr_mpoly_vec_init(tfac, 0, ctx);
+    gr_mpoly_vec_init(dfac, 0, ctx);
+    gr_mpoly_init(t, ctx);
+    gr_mpoly_init(p, ctx);
+    gr_mpoly_init(q, ctx);
+    gr_mpoly_init(Am, ctx);
+    gr_poly_init(c, K);
+    _bp_init(B);
+
+    status |= gr_mpoly_canonical_associate(Am, NULL, A, ctx);
+    gr_mpoly_degrees_si(degs, Am, ctx);
+
+next_alpha:
+
+    if (--tries_remaining < 0 || status != GR_SUCCESS)
+        goto cleanup;
+
+    for (i = 0; i < n; i++)
+    {
+        gr_ptr ai = GR_ENTRY(alpha, i, sz);
+        do {
+            status |= _rand_elem(ai, state, F.q, F.p, F.gen, K);
+        } while (status == GR_SUCCESS && gr_is_zero(ai, K) == T_TRUE);
+    }
+
+    /* the degrees must not drop */
+    for (i = n - 1; i >= 0; i--)
+    {
+        status |= gr_mpoly_evaluate_one(Aevals + i, i == n - 1 ? Am : Aevals + i + 1,
+                                            i + 1, GR_ENTRY(alpha, i, sz), ctx);
+        gr_mpoly_degrees_si(degeval, Aevals + i, ctx);
+        for (j = 0; j <= i; j++)
+            if (degeval[j] != degs[j])
+                goto next_alpha;
+    }
+
+    /* the univariate image must be squarefree */
+    status |= gr_mpoly_derivative(t, Aevals + 0, 0, ctx);
+    status |= gr_mpoly_gcd(t, t, Aevals + 0, ctx);
+    if (status != GR_SUCCESS)
+        goto cleanup;
+    if (gr_mpoly_is_one(t, ctx) != T_TRUE)
+        goto next_alpha;
+
+    /* the images primitive in x0 and monic */
+    for (i = n - 1; i > 0 && status == GR_SUCCESS; i--)
+    {
+        status |= _mpoly_content0(t, Aevals + i, ctx);
+        if (status == GR_SUCCESS &&
+            gr_mpoly_divides(Aevals + i, Aevals + i, t, ctx) != GR_SUCCESS)
+            status = GR_UNABLE;
+        status |= gr_mpoly_canonical_associate(Aevals + i, NULL, Aevals + i, ctx);
+    }
+    if (status != GR_SUCCESS)
+        goto cleanup;
+
+    status |= _bp_from_mpoly(B, Aevals + 1, 0, 1, ctx);
+    _fac_clear_bp(Bf, Bflen, K);
+    Bf = NULL;
+    Bflen = 0;
+    status |= _bp_factor_smprime(&bsuccess, c, &Bf, &Bflen, B, 1, K);
+    if (status != GR_SUCCESS)
+        goto cleanup;
+    if (!bsuccess)
+        goto next_alpha;
+
+    gr_mpoly_vec_set_length(pfac, Bflen, ctx);
+    for (i = 0; i < Bflen; i++)
+    {
+        status |= _bp_to_mpoly(pfac->entries + i, Am->bits, Bf + i, 0, 1, ctx);
+        status |= gr_mpoly_canonical_associate(pfac->entries + i, NULL,
+                                                    pfac->entries + i, ctx);
+    }
+    if (status != GR_SUCCESS)
+        goto cleanup;
+
+    /* the number of local factors can only decrease from here on */
+    subset = flint_realloc(subset, FLINT_MAX(pfac->length, 1) * sizeof(slong));
+
+    for (m = 2; m <= n; m++)
+    {
+        status |= gr_mpoly_set(q, m < n ? Aevals + m : Am, ctx);
+        status |= gr_mpoly_set(p, Aevals + m - 1, ctx);
+        if (status != GR_SUCCESS)
+            goto cleanup;
+
+        /* one local factor: A is irreducible */
+        if (pfac->length < 2)
+            goto irreducible;
+
+        status |= _zas_try_lift(&res, qfac, q, pfac, m, alpha, ctx);
+        if (status != GR_SUCCESS)
+            goto cleanup;
+        if (res > 0)
+        {
+            FLINT_SWAP(gr_mpoly_vec_struct, *qfac, *pfac);
+            continue;
+        }
+        if (res < 0)
+            goto next_alpha;
+
+        /* two local factors that do not lift: A is irreducible */
+        if (pfac->length == 2)
+            goto irreducible;
+
+        gr_mpoly_vec_set_length(qfac, 0, ctx);
+
+        len = pfac->length;
+        for (k = 0; k < len; k++)
+            subset[k] = k;
+
+        for (k = 1; k <= len / 2; k++)
+        {
+            zassenhaus_subset_first(subset, len, k);
+
+            while (1)
+            {
+                gr_mpoly_vec_set_length(dfac, 2, ctx);
+                status |= gr_mpoly_one(dfac->entries + 0, ctx);
+                status |= gr_mpoly_one(dfac->entries + 1, ctx);
+                for (i = 0; i < len; i++)
+                {
+                    int in = subset[i] >= 0;
+                    status |= gr_mpoly_mul(dfac->entries + in, dfac->entries + in,
+                                pfac->entries + (in ? subset[i] : -1 - subset[i]), ctx);
+                }
+
+                status |= _zas_try_lift(&res, tfac, q, dfac, m, alpha, ctx);
+                if (status != GR_SUCCESS)
+                    goto cleanup;
+
+                if (res > 0)
+                {
+                    gr_mpoly_vec_fit_length(qfac, qfac->length + 1, ctx);
+                    gr_mpoly_vec_set_length(qfac, qfac->length + 1, ctx);
+                    gr_mpoly_swap(qfac->entries + qfac->length - 1,
+                                                        tfac->entries + 1, ctx);
+                    gr_mpoly_swap(q, tfac->entries + 0, ctx);
+                    gr_mpoly_swap(p, dfac->entries + 0, ctx);
+                    len -= k;
+                    if (!zassenhaus_subset_next_disjoint(subset, len + k))
+                        break;
+                }
+                else if (res < 0)
+                {
+                    goto next_alpha;
+                }
+                else
+                {
+                    if (!zassenhaus_subset_next(subset, len))
+                        break;
+                }
+            }
+        }
+
+        /* the remnant is irreducible */
+        if (!_mpoly_is_scalar(q, ctx))
+        {
+            gr_mpoly_vec_set_length(qfac, qfac->length + 1, ctx);
+            gr_mpoly_swap(qfac->entries + qfac->length - 1, q, ctx);
+        }
+
+        FLINT_SWAP(gr_mpoly_vec_struct, *qfac, *pfac);
+    }
+
+    gr_mpoly_vec_set_length(fac, pfac->length, ctx);
+    for (i = 0; i < pfac->length; i++)
+        gr_mpoly_swap(fac->entries + i, pfac->entries + i, ctx);
+    *success = 1;
+    goto cleanup;
+
+irreducible:
+    gr_mpoly_vec_set_length(fac, 1, ctx);
+    status |= gr_mpoly_set(fac->entries + 0, A, ctx);
+    *success = (status == GR_SUCCESS);
+
+cleanup:
+    _field_info_clear(&F, K);
+    flint_free(subset);
+    gr_heap_clear_vec(alpha, n, K);
+    for (i = 0; i < n; i++)
+        gr_mpoly_clear(Aevals + i, ctx);
+    flint_free(Aevals);
+    flint_free(degs);
+    gr_mpoly_vec_clear(pfac, ctx);
+    gr_mpoly_vec_clear(qfac, ctx);
+    gr_mpoly_vec_clear(tfac, ctx);
+    gr_mpoly_vec_clear(dfac, ctx);
+    gr_mpoly_clear(t, ctx);
+    gr_mpoly_clear(p, ctx);
+    gr_mpoly_clear(q, ctx);
+    gr_mpoly_clear(Am, ctx);
+    gr_poly_clear(c, K);
+    _bp_clear(B, K);
+    _fac_clear_bp(Bf, Bflen, K);
+
+    return status;
+}
+
+#define EXT_TRIES 4
+
+/* the methods of _factor_attempt */
+#define _METHOD_WANG 0
+#define _METHOD_ZIPPEL 1
+#define _METHOD_ZASSENHAUS 2
+
+/*
+    One try of a method: _factor_wang with Wang's lifting or Zippel's, or
+    _factor_zassenhaus (which ignores lcAfac and lcA); over K itself
     (k = 1), or over GF(q^k), the factors over K being the products of the
     Frobenius orbits of the factors there. *success = 0 if it fails.
 */
 static int
+_factor_method(int * success, gr_mpoly_vec_t Af, const gr_mpoly_t A,
+        const gr_mpoly_vec_t lcAfac, const gr_mpoly_t lcA, int method,
+        gr_mpoly_ctx_t ctx, flint_rand_t state)
+{
+    if (method == _METHOD_ZASSENHAUS)
+        return _factor_zassenhaus(success, Af, A, ctx, state);
+    return _factor_wang(success, Af, A, lcAfac, lcA,
+                                method == _METHOD_ZIPPEL, ctx, state);
+}
+
+static int
 _factor_attempt(int * success, gr_mpoly_vec_t Af, const gr_mpoly_t A,
-        const gr_mpoly_vec_t lcAfac, const gr_mpoly_t lcA, int zippel, slong k,
+        const gr_mpoly_vec_t lcAfac, const gr_mpoly_t lcA, int method, slong k,
         gr_mpoly_ctx_t ctx, flint_rand_t state)
 {
     gr_ctx_struct * F = GR_MPOLY_CCTX(ctx);
@@ -4482,7 +4830,7 @@ _factor_attempt(int * success, gr_mpoly_vec_t Af, const gr_mpoly_t A,
     *success = 0;
 
     if (k == 1)
-        return _factor_wang(success, Af, A, lcAfac, lcA, zippel, ctx, state);
+        return _factor_method(success, Af, A, lcAfac, lcA, method, ctx, state);
 
     if (_gr_mpoly_ext_init(&ext, F, k) != GR_SUCCESS)
         return GR_SUCCESS;
@@ -4500,7 +4848,7 @@ _factor_attempt(int * success, gr_mpoly_vec_t Af, const gr_mpoly_t A,
                                         lcAfac->entries + i, ctx, &ext, 0);
 
     if (status == GR_SUCCESS)
-        status = _factor_wang(success, AfE, AE, lcAfacE, lcAE, zippel, Ectx, state);
+        status = _factor_method(success, AfE, AE, lcAfacE, lcAE, method, Ectx, state);
 
     if (status == GR_SUCCESS && *success)
     {
@@ -4708,11 +5056,15 @@ cleanup:
 
 /*
     The irreducible factors of A in three or more variables (as for a
-    factorization core) over a finite field, by Wang's algorithm.
-    GR_UNABLE if it fails (as when the field is too small).
+    factorization core) over a finite field, by the methods of algo (the
+    bits MPOLY_FACTOR_USE_WANG, _ZIP and _ZAS): Wang's algorithm with dense
+    lifting or Zippel's sparse lifting (the sparser first), then the
+    multivariate Zassenhaus algorithm, each over F and over extensions.
+    GR_UNABLE if they fail (as when the field is too small).
 */
 int
-_gr_mpoly_factor_irred_multivar(gr_mpoly_vec_t Af, gr_mpoly_t A, gr_mpoly_ctx_t ctx)
+_gr_mpoly_factor_irred_multivar_algo(gr_mpoly_vec_t Af, gr_mpoly_t A,
+                                    unsigned int algo, gr_mpoly_ctx_t ctx)
 {
     gr_ctx_struct * K = GR_MPOLY_CCTX(ctx);
     mpoly_ctx_struct * mctx = GR_MPOLY_MCTX(ctx);
@@ -4743,7 +5095,7 @@ _gr_mpoly_factor_irred_multivar(gr_mpoly_vec_t Af, gr_mpoly_t A, gr_mpoly_ctx_t 
         gr_mpoly_vec_init(Lf, 0, Lctx);
         status |= _mpoly_change_ordering(L, Lctx, A, ctx);
         if (status == GR_SUCCESS)
-            status = _gr_mpoly_factor_irred_multivar(Lf, L, Lctx);
+            status = _gr_mpoly_factor_irred_multivar_algo(Lf, L, algo, Lctx);
         if (status == GR_SUCCESS)
         {
             gr_mpoly_vec_set_length(Af, Lf->length, ctx);
@@ -4832,7 +5184,8 @@ _gr_mpoly_factor_irred_multivar(gr_mpoly_vec_t Af, gr_mpoly_t A, gr_mpoly_ctx_t 
             goto cleanup;
         }
 
-        if (v2 >= 0)
+        /* (not for a single method, which runs alone) */
+        if (v2 >= 0 && (algo & MPOLY_FACTOR_USE_ALL) == MPOLY_FACTOR_USE_ALL)
         {
             status |= _factor_quadratic(&done, Af, B, v2, ctx);
             if (status != GR_SUCCESS)
@@ -4845,10 +5198,14 @@ _gr_mpoly_factor_irred_multivar(gr_mpoly_vec_t Af, gr_mpoly_t A, gr_mpoly_ctx_t 
         }
     }
 
-    status |= _mpoly_get_lead0(lcA, B, ctx);
-    status |= gr_mpoly_factor(lcc, lcAfac, lcAexp, lcA, 0, ctx);
-    if (status != GR_SUCCESS)
-        goto cleanup;
+    /* the factors of the leading coefficient, for Wang's algorithm */
+    if (algo & (MPOLY_FACTOR_USE_WANG | MPOLY_FACTOR_USE_ZIP))
+    {
+        status |= _mpoly_get_lead0(lcA, B, ctx);
+        status |= gr_mpoly_factor(lcc, lcAfac, lcAexp, lcA, 0, ctx);
+        if (status != GR_SUCCESS)
+            goto cleanup;
+    }
 
     /* as in the former typed nmod_mpoly_factor: Wang's dense lifting first for dense inputs
        and Zippel's sparse lifting first for sparse ones, each over F and
@@ -4857,7 +5214,7 @@ _gr_mpoly_factor_irred_multivar(gr_mpoly_vec_t Af, gr_mpoly_t A, gr_mpoly_ctx_t 
         slong * degs = FLINT_ARRAY_ALLOC(nvars, slong);
         double tdensity;
         ulong sdeg = 0;
-        int alg, first_zip;
+        int alg, nmethods = 0, methods[3];
         fmpz_t t, q;
 
         fmpz_init(t);
@@ -4876,12 +5233,21 @@ _gr_mpoly_factor_irred_multivar(gr_mpoly_vec_t Af, gr_mpoly_t A, gr_mpoly_ctx_t 
             sdeg += degs[j];
         flint_free(degs);
 
-        first_zip = (tdensity <= 0.005);
+        /* Zippel's sparse lifting first for sparse inputs, then Wang's, then
+           Zassenhaus's */
+        if ((algo & MPOLY_FACTOR_USE_ZIP) && tdensity <= 0.005)
+            methods[nmethods++] = _METHOD_ZIPPEL;
+        if (algo & MPOLY_FACTOR_USE_WANG)
+            methods[nmethods++] = _METHOD_WANG;
+        if ((algo & MPOLY_FACTOR_USE_ZIP) && tdensity > 0.005)
+            methods[nmethods++] = _METHOD_ZIPPEL;
+        if (algo & MPOLY_FACTOR_USE_ZAS)
+            methods[nmethods++] = _METHOD_ZASSENHAUS;
 
         success = 0;
-        for (alg = 0; alg < 2 && !success && status == GR_SUCCESS; alg++)
+        for (alg = 0; alg < nmethods && !success && status == GR_SUCCESS; alg++)
         {
-            int zippel = (alg == 0) ? first_zip : !first_zip;
+            int zippel = (methods[alg] == _METHOD_ZIPPEL);
             slong k, k0, try;
 
             /* over F, then over the extensions of degree k0, k0 + 1, ... */
@@ -4913,7 +5279,7 @@ _gr_mpoly_factor_irred_multivar(gr_mpoly_vec_t Af, gr_mpoly_t A, gr_mpoly_ctx_t 
                     break;
 
                 status |= _factor_attempt(&success, Af, B, lcAfac, lcA,
-                                                zippel, k, ctx, state);
+                                                methods[alg], k, ctx, state);
             }
         }
 
@@ -4937,4 +5303,10 @@ cleanup:
     flint_free(strides);
     flint_free(perm);
     return status;
+}
+
+int
+_gr_mpoly_factor_irred_multivar(gr_mpoly_vec_t Af, gr_mpoly_t A, gr_mpoly_ctx_t ctx)
+{
+    return _gr_mpoly_factor_irred_multivar_algo(Af, A, MPOLY_FACTOR_USE_ALL, ctx);
 }

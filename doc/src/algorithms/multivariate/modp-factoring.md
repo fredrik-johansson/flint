@@ -460,7 +460,18 @@ degree ([](#irreducible)), Zippel's method only with at least 7 elements
 and more than the sum of the degrees. The first method that succeeds
 determines the factorisation; if both fail, the factorisation is
 repeated over an extension field and the factors combined along the
-Frobenius orbits (`_gr_mpoly_factor_irred_generic`).
+Frobenius orbits (`_gr_mpoly_factor_irred_generic`). Only if that fails
+too does the multivariate Zassenhaus algorithm follow, over
+$\mathbb{F}_q$ and then over extensions: it lifts the factors of the
+bivariate image in $x_0, x_1$ one variable at a time without leading
+coefficient information, imposing the leading coefficient of the target
+on every factor, and where a lift fails, tries the subsets of the
+factors, the smallest first. Its lifting needs no factorisation of the
+leading coefficient, but the recombination is exponential in the number
+of spurious local factors, which is why it comes last. `nmod_mpoly_factor_wang`,
+`nmod_mpoly_factor_zippel` and `nmod_mpoly_factor_zassenhaus` (and
+`gr_mpoly_factor_wang` and the others) try one method alone, and skip the
+quadratic case.
 `fmpz_mod_mpoly_factor` calls `nmod_mpoly_factor` for a word-size
 modulus, and `fq_zech_mpoly_factor` converts to `fq_nmod_mpoly`.
 
@@ -468,9 +479,11 @@ modulus, and `fq_zech_mpoly_factor` converts to `fq_nmod_mpoly`.
 
 - Public functions: `nmod_mpoly_factor`, `nmod_mpoly_factor_squarefree`,
   `nmod_mpoly_factor_separable`, `nmod_mpoly_factor_algo` and its
-  variants (which all use the same algorithms); the same for
+  variants (restricted to one method); the same for
   `fq_nmod_mpoly`, `fmpz_mod_mpoly` and `fq_zech_mpoly` (which converts to
-  `fq_nmod_mpoly`); `gr_mpoly_factor` over finite fields.
+  `fq_nmod_mpoly`); `gr_mpoly_factor` over finite fields, and
+  `gr_mpoly_factor_wang`, `gr_mpoly_factor_zippel` and
+  `gr_mpoly_factor_zassenhaus`.
 - Separable decomposition: `_gr_mpoly_factor_separable` ([](#separable)),
   with the other reductions in `_gr_mpoly_factor_reduce`.
 - Bivariate: `_gr_mpoly_factor_irred_bivar`, with Hensel lifting and
@@ -479,7 +492,8 @@ modulus, and `fq_zech_mpoly_factor` converts to `fq_nmod_mpoly`.
 - Quadratics: `gr_mpoly_quadratic_root` and its typed wrappers
   ([](#alg-quad2), [](#lem-trace)).
 - Leading coefficients ([](#lcc)), lifting and the choice of methods:
-  `_gr_mpoly_factor_irred_multivar`; extensions and Frobenius
+  `_gr_mpoly_factor_irred_multivar` and
+  `_gr_mpoly_factor_irred_multivar_algo`; extensions and Frobenius
   recombination ([](#thm-frob)): `_gr_mpoly_factor_irred_generic`,
   `_gr_mpoly_ext_frobenius_combine`.
 

@@ -1350,14 +1350,41 @@ factorization is that of the flat ring (see [](#nested)). The rational
 function fields `fmpz_mpoly_q` and the towers of `gr_poly_quotient`
 fields over them or over $\mathbb{Q}$ factor by `gr_mpoly_factor_tower`,
 and the `tca` fields absolutely (`tca_mpoly_factor`). The factorizations of `nmod_mpoly`, `fmpz_mod_mpoly`,
-`fq_nmod_mpoly` and (through `fq_nmod_mpoly`) `fq_zech_mpoly`, with their
-variants once restricted to one method (`nmod_mpoly_factor_wang` and so
-on), are the reductions (see `_gr_mpoly_factor_reduce`) with this
-core.
+`fq_nmod_mpoly` and (through `fq_nmod_mpoly`) `fq_zech_mpoly` are the
+reductions (see `_gr_mpoly_factor_reduce`) with this core, and their
+variants restricted to one method (`nmod_mpoly_factor_wang` and so on)
+those of the functions below.
+:::
+
+::: function
+int gr_mpoly_factor_wang(gr_ptr c, gr_mpoly_vec_t fac, fmpz_vec_t exp, const gr_mpoly_t A, int flags, gr_mpoly_ctx_t ctx)
+int gr_mpoly_factor_zippel(gr_ptr c, gr_mpoly_vec_t fac, fmpz_vec_t exp, const gr_mpoly_t A, int flags, gr_mpoly_ctx_t ctx)
+int gr_mpoly_factor_zassenhaus(gr_ptr c, gr_mpoly_vec_t fac, fmpz_vec_t exp, const gr_mpoly_t A, int flags, gr_mpoly_ctx_t ctx)
+
+The factorization as `gr_mpoly_factor` gives it (the same reductions and
+the same normalization), with the factors left in three or more
+variables found by one method alone, for comparing methods and for
+testing: Wang's algorithm with dense Hensel lifting, with Zippel's sparse
+lifting, or the multivariate Zassenhaus algorithm (see
+`_gr_mpoly_factor_irred_multivar`). Over finite fields these use the
+generic core restricted to that method (over extensions where the field
+is too small), over $\mathbb{Z}$ and $\mathbb{Q}$ the typed cores of
+`fmpz_mpoly_factor_wang` and the others; factors in two variables are
+found by the bivariate algorithm in every case. They return `GR_UNABLE`
+over other rings and where the method fails. `flags` is ignored.
+:::
+
+::: function
+int _gr_mpoly_factor_algo(gr_ptr c, gr_mpoly_vec_t fac, fmpz_vec_t exp, const gr_mpoly_t A, unsigned int algo, gr_mpoly_ctx_t ctx)
+
+The functions above, for `algo` one of `MPOLY_FACTOR_USE_WANG`,
+`MPOLY_FACTOR_USE_ZIP` and `MPOLY_FACTOR_USE_ZAS` (and the default
+factorization for `MPOLY_FACTOR_USE_ALL`).
 :::
 
 ::: function
 int _gr_mpoly_factor_irred_generic(gr_mpoly_vec_t Af, gr_mpoly_t A, gr_mpoly_ctx_t ctx)
+int _gr_mpoly_factor_irred_generic_algo(gr_mpoly_vec_t Af, gr_mpoly_t A, unsigned int algo, gr_mpoly_ctx_t ctx)
 int _gr_mpoly_factor_irred_bivar(gr_mpoly_vec_t Af, gr_mpoly_t A, gr_mpoly_ctx_t ctx)
 
 The irreducible factors of `A` in two variables (or, for
@@ -1379,11 +1406,16 @@ $GF(q^k)$ with at least 64 elements and 4 times the product of the
 degree bounds (with Zech logarithms up to $2^{16}$ elements), and
 multiplies the orbits of the factors under the Frobenius of
 the extension over $F$, which are the irreducible factors over $F$. In
-three or more variables it calls `_gr_mpoly_factor_irred_multivar`.
+three or more variables it calls `_gr_mpoly_factor_irred_multivar_algo`
+with Wang's and Zippel's methods, over $F$ and then over extensions as
+above, and only if they fail with the Zassenhaus algorithm, likewise.
+`_gr_mpoly_factor_irred_generic_algo` does the same with the methods of
+the mask `algo` of `MPOLY_FACTOR_USE_*` bits.
 :::
 
 ::: function
 int _gr_mpoly_factor_irred_multivar(gr_mpoly_vec_t Af, gr_mpoly_t A, gr_mpoly_ctx_t ctx)
+int _gr_mpoly_factor_irred_multivar_algo(gr_mpoly_vec_t Af, gr_mpoly_t A, unsigned int algo, gr_mpoly_ctx_t ctx)
 
 The irreducible factors of `A` in three or more variables, as for a
 factorization core, over a finite field $F$, following the factorization
@@ -1412,8 +1444,21 @@ monomials up to the total degree) try Wang's lifting first, the others
 Zippel's (which needs a field of at least 7 elements, larger than the
 sum of the degrees); each first over $F$, then over extensions
 $GF(q^k)$ whose degree grows with the logarithm of the number of terms,
-the factors over $F$ being the products of the Frobenius orbits. It
-returns `GR_UNABLE` if both fail.
+the factors over $F$ being the products of the Frobenius orbits. If both
+fail, the multivariate Zassenhaus algorithm follows, over $F$ and the
+extensions of Wang's: the factors of the bivariate image in $x_0, x_1$ at
+a random point are lifted one variable at a time with the leading
+coefficient in $x_0$ of the target imposed on each (the target
+multiplied by its power), no factorization of the leading coefficient
+being needed, and where a lift fails, the subsets of the factors are
+tried, the smallest first. It returns `GR_UNABLE` if all fail.
+
+`_gr_mpoly_factor_irred_multivar_algo` tries only the methods of the mask
+`algo` (`MPOLY_FACTOR_USE_WANG` for Wang's dense lifting,
+`MPOLY_FACTOR_USE_ZIP` for Zippel's sparse lifting, `MPOLY_FACTOR_USE_ZAS`
+for Zassenhaus's algorithm, `MPOLY_FACTOR_USE_ALL` for all, as
+`_gr_mpoly_factor_irred_multivar`), and the quadratic case only with all
+of them.
 :::
 
 ::: function
@@ -2172,6 +2217,8 @@ int _gr_fmpz_mpoly_gcd(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar, const gr_
 int _gr_fmpq_mpoly_gcd(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar, const gr_mpoly_t A, const gr_mpoly_t B, gr_mpoly_ctx_t ctx)
 int _gr_fmpz_mpoly_factor(fmpz_t c, gr_mpoly_vec_t fac, fmpz_vec_t exp, const gr_mpoly_t A, int flags, gr_mpoly_ctx_t ctx)
 int _gr_fmpq_mpoly_factor(fmpq_t c, gr_mpoly_vec_t fac, fmpz_vec_t exp, const gr_mpoly_t A, int flags, gr_mpoly_ctx_t ctx)
+int _gr_fmpz_mpoly_factor_algo(fmpz_t c, gr_mpoly_vec_t fac, fmpz_vec_t exp, const gr_mpoly_t A, unsigned int algo, gr_mpoly_ctx_t ctx)
+int _gr_fmpq_mpoly_factor_algo(fmpq_t c, gr_mpoly_vec_t fac, fmpz_vec_t exp, const gr_mpoly_t A, unsigned int algo, gr_mpoly_ctx_t ctx)
 
 The kernel methods of the `nmod`, `fmpz_mod`, `fmpz` and `fmpq` rings,
 which call the typed modules (`fmpq` only for the GCD and the
@@ -2196,5 +2243,8 @@ algorithm of the typed modules also needs the leading coefficient in lex
 order to be invertible. Division with remainder over `fmpz` has different
 semantics in `fmpz_mpoly` and keeps the default. Powers over `fmpz` of
 polynomials of three or more terms use the FPS algorithm of
-`fmpz_mpoly_pow_fps`.
+`fmpz_mpoly_pow_fps`. The `_algo` factorizations take a mask of
+`MPOLY_FACTOR_USE_*` bits: one of them for `fmpz_mpoly_factor_wang`,
+`fmpz_mpoly_factor_zippel` or `fmpz_mpoly_factor_zassenhaus`, any other
+for `fmpz_mpoly_factor`.
 :::

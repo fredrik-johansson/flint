@@ -1288,12 +1288,12 @@ _gr_mpoly_factor_reduce(gr_ptr c, gr_mpoly_vec_t fac, fmpz_vec_t exp,
 /* the irreducible factors over F of A in two or more variables (as for a
    core), without extensions */
 static int
-_factor_core_field(gr_mpoly_vec_t Af, gr_mpoly_t A, gr_mpoly_ctx_t ctx)
+_factor_core_field(gr_mpoly_vec_t Af, gr_mpoly_t A, unsigned int algo, gr_mpoly_ctx_t ctx)
 {
     if (GR_MPOLY_NVARS(ctx) == 2)
         return _gr_mpoly_factor_irred_bivar(Af, A, ctx);
 
-    return _gr_mpoly_factor_irred_multivar(Af, A, ctx);
+    return _gr_mpoly_factor_irred_multivar_algo(Af, A, algo, ctx);
 }
 
 /* B = A with the Frobenius x -> x^(p^e) applied to the coefficients */
@@ -1383,7 +1383,7 @@ _gr_mpoly_ext_frobenius_combine(gr_mpoly_vec_t Af, gr_mpoly_ctx_t ctx,
     factors over F.
 */
 static int
-_factor_core_extension(gr_mpoly_vec_t Af, gr_mpoly_t A, gr_mpoly_ctx_t ctx)
+_factor_core_extension(gr_mpoly_vec_t Af, gr_mpoly_t A, unsigned int algo, gr_mpoly_ctx_t ctx)
 {
     gr_ctx_struct * F = GR_MPOLY_CCTX(ctx);
     slong i, k, try, nvars = GR_MPOLY_NVARS(ctx);
@@ -1440,7 +1440,7 @@ _factor_core_extension(gr_mpoly_vec_t Af, gr_mpoly_t A, gr_mpoly_ctx_t ctx)
 
         status = _gr_mpoly_ext_map(AE, Ectx, A, ctx, &ext, 0);
         if (status == GR_SUCCESS)
-            status = _factor_core_field(AfE, AE, Ectx);
+            status = _factor_core_field(AfE, AE, algo, Ectx);
 
         if (status == GR_SUCCESS)
             status = _gr_mpoly_ext_frobenius_combine(Af, ctx, AfE, Ectx, &ext);
@@ -1460,17 +1460,40 @@ cleanup:
     return status;
 }
 
-/* the generic core: two variables over finite fields, through an
-   extension when F has too few elements */
+/* the generic core over finite fields, by the methods of algo in three or
+   more variables (see _gr_mpoly_factor_irred_multivar_algo), through an
+   extension when F has too few elements: Zassenhaus's method last, after
+   the others have failed in the extensions too */
+int
+_gr_mpoly_factor_irred_generic_algo(gr_mpoly_vec_t Af, gr_mpoly_t A,
+                                    unsigned int algo, gr_mpoly_ctx_t ctx)
+{
+    unsigned int wz = algo & (MPOLY_FACTOR_USE_WANG | MPOLY_FACTOR_USE_ZIP);
+    int status = GR_UNABLE;
+
+    /* Wang's and Zippel's methods, over F and its extensions; only then
+       Zassenhaus's (exponential in the spurious local factors) */
+    if (wz != 0)
+    {
+        status = _factor_core_field(Af, A, wz, ctx);
+        if (status == GR_UNABLE)
+            status = _factor_core_extension(Af, A, wz, ctx);
+    }
+
+    if (status == GR_UNABLE && (algo & MPOLY_FACTOR_USE_ZAS))
+    {
+        status = _factor_core_field(Af, A, MPOLY_FACTOR_USE_ZAS, ctx);
+        if (status == GR_UNABLE)
+            status = _factor_core_extension(Af, A, MPOLY_FACTOR_USE_ZAS, ctx);
+    }
+
+    return status;
+}
+
 int
 _gr_mpoly_factor_irred_generic(gr_mpoly_vec_t Af, gr_mpoly_t A, gr_mpoly_ctx_t ctx)
 {
-    int status = _factor_core_field(Af, A, ctx);
-
-    if (status == GR_UNABLE)
-        status = _factor_core_extension(Af, A, ctx);
-
-    return status;
+    return _gr_mpoly_factor_irred_generic_algo(Af, A, MPOLY_FACTOR_USE_ALL, ctx);
 }
 
 static int
@@ -1485,6 +1508,57 @@ gr_mpoly_factor_generic(gr_ptr c, gr_mpoly_vec_t fac, fmpz_vec_t exp,
         const gr_mpoly_t A, int FLINT_UNUSED(flags), gr_mpoly_ctx_t ctx)
 {
     return _gr_mpoly_factor_reduce(c, fac, exp, A, ctx, _factor_core_generic, NULL);
+}
+
+static int
+_factor_core_algo(gr_mpoly_vec_t Af, gr_mpoly_t A, gr_mpoly_ctx_t ctx, void * data)
+{
+    return _gr_mpoly_factor_irred_generic_algo(Af, A, *(const unsigned int *) data, ctx);
+}
+
+/*
+    The factorization by the methods of algo alone (in three or more
+    variables): over finite fields, the generic reductions with the core
+    restricted to them; over Z and Q, the typed cores of fmpz_mpoly_factor
+    likewise. GR_UNABLE elsewhere, or where the methods fail.
+*/
+int
+_gr_mpoly_factor_algo(gr_ptr c, gr_mpoly_vec_t fac, fmpz_vec_t exp,
+        const gr_mpoly_t A, unsigned int algo, gr_mpoly_ctx_t ctx)
+{
+    gr_ctx_struct * cctx = GR_MPOLY_CCTX(ctx);
+
+    if (cctx->which_ring == GR_CTX_FMPZ)
+        return _gr_fmpz_mpoly_factor_algo(c, fac, exp, A, algo, ctx);
+
+    if (cctx->which_ring == GR_CTX_FMPQ)
+        return _gr_fmpq_mpoly_factor_algo(c, fac, exp, A, algo, ctx);
+
+    if (gr_ctx_is_finite(cctx) != T_TRUE || gr_ctx_is_field(cctx) != T_TRUE)
+        return GR_UNABLE;
+
+    return _gr_mpoly_factor_reduce(c, fac, exp, A, ctx, _factor_core_algo, &algo);
+}
+
+int
+gr_mpoly_factor_wang(gr_ptr c, gr_mpoly_vec_t fac, fmpz_vec_t exp,
+        const gr_mpoly_t A, int FLINT_UNUSED(flags), gr_mpoly_ctx_t ctx)
+{
+    return _gr_mpoly_factor_algo(c, fac, exp, A, MPOLY_FACTOR_USE_WANG, ctx);
+}
+
+int
+gr_mpoly_factor_zippel(gr_ptr c, gr_mpoly_vec_t fac, fmpz_vec_t exp,
+        const gr_mpoly_t A, int FLINT_UNUSED(flags), gr_mpoly_ctx_t ctx)
+{
+    return _gr_mpoly_factor_algo(c, fac, exp, A, MPOLY_FACTOR_USE_ZIP, ctx);
+}
+
+int
+gr_mpoly_factor_zassenhaus(gr_ptr c, gr_mpoly_vec_t fac, fmpz_vec_t exp,
+        const gr_mpoly_t A, int FLINT_UNUSED(flags), gr_mpoly_ctx_t ctx)
+{
+    return _gr_mpoly_factor_algo(c, fac, exp, A, MPOLY_FACTOR_USE_ZAS, ctx);
 }
 
 int

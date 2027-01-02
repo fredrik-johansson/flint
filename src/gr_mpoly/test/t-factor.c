@@ -885,7 +885,7 @@ TEST_FUNCTION_START(gr_mpoly_factor, state)
         ulong e[3];
         int status;
 
-        gr_ctx_init_nmod(cctx, n_randprime(state, 20 + n_randint(state, 20), 1));
+        gr_ctx_init_nmod(cctx, n_randprime(state, FLINT_MIN(20 + n_randint(state, 20), FLINT_BITS - 2), 1));
         gr_mpoly_ctx_init(ctx, cctx, 3, (ordering_t) (1 + n_randint(state, 2)));
         gr_mpoly_init(A, ctx);
         gr_mpoly_init(f, ctx);
@@ -947,7 +947,7 @@ TEST_FUNCTION_START(gr_mpoly_factor, state)
         slong i, r = 20;
         ulong e[3];
 
-        gr_ctx_init_nmod(cctx, n_randprime(state, 40, 1));
+        gr_ctx_init_nmod(cctx, n_randprime(state, FLINT_MIN(40, FLINT_BITS - 2), 1));
         gr_mpoly_ctx_init(ctx, cctx, 3, ORD_LEX);
         gr_mpoly_init(A, ctx);
         gr_mpoly_init(f, ctx);

@@ -144,8 +144,9 @@ int fq_nmod_mpoly_factor_wang(fq_nmod_mpoly_factor_t f, const fq_nmod_mpoly_t A,
 int fq_nmod_mpoly_factor_zippel(fq_nmod_mpoly_factor_t f, const fq_nmod_mpoly_t A, const fq_nmod_mpoly_ctx_t ctx)
 int fq_nmod_mpoly_factor_algo(fq_nmod_mpoly_factor_t f, const fq_nmod_mpoly_t A, const fq_nmod_mpoly_ctx_t ctx, unsigned int algo)
 
-The same as `fq_nmod_mpoly_factor`, kept for compatibility (see
-`nmod_mpoly_factor_algo`); `algo` is ignored.
+Versions of `fq_nmod_mpoly_factor` restricted to one method, or to the
+methods of the mask `algo`, for the factors in three or more variables
+(see `nmod_mpoly_factor_algo`); 0 where they fail.
 :::
 
 ## Internal functions {#internal}
