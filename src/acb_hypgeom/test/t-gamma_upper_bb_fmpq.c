@@ -21,7 +21,8 @@
 
 /* Gamma(a, z) for rational a and exact real z > 0 by the real kernels of
    arb_hypgeom (gamma_upper_bb_fmpq.c: values, jets in a), by the continued
-   fraction (gamma_upper_cf_fmpq.c), against the general code with s as a
+   fraction (gamma_upper_cf_fmpq.c, by binary splitting and by the forward
+   recurrence), against the general code with s as a
    ball of radius 2^-(prec+100) around a (which does not take these paths);
    the same a several times, at growing precision (the cached Gamma(a + e)) */
 TEST_FUNCTION_START(acb_hypgeom_gamma_upper_bb_fmpq, state)
@@ -143,6 +144,24 @@ TEST_FUNCTION_START(acb_hypgeom_gamma_upper_bb_fmpq, state)
                         flint_printf("r2 = "); acb_printd(r2, 30); flint_printf("\n\n");
                         flint_abort();
                     }
+                }
+            }
+
+            /* the continued fraction by the forward recurrence (z of any
+               length) */
+            ok = _acb_hypgeom_gamma_upper_cf_fmpq_forward(r1, a, z, prec);
+            if (ok)
+            {
+                succ_cf++;
+                acb_hypgeom_gamma_upper(r2, s, zz, 0, prec);
+                if (!arb_overlaps(r1, acb_realref(r2)) || arb_rel_accuracy_bits(r1) < prec - 4)
+                {
+                    flint_printf("FAIL: continued fraction (forward)\n\n");
+                    flint_printf("prec = %wd, a = ", prec); fmpq_print(a); flint_printf("\n\n");
+                    flint_printf("z = "); arb_printd(z, 30); flint_printf("\n\n");
+                    flint_printf("r1 = "); arb_printd(r1, 30); flint_printf("\n\n");
+                    flint_printf("r2 = "); acb_printd(r2, 30); flint_printf("\n\n");
+                    flint_abort();
                 }
             }
 

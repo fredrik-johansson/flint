@@ -235,3 +235,138 @@ _acb_hypgeom_gamma_upper_cf_fmpq(arb_t res, const fmpq_t a, const arb_t z, slong
     fmpz_clear(n); fmpz_clear(p0); fmpq_clear(a0);
     return ok;
 }
+
+/*
+    The same fraction for z of any length, by the forward recurrence of
+    the numerators and denominators P_k = b_k P_(k-1) + a_k P_(k-2), Q_k
+    likewise, with the elements of the equivalence transformation by q
+    above: per pair of steps two multiplications by z and small integers
+    otherwise, where the binary splitting would multiply matrices of
+    full-length entries.  The denominators grow (all elements positive),
+    so that the recurrence is stable, with the bits of the number of steps
+    as guard bits; the convergents N and N - 1 enclose x as above.
+    Returns 0 if not applicable or short of the precision.
+*/
+int
+_acb_hypgeom_gamma_upper_cf_fmpq_forward(arb_t res, const fmpq_t a, const arb_t z, slong prec)
+{
+    arb_t P0, P1, Q0, Q1, t, u;
+    fmpz_t n, p0, c;
+    fmpq_t a0;
+    slong N, wp, k, nn;
+    int ok = 0;
+
+    if (!arb_is_exact(z) || !arb_is_positive(z)
+        || arf_cmpabs_2exp_si(arb_midref(z), 60) >= 0
+        || arf_cmpabs_2exp_si(arb_midref(z), -60) <= 0)
+        return 0;
+    if (fmpz_bits(fmpq_numref(a)) > 64 || fmpz_bits(fmpq_denref(a)) > 64)
+        return 0;
+
+    N = _acb_hypgeom_gamma_upper_cf_steps(arf_get_d(arb_midref(z), ARF_RND_DOWN), prec);
+    if (N == 0)
+        return 0;
+
+    fmpz_init(n); fmpz_init(p0); fmpz_init(c); fmpq_init(a0);
+
+    /* a = a0 + n with a0 < 1, n >= 0 (at most 100 steps of the recurrence) */
+    fmpz_fdiv_q(n, fmpq_numref(a), fmpq_denref(a));
+    if (fmpz_sgn(n) <= 0)
+    {
+        fmpz_zero(n);
+        fmpq_set(a0, a);
+    }
+    else
+    {
+        if (fmpz_cmp_ui(n, 100) > 0)
+        {
+            fmpz_clear(n); fmpz_clear(p0); fmpz_clear(c); fmpq_clear(a0);
+            return 0;
+        }
+        fmpz_submul(p0, n, fmpq_denref(a));
+        fmpz_add(p0, p0, fmpq_numref(a));
+        fmpq_set_fmpz_frac(a0, p0, fmpq_denref(a));
+    }
+    nn = fmpz_get_si(n);
+
+    arb_init(P0); arb_init(P1); arb_init(Q0); arb_init(Q1);
+    arb_init(t); arb_init(u);
+
+    wp = prec + 16 + FLINT_BIT_COUNT(N) + 2 * FLINT_BIT_COUNT(nn);
+
+    /* P_(-1) = 1, P_0 = b_0 = z, Q_(-1) = 0, Q_0 = 1 (P1, Q1 the latest) */
+    arb_one(P0);
+    arb_set(P1, z);
+    arb_zero(Q0);
+    arb_one(Q1);
+
+    for (k = 1; k <= N; k++)
+    {
+        if (k & 1)
+        {
+            /* b = q, a = q j - p, j = (k + 1) / 2 */
+            fmpz_mul_ui(c, fmpq_denref(a0), (k + 1) / 2);
+            fmpz_sub(c, c, fmpq_numref(a0));
+            arb_mul_fmpz(t, P0, c, wp);
+            arb_addmul_fmpz(t, P1, fmpq_denref(a0), wp);
+            arb_mul_fmpz(u, Q0, c, wp);
+            arb_addmul_fmpz(u, Q1, fmpq_denref(a0), wp);
+        }
+        else
+        {
+            /* b = z, a = q j, j = k / 2 */
+            fmpz_mul_ui(c, fmpq_denref(a0), k / 2);
+            arb_mul_fmpz(t, P0, c, wp);
+            arb_addmul(t, P1, z, wp);
+            arb_mul_fmpz(u, Q0, c, wp);
+            arb_addmul(u, Q1, z, wp);
+        }
+        arb_swap(P0, P1);
+        arb_swap(P1, t);
+        arb_swap(Q0, Q1);
+        arb_swap(Q1, u);
+    }
+
+    /* x between P_N / Q_N and P_(N-1) / Q_(N-1) */
+    arb_div(t, P1, Q1, wp);
+    arb_div(u, P0, Q0, wp);
+    arb_union(t, t, u, wp);
+
+    if (arb_is_finite(t) && arb_rel_accuracy_bits(t) >= prec + 6)
+    {
+        /* g = 1 / x, then g <- (a0 + k) g + z^k for k < n, and Gamma(a, z)
+           = e^-z z^a0 g */
+        arb_inv(t, t, wp);
+        arb_one(u);
+        for (k = 0; k < nn; k++)
+        {
+            arb_set_fmpq(P0, a0, wp);
+            arb_add_ui(P0, P0, k, wp);
+            arb_mul(t, t, P0, wp);
+            arb_add(t, t, u, wp);
+            if (k + 1 < nn)
+                arb_mul(u, u, z, wp);
+        }
+
+        if (!fmpq_is_zero(a0))
+        {
+            arb_set_fmpq(P0, a0, wp);
+            arb_pow(u, z, P0, wp);
+            arb_mul(t, t, u, wp);
+        }
+        arb_neg(u, z);
+        arb_exp(u, u, wp);
+        arb_mul(t, t, u, wp);
+
+        if (arb_is_finite(t) && arb_rel_accuracy_bits(t) >= prec - 2)
+        {
+            arb_set_round(res, t, prec);
+            ok = 1;
+        }
+    }
+
+    arb_clear(P0); arb_clear(P1); arb_clear(Q0); arb_clear(Q1);
+    arb_clear(t); arb_clear(u);
+    fmpz_clear(n); fmpz_clear(p0); fmpz_clear(c); fmpq_clear(a0);
+    return ok;
+}

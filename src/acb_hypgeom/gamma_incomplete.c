@@ -1702,7 +1702,18 @@ series_cancellation(int upper, int by_lower, double sre, double sim, double sn,
 
     if (upper && !by_lower)
     {
-        c = 1.45 * (zn - fabs(zre));
+        /* (at a nonpositive integer s the series is that of the limit,
+           with z 2F2(1, 1; 2, 2; -z), whose terms grow to e^|z| / |z| while
+           its sum is e^(-Re z) / |z| in size for Re z < 0 and about log |z|
+           otherwise: that loss too, which sent Gamma(0, 30) at 64 bits to
+           a second attempt, 54 against 18 us for s = 1/3; measured losses
+           of the limit 10, 24 and 80 bits at z = 3, 10, 30, estimated 8,
+           27 and 85) */
+        if (sim == 0.0 && sre <= 0.0 && sre == floor(sre))
+            c = fmax(0.0, 1.45 * (zn + fmin(zre, 0.0)) - log2(fmax(zn, 1.0))
+                - log2(fmax(log(fmax(zn, 1.0)) + 0.58, 1.0)));
+        else
+            c = 1.45 * (zn - fabs(zre));
         if (zre > 0.0 && zn > sre)
             c += upper_loss(sre, sim, zn, zre, zim);
         return c;
@@ -2165,6 +2176,68 @@ gamma_core_u_kernels(gamma_state * S)
             return GAMMA_RETURN;
         }
         arb_clear(u);
+    }
+
+    /* Real s of few bits, -8 <= s <= 64, exact real z > 0 below 4096 bits,
+       where the expansion at infinity does not converge: Legendre's
+       continued fraction (gamma_upper_cf_fmpq.c, by the forward
+       recurrence), whose N steps give about 4 sqrt(N z) bits, up to f prec
+       steps.  For a nonpositive integer s, whose series (the limit, with
+       2F2) cancels by about 2.9 z bits, f = min(1, 512 / prec), against
+       the bit-burst algorithm from 1024 bits (against the other methods
+       at z = c (1 + pi 2^-10), s = 0, -2: at 64 bits 0.17 to 0.38 for c =
+       20 to 40, at 128 bits 0.22 to 0.45 for c = 20 to 100, at 256 bits
+       0.35 to 0.68 for c = 30 to 100, at 512 bits 0.44 to 0.81 for c = 60
+       to 200, at 1024 bits 0.65 to 0.77 for c = 200, 400 (N ~ 0.2 to 0.4
+       prec) but 1.33 for c = 100 (N ~ 0.85 prec), at 2048 bits 1.2 to 2
+       for N ~ 0.4 to 0.8 prec); otherwise f = 0.65 (64 / prec)^0.28, the
+       series costing less (s = 1/3, -3/2, 15/2: 0.24 to 0.6 for N ~ 0.5
+       prec at 64 bits, 0.5 to 0.65 at 128 bits, 0.94 for 0.77 prec; at
+       256 bits 0.39 to 0.75 for 0.4 to 0.5 prec, at 512 bits 0.42 for
+       0.29 prec, 1.0 for 0.53 prec, at 1024 bits 1.41 for 0.85 prec); not
+       below s = -8 (s = -21/2 at 512 to 2048 bits 1.2 to 1.6) */
+    if (S->upper && S->qexact && S->prec <= 4096 && acb_is_real(S->s) && acb_is_real(S->z)
+        && arb_is_positive(acb_realref(S->z)) && S->num <= 64.0 && gamma_s_bits(S) <= 64
+        && S->goal >= S->prec && S->zn < 1e15)
+    {
+        double sre = arf_get_d(arb_midref(acb_realref(S->s)), ARF_RND_NEAR);
+        int sing = acb_is_int(S->s) && sre <= 0.0;
+        double f = sing ? fmin(1.0, 512.0 / (double) S->prec) : 0.65 * pow(64.0 / (double) S->prec, 0.28);
+        slong N;
+
+        /* (not where the expansion at infinity converges well: its terms
+           are smallest at k ~ z, about e^-z for small s, where near the
+           end of its range the fraction still costs less (s = 0, 1/3 at
+           128 bits, z = 100: 0.23, 0.36; but s = 0 at 64 bits, z = 60: 1.2);
+           for s >= 2 where it converges at all (s = 15/2 at 64 bits, z =
+           100: 1.6)) */
+        if (sre >= -8.0 && 1.4426950408889634 * S->zn < 1.15 * ((double) S->prec + 8.0))
+            N = _acb_hypgeom_gamma_upper_cf_steps(S->zn, S->prec + 10);
+        else
+            N = 0;
+
+        if (N > 0 && (double) N <= f * (double) S->prec
+            && (sre < 2.0 || !isfinite(asymp_terms(sre, 0.0, S->zn, S->prec + 8, 0.0))))
+        {
+            fmpq_t a;
+            arb_t u;
+            int ok;
+
+            fmpq_init(a);
+            arb_init(u);
+            gamma_s_fmpq(a, S);
+            ok = _acb_hypgeom_gamma_upper_cf_fmpq_forward(u, a, acb_realref(S->z), S->prec + 10)
+                && arb_rel_accuracy_bits(u) >= S->accept;
+            if (ok)
+            {
+                arb_set_round(acb_realref(S->res), u, S->prec);
+                arb_zero(acb_imagref(S->res));
+            }
+            fmpq_clear(a);
+            arb_clear(u);
+            if (ok)
+                return GAMMA_RETURN;
+        }
     }
 
     /* Real s >= 1000 and exact real z > 0 near the transition (see
