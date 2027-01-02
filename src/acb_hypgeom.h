@@ -282,10 +282,14 @@ typedef struct
     acb_hypgeom_gamma_ctx_t gp;
     acb_hypgeom_gamma_ctx_t gm;
     int ok;
+    fmpqi_t q;       /* the order, for a context of a rational order */
+    int exact_q;
+    slong nu_prec;   /* the precision of the balls nu and mnu (WORD_MAX if exact) */
 }
 acb_hypgeom_bessel_ctx_struct;
 typedef acb_hypgeom_bessel_ctx_struct acb_hypgeom_bessel_ctx_t[1];
 void acb_hypgeom_bessel_ctx_init(acb_hypgeom_bessel_ctx_t ctx, const acb_t nu);
+void acb_hypgeom_bessel_ctx_init_fmpqi(acb_hypgeom_bessel_ctx_t ctx, const fmpqi_t nu);
 void acb_hypgeom_bessel_ctx_clear(acb_hypgeom_bessel_ctx_t ctx);
 void acb_hypgeom_bessel_j_ctx(acb_t res, acb_hypgeom_bessel_ctx_t ctx, const acb_t z, slong prec);
 void acb_hypgeom_bessel_y_ctx(acb_t res, acb_hypgeom_bessel_ctx_t ctx, const acb_t z, slong prec);
@@ -293,6 +297,12 @@ void acb_hypgeom_bessel_i_ctx(acb_t res, acb_hypgeom_bessel_ctx_t ctx, const acb
 void acb_hypgeom_bessel_i_scaled_ctx(acb_t res, acb_hypgeom_bessel_ctx_t ctx, const acb_t z, slong prec);
 void acb_hypgeom_bessel_k_ctx(acb_t res, acb_hypgeom_bessel_ctx_t ctx, const acb_t z, slong prec);
 void acb_hypgeom_bessel_k_scaled_ctx(acb_t res, acb_hypgeom_bessel_ctx_t ctx, const acb_t z, slong prec);
+void acb_hypgeom_bessel_j_fmpqi(acb_t res, const fmpqi_t nu, const acb_t z, slong prec);
+void acb_hypgeom_bessel_y_fmpqi(acb_t res, const fmpqi_t nu, const acb_t z, slong prec);
+void acb_hypgeom_bessel_i_fmpqi(acb_t res, const fmpqi_t nu, const acb_t z, slong prec);
+void acb_hypgeom_bessel_i_scaled_fmpqi(acb_t res, const fmpqi_t nu, const acb_t z, slong prec);
+void acb_hypgeom_bessel_k_fmpqi(acb_t res, const fmpqi_t nu, const acb_t z, slong prec);
+void acb_hypgeom_bessel_k_scaled_fmpqi(acb_t res, const fmpqi_t nu, const acb_t z, slong prec);
 void acb_hypgeom_gamma_lower_jet(acb_ptr res, const acb_t s, const acb_t z, slong s_len, slong z_len, int regularized, slong prec);
 
 void acb_hypgeom_beta_lower(acb_t res, const acb_t a, const acb_t b, const acb_t z, int regularized, slong prec);

@@ -94,8 +94,14 @@ y_by_jneg(acb_t res, const acb_t nu, const acb_t z, slong prec, acb_hypgeom_bess
 
     if (mag_is_finite(bj))
     {
-        acb_neg(u, nu);
-        _acb_hypgeom_bessel_j_nointegration_ctx(u, u, z, prec, ctx);
+        /* (-nu of the context where it has one: its rational kernels) */
+        if (_acb_hypgeom_bessel_ctx_neg(ctx, nu) != NULL)
+            _acb_hypgeom_bessel_j_nointegration_ctx(u, _acb_hypgeom_bessel_ctx_neg(ctx, nu), z, prec, ctx);
+        else
+        {
+            acb_neg(u, nu);
+            _acb_hypgeom_bessel_j_nointegration_ctx(u, u, z, prec, ctx);
+        }
         acb_get_mag_lower(ul, u);
         mag_mul_2exp_si(ul, ul, -prec - 8);
 
@@ -256,8 +262,13 @@ int_done:
     {
         acb_sin_cos_pi(t, u, nu, prec);
         acb_mul(v, jnu, u, prec);
-        acb_neg(u, nu);
-        _acb_hypgeom_bessel_j_nointegration_ctx(u, u, z, prec, cp);
+        if (_acb_hypgeom_bessel_ctx_neg(cp, nu) != NULL)
+            _acb_hypgeom_bessel_j_nointegration_ctx(u, _acb_hypgeom_bessel_ctx_neg(cp, nu), z, prec, cp);
+        else
+        {
+            acb_neg(u, nu);
+            _acb_hypgeom_bessel_j_nointegration_ctx(u, u, z, prec, cp);
+        }
         acb_sub(v, v, u, prec);
         acb_div(res2, v, t, prec);
     }

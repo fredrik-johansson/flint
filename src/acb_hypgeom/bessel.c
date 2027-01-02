@@ -759,7 +759,10 @@ bessel_stage_setup(bessel_state * S)
         return BESSEL_FINISH;
     }
 
-    S->inexact = !acb_is_exact(S->nu) || !acb_is_exact(S->z);
+    /* (the ball of the rational order of a context counts as exact:
+       there is no propagation in the order) */
+    S->inexact = !(acb_is_exact(S->nu) || (S->ctx != NULL && S->ctx->exact_q
+                && (S->nu == S->ctx->nu || S->nu == S->ctx->mnu))) || !acb_is_exact(S->z);
 
     /* the goal is capped by the relative accuracy of the inputs (that
        of nu relative to max(1, |nu|)):
@@ -1666,6 +1669,9 @@ bessel_disp_ctx(acb_t res, int kind, int scaled, acb_hypgeom_bessel_ctx_t ctx, c
 {
     if (_acb_hypgeom_bessel_trace != NULL)
         _acb_hypgeom_bessel_trace->depth++;
+    /* (the order of a rational context to the precision plus 128 bits;
+       the kernels which work at more refresh it) */
+    _acb_hypgeom_bessel_ctx_prepare(ctx, prec + 64);
     bessel_main(res, kind, scaled, ctx->nu, z, prec, 0, 0, ctx);
     if (_acb_hypgeom_bessel_trace != NULL)
         _acb_hypgeom_bessel_trace->depth--;

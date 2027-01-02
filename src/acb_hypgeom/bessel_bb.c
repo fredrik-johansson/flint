@@ -1138,8 +1138,10 @@ bbb_factor(acb_t P, const acb_t nu, const acb_t z, int osc, slong wp)
     acb_clear(t);
 }
 
+/* f = F_nu(z) and, if res1 is not NULL, f' = F_nu'(z) = G' / P + (nu / z
+   - lambda) f, from the same steps (the Airy functions take both) */
 int
-_acb_hypgeom_bessel_bb(acb_t res, int kind, int scaled, const acb_t nu,
+_acb_hypgeom_bessel_bb2(acb_t res, acb_t res1, int kind, int scaled, const acb_t nu,
     const acb_t z, slong prec)
 {
     acb_t z0, f, f1, P, t, a, b, c;
@@ -1198,6 +1200,17 @@ _acb_hypgeom_bessel_bb(acb_t res, int kind, int scaled, const acb_t nu,
         /* f = G / P(z), with the scaling */
         bbb_factor(P, nu, z, osc, wp);
         acb_div(f, f, P, wp);
+        if (res1 != NULL)
+        {
+            /* f' = G' / P + (nu / z - lambda) f */
+            acb_div(f1, f1, P, wp);
+            acb_div(t, nu, z, wp);
+            if (osc)
+                arb_sub_ui(acb_imagref(t), acb_imagref(t), 1, wp);
+            else
+                acb_sub_ui(t, t, 1, wp);
+            acb_addmul(f1, t, f, wp);
+        }
 
         if (scaled)
         {
@@ -1207,16 +1220,31 @@ _acb_hypgeom_bessel_bb(acb_t res, int kind, int scaled, const acb_t nu,
                 acb_set(t, z);
             acb_exp(t, t, wp);
             acb_mul(f, f, t, wp);
+            if (res1 != NULL)
+                acb_mul(f1, f1, t, wp);
         }
 
         ok = (acb_rel_accuracy_bits(f) >= prec - 10);
+        if (ok && res1 != NULL)
+            ok = acb_is_finite(f1);
         if (ok)
+        {
             acb_set_round(res, f, prec);
+            if (res1 != NULL)
+                acb_set_round(res1, f1, prec);
+        }
     }
 
     acb_clear(z0); acb_clear(f); acb_clear(f1); acb_clear(P); acb_clear(t);
     acb_clear(a); acb_clear(b); acb_clear(c);
     return ok;
+}
+
+int
+_acb_hypgeom_bessel_bb(acb_t res, int kind, int scaled, const acb_t nu,
+    const acb_t z, slong prec)
+{
+    return _acb_hypgeom_bessel_bb2(res, NULL, kind, scaled, nu, z, prec);
 }
 
 /*

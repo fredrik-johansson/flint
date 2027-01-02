@@ -1039,6 +1039,21 @@ underflow for large $z$. Wrappers of `acb_hypgeom_bessel_k` and
 :::
 
 ::: function
+void arb_hypgeom_bessel_j_fmpq(arb_t res, const fmpq_t nu, const arb_t z, slong prec)
+void arb_hypgeom_bessel_y_fmpq(arb_t res, const fmpq_t nu, const arb_t z, slong prec)
+void arb_hypgeom_bessel_i_fmpq(arb_t res, const fmpq_t nu, const arb_t z, slong prec)
+void arb_hypgeom_bessel_i_scaled_fmpq(arb_t res, const fmpq_t nu, const arb_t z, slong prec)
+void arb_hypgeom_bessel_k_fmpq(arb_t res, const fmpq_t nu, const arb_t z, slong prec)
+void arb_hypgeom_bessel_k_scaled_fmpq(arb_t res, const fmpq_t nu, const arb_t z, slong prec)
+
+The functions above with the exact rational order `nu`, by a context
+of `acb_hypgeom_bessel_ctx_init_fmpqi`: the series are summed with
+small-integer parameters, at every precision, where an order such as
+$1/3$ given as a ball makes them several times slower. The output is
+indeterminate where the value is not real.
+:::
+
+::: function
 void arb_hypgeom_bessel_i_integration(arb_t res, const arb_t nu, const arb_t z, int scaled, slong prec)
 void arb_hypgeom_bessel_k_integration(arb_t res, const arb_t nu, const arb_t z, int scaled, slong prec)
 

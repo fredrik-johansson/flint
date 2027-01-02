@@ -585,6 +585,9 @@ _acb_hypgeom_bessel_j_0f1_prec2(acb_t res, const acb_t nu, const acb_t z, slong 
 
     acb_one(b + 1);
 
+    /* (a rational order of the context to the working precision) */
+    _acb_hypgeom_bessel_ctx_prepare(ctx, FLINT_MAX(prec, prec2) + 32);
+
     /* (z/2)^nu / gamma(nu+1), with guard bits for large |nu| */
     {
         slong wp = _BESSEL_ORDER_WP(prec, nu, z);
@@ -606,7 +609,8 @@ _acb_hypgeom_bessel_j_0f1_prec2(acb_t res, const acb_t nu, const acb_t z, slong 
     acb_mul_2exp_si(w, w, -2);
     acb_neg(w, w);
 
-    acb_hypgeom_pfq_direct(t, NULL, 0, b, 2, w, -1, prec2);
+    if (!_acb_hypgeom_bessel_ctx_0f1(t, ctx, nu, 1, w, prec2))
+        acb_hypgeom_pfq_direct(t, NULL, 0, b, 2, w, -1, prec2);
 
     acb_mul(res, t, c, prec);
 

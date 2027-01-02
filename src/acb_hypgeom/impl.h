@@ -675,6 +675,11 @@ int _acb_hypgeom_mu_bb_preferred(const acb_t a, const acb_t b, const acb_t z, in
    bit-burst algorithm for exact nu of few bits and exact z of many bits
    (bessel_bb.c); returns 0 if not applicable or not accurate */
 int _acb_hypgeom_bessel_bb(acb_t res, int kind, int scaled, const acb_t nu, const acb_t z, slong prec);
+void _acb_hypgeom_bessel_ctx_prepare(acb_hypgeom_bessel_ctx_struct * ctx, slong prec);
+int _acb_hypgeom_bessel_ctx_fmpqi(fmpqi_t q, acb_hypgeom_bessel_ctx_struct * ctx, const acb_t nu);
+acb_srcptr _acb_hypgeom_bessel_ctx_neg(acb_hypgeom_bessel_ctx_struct * ctx, const acb_t nu);
+int _acb_hypgeom_bessel_ctx_0f1(acb_t res, acb_hypgeom_bessel_ctx_struct * ctx, const acb_t nu, int e, const acb_t w, slong prec);
+int _acb_hypgeom_bessel_bb2(acb_t res, acb_t res1, int kind, int scaled, const acb_t nu, const acb_t z, slong prec);
 
 /* Whether the bit-burst algorithm is expected to be the cheapest for J,
    Y, I, K at exact nu and exact z of many bits, with the estimated costs

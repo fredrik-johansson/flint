@@ -175,19 +175,24 @@ _acb_hypgeom_bessel_k_0f1_ctx(acb_t res, const acb_t nu, const acb_t z, int scal
         acb_init(b + 0);
         acb_init(b + 1);
 
+        _acb_hypgeom_bessel_ctx_prepare(ctx, prec + 32);
+
         /* (guard bits for the prefactors with large |nu|; 1 +- nu also
            to the precision of nu) */
         wp = _BESSEL_ORDER_WP(prec, nu, z);
 
-        /* u = 0F1(1+nu), v = 0F1(1-nu) */
+        /* u = 0F1(1+nu), v = 0F1(1-nu) (for a rational order of the
+           context and real z by the rational kernel) */
         acb_mul(t, z, z, prec);
         acb_mul_2exp_si(t, t, -2);
         acb_add_ui(b, nu, 1, wp);
         acb_one(b + 1);
-        acb_hypgeom_pfq_direct(u, NULL, 0, b, 2, t, -1, prec);
+        if (!_acb_hypgeom_bessel_ctx_0f1(u, ctx, nu, 1, t, prec))
+            acb_hypgeom_pfq_direct(u, NULL, 0, b, 2, t, -1, prec);
         acb_sub_ui(b, nu, 1, wp);
         acb_neg(b, b);
-        acb_hypgeom_pfq_direct(v, NULL, 0, b, 2, t, -1, prec);
+        if (!_acb_hypgeom_bessel_ctx_0f1(v, ctx, nu, -1, t, prec))
+            acb_hypgeom_pfq_direct(v, NULL, 0, b, 2, t, -1, prec);
 
         /* v = v * gamma(nu) / (z/2)^nu */
         acb_mul_2exp_si(t, z, -1);

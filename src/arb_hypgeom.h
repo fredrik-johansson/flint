@@ -167,6 +167,12 @@ void arb_hypgeom_bessel_k_scaled_jet(arb_ptr res, const arb_t nu, const arb_t z,
 
 void arb_hypgeom_bessel_i_scaled(arb_t res, const arb_t nu, const arb_t z, slong prec);
 void arb_hypgeom_bessel_k_scaled(arb_t res, const arb_t nu, const arb_t z, slong prec);
+void arb_hypgeom_bessel_j_fmpq(arb_t res, const fmpq_t nu, const arb_t z, slong prec);
+void arb_hypgeom_bessel_y_fmpq(arb_t res, const fmpq_t nu, const arb_t z, slong prec);
+void arb_hypgeom_bessel_i_fmpq(arb_t res, const fmpq_t nu, const arb_t z, slong prec);
+void arb_hypgeom_bessel_i_scaled_fmpq(arb_t res, const fmpq_t nu, const arb_t z, slong prec);
+void arb_hypgeom_bessel_k_fmpq(arb_t res, const fmpq_t nu, const arb_t z, slong prec);
+void arb_hypgeom_bessel_k_scaled_fmpq(arb_t res, const fmpq_t nu, const arb_t z, slong prec);
 
 void arb_hypgeom_bessel_i_integration(arb_t res, const arb_t nu, const arb_t z, int scaled, slong prec);
 void arb_hypgeom_bessel_k_integration(arb_t res, const arb_t nu, const arb_t z, int scaled, slong prec);

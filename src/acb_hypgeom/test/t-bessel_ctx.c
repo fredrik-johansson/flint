@@ -11,6 +11,7 @@
 */
 
 #include "test_helpers.h"
+#include "fmpzi.h"
 #include "acb.h"
 #include "acb_hypgeom.h"
 
@@ -53,12 +54,14 @@ TEST_FUNCTION_START(acb_hypgeom_bessel_ctx, state)
     {
         acb_hypgeom_bessel_ctx_t ctx;
         acb_t nu, z, r1, r2;
+        fmpqi_t q;
         slong k, prec;
-        int kind;
+        int kind, rational = 0;
 
         acb_init(nu); acb_init(z); acb_init(r1); acb_init(r2);
+        fmpqi_init(q);
 
-        switch (n_randint(state, 5))
+        switch (n_randint(state, 7))
         {
             case 0:   /* an integer or half-integer */
                 acb_set_si(nu, (slong) n_randint(state, 40) - 20);
@@ -75,13 +78,24 @@ TEST_FUNCTION_START(acb_hypgeom_bessel_ctx, state)
                 arb_randtest(acb_realref(nu), state, 2 + n_randint(state, 200), 4);
                 arb_get_mid_arb(acb_realref(nu), acb_realref(nu));
                 break;
-            default:
+            case 4:
                 acb_urandom(nu, state, 200);
                 acb_mul_2exp_si(nu, nu, n_randint(state, 6));
                 acb_get_mid(nu, nu);
+                break;
+            default:  /* a rational order (the plain functions with it as a ball) */
+                rational = 1;
+                fmpz_set_si(fmpzi_realref(fmpqi_numref(q)), (slong) n_randint(state, 60) - 30);
+                if (n_randint(state, 4) == 0)
+                    fmpz_set_si(fmpzi_imagref(fmpqi_numref(q)), (slong) n_randint(state, 20) - 10);
+                fmpz_set_ui(fmpqi_denref(q), 1 + n_randint(state, 12));
+                fmpqi_canonicalise(q);
         }
 
-        acb_hypgeom_bessel_ctx_init(ctx, nu);
+        if (rational)
+            acb_hypgeom_bessel_ctx_init_fmpqi(ctx, q);
+        else
+            acb_hypgeom_bessel_ctx_init(ctx, nu);
 
         for (k = 0; k < 6; k++)
         {
@@ -89,8 +103,17 @@ TEST_FUNCTION_START(acb_hypgeom_bessel_ctx, state)
             kind = n_randint(state, 6);
 
             acb_randtest(z, state, 2 + n_randint(state, 200), 4);
+            if (rational && n_randint(state, 2))
+                arb_zero(acb_imagref(z));
             if (n_randint(state, 2))
                 acb_get_mid(z, z);
+
+            if (rational)
+            {
+                arb_set_fmpz(acb_realref(nu), fmpzi_realref(fmpqi_numref(q)));
+                arb_set_fmpz(acb_imagref(nu), fmpzi_imagref(fmpqi_numref(q)));
+                acb_div_fmpz(nu, nu, fmpqi_denref(q), 2 * prec + 100);
+            }
 
             bessel_ctx(r1, kind, ctx, z, prec);
             bessel_plain(r2, kind, nu, z, prec);
@@ -120,6 +143,7 @@ TEST_FUNCTION_START(acb_hypgeom_bessel_ctx, state)
 
         acb_hypgeom_bessel_ctx_clear(ctx);
         acb_clear(nu); acb_clear(z); acb_clear(r1); acb_clear(r2);
+        fmpqi_clear(q);
     }
 
     TEST_FUNCTION_END(state);

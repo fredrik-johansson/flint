@@ -1504,6 +1504,38 @@ clears it. Initialization does no computation.
 :::
 
 ::: function
+void acb_hypgeom_bessel_ctx_init_fmpqi(acb_hypgeom_bessel_ctx_t ctx, const fmpqi_t nu)
+
+Initializes the context for the exact Gaussian rational order `nu`. The
+order is then represented exactly at every precision: the evaluation
+functions take $\nu$ and $-\nu$ as balls to the working precision
+and, for a real order and a real argument $z$ (at 128 bits and above),
+sum the convergent series $\sum_k w^k / ((1 \pm \nu)_k k!)$ with
+$w = \mp z^2/4$ by the rational kernel `arb_hypgeom_sum_fmpq_arb`,
+whose terms cost small-integer operations; the gamma function values
+come from the contexts of the incomplete gamma function for the
+rational $s = 1 \pm \nu$ (see `acb_hypgeom_gamma_ctx_init_fmpqi`). An
+order with a power-of-two denominator is exact as a ball and is
+treated as with `acb_hypgeom_bessel_ctx_init`. For $\nu = 1/3$ and
+real $z$ from 64 to 65536 bits, the time is within 0.9 to 1.15 of that
+for $\nu = 1/4$; with the order $1/3$ as a ball (to any precision) it
+is 4 to 30 times longer.
+:::
+
+::: function
+void acb_hypgeom_bessel_j_fmpqi(acb_t res, const fmpqi_t nu, const acb_t z, slong prec)
+void acb_hypgeom_bessel_y_fmpqi(acb_t res, const fmpqi_t nu, const acb_t z, slong prec)
+void acb_hypgeom_bessel_i_fmpqi(acb_t res, const fmpqi_t nu, const acb_t z, slong prec)
+void acb_hypgeom_bessel_i_scaled_fmpqi(acb_t res, const fmpqi_t nu, const acb_t z, slong prec)
+void acb_hypgeom_bessel_k_fmpqi(acb_t res, const fmpqi_t nu, const acb_t z, slong prec)
+void acb_hypgeom_bessel_k_scaled_fmpqi(acb_t res, const fmpqi_t nu, const acb_t z, slong prec)
+
+The Bessel functions of the exact order `nu`, by a context initialized
+with `acb_hypgeom_bessel_ctx_init_fmpqi` and cleared after the
+evaluation. For many arguments, use the context directly.
+:::
+
+::: function
 void acb_hypgeom_bessel_j_ctx(acb_t res, acb_hypgeom_bessel_ctx_t ctx, const acb_t z, slong prec)
 void acb_hypgeom_bessel_y_ctx(acb_t res, acb_hypgeom_bessel_ctx_t ctx, const acb_t z, slong prec)
 void acb_hypgeom_bessel_i_ctx(acb_t res, acb_hypgeom_bessel_ctx_t ctx, const acb_t z, slong prec)

@@ -268,6 +268,8 @@ _acb_hypgeom_bessel_i_0f1_ctx(acb_t res, const acb_t nu, const acb_t z, int scal
 
     acb_one(b + 1);
 
+    _acb_hypgeom_bessel_ctx_prepare(ctx, prec + 32);
+
     /* (z/2)^nu / gamma(nu+1), with guard bits for large |nu| */
     {
         slong wp = _BESSEL_ORDER_WP(prec, nu, z);
@@ -284,7 +286,8 @@ _acb_hypgeom_bessel_i_0f1_ctx(acb_t res, const acb_t nu, const acb_t z, int scal
     acb_mul(w, z, z, prec);
     acb_mul_2exp_si(w, w, -2);
 
-    acb_hypgeom_pfq_direct(t, NULL, 0, b, 2, w, -1, prec);
+    if (!_acb_hypgeom_bessel_ctx_0f1(t, ctx, nu, 1, w, prec))
+        acb_hypgeom_pfq_direct(t, NULL, 0, b, 2, w, -1, prec);
 
     if (scaled)
     {
