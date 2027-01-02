@@ -80,6 +80,63 @@ fx_exponent(double x)
     return (slong) ((t.u >> 52) & 0x7ff) - 1022;
 }
 
+/* r = floor(x 2^sh), x and r of n limbs (the value fits; for the
+   short sums, with constant n) */
+FLINT_FORCE_INLINE void
+fx_shift(nn_ptr r, nn_srcptr x, slong n, slong sh)
+{
+    slong q, s, i;
+
+    if (sh < 0)
+    {
+        q = (-sh) / FLINT_BITS;
+        s = (-sh) % FLINT_BITS;
+        if (q >= n)
+        {
+            for (i = 0; i < n; i++)
+                r[i] = 0;
+            return;
+        }
+        if (s == 0)
+        {
+            for (i = 0; i < n - q; i++)
+                r[i] = x[i + q];
+        }
+        else
+        {
+            for (i = 0; i < n - q - 1; i++)
+                r[i] = (x[i + q] >> s) | (x[i + q + 1] << (FLINT_BITS - s));
+            r[n - q - 1] = x[n - 1] >> s;
+        }
+        for (i = n - q; i < n; i++)
+            r[i] = 0;
+    }
+    else
+    {
+        q = sh / FLINT_BITS;
+        s = sh % FLINT_BITS;
+        if (q >= n)
+        {
+            for (i = 0; i < n; i++)
+                r[i] = 0;
+            return;
+        }
+        if (s == 0)
+        {
+            for (i = n - 1; i >= q; i--)
+                r[i] = x[i - q];
+        }
+        else
+        {
+            for (i = n - 1; i > q; i--)
+                r[i] = (x[i - q] << s) | (x[i - q - 1] >> (FLINT_BITS - s));
+            r[q] = x[0] << s;
+        }
+        for (i = 0; i < q; i++)
+            r[i] = 0;
+    }
+}
+
 /* r += c x (sub: r -= c x), modulo B^n */
 FLINT_FORCE_INLINE void
 fx_addmul_1(nn_ptr r, nn_srcptr x, slong n, ulong c, int sub)
@@ -308,6 +365,66 @@ fx_fold_to(slong * ai, slong * aq, slong * alen, slong * bi, slong * bq, slong *
         (*blen)++;
     }
     return 1;
+}
+
+/* the tail bounds u, uk in doubles while they stay in range (cheaper at
+   low precision, where the groups are short), else as fx_xd */
+typedef struct
+{
+    double ud, ukd;
+    fx_xd u, uk;
+    int ext;
+}
+fx_tail_struct;
+
+FLINT_FORCE_INLINE void
+fx_tail_init(fx_tail_struct * t)
+{
+    t->ud = t->ukd = 0.0;
+    t->u = t->uk = fx_xd_set_d(0.0);
+    t->ext = 0;
+}
+
+static void
+fx_tail_step(fx_tail_struct * t, const slong * Aa, const slong * Ba, slong k0, slong r, double rho)
+{
+    if (!t->ext)
+    {
+        double sm = 0.0, sk = 0.0, Q = 1.0, u, uk;
+        slong i;
+
+        for (i = 0; i < r; i++)
+        {
+            sm += Q;
+            sk += (double) (k0 + i) * Q;
+            Q *= rho * fabs((double) Aa[k0 + i]) / fabs((double) Ba[k0 + i]);
+        }
+        u = sm + Q * t->ud;
+        uk = sk + Q * t->ukd;
+        if (Q < 1e250 && Q > 1e-250 && u < 1e250 && uk < 1e250)
+        {
+            t->ud = u;
+            t->ukd = uk;
+            return;
+        }
+        t->u = fx_xd_set_d(t->ud);
+        t->uk = fx_xd_set_d(t->ukd);
+        t->ext = 1;
+    }
+    fx_tail_group(&t->u, &t->uk, Aa, Ba, k0, r, rho);
+}
+
+FLINT_FORCE_INLINE slong
+fx_tail_exponent(const fx_tail_struct * t)
+{
+    return t->ext ? fx_xd_exponent(t->u) : fx_exponent(t->ud * (1.0 + 1e-10));
+}
+
+/* uk as an fx_xd */
+FLINT_FORCE_INLINE fx_xd
+fx_tail_uk(const fx_tail_struct * t)
+{
+    return t->ext ? t->uk : fx_xd_set_d(t->ukd);
 }
 
 /* moves the odd parts of cnum and cden into A(k) and B(k) as constant
@@ -577,12 +694,12 @@ fx_fraction_upper(nn_srcptr x, slong n)
 
 /* the powers M_j 2^(E_j), j <= m, of L limbs each, as fractions of L +
    1 limbs with the exponents E_j rounded up to multiples of FLINT_BITS
-   (exact: the extra limb takes the bits shifted out) */
-static nn_ptr
-fx_align_powers(nn_srcptr Mp, slong * Ep, slong m, slong L)
+   (exact: the extra limb takes the bits shifted out), into P of (L + 1)
+   (m + 1) limbs */
+static void
+fx_align_powers(nn_ptr P, nn_srcptr Mp, slong * Ep, slong m, slong L)
 {
     slong j, La = L + 1;
-    nn_ptr P = flint_malloc(sizeof(ulong) * La * (m + 1));
 
     for (j = 0; j <= m; j++)
     {
@@ -594,13 +711,12 @@ fx_align_powers(nn_srcptr Mp, slong * Ep, slong m, slong L)
             mpn_rshift(P + j * La, P + j * La, La, (unsigned int) d);
         Ep[j] += d;
     }
-    return P;
 }
 
 /* A(k), B(k) for k < N (Aa, Ba) and the groups gst[0 .. ng] of the
    rectangular splitting with m powers: while the product of max(|A|,
    |B|) stays below 2^d, at most rcap terms, not across a multiple of
-   m; the longest group rmax, the largest amplification amp of the
+   m (if m > 0); the longest group rmax, the largest amplification amp of the
    coefficients kappa_j / D = prod_(l<j) A / B in a group, and if lg is
    not NULL, approximations lg[g] of log2 d(start of group g) (for the
    magnitudes d_(k+1) = d_k rho |A(k)| / |B(k)|, d_0 = 1, with l2rho =
@@ -635,7 +751,7 @@ fx_groups(slong * Aa, slong * Ba, slong * gst, slong * ng, slong * rmax, double 
 
         mx = FLINT_MAX(Ak, Bk);
         umul_ppmm(hi, lo, Mblk, mx);
-        if (r == 0 || r >= rcap || hi != 0 || (lo >> FX_D_BITS) != 0 || k % m == 0)
+        if (r == 0 || r >= rcap || hi != 0 || (lo >> FX_D_BITS) != 0 || (m > 0 && k % m == 0))
         {
             if (lg != NULL && *ng > 0)
             {

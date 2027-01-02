@@ -1374,7 +1374,12 @@ word, per block one high product by $w^m$. Each partial sum is a limb
 array with a unit from a bound of its tail, with fewer limbs where the
 tail is small against the largest term (precision tapering); the
 errors are bounded group by group in double precision, and the radius
-of $z$ enters through a majorant of the derivative. This takes 0.3 to
+of $z$ enters through a majorant of the derivative. For few limbs (up
+to about 550 bits for real $z$, 400 for complex $z$) a short form
+multiplies the partial sum by $w^r$ per group instead, with the powers
+$w^j$ up to the longest group in fixed point and constant array sizes,
+as the setup and the blocks of $m$ cost more than they save there (1.2
+to 1.5 times faster at 64 to 256 bits). This takes 0.3 to
 0.55 of the time of the rectangular splitting in balls from 64 to 8192
 bits and 0.2 to 0.4 from 16384 to 262144 bits (${}_0F_1$ with 20 to
 20000 terms). The result is then not exact for exact dyadic data, and
