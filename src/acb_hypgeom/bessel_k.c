@@ -185,14 +185,17 @@ _acb_hypgeom_bessel_k_0f1_ctx(acb_t res, const acb_t nu, const acb_t z, int scal
            context and real z by the rational kernel) */
         acb_mul(t, z, z, prec);
         acb_mul_2exp_si(t, t, -2);
-        acb_add_ui(b, nu, 1, wp);
-        acb_one(b + 1);
-        if (!_acb_hypgeom_bessel_ctx_0f1(u, ctx, nu, 1, t, prec))
-            acb_hypgeom_pfq_direct(u, NULL, 0, b, 2, t, -1, prec);
-        acb_sub_ui(b, nu, 1, wp);
-        acb_neg(b, b);
-        if (!_acb_hypgeom_bessel_ctx_0f1(v, ctx, nu, -1, t, prec))
-            acb_hypgeom_pfq_direct(v, NULL, 0, b, 2, t, -1, prec);
+        if (!_acb_hypgeom_bessel_ctx_0f1_pair(u, v, ctx, nu, t, prec))
+        {
+            acb_add_ui(b, nu, 1, wp);
+            acb_one(b + 1);
+            if (!_acb_hypgeom_bessel_ctx_0f1(u, ctx, nu, 1, t, prec))
+                acb_hypgeom_pfq_direct(u, NULL, 0, b, 2, t, -1, prec);
+            acb_sub_ui(b, nu, 1, wp);
+            acb_neg(b, b);
+            if (!_acb_hypgeom_bessel_ctx_0f1(v, ctx, nu, -1, t, prec))
+                acb_hypgeom_pfq_direct(v, NULL, 0, b, 2, t, -1, prec);
+        }
 
         /* v = v * gamma(nu) / (z/2)^nu */
         acb_mul_2exp_si(t, z, -1);

@@ -13,6 +13,7 @@
 #include "fmpq.h"
 #include "arb.h"
 #include "arb_hypgeom.h"
+#include "arb_hypgeom/impl.h"
 
 /* Binary splitting against the rectangular splitting (the fixed-point
    kernel) where the terms add few bits to the numbers of binary
@@ -64,4 +65,30 @@ arb_hypgeom_sum_fmpq_arb(arb_t res, const fmpq * a, slong alen, const fmpq * b, 
         arb_hypgeom_sum_fmpq_arb_bs(res, a, alen, b, blen, z, reciprocal, N, prec);
     else
         arb_hypgeom_sum_fmpq_arb_rs(res, a, alen, b, blen, z, reciprocal, N, prec);
+}
+
+/* (sums with the same w up to sign, as the pairs of series in the
+   Bessel and Airy functions: the powers of w computed once) */
+void
+_arb_hypgeom_sum_fmpq_arb_multi(arb_ptr res, slong count,
+    const fmpq * const * a, const slong * alen, const fmpq * const * b, const slong * blen,
+    const int * negs, const arb_t z, int reciprocal, const slong * N, slong prec)
+{
+    slong c;
+    int together = (count >= 2);
+    arb_t mz;
+
+    for (c = 0; c < count && together; c++)
+        if (N[c] <= 8 || _arb_hypgeom_sum_fmpq_bs_preferred(a[c], alen[c], b[c], blen[c], z, N[c], prec))
+            together = 0;
+
+    if (together && _arb_hypgeom_sum_fmpq_arb_fxrs_multi(res, count, a, alen, b, blen, negs, z, reciprocal, N, prec))
+        return;
+
+    arb_init(mz);
+    arb_neg(mz, z);
+    for (c = 0; c < count; c++)
+        arb_hypgeom_sum_fmpq_arb(res + c, a[c], alen[c], b[c], blen[c],
+            (negs != NULL && negs[c]) ? mz : z, reciprocal, N[c], prec);
+    arb_clear(mz);
 }

@@ -638,6 +638,17 @@ int _acb_hypgeom_sum_fmpq_acb_fxrs(acb_t res, const fmpq * a, slong alen,
     const fmpq * b, slong blen, const acb_t z, int reciprocal, slong N,
     slong prec);
 
+/* several sums sharing the powers of w up to sign, as
+   _arb_hypgeom_sum_fmpq_arb_fxrs_multi (0 if it does not apply to all),
+   and the same with _acb_hypgeom_sum_fmpq_acb_rs one by one where it
+   does not */
+int _acb_hypgeom_sum_fmpq_acb_fxrs_multi(acb_ptr res, slong count,
+    const fmpq * const * a, const slong * alen, const fmpq * const * b, const slong * blen,
+    const int * negs, const acb_t z, int reciprocal, const slong * N, slong prec);
+void _acb_hypgeom_sum_fmpq_acb_rs_multi(acb_ptr res, slong count,
+    const fmpq * const * a, const slong * alen, const fmpq * const * b, const slong * blen,
+    const int * negs, const acb_t z, int reciprocal, const slong * N, slong prec);
+
 /* sum_(k<n) t_k(e) mod e^m, t_0 = 1, t_(k+1) = t_k w / (b + k + beta e),
    exact b, beta, w, by baby-step giant-step (pfq_sum_bgs.c); no tail; 0
    if not applicable */
@@ -693,6 +704,7 @@ void _acb_hypgeom_bessel_ctx_prepare(acb_hypgeom_bessel_ctx_struct * ctx, slong 
 int _acb_hypgeom_bessel_ctx_fmpqi(fmpqi_t q, acb_hypgeom_bessel_ctx_struct * ctx, const acb_t nu);
 acb_srcptr _acb_hypgeom_bessel_ctx_neg(acb_hypgeom_bessel_ctx_struct * ctx, const acb_t nu);
 int _acb_hypgeom_bessel_ctx_0f1(acb_t res, acb_hypgeom_bessel_ctx_struct * ctx, const acb_t nu, int e, const acb_t w, slong prec);
+int _acb_hypgeom_bessel_ctx_0f1_pair(acb_t res1, acb_t res2, acb_hypgeom_bessel_ctx_struct * ctx, const acb_t nu, const acb_t w, slong prec);
 int _acb_hypgeom_bessel_bb2(acb_t res, acb_t res1, int kind, int scaled, const acb_t nu, const acb_t z, slong prec);
 int _acb_hypgeom_airy_bb(acb_t ai, acb_t aip, acb_t bi, acb_t bip, const acb_t z, slong prec);
 int _acb_hypgeom_bessel_bb2_ctx(acb_t res, acb_t res1, int kind, int scaled, const acb_t nu, const acb_t z, slong prec, acb_hypgeom_bessel_ctx_struct * ctx);

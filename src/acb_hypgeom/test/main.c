@@ -110,6 +110,7 @@
 #include "t-pfq_sum_rs.c"
 #include "t-pfq_sum_accuracy.c"
 #include "t-sum_fmpq_acb_fxrs.c"
+#include "t-sum_fmpq_acb_multi.c"
 #include "t-sum_fmpq_acb_rs.c"
 #include "t-jet_rs_bb.c"
 #include "t-rising_ui.c"
@@ -233,6 +234,7 @@ test_struct tests[] =
     TEST_FUNCTION(acb_hypgeom_pfq_sum_rs),
     TEST_FUNCTION(acb_hypgeom_pfq_sum_accuracy),
     TEST_FUNCTION(acb_hypgeom_sum_fmpq_acb_fxrs),
+    TEST_FUNCTION(acb_hypgeom_sum_fmpq_acb_multi),
     TEST_FUNCTION(_acb_hypgeom_sum_fmpq_acb_rs),
     TEST_FUNCTION(acb_hypgeom_jet_rs_bb),
     TEST_FUNCTION(acb_hypgeom_rising_ui),

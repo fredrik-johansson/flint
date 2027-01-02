@@ -61,3 +61,27 @@ _acb_hypgeom_sum_fmpq_acb_rs(acb_t res, const fmpq * a, slong alen,
 
     _acb_hypgeom_sum_fmpq_acb_rs_balls(res, a, alen, b, blen, z, reciprocal, N, prec);
 }
+
+void
+_acb_hypgeom_sum_fmpq_acb_rs_multi(acb_ptr res, slong count,
+    const fmpq * const * a, const slong * alen, const fmpq * const * b, const slong * blen,
+    const int * negs, const acb_t z, int reciprocal, const slong * N, slong prec)
+{
+    slong c;
+    int together = (count >= 2);
+    acb_t mz;
+
+    for (c = 0; c < count && together; c++)
+        if (N[c] <= 8)
+            together = 0;
+
+    if (together && _acb_hypgeom_sum_fmpq_acb_fxrs_multi(res, count, a, alen, b, blen, negs, z, reciprocal, N, prec))
+        return;
+
+    acb_init(mz);
+    acb_neg(mz, z);
+    for (c = 0; c < count; c++)
+        _acb_hypgeom_sum_fmpq_acb_rs(res + c, a[c], alen[c], b[c], blen[c],
+            (negs != NULL && negs[c]) ? mz : z, reciprocal, N[c], prec);
+    acb_clear(mz);
+}

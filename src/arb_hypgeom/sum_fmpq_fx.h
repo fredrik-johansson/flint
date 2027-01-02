@@ -259,18 +259,67 @@ fx_tail_group(fx_xd * u, fx_xd * uk, const slong * Aa, const slong * Ba, slong k
     *uk = fx_xd_add(xsk, fx_xd_mul(xQ, *uk));
 }
 
+
+/* for sums that share W = w C (C = Cnum / Cden) with other sums: the
+   factor (cnum / cden) / C of this one into A(k) and B(k) as constant
+   factors (as fx_fold), if each part has at most maxbits bits and the
+   bounds of A(k), B(k) for k < N + 3 stay below 2^d; returns whether it
+   could (1 with nothing to move) */
+static int
+fx_fold_to(slong * ai, slong * aq, slong * alen, slong * bi, slong * bq, slong * blen,
+    ulong cnum, ulong cden, ulong Cnum, ulong Cden, slong N, slong maxbits)
+{
+    ulong g1 = n_gcd(cnum, Cnum), g2 = n_gcd(cden, Cden), u, v, g;
+    double amax, bmax;
+    slong i;
+
+    cnum /= g1; Cnum /= g1;
+    cden /= g2; Cden /= g2;
+    if (FLINT_BIT_COUNT(cnum) + FLINT_BIT_COUNT(Cden) > maxbits
+        || FLINT_BIT_COUNT(cden) + FLINT_BIT_COUNT(Cnum) > maxbits)
+        return 0;
+    u = cnum * Cden;
+    v = cden * Cnum;
+    g = n_gcd(u, v);
+    u /= g;
+    v /= g;
+    if (u == 1 && v == 1)
+        return 1;
+
+    amax = (double) u;
+    for (i = 0; i < *alen; i++)
+        amax *= (double) FLINT_ABS(ai[i]) + (double) (N + 2) * (double) aq[i];
+    bmax = (double) v;
+    for (i = 0; i < *blen; i++)
+        bmax *= (double) FLINT_ABS(bi[i]) + (double) (N + 2) * (double) bq[i];
+    if (!(amax < ldexp(1.0, FX_D_BITS)) || !(bmax < ldexp(1.0, FX_D_BITS)))
+        return 0;
+
+    if (u != 1)
+    {
+        ai[*alen] = u;
+        aq[*alen] = 0;
+        (*alen)++;
+    }
+    if (v != 1)
+    {
+        bi[*blen] = v;
+        bq[*blen] = 0;
+        (*blen)++;
+    }
+    return 1;
+}
+
 /* moves the odd parts of cnum and cden into A(k) and B(k) as constant
    factors (ai, bi of length 4, with the factors of W left powers of two,
    so that a short w gives a short W), if the bounds of A(k), B(k) for k
-   < N + 3 stay below 2^d and the factors are below 2^maxbits; returns
-   whether it did */
-static int
+   < N + 3 stay below 2^d and the odd parts have at most maxbits bits
+   together; returns whether it did */
+FLINT_FORCE_INLINE int
 fx_fold(slong * ai, slong * aq, slong * alen, slong * bi, slong * bq, slong * blen,
     slong * cnum, slong * cden, slong N, slong maxbits)
 {
     ulong co = *cnum, cd = *cden;
-    double amax, bmax;
-    slong i;
 
     while (co % 2 == 0)
         co /= 2;
@@ -278,29 +327,8 @@ fx_fold(slong * ai, slong * aq, slong * alen, slong * bi, slong * bq, slong * bl
         cd /= 2;
     if ((co == 1 && cd == 1) || FLINT_BIT_COUNT(co) + FLINT_BIT_COUNT(cd) > maxbits)
         return 0;
-
-    amax = (double) co;
-    for (i = 0; i < *alen; i++)
-        amax *= (double) FLINT_ABS(ai[i]) + (double) (N + 2) * (double) aq[i];
-    bmax = (double) cd;
-    for (i = 0; i < *blen; i++)
-        bmax *= (double) FLINT_ABS(bi[i]) + (double) (N + 2) * (double) bq[i];
-    if (!(amax < ldexp(1.0, FX_D_BITS)) || !(bmax < ldexp(1.0, FX_D_BITS)))
+    if (!fx_fold_to(ai, aq, alen, bi, bq, blen, *cnum, *cden, *cnum / co, *cden / cd, N, FLINT_BITS - 2))
         return 0;
-
-    /* cnum / cden over A / B: the numerator gets the odd part of cnum */
-    if (co != 1)
-    {
-        ai[*alen] = co;
-        aq[*alen] = 0;
-        (*alen)++;
-    }
-    if (cd != 1)
-    {
-        bi[*blen] = cd;
-        bq[*blen] = 0;
-        (*blen)++;
-    }
     *cnum /= co;
     *cden /= cd;
     return 1;

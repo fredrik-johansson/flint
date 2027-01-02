@@ -1383,7 +1383,11 @@ bits against the propagation of the radius in ball arithmetic. The
 same kernel for complex $z$ (four high products by $w^m$ per block,
 the error bounded as a modulus) serves the sums with rational
 parameters of `acb_hypgeom_pfq_sum`, at 0.3 to 0.65 of the time of
-ball arithmetic from 64 to 32768 bits (12 to 11000 terms).
+ball arithmetic from 64 to 32768 bits (12 to 11000 terms). Several sums
+with the same $w$ up to sign share the powers of $w$: the two series
+$_0F_1(1 \pm \nu; w)$ of $K_\nu$ and the series of the Airy functions
+(with a complex $w$ by the complex kernel), also from rational orders
+of the Bessel contexts with complex $z$.
 :::
 :::
 

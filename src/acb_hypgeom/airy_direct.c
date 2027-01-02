@@ -14,6 +14,8 @@
 #include "acb.h"
 #include "arb_hypgeom.h"
 #include "acb_hypgeom.h"
+#include "arb_hypgeom/impl.h"
+#include "acb_hypgeom/impl.h"
 
 static void
 arb_const_airy_ai0_eval(arb_t y, slong prec)
@@ -125,26 +127,15 @@ acb_hypgeom_airy_0f1_sum_inner(acb_t s, acb_srcptr t, slong m, slong n, slong al
     acb_div_ui(s, s, c, prec);
 }
 
-/* the sum of n terms of 0F1(k/3, w) for real w = z / 3 by the rational
-   kernel of arb_hypgeom (whose rectangular splitting collects more
-   factors per word) */
-static void
-airy_0f1_sum_fmpq(acb_t s, slong k, const arb_t w, slong n, slong prec)
-{
-    fmpq b[2];
-
-    fmpq_init(b + 0);
-    fmpq_init(b + 1);
-    fmpq_set_si(b + 0, k, 3);
-    fmpq_one(b + 1);
-    arb_hypgeom_sum_fmpq_arb(acb_realref(s), NULL, 0, b, 2, w, 0, n, prec);
-    arb_zero(acb_imagref(s));
-    fmpq_clear(b + 0);
-    fmpq_clear(b + 1);
-}
-
-/* (the rational kernel for real z from this precision) */
-#define AIRY_FMPQ_PREC 2048
+/* (the rational kernel for real z from this precision, the sums together
+   with the powers of z / 3 shared: against the ball sums with shared
+   powers of z, Ai 0.6 to 0.75 of the time at 128 to 1024 bits, Ai, Ai',
+   Bi, Bi' 0.55 to 0.75, about 0.85 to 0.95 at 64 and 96 bits, 0.8 to 1.0
+   at 2048 and 4096 (z = -3.5 to -30.5, 2.5, 5.5); it had been taken from
+   2048 bits one sum at a time; for complex z the fixed-point kernel for
+   complex z likewise, 0.4 to 0.7 of the time of the ball sums from 64 to
+   4096 bits, z = -2.5 + 1.5i to -25.5 + 10.5i) */
+#define AIRY_FMPQ_PREC 64
 
 /* s1 = 0F1(1/3, z/3)
    s2 = 0F1(2/3, z/3)
@@ -156,16 +147,63 @@ acb_hypgeom_airy_0f1_sum(acb_t s1, acb_t s2, acb_t s4, acb_t s5, const acb_t z, 
     acb_ptr t;
     slong m;
 
-    if (real && prec >= AIRY_FMPQ_PREC)
+    if (prec >= AIRY_FMPQ_PREC)
     {
-        arb_t w;
-        arb_init(w);
-        arb_div_ui(w, acb_realref(z), 3, prec);
-        if (s1 != NULL) airy_0f1_sum_fmpq(s1, 1, w, n, prec);
-        if (s2 != NULL) airy_0f1_sum_fmpq(s2, 2, w, n, prec);
-        if (s4 != NULL) airy_0f1_sum_fmpq(s4, 4, w, n, prec);
-        if (s5 != NULL) airy_0f1_sum_fmpq(s5, 5, w, n, prec);
-        arb_clear(w);
+        acb_t w;
+        acb_struct r[4];
+        fmpq b[4][2];
+        const fmpq * ap[4], * bp[4];
+        slong alen[4], blen[4], N[4], c, cnt = 0;
+        acb_ptr out[4];
+        acb_ptr s[4] = {s1, s2, s4, s5};
+        slong ks[4] = {1, 2, 4, 5};
+
+        acb_init(w);
+        acb_div_ui(w, z, 3, prec);
+
+        /* the sums wanted, with the powers of w shared */
+        for (c = 0; c < 4; c++)
+        {
+            if (s[c] == NULL)
+                continue;
+            fmpq_init(b[cnt] + 0);
+            fmpq_init(b[cnt] + 1);
+            fmpq_set_si(b[cnt] + 0, ks[c], 3);
+            fmpq_one(b[cnt] + 1);
+            ap[cnt] = NULL;
+            bp[cnt] = b[cnt];
+            alen[cnt] = 0;
+            blen[cnt] = 2;
+            N[cnt] = n;
+            out[cnt] = s[c];
+            acb_init(r + cnt);
+            cnt++;
+        }
+
+        if (real)
+        {
+            arb_struct q[4];
+            for (c = 0; c < cnt; c++)
+                arb_init(q + c);
+            _arb_hypgeom_sum_fmpq_arb_multi(q, cnt, ap, alen, bp, blen, NULL, acb_realref(w), 0, N, prec);
+            for (c = 0; c < cnt; c++)
+            {
+                arb_swap(acb_realref(r + c), q + c);
+                arb_zero(acb_imagref(r + c));
+                arb_clear(q + c);
+            }
+        }
+        else
+            _acb_hypgeom_sum_fmpq_acb_rs_multi(r, cnt, ap, alen, bp, blen, NULL, w, 0, N, prec);
+
+        for (c = 0; c < cnt; c++)
+        {
+            acb_swap(out[c], r + c);
+            acb_clear(r + c);
+            fmpq_clear(b[c] + 0);
+            fmpq_clear(b[c] + 1);
+        }
+        acb_clear(w);
         return;
     }
 

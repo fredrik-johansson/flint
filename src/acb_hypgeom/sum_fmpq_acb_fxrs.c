@@ -209,44 +209,267 @@ fx_cmul(nn_ptr zr, int * zrs, nn_ptr zi, int * zis, nn_srcptr xr, int xrs, nn_sr
     return fx_cnorm(zr, zi, n);
 }
 
-int
-_acb_hypgeom_sum_fmpq_acb_fxrs(acb_t res, const fmpq * a, slong alen, const fmpq * b, slong blen,
-    const acb_t z, int reciprocal, slong N, slong prec)
+/* one sum of a set sharing W (up to sign) */
+typedef struct
 {
-    slong i, j, n, L, wp, ng, m, cnum, cden, rmax, g, sg, ns, E1;
-    double rho, l2rho, err, eest, amp, lmax, es, mm;
-    slong Em, Lm;
+    slong ai[4], aq[4], bi[4], bq[4], alen, blen, N;
+    int neg;            /* its ratio has -W */
+    slong * Aa;
+    slong * Ba;
+    slong * gst;
+    double * lg;
+    slong ng, rmax;
+    double amp, lmax;
+}
+fx_cseries_struct;
+
+/* the buffers of fx_chorner */
+typedef struct
+{
+    nn_ptr sr, si, ar, ai, T, H1, H2;
+}
+fx_cbuf_struct;
+
+/* Horner's rule for one sum with the shared powers; returns 0 on
+   failure */
+static int
+fx_chorner(acb_t res, const fx_cseries_struct * S, nn_srcptr Rm, nn_srcptr Im, const int * Rs,
+    const int * Is, const slong * Ep, slong L, nn_srcptr Rmm, nn_srcptr Imm, slong Lm, slong Em,
+    double mm, slong m, slong n, int taper, int align, double rho, double l2rho, const mag_t Rw,
+    const fx_cbuf_struct * B)
+{
+    slong i, g, sg, ns, ng = S->ng;
+    const slong * Aa = S->Aa, * Ba = S->Ba, * gst = S->gst;
+    nn_ptr sr = B->sr, si = B->si, ar = B->ar, ai_ = B->ai, T = B->T, H1 = B->H1, H2 = B->H2;
+    double es, err;
     fx_xd u, uk;
-    slong ai[4], aq[4], bi[4], bq[4], alen2 = alen, blen2 = blen;
-    slong *Aa = NULL, *Ba = NULL, *gst = NULL, *Ep = NULL;
+    int srs, sis, sneg = S->neg;
+
+    u = uk = fx_xd_set_d(0.0);
+    es = 0.0;
+    sg = 0;
+    ns = 0;
+    srs = sis = 0;
+    for (g = ng - 1; g >= 0; g--)
+    {
+        slong k0 = gst[g], r = gst[g + 1] - k0, j0 = k0 % m, sg2, n2, xn2;
+        slong PAj[FX_RMAX + 1], SBj[FX_RMAX + 1], D, PA, sD;
+        ulong Dabs, PAabs;
+        double eacc = 0.0;
+
+        /* s W^m at the start of a block of m */
+        if (g < ng - 1 && gst[g + 1] % m == 0)
+        {
+            slong q = ns + 1;
+            nn_srcptr Rt = Rmm + Lm - q, It = Imm + Lm - q;
+            int t1, t2, fm = sneg & (int) (m & 1);
+
+            fx_mulhigh_short(H1, sr, Rt, q);
+            fx_mulhigh_short(H2, si, It, q);
+            fx_sm_add(ar, &t1, H1, srs ^ Rs[m] ^ fm, H2, 1 ^ sis ^ Is[m] ^ fm, q);
+            fx_mulhigh_short(H1, sr, It, q);
+            fx_mulhigh_short(H2, si, Rt, q);
+            fx_sm_add(ai_, &t2, H1, srs ^ Is[m] ^ fm, H2, sis ^ Rs[m] ^ fm, q);
+            flint_mpn_copyi(sr, ar, q);
+            flint_mpn_copyi(si, ai_, q);
+            srs = t1;
+            sis = t2;
+            sg += Em;
+            es = es * mm + 4.0 * FX_SQRT2 + 1.0;
+        }
+
+        fx_tail_group(&u, &uk, Aa, Ba, k0, r, rho);
+        sg2 = fx_xd_exponent(u) + (slong) ceil((double) j0 * l2rho) + 1;
+        if (align)
+            sg2 = FLINT_BITS * (sg2 >= 0 ? (sg2 + FLINT_BITS - 1) / FLINT_BITS : -((-sg2) / FLINT_BITS));
+
+        n2 = n;
+        if (taper)
+        {
+            double tl = S->lmax - (S->lg[g] + (double) fx_xd_exponent(u));
+            if (tl > FLINT_BITS)
+                n2 = FLINT_MAX(1, n - (slong) (tl / FLINT_BITS));
+        }
+        n2 = FLINT_MAX(n2, ns);
+        xn2 = n2 + 1;
+
+        PAj[0] = 1;
+        for (i = 0; i < r; i++)
+            PAj[i + 1] = PAj[i] * Aa[k0 + i];
+        SBj[r] = 1;
+        for (i = r - 1; i >= 0; i--)
+            SBj[i] = SBj[i + 1] * Ba[k0 + i];
+        D = SBj[0];
+        sD = (D < 0) ? -1 : 1;
+        Dabs = FLINT_ABS(D);
+        PA = PAj[r] * sD;
+        PAabs = FLINT_ABS(PA);
+
+        flint_mpn_zero(ar, xn2);
+        flint_mpn_zero(ai_, xn2);
+
+        for (i = 0; i < r; i++)
+        {
+            slong jj = j0 + i, sh;
+            slong kap = PAj[i] * SBj[i] * sD;
+            ulong kabs = FLINT_ABS(kap);
+            int kneg = (kap < 0) ^ (sneg & (int) (jj & 1));
+
+            sh = Ep[jj] - sg2 + FLINT_BITS * (n2 - L);
+            fx_addmul_shifted(ar, xn2, Rm + jj * L, L, sh, kabs, kneg ^ Rs[jj], T);
+            if (jj != 0)
+                fx_addmul_shifted(ai_, xn2, Im + jj * L, L, sh, kabs, kneg ^ Is[jj], T);
+            eacc += FX_SQRT2 * (double) kabs;
+        }
+
+        if (g < ng - 1)
+        {
+            slong sh = sg - sg2 + FLINT_BITS * (n2 - ns);
+            int pneg = (PA < 0);
+
+            fx_addmul_shifted(ar, xn2, sr, ns + 1, sh, PAabs, pneg ^ srs, T);
+            fx_addmul_shifted(ai_, xn2, si, ns + 1, sh, PAabs, pneg ^ sis, T);
+            eacc += (double) PAabs * (es * fx_pow2(sh) + FX_SQRT2);
+        }
+
+        {
+            int nr = (slong) ar[xn2 - 1] < 0, ni = (slong) ai_[xn2 - 1] < 0;
+
+            if (nr)
+                mpn_neg(ar, ar, xn2);
+            if (ni)
+                mpn_neg(ai_, ai_, xn2);
+            if (Dabs != 1)
+            {
+                fx_div_1(sr, ar, xn2, Dabs);
+                fx_div_1(si, ai_, xn2, Dabs);
+            }
+            else
+            {
+                flint_mpn_copyi(sr, ar, xn2);
+                flint_mpn_copyi(si, ai_, xn2);
+            }
+            if (sr[xn2 - 1] != 0 || (sr[xn2 - 2] >> (FLINT_BITS - 1)) != 0
+                || si[xn2 - 1] != 0 || (si[xn2 - 2] >> (FLINT_BITS - 1)) != 0)
+                return 0;
+            srs = nr;
+            sis = ni;
+            es = eacc / (double) Dabs + 2.0 * FX_SQRT2;
+            sg = sg2;
+            ns = n2;
+        }
+    }
+
+    if (srs)
+        mpn_neg(sr, sr, ns + 1);
+    if (sis)
+        mpn_neg(si, si, ns + 1);
+
+    {
+        mag_t e1, e2;
+
+        mag_init(e1);
+        mag_init(e2);
+
+        fx_part_out(acb_realref(res), sr, ns + 1, ns, sg);
+        fx_part_out(acb_imagref(res), si, ns + 1, ns, sg);
+
+        err = es;
+        mag_set_d(e1, err * 1.01 + 1.0);
+        mag_mul_2exp_si(e1, e1, sg - ns * FLINT_BITS);
+
+        mag_set_d(e2, uk.m * 1.01 / rho);
+        mag_mul_2exp_si(e2, e2, uk.e);
+        mag_mul(e2, e2, Rw);
+        mag_add(e1, e1, e2);
+
+        mag_set(arb_radref(acb_realref(res)), e1);
+        mag_set(arb_radref(acb_imagref(res)), e1);
+
+        mag_clear(e1);
+        mag_clear(e2);
+    }
+
+    return acb_is_finite(res);
+}
+
+int
+_acb_hypgeom_sum_fmpq_acb_fxrs_multi(acb_ptr res, slong count,
+    const fmpq * const * a, const slong * alen, const fmpq * const * b, const slong * blen,
+    const int * negs, const acb_t z, int reciprocal, const slong * N, slong prec)
+{
+    slong c, j, n, L, wp, m, Nmax, E1, Em, Lm;
+    ulong Cnum, Cden;
+    double rho, l2rho, mm;
+    slong * Ep = NULL;
     int *Rs = NULL, *Is = NULL;
-    double * lg = NULL;
-    nn_ptr Rm = NULL, Im = NULL, Rmm = NULL, Imm = NULL, sr = NULL, si = NULL, ar = NULL, ai_ = NULL, T = NULL, H1 = NULL, H2 = NULL;
+    nn_ptr Rm = NULL, Im = NULL, Rmm = NULL, Imm = NULL;
+    fx_cbuf_struct B = {NULL, NULL, NULL, NULL, NULL, NULL, NULL};
+    fx_cseries_struct * S;
     acb_t W;
     mag_t Rw, t;
-    int srs, sis, ok = 0, taper, align;
+    int ok = 0, taper, align, fold;
 
-    if (N <= 2 || !acb_is_finite(z))
+    if (count < 1 || !acb_is_finite(z))
         return 0;
 
-    if (!fx_params(ai, aq, bi, bq, &cnum, &cden, a, alen, b, blen, N))
-        return 0;
-
-    /* with a short z, the odd parts of cnum and cden go into A(k) and
-       B(k), so that W and its powers stay short */
-    if (!reciprocal && 4 * FLINT_MAX(arf_bits(arb_midref(acb_realref(z))), arf_bits(arb_midref(acb_imagref(z)))) <= prec)
-        fx_fold(ai, aq, &alen2, bi, bq, &blen2, &cnum, &cden, N, 16);
-
+    S = flint_calloc(count, sizeof(fx_cseries_struct));
     acb_init(W);
     mag_init(Rw);
     mag_init(t);
 
+    /* the parameters, W = w C as in _arb_hypgeom_sum_fmpq_arb_fxrs_multi */
+    Nmax = 0;
+    fold = !reciprocal && 4 * FLINT_MAX(arf_bits(arb_midref(acb_realref(z))), arf_bits(arb_midref(acb_imagref(z)))) <= prec;
+    Cnum = Cden = 1;
+    for (c = 0; c < count; c++)
+    {
+        slong cn, cd;
+
+        S[c].N = N[c];
+        S[c].neg = (negs != NULL) && negs[c];
+        S[c].alen = alen[c];
+        S[c].blen = blen[c];
+        if (N[c] <= 2 || !fx_params(S[c].ai, S[c].aq, S[c].bi, S[c].bq, &cn, &cd, a[c], alen[c], b[c], blen[c], N[c]))
+            goto cleanup;
+        Nmax = FLINT_MAX(Nmax, N[c]);
+
+        if (c == 0)
+        {
+            Cnum = cn;
+            Cden = cd;
+            if (fold)
+            {
+                ulong co = cn, cdd = cd;
+                while (co % 2 == 0)
+                    co /= 2;
+                while (cdd % 2 == 0)
+                    cdd /= 2;
+                if (FLINT_BIT_COUNT(co) + FLINT_BIT_COUNT(cdd) <= 16)
+                {
+                    Cnum = cn / co;
+                    Cden = cd / cdd;
+                    if (!fx_fold_to(S[c].ai, S[c].aq, &S[c].alen, S[c].bi, S[c].bq, &S[c].blen,
+                            cn, cd, Cnum, Cden, N[c], 32))
+                    {
+                        Cnum = cn;
+                        Cden = cd;
+                    }
+                }
+            }
+        }
+        else if (!fx_fold_to(S[c].ai, S[c].aq, &S[c].alen, S[c].bi, S[c].bq, &S[c].blen,
+                    cn, cd, Cnum, Cden, N[c], 32))
+            goto cleanup;
+    }
+
     wp = prec + 128;
-    fx_compute_w(W, z, reciprocal, cnum, cden, wp);
+    fx_compute_w(W, z, reciprocal, Cnum, Cden, wp);
 
     if (acb_is_zero(W))
     {
-        acb_one(res);
+        for (c = 0; c < count; c++)
+            acb_one(res + c);
         ok = 1;
         goto cleanup;
     }
@@ -268,37 +491,47 @@ _acb_hypgeom_sum_fmpq_acb_fxrs(acb_t res, const fmpq * a, slong alen, const fmpq
 
     n = (prec + 16 + FLINT_BITS - 1) / FLINT_BITS;
     taper = (n >= FX_TAPER_LIMBS_C);
-    m = FLINT_MAX(2, n_sqrt(N));
-
-    Aa = flint_malloc(sizeof(slong) * N);
-    Ba = flint_malloc(sizeof(slong) * N);
-    gst = flint_malloc(sizeof(slong) * (N + 1));
-    if (taper)
-        lg = flint_malloc(sizeof(double) * (N + 1));
-
-    if (!fx_groups(Aa, Ba, gst, &ng, &rmax, &amp, lg, l2rho, ai, aq, alen2, bi, bq, blen2, N, m, FX_RMAX))
-        goto cleanup;
+    m = FLINT_MAX(2, n_sqrt(Nmax));
 
     {
-        int e;
-        eest = 16.0 * (double) (ng + 1) * (double) rmax * amp * (double) N;
-        frexp(eest, &e);
-        n = (prec + 16 + e + FLINT_BITS - 1) / FLINT_BITS;
-        n = FLINT_MAX(n, 2);
+        slong nmax = 2;
+
+        for (c = 0; c < count; c++)
+        {
+            slong g, Nc = S[c].N;
+            double eest;
+            int e;
+
+            S[c].Aa = flint_malloc(sizeof(slong) * Nc);
+            S[c].Ba = flint_malloc(sizeof(slong) * Nc);
+            S[c].gst = flint_malloc(sizeof(slong) * (Nc + 1));
+            if (taper)
+                S[c].lg = flint_malloc(sizeof(double) * (Nc + 1));
+
+            if (!fx_groups(S[c].Aa, S[c].Ba, S[c].gst, &S[c].ng, &S[c].rmax, &S[c].amp, S[c].lg, l2rho,
+                    S[c].ai, S[c].aq, S[c].alen, S[c].bi, S[c].bq, S[c].blen, Nc, m, FX_RMAX))
+                goto cleanup;
+
+            eest = 16.0 * (double) (S[c].ng + 1) * (double) S[c].rmax * S[c].amp * (double) Nc;
+            frexp(eest, &e);
+            nmax = FLINT_MAX(nmax, (prec + 16 + e + FLINT_BITS - 1) / FLINT_BITS);
+
+            S[c].lmax = 0.0;
+            if (taper)
+                for (g = 0; g < S[c].ng; g++)
+                    S[c].lmax = FLINT_MAX(S[c].lmax, S[c].lg[g]);
+        }
+
+        n = nmax;
         align = (n >= FX_ALIGN_LIMBS);
         n += align;
     }
     L = n + 2;
 
-    lmax = 0.0;
-    if (taper)
-        for (g = 0; g < ng; g++)
-            lmax = FLINT_MAX(lmax, lg[g]);
-
     if (n * FLINT_BITS + 64 > wp && !acb_is_exact(W))
     {
         wp = n * FLINT_BITS + 64;
-        fx_compute_w(W, z, reciprocal, cnum, cden, wp);
+        fx_compute_w(W, z, reciprocal, Cnum, Cden, wp);
     }
 
     /* the powers: P_0 = 1 = (1/4) 2^2, P_1 the parts of W with E_1 one
@@ -338,18 +571,18 @@ _acb_hypgeom_sum_fmpq_acb_fxrs(acb_t res, const fmpq * a, slong alen, const fmpq
 
     for (j = 2; j <= m; j++)
     {
-        slong c;
+        slong e;
         if (j % 2 == 0)
         {
-            c = fx_cmul(Rm + j * L, Rs + j, Im + j * L, Is + j, Rm + (j / 2) * L, Rs[j / 2],
+            e = fx_cmul(Rm + j * L, Rs + j, Im + j * L, Is + j, Rm + (j / 2) * L, Rs[j / 2],
                 Im + (j / 2) * L, Is[j / 2], NULL, 0, NULL, 0, 1, L);
-            Ep[j] = 2 * Ep[j / 2] - c;
+            Ep[j] = 2 * Ep[j / 2] - e;
         }
         else
         {
-            c = fx_cmul(Rm + j * L, Rs + j, Im + j * L, Is + j, Rm + (j - 1) * L, Rs[j - 1],
+            e = fx_cmul(Rm + j * L, Rs + j, Im + j * L, Is + j, Rm + (j - 1) * L, Rs[j - 1],
                 Im + (j - 1) * L, Is[j - 1], Rm + L, Rs[1], Im + L, Is[1], 0, L);
-            Ep[j] = Ep[j - 1] + Ep[1] - c;
+            Ep[j] = Ep[j - 1] + Ep[1] - e;
         }
     }
     /* mm >= |R_m + i I_m| */
@@ -384,165 +617,28 @@ _acb_hypgeom_sum_fmpq_acb_fxrs(acb_t res, const fmpq * a, slong alen, const fmpq
         L++;
     }
 
-    sr = flint_malloc(sizeof(ulong) * (n + 2));
-    si = flint_malloc(sizeof(ulong) * (n + 2));
-    ar = flint_malloc(sizeof(ulong) * (n + 2));
-    ai_ = flint_malloc(sizeof(ulong) * (n + 2));
-    T = flint_malloc(sizeof(ulong) * (n + 2));
-    H1 = flint_malloc(sizeof(ulong) * (n + 2));
-    H2 = flint_malloc(sizeof(ulong) * (n + 2));
+    B.sr = flint_malloc(sizeof(ulong) * (n + 2));
+    B.si = flint_malloc(sizeof(ulong) * (n + 2));
+    B.ar = flint_malloc(sizeof(ulong) * (n + 2));
+    B.ai = flint_malloc(sizeof(ulong) * (n + 2));
+    B.T = flint_malloc(sizeof(ulong) * (n + 2));
+    B.H1 = flint_malloc(sizeof(ulong) * (n + 2));
+    B.H2 = flint_malloc(sizeof(ulong) * (n + 2));
 
-    u = uk = fx_xd_set_d(0.0);
-    es = 0.0;
-    sg = 0;
-    ns = 0;
-    srs = sis = 0;
-    for (g = ng - 1; g >= 0; g--)
-    {
-        slong k0 = gst[g], r = gst[g + 1] - k0, j0 = k0 % m, sg2, n2, xn2;
-        slong PAj[FX_RMAX + 1], SBj[FX_RMAX + 1], D, PA, sD;
-        ulong Dabs, PAabs;
-        double eacc = 0.0;
-
-        /* s W^m at the start of a block of m */
-        if (g < ng - 1 && gst[g + 1] % m == 0)
-        {
-            slong q = ns + 1;
-            nn_srcptr Rt = Rmm + Lm - q, It = Imm + Lm - q;
-            int t1, t2;
-
-            fx_mulhigh_short(H1, sr, Rt, q);
-            fx_mulhigh_short(H2, si, It, q);
-            fx_sm_add(ar, &t1, H1, srs ^ Rs[m], H2, 1 ^ sis ^ Is[m], q);
-            fx_mulhigh_short(H1, sr, It, q);
-            fx_mulhigh_short(H2, si, Rt, q);
-            fx_sm_add(ai_, &t2, H1, srs ^ Is[m], H2, sis ^ Rs[m], q);
-            flint_mpn_copyi(sr, ar, q);
-            flint_mpn_copyi(si, ai_, q);
-            srs = t1;
-            sis = t2;
-            sg += Em;
-            es = es * mm + 4.0 * FX_SQRT2 + 1.0;
-        }
-
-        fx_tail_group(&u, &uk, Aa, Ba, k0, r, rho);
-        sg2 = fx_xd_exponent(u) + (slong) ceil((double) j0 * l2rho) + 1;
-        if (align)
-            sg2 = FLINT_BITS * (sg2 >= 0 ? (sg2 + FLINT_BITS - 1) / FLINT_BITS : -((-sg2) / FLINT_BITS));
-
-        n2 = n;
-        if (taper)
-        {
-            double tl = lmax - (lg[g] + (double) fx_xd_exponent(u));
-            if (tl > FLINT_BITS)
-                n2 = FLINT_MAX(1, n - (slong) (tl / FLINT_BITS));
-        }
-        n2 = FLINT_MAX(n2, ns);
-        xn2 = n2 + 1;
-
-        PAj[0] = 1;
-        for (i = 0; i < r; i++)
-            PAj[i + 1] = PAj[i] * Aa[k0 + i];
-        SBj[r] = 1;
-        for (i = r - 1; i >= 0; i--)
-            SBj[i] = SBj[i + 1] * Ba[k0 + i];
-        D = SBj[0];
-        sD = (D < 0) ? -1 : 1;
-        Dabs = FLINT_ABS(D);
-        PA = PAj[r] * sD;
-        PAabs = FLINT_ABS(PA);
-
-        flint_mpn_zero(ar, xn2);
-        flint_mpn_zero(ai_, xn2);
-
-        for (i = 0; i < r; i++)
-        {
-            slong jj = j0 + i, sh;
-            slong kap = PAj[i] * SBj[i] * sD;
-            ulong kabs = FLINT_ABS(kap);
-            int kneg = (kap < 0);
-
-            sh = Ep[jj] - sg2 + FLINT_BITS * (n2 - L);
-            fx_addmul_shifted(ar, xn2, Rm + jj * L, L, sh, kabs, kneg ^ Rs[jj], T);
-            if (jj != 0)
-                fx_addmul_shifted(ai_, xn2, Im + jj * L, L, sh, kabs, kneg ^ Is[jj], T);
-            eacc += FX_SQRT2 * (double) kabs;
-        }
-
-        if (g < ng - 1)
-        {
-            slong sh = sg - sg2 + FLINT_BITS * (n2 - ns);
-            int pneg = (PA < 0);
-
-            fx_addmul_shifted(ar, xn2, sr, ns + 1, sh, PAabs, pneg ^ srs, T);
-            fx_addmul_shifted(ai_, xn2, si, ns + 1, sh, PAabs, pneg ^ sis, T);
-            eacc += (double) PAabs * (es * fx_pow2(sh) + FX_SQRT2);
-        }
-
-        {
-            int nr = (slong) ar[xn2 - 1] < 0, ni = (slong) ai_[xn2 - 1] < 0;
-
-            if (nr)
-                mpn_neg(ar, ar, xn2);
-            if (ni)
-                mpn_neg(ai_, ai_, xn2);
-            if (Dabs != 1)
-            {
-                fx_div_1(sr, ar, xn2, Dabs);
-                fx_div_1(si, ai_, xn2, Dabs);
-            }
-            else
-            {
-                flint_mpn_copyi(sr, ar, xn2);
-                flint_mpn_copyi(si, ai_, xn2);
-            }
-            if (sr[xn2 - 1] != 0 || (sr[xn2 - 2] >> (FLINT_BITS - 1)) != 0
-                || si[xn2 - 1] != 0 || (si[xn2 - 2] >> (FLINT_BITS - 1)) != 0)
-                goto cleanup;
-            srs = nr;
-            sis = ni;
-            es = eacc / (double) Dabs + 2.0 * FX_SQRT2;
-            sg = sg2;
-            ns = n2;
-        }
-    }
-
-    if (srs)
-        mpn_neg(sr, sr, ns + 1);
-    if (sis)
-        mpn_neg(si, si, ns + 1);
-
-    {
-        mag_t e1, e2;
-
-        mag_init(e1);
-        mag_init(e2);
-
-        fx_part_out(acb_realref(res), sr, ns + 1, ns, sg);
-        fx_part_out(acb_imagref(res), si, ns + 1, ns, sg);
-
-        err = es;
-        mag_set_d(e1, err * 1.01 + 1.0);
-        mag_mul_2exp_si(e1, e1, sg - ns * FLINT_BITS);
-
-        mag_set_d(e2, uk.m * 1.01 / rho);
-        mag_mul_2exp_si(e2, e2, uk.e);
-        mag_mul(e2, e2, Rw);
-        mag_add(e1, e1, e2);
-
-        mag_set(arb_radref(acb_realref(res)), e1);
-        mag_set(arb_radref(acb_imagref(res)), e1);
-
-        mag_clear(e1);
-        mag_clear(e2);
-        ok = acb_is_finite(res);
-    }
+    ok = 1;
+    for (c = 0; c < count && ok; c++)
+        ok = fx_chorner(res + c, S + c, Rm, Im, Rs, Is, Ep, L, Rmm, Imm, Lm, Em, mm, m, n,
+            taper, align, rho, l2rho, Rw, &B);
 
 cleanup:
-    flint_free(Aa);
-    flint_free(Ba);
-    flint_free(gst);
-    flint_free(lg);
+    for (c = 0; c < count; c++)
+    {
+        flint_free(S[c].Aa);
+        flint_free(S[c].Ba);
+        flint_free(S[c].gst);
+        flint_free(S[c].lg);
+    }
+    flint_free(S);
     flint_free(Rm);
     flint_free(Im);
     flint_free(Rmm);
@@ -550,15 +646,22 @@ cleanup:
     flint_free(Ep);
     flint_free(Rs);
     flint_free(Is);
-    flint_free(sr);
-    flint_free(si);
-    flint_free(ar);
-    flint_free(ai_);
-    flint_free(T);
-    flint_free(H1);
-    flint_free(H2);
+    flint_free(B.sr);
+    flint_free(B.si);
+    flint_free(B.ar);
+    flint_free(B.ai);
+    flint_free(B.T);
+    flint_free(B.H1);
+    flint_free(B.H2);
     acb_clear(W);
     mag_clear(Rw);
     mag_clear(t);
     return ok;
+}
+
+int
+_acb_hypgeom_sum_fmpq_acb_fxrs(acb_t res, const fmpq * a, slong alen, const fmpq * b, slong blen,
+    const acb_t z, int reciprocal, slong N, slong prec)
+{
+    return _acb_hypgeom_sum_fmpq_acb_fxrs_multi(res, 1, &a, &alen, &b, &blen, NULL, z, reciprocal, &N, prec);
 }

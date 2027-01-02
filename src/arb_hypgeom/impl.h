@@ -28,6 +28,19 @@ double arf_get_d_log2_abs_approx_clamped(const arf_t x);
 int _arb_hypgeom_sum_fmpq_arb_fxrs(arb_t res, const fmpq * a, slong alen, const fmpq * b, slong blen,
     const arb_t z, int reciprocal, slong N, slong prec);
 
+/* several such sums with the ratios (-1)^negs[c] w A_c(k) / B_c(k), w = z or
+   1/z, N[c] terms, res[c], sharing the powers of w (negs may be NULL); 0
+   if it does not apply to all */
+int _arb_hypgeom_sum_fmpq_arb_fxrs_multi(arb_ptr res, slong count,
+    const fmpq * const * a, const slong * alen, const fmpq * const * b, const slong * blen,
+    const int * negs, const arb_t z, int reciprocal, const slong * N, slong prec);
+
+/* the same by the choices of arb_hypgeom_sum_fmpq_arb: together where
+   the fixed-point kernel takes them all, else one by one */
+void _arb_hypgeom_sum_fmpq_arb_multi(arb_ptr res, slong count,
+    const fmpq * const * a, const slong * alen, const fmpq * const * b, const slong * blen,
+    const int * negs, const arb_t z, int reciprocal, const slong * N, slong prec);
+
 /* arb_hypgeom_sum_fmpq_arb_rs in ball arithmetic only (without the
    fixed-point kernel) */
 void _arb_hypgeom_sum_fmpq_arb_rs_balls(arb_t res, const fmpq * a, slong alen, const fmpq * b, slong blen,

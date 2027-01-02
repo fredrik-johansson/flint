@@ -73,178 +73,34 @@
 /* (tapering from this many limbs) */
 #define FX_TAPER_LIMBS 4
 
-int
-_arb_hypgeom_sum_fmpq_arb_fxrs(arb_t res, const fmpq * a, slong alen, const fmpq * b, slong blen,
-    const arb_t z, int reciprocal, slong N, slong prec)
+/* one sum of a set sharing W (up to sign) */
+typedef struct
 {
-    slong i, j, n, L, eW, wp, ng, m, cnum, cden, rmax, g, sg, ns;
-    double rho, l2rho, Rd, err, eest, amp, lmax, es, mm;
+    slong ai[4], aq[4], bi[4], bq[4], alen, blen, N;
+    int neg;            /* its ratio has -W */
+    slong * Aa;
+    slong * Ba;
+    slong * gst;
+    double * lg;
+    slong ng, rmax;
+    double amp, lmax;
+}
+fx_series_struct;
+
+/* Horner's rule for one sum with the shared powers; returns 0 on
+   failure */
+static int
+fx_horner(arb_t res, const fx_series_struct * S, nn_srcptr Mp, const slong * Ep, slong L,
+    nn_srcptr Mm, slong Lm, slong Em, double mm, int Wneg, slong m, slong n, int taper, int align,
+    double rho, double l2rho, const mag_t Rw, nn_ptr sv, nn_ptr acc, nn_ptr T)
+{
+    slong i, g, sg, ns, ng = S->ng;
+    const slong * Aa = S->Aa, * Ba = S->Ba, * gst = S->gst;
+    double es, err;
     fx_xd u, uk;
-    slong ai[4], aq[4], bi[4], bq[4], alen2 = alen, blen2 = blen;
-    slong *Aa = NULL, *Ba = NULL, *gst = NULL, *Ep = NULL;
-    double * lg = NULL;
-    nn_ptr Mp = NULL, Mm = NULL, sv = NULL, acc = NULL, T = NULL;
-    slong Em, Lm;
-    arb_t W;
-    arf_t Wmid;
-    mag_t Rw;
-    int Wneg, ssgn, ok = 0, taper, align;
+    int ssgn;
 
-    if (N <= 2 || !arb_is_finite(z))
-        return 0;
-
-    if (!fx_params(ai, aq, bi, bq, &cnum, &cden, a, alen, b, blen, N))
-        return 0;
-
-    /* with a short z, the odd parts of cnum and cden go into A(k) and
-       B(k), so that W and its powers stay short */
-    if (!reciprocal && 4 * arf_bits(arb_midref(z)) <= prec)
-        fx_fold(ai, aq, &alen2, bi, bq, &blen2, &cnum, &cden, N, 16);
-
-    arb_init(W);
-    arf_init(Wmid);
-    mag_init(Rw);
-
-    wp = prec + 128;
-    if (reciprocal)
-    {
-        arb_mul_si(W, z, cden, wp);
-        arb_ui_div(W, cnum, W, wp);
-    }
-    else
-    {
-        arb_mul_si(W, z, cnum, wp);
-        if (cden != 1)
-            arb_div_si(W, W, cden, wp);
-    }
-
-    if (arb_is_zero(W))
-    {
-        arb_one(res);
-        ok = 1;
-        goto cleanup;
-    }
-    /* (|W| within 2^+-512: the doubles below stay in range) */
-    if (!arb_is_finite(W) || arb_contains_zero(W)
-        || COEFF_IS_MPZ(ARF_EXP(arb_midref(W))) || FLINT_ABS(ARF_EXP(arb_midref(W))) > 8 * FLINT_BITS)
-        goto cleanup;
-
-    rho = fabs(arf_get_d(arb_midref(W), ARF_RND_UP));
-    Rd = mag_get_d(arb_radref(W));
-    rho = (rho + Rd) * (1.0 + 1e-12);
-    l2rho = log2(rho) + 1e-12;
-
-    /* the limbs, the powers */
-    n = (prec + 16 + FLINT_BITS - 1) / FLINT_BITS;
-    taper = (n >= FX_TAPER_LIMBS);
-    m = FLINT_MAX(2, n_sqrt(N));
-
-    Aa = flint_malloc(sizeof(slong) * N);
-    Ba = flint_malloc(sizeof(slong) * N);
-    gst = flint_malloc(sizeof(slong) * (N + 1));
-    if (taper)
-        lg = flint_malloc(sizeof(double) * (N + 1));
-
-    if (!fx_groups(Aa, Ba, gst, &ng, &rmax, &amp, lg, l2rho, ai, aq, alen2, bi, bq, blen2, N, m, FX_RMAX))
-        goto cleanup;
-
-    /* (n for the error, about 8 r ulps per group, times amp, times
-       2^sigma_0 <= 4 N 2^(log2 max term), below 2^(log2 max term - prec
-       - 12)) */
-    {
-        int e;
-        eest = 8.0 * (double) (ng + 1) * (double) rmax * amp * (double) N;
-        frexp(eest, &e);
-        n = (prec + 16 + e + FLINT_BITS - 1) / FLINT_BITS;
-        n = FLINT_MAX(n, 2);
-        align = (n >= FX_ALIGN_LIMBS);
-        n += align;
-    }
-    L = n + 2;
-
-    /* (the largest term, approximately, from the starts of the groups;
-       lg[ng] is that of t_N, outside the sum) */
-    lmax = 0.0;
-    if (taper)
-        for (g = 0; g < ng; g++)
-            lmax = FLINT_MAX(lmax, lg[g]);
-
-    if (n * FLINT_BITS + 64 > wp && !arb_is_exact(W))
-    {
-        wp = n * FLINT_BITS + 64;
-        if (reciprocal)
-        {
-            arb_mul_si(W, z, cden, wp);
-            arb_ui_div(W, cnum, W, wp);
-        }
-        else
-        {
-            arb_mul_si(W, z, cnum, wp);
-            if (cden != 1)
-                arb_div_si(W, W, cden, wp);
-        }
-    }
-
-    arf_set_round(Wmid, arb_midref(W), n * FLINT_BITS, ARF_RND_DOWN);
-    arf_sub(arb_midref(W), arb_midref(W), Wmid, MAG_BITS, ARF_RND_UP);
-    arf_get_mag(Rw, arb_midref(W));
-    mag_add(Rw, Rw, arb_radref(W));
-    if (!(fabs(arf_get_d(Wmid, ARF_RND_UP)) + mag_get_d(Rw) <= rho))
-        goto cleanup;
-
-    eW = ARF_EXP(Wmid);
-    Wneg = ARF_SGNBIT(Wmid);
-
-    /* the normalised powers M_j 2^(E_j), j <= m: M_0 2^E_0 = (1/2) 2^1 */
-    Mp = flint_malloc(sizeof(ulong) * L * (m + 1));
-    Ep = flint_malloc(sizeof(slong) * (m + 1));
-    flint_mpn_zero(Mp, L);
-    Mp[L - 1] = UWORD(1) << (FLINT_BITS - 1);
-    Ep[0] = 1;
-    {
-        nn_srcptr wp2;
-        slong wn;
-        ARF_GET_MPN_READONLY(wp2, wn, Wmid);
-        flint_mpn_zero(Mp + L, L);
-        flint_mpn_copyi(Mp + L + L - wn, wp2, wn);
-        Ep[1] = eW;
-    }
-    for (j = 2; j <= m; j++)
-    {
-        slong c;
-        if (j % 2 == 0)
-        {
-            c = fx_mulhigh_short_normalised(Mp + j * L, Mp + (j / 2) * L, Mp + (j / 2) * L, L);
-            Ep[j] = 2 * Ep[j / 2] - c;
-        }
-        else
-        {
-            c = fx_mulhigh_short_normalised(Mp + j * L, Mp + (j - 1) * L, Mp + L, L);
-            Ep[j] = Ep[j - 1] + Ep[1] - c;
-        }
-    }
-
-    /* W^m = M 2^Em for the start of a block, normalised (aligned, its
-       truncation to the limbs of s would cost up to FLINT_BITS - 1 bits;
-       the shift of s in the group after it is then not an offset) */
-    Lm = L;
-    Em = Ep[m];
-    Mm = flint_malloc(sizeof(ulong) * L);
-    flint_mpn_copyi(Mm, Mp + m * L, L);
-    if (align)
-    {
-        nn_ptr P = fx_align_powers(Mp, Ep, m, L);
-        flint_free(Mp);
-        Mp = P;
-        L++;
-    }
-
-    /* mm >= M_m */
-    mm = fx_fraction_upper(Mm, Lm);
-
-    sv = flint_malloc(sizeof(ulong) * (n + 2));
-    acc = flint_malloc(sizeof(ulong) * (n + 2));
-    T = flint_malloc(sizeof(ulong) * (2 * n + 4));
+    Wneg ^= S->neg;
 
     /* Horner's rule from the last group; s (ns + 1 limbs, sign ssgn,
        unit 2^sg), its error es in ulps; u, uk the bounds of T_k and of
@@ -284,7 +140,7 @@ _arb_hypgeom_sum_fmpq_arb_fxrs(arb_t res, const fmpq * a, slong alen, const fmpq
         n2 = n;
         if (taper)
         {
-            double tl = lmax - (lg[g] + (double) fx_xd_exponent(u));
+            double tl = S->lmax - (S->lg[g] + (double) fx_xd_exponent(u));
             if (tl > FLINT_BITS)
                 n2 = FLINT_MAX(1, n - (slong) (tl / FLINT_BITS));
         }
@@ -333,15 +189,13 @@ _arb_hypgeom_sum_fmpq_arb_fxrs(arb_t res, const fmpq * a, slong alen, const fmpq
             if (neg)
                 mpn_neg(acc, acc, xn2);
             if (Dabs != 1)
-            {
                 fx_div_1(sv, acc, xn2, Dabs);
-            }
             else
                 flint_mpn_copyi(sv, acc, xn2);
 
             /* |s| < 2^(n2 B - 1) */
             if (sv[xn2 - 1] != 0 || (sv[xn2 - 2] >> (FLINT_BITS - 1)) != 0)
-                goto cleanup;
+                return 0;
 
             ssgn = neg;
             es = eacc / (double) Dabs + 2.0;
@@ -381,14 +235,244 @@ _arb_hypgeom_sum_fmpq_arb_fxrs(arb_t res, const fmpq * a, slong alen, const fmpq
 
         mag_clear(e1);
         mag_clear(e2);
-        ok = arb_is_finite(res);
     }
 
+    return arb_is_finite(res);
+}
+
+static void
+fx_compute_w_real(arb_t W, const arb_t z, int reciprocal, ulong cnum, ulong cden, slong wp)
+{
+    if (reciprocal)
+    {
+        arb_mul_ui(W, z, cden, wp);
+        arb_ui_div(W, cnum, W, wp);
+    }
+    else
+    {
+        arb_mul_ui(W, z, cnum, wp);
+        if (cden != 1)
+            arb_div_ui(W, W, cden, wp);
+    }
+}
+
+int
+_arb_hypgeom_sum_fmpq_arb_fxrs_multi(arb_ptr res, slong count,
+    const fmpq * const * a, const slong * alen, const fmpq * const * b, const slong * blen,
+    const int * negs, const arb_t z, int reciprocal, const slong * N, slong prec)
+{
+    slong c, j, n, L, eW, wp, m, Nmax, Em, Lm;
+    ulong Cnum, Cden;
+    double rho, l2rho, Rd, mm;
+    slong * Ep = NULL;
+    nn_ptr Mp = NULL, Mm = NULL, sv = NULL, acc = NULL, T = NULL;
+    fx_series_struct * S;
+    arb_t W;
+    arf_t Wmid;
+    mag_t Rw;
+    int Wneg, ok = 0, taper, align, fold;
+
+    if (count < 1 || !arb_is_finite(z))
+        return 0;
+
+    S = flint_calloc(count, sizeof(fx_series_struct));
+    arb_init(W);
+    arf_init(Wmid);
+    mag_init(Rw);
+
+    /* the parameters; W = w C with the factor of the first sum (its
+       power of two with a short z, the odd parts going into A(k), B(k)),
+       the others' factors relative to it into their A(k), B(k) */
+    Nmax = 0;
+    fold = !reciprocal && 4 * arf_bits(arb_midref(z)) <= prec;
+    Cnum = Cden = 1;
+    for (c = 0; c < count; c++)
+    {
+        slong cn, cd;
+
+        S[c].N = N[c];
+        S[c].neg = (negs != NULL) && negs[c];
+        S[c].alen = alen[c];
+        S[c].blen = blen[c];
+        if (N[c] <= 2 || !fx_params(S[c].ai, S[c].aq, S[c].bi, S[c].bq, &cn, &cd, a[c], alen[c], b[c], blen[c], N[c]))
+            goto cleanup;
+        Nmax = FLINT_MAX(Nmax, N[c]);
+
+        if (c == 0)
+        {
+            Cnum = cn;
+            Cden = cd;
+            if (fold)
+            {
+                ulong co = cn, cdd = cd;
+                while (co % 2 == 0)
+                    co /= 2;
+                while (cdd % 2 == 0)
+                    cdd /= 2;
+                if (FLINT_BIT_COUNT(co) + FLINT_BIT_COUNT(cdd) <= 16)
+                {
+                    Cnum = cn / co;
+                    Cden = cd / cdd;
+                    if (!fx_fold_to(S[c].ai, S[c].aq, &S[c].alen, S[c].bi, S[c].bq, &S[c].blen,
+                            cn, cd, Cnum, Cden, N[c], 32))
+                    {
+                        Cnum = cn;
+                        Cden = cd;
+                    }
+                }
+            }
+        }
+        else if (!fx_fold_to(S[c].ai, S[c].aq, &S[c].alen, S[c].bi, S[c].bq, &S[c].blen,
+                    cn, cd, Cnum, Cden, N[c], 32))
+            goto cleanup;
+    }
+
+    wp = prec + 128;
+    fx_compute_w_real(W, z, reciprocal, Cnum, Cden, wp);
+
+    if (arb_is_zero(W))
+    {
+        for (c = 0; c < count; c++)
+            arb_one(res + c);
+        ok = 1;
+        goto cleanup;
+    }
+    /* (|W| within 2^+-512: the doubles below stay in range) */
+    if (!arb_is_finite(W) || arb_contains_zero(W)
+        || COEFF_IS_MPZ(ARF_EXP(arb_midref(W))) || FLINT_ABS(ARF_EXP(arb_midref(W))) > 8 * FLINT_BITS)
+        goto cleanup;
+
+    rho = fabs(arf_get_d(arb_midref(W), ARF_RND_UP));
+    Rd = mag_get_d(arb_radref(W));
+    rho = (rho + Rd) * (1.0 + 1e-12);
+    l2rho = log2(rho) + 1e-12;
+
+    /* the groups of each sum; the limbs for the largest error estimate */
+    n = (prec + 16 + FLINT_BITS - 1) / FLINT_BITS;
+    taper = (n >= FX_TAPER_LIMBS);
+    m = FLINT_MAX(2, n_sqrt(Nmax));
+
+    {
+        slong nmax = 2;
+
+        for (c = 0; c < count; c++)
+        {
+            slong g, Nc = S[c].N;
+            double eest;
+            int e;
+
+            S[c].Aa = flint_malloc(sizeof(slong) * Nc);
+            S[c].Ba = flint_malloc(sizeof(slong) * Nc);
+            S[c].gst = flint_malloc(sizeof(slong) * (Nc + 1));
+            if (taper)
+                S[c].lg = flint_malloc(sizeof(double) * (Nc + 1));
+
+            if (!fx_groups(S[c].Aa, S[c].Ba, S[c].gst, &S[c].ng, &S[c].rmax, &S[c].amp, S[c].lg, l2rho,
+                    S[c].ai, S[c].aq, S[c].alen, S[c].bi, S[c].bq, S[c].blen, Nc, m, FX_RMAX))
+                goto cleanup;
+
+            /* (n for the error, about 8 r ulps per group, times amp, times
+               2^sigma_0 <= 4 N 2^(log2 max term), below 2^(log2 max term -
+               prec - 12)) */
+            eest = 8.0 * (double) (S[c].ng + 1) * (double) S[c].rmax * S[c].amp * (double) Nc;
+            frexp(eest, &e);
+            nmax = FLINT_MAX(nmax, (prec + 16 + e + FLINT_BITS - 1) / FLINT_BITS);
+
+            /* (the largest term, approximately, from the starts of the
+               groups; lg[ng] is that of t_N, outside the sum) */
+            S[c].lmax = 0.0;
+            if (taper)
+                for (g = 0; g < S[c].ng; g++)
+                    S[c].lmax = FLINT_MAX(S[c].lmax, S[c].lg[g]);
+        }
+
+        n = nmax;
+        align = (n >= FX_ALIGN_LIMBS);
+        n += align;
+    }
+    L = n + 2;
+
+    if (n * FLINT_BITS + 64 > wp && !arb_is_exact(W))
+    {
+        wp = n * FLINT_BITS + 64;
+        fx_compute_w_real(W, z, reciprocal, Cnum, Cden, wp);
+    }
+
+    arf_set_round(Wmid, arb_midref(W), n * FLINT_BITS, ARF_RND_DOWN);
+    arf_sub(arb_midref(W), arb_midref(W), Wmid, MAG_BITS, ARF_RND_UP);
+    arf_get_mag(Rw, arb_midref(W));
+    mag_add(Rw, Rw, arb_radref(W));
+    if (!(fabs(arf_get_d(Wmid, ARF_RND_UP)) + mag_get_d(Rw) <= rho))
+        goto cleanup;
+
+    eW = ARF_EXP(Wmid);
+    Wneg = ARF_SGNBIT(Wmid);
+
+    /* the normalised powers M_j 2^(E_j), j <= m: M_0 2^E_0 = (1/2) 2^1 */
+    Mp = flint_malloc(sizeof(ulong) * L * (m + 1));
+    Ep = flint_malloc(sizeof(slong) * (m + 1));
+    flint_mpn_zero(Mp, L);
+    Mp[L - 1] = UWORD(1) << (FLINT_BITS - 1);
+    Ep[0] = 1;
+    {
+        nn_srcptr wp2;
+        slong wn;
+        ARF_GET_MPN_READONLY(wp2, wn, Wmid);
+        flint_mpn_zero(Mp + L, L);
+        flint_mpn_copyi(Mp + L + L - wn, wp2, wn);
+        Ep[1] = eW;
+    }
+    for (j = 2; j <= m; j++)
+    {
+        slong e;
+        if (j % 2 == 0)
+        {
+            e = fx_mulhigh_short_normalised(Mp + j * L, Mp + (j / 2) * L, Mp + (j / 2) * L, L);
+            Ep[j] = 2 * Ep[j / 2] - e;
+        }
+        else
+        {
+            e = fx_mulhigh_short_normalised(Mp + j * L, Mp + (j - 1) * L, Mp + L, L);
+            Ep[j] = Ep[j - 1] + Ep[1] - e;
+        }
+    }
+
+    /* W^m = M 2^Em for the start of a block, normalised (aligned, its
+       truncation to the limbs of s would cost up to FLINT_BITS - 1 bits;
+       the shift of s in the group after it is then not an offset) */
+    Lm = L;
+    Em = Ep[m];
+    Mm = flint_malloc(sizeof(ulong) * L);
+    flint_mpn_copyi(Mm, Mp + m * L, L);
+    if (align)
+    {
+        nn_ptr P = fx_align_powers(Mp, Ep, m, L);
+        flint_free(Mp);
+        Mp = P;
+        L++;
+    }
+
+    /* mm >= M_m */
+    mm = fx_fraction_upper(Mm, Lm);
+
+    sv = flint_malloc(sizeof(ulong) * (n + 2));
+    acc = flint_malloc(sizeof(ulong) * (n + 2));
+    T = flint_malloc(sizeof(ulong) * (2 * n + 4));
+
+    ok = 1;
+    for (c = 0; c < count && ok; c++)
+        ok = fx_horner(res + c, S + c, Mp, Ep, L, Mm, Lm, Em, mm, Wneg, m, n, taper, align,
+            rho, l2rho, Rw, sv, acc, T);
+
 cleanup:
-    flint_free(Aa);
-    flint_free(Ba);
-    flint_free(gst);
-    flint_free(lg);
+    for (c = 0; c < count; c++)
+    {
+        flint_free(S[c].Aa);
+        flint_free(S[c].Ba);
+        flint_free(S[c].gst);
+        flint_free(S[c].lg);
+    }
+    flint_free(S);
     flint_free(Mp);
     flint_free(Mm);
     flint_free(Ep);
@@ -399,4 +483,11 @@ cleanup:
     arf_clear(Wmid);
     mag_clear(Rw);
     return ok;
+}
+
+int
+_arb_hypgeom_sum_fmpq_arb_fxrs(arb_t res, const fmpq * a, slong alen, const fmpq * b, slong blen,
+    const arb_t z, int reciprocal, slong N, slong prec)
+{
+    return _arb_hypgeom_sum_fmpq_arb_fxrs_multi(res, 1, &a, &alen, &b, &blen, NULL, z, reciprocal, &N, prec);
 }
