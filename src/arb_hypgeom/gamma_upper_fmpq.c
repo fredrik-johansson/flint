@@ -9,6 +9,7 @@
     (at your option) any later version.  See <https://www.gnu.org/licenses/>.
 */
 
+#include <math.h>
 #include "fmpq.h"
 #include "arb.h"
 #include "arb_hypgeom.h"
@@ -364,10 +365,24 @@ lower_bsplit(arb_t M, arb_t S, arb_t Q, const fmpz_t ap, const fmpz_t aq, const 
     }
 }
 
+
 void
 _arb_hypgeom_gamma_lower_fmpq_0_bsplit_sum(arb_t res, const fmpq_t a, const arb_t z, slong N, slong prec)
 {
     arb_t M, S, Q;
+
+    if (N > 8 && prec < _ARB_HYPGEOM_GAMMA_LOWER_SUM_FX_PREC(arf_bits(arb_midref(z))))
+    {
+        fmpq_t b;
+        int ok;
+
+        fmpq_init(b);
+        fmpq_add_ui(b, a, 1);
+        ok = _arb_hypgeom_sum_fmpq_arb_fxrs(res, NULL, 0, b, 1, z, 0, N, prec);
+        fmpq_clear(b);
+        if (ok)
+            return;
+    }
 
     if (_arb_hypgeom_gamma_fmpq_sum_bsplit_pow(res, a, z, 1, N, prec))
         return;

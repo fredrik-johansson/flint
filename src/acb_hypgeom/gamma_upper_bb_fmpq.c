@@ -487,7 +487,18 @@ gamma_upper_bb_fmpq(arb_ptr res, const fmpq_t a, const arb_t z, slong len, slong
                 N = _arb_hypgeom_gamma_lower_fmpq_0_choose_N(err, a, z0, tol);
         }
 
-        if (len == 1 && Ncf > 0 && 2 * Ncf < N && _acb_hypgeom_gamma_upper_cf_fmpq(G0, a, z0, wp))
+        /* (with the fixed-point series, _arb_hypgeom_gamma_lower_fmpq_0_bsplit_sum,
+           the continued fraction only where it needs fewer than about
+           0.3 N / 2 steps up to 512 bits, 0.4 N / 2 at 1024, 0.55 N / 2
+           at 2048: Gamma(1/4, z) with z of 64 bits, at 256 bits z = 128
+           the series 22 against 28 us, at 1024 bits z = 300 72 against
+           115 us, z = 500 143 against 115; at 2048 bits z = 500 (32
+           bits) 239 against 284 us) */
+        double qc = 1.0;
+        if (!singular && wp + fmax(0.0, -m) < _ARB_HYPGEOM_GAMMA_LOWER_SUM_FX_PREC(start_bits))
+            qc = 0.3 + 0.125 * fmax(0.0, log2(prec / 512.0));
+
+        if (len == 1 && Ncf > 0 && 2.0 * Ncf < qc * N && _acb_hypgeom_gamma_upper_cf_fmpq(G0, a, z0, wp))
         {
         }
         else if (singular)

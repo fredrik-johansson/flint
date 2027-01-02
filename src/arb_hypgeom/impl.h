@@ -22,6 +22,16 @@ void arb_hypgeom_gamma_stirling_inner(arb_t s, const arb_t z, slong N, slong pre
 int arb_hypgeom_gamma_exact(arb_t res, const arb_t x, int reciprocal, slong prec);
 double arf_get_d_log2_abs_approx_clamped(const arf_t x);
 
+/* (_arb_hypgeom_gamma_lower_fmpq_0_bsplit_sum: the sum z^k / (a + 1)_k
+   by the fixed-point rectangular splitting below this precision for z of 32 bits, growing as bits(z)^1.5: against
+   the binary splitting with the table of powers of z, at the starts of
+   the bit-burst algorithm for Gamma(1/4, z), z = 64 to prec / 2, 0.34 to
+   0.67 of the time for z of 64 bits from 256 to 2048 bits, 0.7 to 0.98
+   at 4096 and 0.95 at 8192 (1.15 to 1.43 beyond z = prec / 4); 0.52 to
+   0.92 for z of 32 bits from 256 to 2048 bits (1.09 at z = prec / 2),
+   1.04 to 1.58 at 4096) */
+#define _ARB_HYPGEOM_GAMMA_LOWER_SUM_FX_PREC(zbits) (3200.0 * pow(FLINT_MAX((double) (zbits), 32.0) / 32.0, 1.5))
+
 /* arb_hypgeom_sum_fmpq_arb by rectangular splitting in fixed point, for
    small parameters and real z at modest precision (sum_fmpq_arb_fxrs.c);
    returns 0 if it does not apply */
