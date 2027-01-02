@@ -1291,9 +1291,10 @@ _gr_fmpq_height_bits(slong * res, const fmpq_t x, const gr_ctx_t FLINT_UNUSED(ct
     return GR_SUCCESS;
 }
 
-/* Q = Frac(Z): the integers, a context of static lifetime */
-static gr_ctx_t _gr_fmpq_domain_ZZ;
-static int _gr_fmpq_domain_ZZ_initialized = 0;
+/* Q = Frac(Z): the integers, a context of static lifetime (one per
+   thread, so that the lazy initialization cannot race) */
+static FLINT_TLS_PREFIX gr_ctx_t _gr_fmpq_domain_ZZ;
+static FLINT_TLS_PREFIX int _gr_fmpq_domain_ZZ_initialized = 0;
 
 static gr_ptr
 _gr_fmpq_ctx_fraction_domain(gr_ctx_t FLINT_UNUSED(ctx))

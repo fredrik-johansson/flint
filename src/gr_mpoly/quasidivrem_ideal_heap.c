@@ -598,18 +598,22 @@ int gr_mpoly_quasidivrem_ideal(
     const gr_mpoly_t A, const gr_mpoly_vec_t B,
     gr_mpoly_ctx_t ctx)
 {
-    slong len = B->length;
+    slong i, len = B->length;
+    int nonzero = 1;
 
     gr_mpoly_vec_set_length(Q, len, ctx);
 
-    if (GR_MPOLY_CCTX(ctx)->which_ring == GR_CTX_FMPZ && len > 0)
+    /* the typed algorithm throws for a zero divisor */
+    for (i = 0; i < len; i++)
+        nonzero &= (B->entries[i].length != 0);
+
+    if (GR_MPOLY_CCTX(ctx)->which_ring == GR_CTX_FMPZ && len > 0 && nonzero)
     {
         /* the typed heap algorithm (some 4% faster in Buchberger's
            algorithm over Z) */
         const fmpz_mpoly_ctx_struct * zctx = (const fmpz_mpoly_ctx_struct *) GR_MPOLY_MCTX(ctx);
         fmpz_mpoly_struct * ZB, * ZQ, ** PB, ** PQ;
         fmpz_mpoly_t ZR, ZA;
-        slong i;
 
         ZB = flint_malloc(sizeof(fmpz_mpoly_struct) * len);
         ZQ = flint_malloc(sizeof(fmpz_mpoly_struct) * len);

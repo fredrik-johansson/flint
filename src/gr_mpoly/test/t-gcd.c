@@ -245,9 +245,126 @@ _shaped_inputs(gr_mpoly_t A, gr_mpoly_t B, flint_rand_t state, slong len,
 /* G = gcd(A, B) divides A and B with coprime cofactors, gcd(A C, B C) is
    the canonical associate of G C, the method agrees with the generic
    version, and outputs may alias inputs. */
+/*
+    Fixed inputs where a Zippel image of a proper divisor D of the gcd
+    G = D (1 + y^3) has a smaller leading monomial than the exact images:
+    D = t^5 + 1 + c y^3 with c = x - 1 (Brown's Zippel images, the first
+    point x = 1) or c = the first prime of the multimodular algorithm
+    (over Z). Both returned D with success.
+*/
+static int
+_add_ui(gr_mpoly_t A, const gr_mpoly_t B, ulong c, gr_mpoly_ctx_t ctx)
+{
+    gr_mpoly_t C;
+    int status;
+    gr_mpoly_init(C, ctx);
+    status = gr_mpoly_set_ui(C, c, ctx);
+    status |= gr_mpoly_add(A, B, C, ctx);
+    gr_mpoly_clear(C, ctx);
+    return status;
+}
+
+static void
+_gcd_zippel_divisor_regression(void)
+{
+    slong which, ord;
+
+    for (which = 0; which < 7; which++)
+    for (ord = 0; ord < 3; ord++)
+    {
+        gr_ctx_t cctx;
+        gr_mpoly_ctx_t ctx;
+        gr_mpoly_t x, t, y, D, U, T, G0, A, B, G, Q;
+        slong nvars = (which == 6) ? 2 : 3;
+        slong iy = nvars - 1, it = nvars - 2;
+        int status = GR_SUCCESS;
+        fmpz_t p;
+
+        fmpz_init(p);
+        switch (which)
+        {
+            case 0: gr_ctx_init_nmod(cctx, 101); break;
+            case 1: gr_ctx_init_nmod(cctx, 1000003); break;
+            case 2: gr_ctx_init_fmpz(cctx); break;
+            case 3:
+                fmpz_set_str(p, "170141183460469231731687303715884105727", 10);
+                gr_ctx_init_fmpz_mod(cctx, p);
+                break;
+            case 4: gr_ctx_init_fq_nmod(cctx, 7, 6, "a"); break;
+            case 5: gr_ctx_init_fmpq(cctx); break;
+            default: gr_ctx_init_fmpz(cctx); break;
+        }
+        gr_mpoly_ctx_init(ctx, cctx, nvars, (ordering_t) ord);
+        gr_mpoly_init(x, ctx); gr_mpoly_init(t, ctx); gr_mpoly_init(y, ctx);
+        gr_mpoly_init(D, ctx); gr_mpoly_init(U, ctx); gr_mpoly_init(T, ctx);
+        gr_mpoly_init(G0, ctx); gr_mpoly_init(A, ctx); gr_mpoly_init(B, ctx);
+        gr_mpoly_init(G, ctx); gr_mpoly_init(Q, ctx);
+
+        status |= gr_mpoly_gen(t, it, ctx);
+        status |= gr_mpoly_gen(y, iy, ctx);
+        if (nvars == 3)
+        {
+            status |= gr_mpoly_gen(x, 0, ctx);
+            status |= _add_ui(T, x, 0, ctx);
+            status |= gr_mpoly_set_si(G, -1, ctx);
+            status |= gr_mpoly_add(T, T, G, ctx);
+        }
+        else
+        {
+            status |= gr_mpoly_zero(x, ctx);
+            status |= gr_mpoly_set_ui(T, UWORD(4611686018427388039), ctx);
+        }
+        /* D = t^5 + 1 + c y^3, U = 1 + y^3 */
+        status |= gr_mpoly_pow_ui(U, y, 3, ctx);
+        status |= gr_mpoly_mul(D, T, U, ctx);
+        status |= gr_mpoly_pow_ui(T, t, 5, ctx);
+        status |= gr_mpoly_add(D, D, T, ctx);
+        status |= _add_ui(D, D, 1, ctx);
+        status |= _add_ui(U, U, 1, ctx);
+        status |= gr_mpoly_mul(G0, D, U, ctx);
+        /* A = G0 (t^2 + y^4 + x + 2), B = G0 (t^3 + y^5 + x y + 3) */
+        status |= gr_mpoly_pow_ui(A, t, 2, ctx);
+        status |= gr_mpoly_pow_ui(T, y, 4, ctx);
+        status |= gr_mpoly_add(A, A, T, ctx);
+        status |= gr_mpoly_add(A, A, x, ctx);
+        status |= _add_ui(A, A, 2, ctx);
+        status |= gr_mpoly_mul(A, A, G0, ctx);
+        status |= gr_mpoly_pow_ui(B, t, 3, ctx);
+        status |= gr_mpoly_pow_ui(T, y, 5, ctx);
+        status |= gr_mpoly_add(B, B, T, ctx);
+        status |= gr_mpoly_mul(T, x, y, ctx);
+        status |= gr_mpoly_add(B, B, T, ctx);
+        status |= _add_ui(B, B, 3, ctx);
+        status |= gr_mpoly_mul(B, B, G0, ctx);
+        if (status != GR_SUCCESS)
+            flint_abort();
+
+        status = gr_mpoly_gcd(G, A, B, ctx);
+        if (status == GR_SUCCESS &&
+            (G->length != G0->length ||
+             gr_mpoly_divides(Q, G, G0, ctx) != GR_SUCCESS))
+        {
+            flint_printf("FAIL: gcd divisor regression (ring %wd, ordering %wd)\n", which, ord);
+            flint_printf("G = "); GR_IGNORE(gr_mpoly_print_pretty(G, ctx)); flint_printf("\n");
+            flint_printf("true = "); GR_IGNORE(gr_mpoly_print_pretty(G0, ctx)); flint_printf("\n");
+            flint_abort();
+        }
+
+        gr_mpoly_clear(x, ctx); gr_mpoly_clear(t, ctx); gr_mpoly_clear(y, ctx);
+        gr_mpoly_clear(D, ctx); gr_mpoly_clear(U, ctx); gr_mpoly_clear(T, ctx);
+        gr_mpoly_clear(G0, ctx); gr_mpoly_clear(A, ctx); gr_mpoly_clear(B, ctx);
+        gr_mpoly_clear(G, ctx); gr_mpoly_clear(Q, ctx);
+        gr_mpoly_ctx_clear(ctx);
+        gr_ctx_clear(cctx);
+        fmpz_clear(p);
+    }
+}
+
 TEST_FUNCTION_START(gr_mpoly_gcd, state)
 {
     slong iter, tested = 0, hensel_ok, hensel_tried, sep_ok, sep_tried, bma_ok = 0, bma_tried = 0;
+
+    _gcd_zippel_divisor_regression();
 
     for (iter = 0; iter < 300 * flint_test_multiplier(); iter++)
     {
@@ -419,7 +536,7 @@ TEST_FUNCTION_START(gr_mpoly_gcd, state)
     /* over Z with large coefficients (the multimodular generic version):
        agrees with the method, with the cofactors, also when one input
        divides the other or the leading coefficients are negative */
-    for (iter = 0; iter < 30 * flint_test_multiplier(); iter++)
+    for (iter = 0; iter < 100 * flint_test_multiplier(); iter++)
     {
         gr_ctx_t cctx;
         gr_mpoly_ctx_t ctx;
@@ -495,7 +612,7 @@ TEST_FUNCTION_START(gr_mpoly_gcd, state)
 
     /* the BMA core in 5 to 8 variables against the multimodular GCD (an
        independent algorithm; the dispatch may itself use the BMA core) */
-    for (iter = 0; iter < 10 * flint_test_multiplier(); iter++)
+    for (iter = 0; iter < 30 * flint_test_multiplier(); iter++)
     {
         gr_ctx_t cctx;
         gr_mpoly_ctx_t ctx;
@@ -543,8 +660,9 @@ TEST_FUNCTION_START(gr_mpoly_gcd, state)
     }
 
     /* the BMA core in many variables, where the Kronecker range of the
-       inputs does not fit in a word (the gcd alone, or a larger prime) */
-    for (iter = 0; iter < 2 * flint_test_multiplier(); iter++)
+       inputs does not fit in a word (the gcd alone, or a larger prime; the
+       multiprecision phase) */
+    for (iter = 0; iter < 8 * flint_test_multiplier(); iter++)
     {
         gr_ctx_t cctx;
         gr_mpoly_ctx_t ctx;
@@ -558,9 +676,9 @@ TEST_FUNCTION_START(gr_mpoly_gcd, state)
         gr_mpoly_init(H, ctx); gr_mpoly_init(Abar, ctx); gr_mpoly_init(Bbar, ctx);
         gr_mpoly_init(T, ctx);
 
-        status |= gr_mpoly_randtest_bound(C, state, 1 + n_randint(state, 20), 2 + n_randint(state, 3), ctx);
-        status |= gr_mpoly_randtest_bound(P, state, 1 + n_randint(state, 20), 2 + n_randint(state, 3), ctx);
-        status |= gr_mpoly_randtest_bound(Q, state, 1 + n_randint(state, 20), 2 + n_randint(state, 3), ctx);
+        status |= gr_mpoly_randtest_bound(C, state, 1 + n_randint(state, 20), 2 + n_randint(state, 6), ctx);
+        status |= gr_mpoly_randtest_bound(P, state, 1 + n_randint(state, 20), 2 + n_randint(state, 6), ctx);
+        status |= gr_mpoly_randtest_bound(Q, state, 1 + n_randint(state, 20), 2 + n_randint(state, 6), ctx);
         status |= gr_mpoly_mul(A, P, C, ctx);
         status |= gr_mpoly_mul(B, Q, C, ctx);
 
@@ -587,7 +705,7 @@ TEST_FUNCTION_START(gr_mpoly_gcd, state)
         gr_ctx_clear(cctx);
     }
 
-    if (bma_ok < bma_tried / 2)
+    if (bma_ok < bma_tried / 2 || (flint_test_multiplier() >= 1 && bma_tried == 0))
     {
         flint_printf("FAIL: bma succeeded only %wd times of %wd\n", bma_ok, bma_tried);
         flint_abort();
@@ -597,7 +715,7 @@ TEST_FUNCTION_START(gr_mpoly_gcd, state)
     /* sparse gcds in 3 to 6 variables over finite fields (Zippel's images
        in the generic version): the gcd is a multiple of the common factor,
        divides both with the cofactors returned, and agrees with the method */
-    for (iter = 0; iter < 30 * flint_test_multiplier(); iter++)
+    for (iter = 0; iter < 120 * flint_test_multiplier(); iter++)
     {
         gr_ctx_t cctx;
         gr_mpoly_ctx_t ctx;
@@ -776,13 +894,13 @@ hensel_done:
         gr_ctx_clear(cctx);
     }
 
-    if (hensel_ok < hensel_tried / 4)
+    if (hensel_ok < hensel_tried / 4 || (flint_test_multiplier() >= 1 && hensel_tried == 0))
     {
         flint_printf("FAIL: hensel succeeded only %wd times of %wd\n", hensel_ok, hensel_tried);
         flint_abort();
     }
 
-    if (sep_ok < sep_tried / 2)
+    if (sep_ok < sep_tried / 2 || (flint_test_multiplier() >= 1 && sep_tried == 0))
     {
         flint_printf("FAIL: separate succeeded only %wd times of %wd\n", sep_ok, sep_tried);
         flint_abort();

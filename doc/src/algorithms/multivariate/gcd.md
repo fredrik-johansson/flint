@@ -129,7 +129,8 @@ image of the resultant when the leading coefficients survive; the general
 statement with subresultants is in [@GG2003, §6.7].
 :::
 
-`mpoly_gcd_info_set_estimates` uses this with a random 63-bit prime and
+The computation of degree bounds by evaluation uses this with a random
+63-bit prime and
 random evaluation points, for each variable in turn: the degrees of the
 univariate GCDs are upper bounds for the degrees of $G$ (exactly the
 degrees with high probability), and the numbers of their nonzero terms
@@ -349,37 +350,23 @@ When the GCD has few terms but a dense structure in few variables, Hensel
 lifting is efficient, and it needs only one good evaluation point, which
 matters over small finite fields ([](algorithms/multivariate/modp-gcd)).
 Its weakness is the cost of dense lifting for sparse polynomials in many
-variables. `fmpz_mpoly_gcd` does not use it; it is available as
-`fmpz_mpoly_gcd_hensel`. A last method, `fmpz_mpoly_gcd_subresultant`,
+variables. `fmpz_mpoly_gcd` does not use it over $\mathbb{Z}$ (only over
+finite fields); `fmpz_mpoly_gcd_hensel` is kept for compatibility and
+computes the generic GCD. A last method, `fmpz_mpoly_gcd_subresultant`,
 computes the last nonzero subresultant in a well chosen main variable
 with Ducos' algorithm [@Duc2000] and is useful only for very small
 inputs.
 
 ## Choosing an algorithm {#choice}
 
-After the easy cases, the inputs are converted to a lex context in the
-variables that occur, ordered differently for each algorithm (the
-variables of largest degree become the dense variables of Brown's
-algorithm and the main variables of the others), and the estimates of
-[](#bounds) give costs:
-
-- for Brown's algorithm, roughly the size of the dense boxes of $A$, $B$,
-  $G$ and the cofactors, adjusted by the densities $\ell_A/\prod_i
-  (\deg_{x_i} A + 1)$ and the expected number of points before
-  stabilisation (`mpoly_gcd_info_measure_brown`);
-- for the Berlekamp–Massey algorithm, the number of evaluations (the
-  maximal number of terms of a coefficient of $G$ in the two main
-  variables) times the cost of a bivariate GCD and of evaluating $A$ and
-  $B$ (`mpoly_gcd_info_measure_bma`).
-
-With at most two variables Brown's algorithm is used. With three or more,
-the Berlekamp–Massey algorithm is tried first if its estimated time is
-less than Brown's and either the inputs are sparse
-($n(\delta_A + \delta_B) < 1$ for the densities $\delta$) or its estimate
-is below 1% of Brown's; otherwise Brown's algorithm comes first. If both
-fail, Zippel's algorithm is tried. Each algorithm can fail (for instance
-when it runs out of good points, or when the exponents do not fit), never
-returning a wrong result, and the next one is used.
+After the reductions (zero and monomial inputs, contents, deflation,
+variables of only one input, univariate inputs), the GCD over
+$\mathbb{Z}$ uses the Berlekamp–Massey algorithm (`_gr_mpoly_gcd_bma`)
+for sparse inputs in five or more variables, and the multimodular
+algorithm (`_gr_mpoly_gcd_multimod`) otherwise; over $\mathbb{Q}$ the
+same after clearing denominators. Each algorithm can fail (for instance
+when it runs out of good primes or points, or when the exponents do not
+fit), never returning a wrong result, and the next one is used.
 
 ## Use in FLINT {#use}
 

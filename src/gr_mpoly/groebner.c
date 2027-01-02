@@ -677,10 +677,16 @@ _buchberger(gr_mpoly_vec_t G, const gr_mpoly_vec_t F,
     }
 
     /* compact G to the active basis; G_active[i] >= i as the indices
-       increase */
-    for (i = 0; i < G_active_len; i++)
-        gr_mpoly_swap(ENTRY(G, i), ENTRY(G, G_active[i]), ctx);
-    gr_mpoly_vec_set_length(G, G_active_len, ctx);
+       increase. Not after a limit was hit: an element is dropped from the
+       active basis as soon as a new one has a dividing leading monomial,
+       while the pair that would make it redundant may still be pending,
+       so only all of G is known to generate the ideal. */
+    if (status == GR_SUCCESS)
+    {
+        for (i = 0; i < G_active_len; i++)
+            gr_mpoly_swap(ENTRY(G, i), ENTRY(G, G_active[i]), ctx);
+        gr_mpoly_vec_set_length(G, G_active_len, ctx);
+    }
 
     gr_mpoly_vec_clear(Q, ctx);
     gr_mpoly_clear(h, ctx);

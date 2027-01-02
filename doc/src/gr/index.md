@@ -1063,8 +1063,10 @@ int gr_set_fraction(gr_ptr res, gr_srcptr num, gr_srcptr den, gr_ctx_t ctx)
 
 `gr_ctx_fraction_domain` returns a pointer to the context of an
 integral domain $R$ with gcds of which the field `ctx` is presented as
-the fraction field, or `NULL` if it declares none. The context belongs
-to `ctx`. Such fields are $\mathbb{Q}$ (with $R = \mathbb{Z}$), the
+the fraction field, or `NULL` if it declares none. The context must not be cleared: it
+belongs to `ctx` (for `fmpz_mpoly_q`), to the caller who gave it (the
+domain of `gr_ctx_init_gr_fraction`) or to the library (the integers of
+$\mathbb{Q}$). Such fields are $\mathbb{Q}$ (with $R = \mathbb{Z}$), the
 rational function fields `gr_ctx_init_fmpz_mpoly_q` (with $R$ the
 `fmpz_mpoly` ring of the same variables) and the fraction fields
 `gr_ctx_init_gr_fraction` (with $R$ the domain). `gr_get_fraction` sets

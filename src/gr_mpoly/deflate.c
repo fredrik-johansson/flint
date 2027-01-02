@@ -132,6 +132,37 @@ _gr_mpoly_monomial_content_times(gr_mpoly_t M, const gr_mpoly_t A, gr_srcptr c, 
 
     TMP_START;
 
+    /* single-word fields: the minimum of the packed monomials, unpacked
+       (the total degree field of a degree ordering is recomputed) */
+    if (Abits <= FLINT_BITS)
+    {
+        slong N = mpoly_words_per_exp_sp(Abits, mctx);
+        ulong mask = mpoly_overflow_mask_sp(Abits);
+        ulong * mn = TMP_ALLOC((N + mctx->nvars) * sizeof(ulong));
+        ulong * ev = mn + N;
+
+        /* from the last (smallest) monomial, which is often the minimum;
+           stopping once the minimum is 1 */
+        mpoly_monomial_set(mn, A->exps + N * (A->length - 1), N);
+        for (i = 0; i < A->length - 1; i++)
+        {
+            if ((i & 7) == 0 && mpoly_monomial_is_zero(mn, N))
+                break;
+            mpoly_monomial_min(mn, mn, A->exps + N * i, Abits, N, mask);
+        }
+        mpoly_get_monomial_ui(ev, mn, Abits, mctx);
+
+        gr_mpoly_fit_length_reset_bits(M, 1, Abits, ctx);
+        mpoly_set_monomial_ui(M->exps, ev, Abits, mctx);
+        if (c == NULL)
+            status = gr_one(M->coeffs, GR_MPOLY_CCTX(ctx));
+        else
+            status = gr_set(M->coeffs, c, GR_MPOLY_CCTX(ctx));
+        _gr_mpoly_set_length(M, gr_is_zero(M->coeffs, GR_MPOLY_CCTX(ctx)) != T_TRUE, ctx);
+        TMP_END;
+        return status;
+    }
+
     /* the field-wise minimum, unpacked to the minimum exponents */
     minAfields = TMP_ALLOC(n * sizeof(fmpz));
     min_degs = minAfields + mctx->nfields;

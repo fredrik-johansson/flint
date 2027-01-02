@@ -36,6 +36,10 @@ _gr_vec_content(gr_ptr res, gr_srcptr vec, slong len, gr_ctx_t ctx)
         GR_TMP_INIT(u, ctx);
         status = gr_canonical_associate(res, u, vec, ctx);
         GR_TMP_CLEAR(u, ctx);
+        /* rings with a gcd but no canonical associate: gcd(a, a), with the
+           normalisation of the longer vectors */
+        if (status == GR_UNABLE)
+            status = gcd(res, vec, vec, ctx);
         return status;
     }
 

@@ -535,7 +535,7 @@ nmod_mat_mul(nmod_mat_t C, const nmod_mat_t A, const nmod_mat_t B)
         1.5-1.8x for 30 to 200 cubes; slower for k > max(m, n) and, below
         60 bits, for k >= 12 (Dec 2026).
     */
-    if (flint_num_threads == 1 && m >= 2 && n >= 2 && m * n >= 256
+    if (flint_num_threads == 1 && m >= 2 && n >= 2 && k >= 1 && m * n >= 256
             && NMOD_BITS(C->mod) >= 53 && NMOD_BITS(C->mod) <= 62
             && FLINT_MAX(FLINT_MAX(m, n), k) <= 400
             && (k <= 10 || (NMOD_BITS(C->mod) >= 60 && k <= FLINT_MAX(m, n)))

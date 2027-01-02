@@ -181,12 +181,12 @@ gives a mask selecting $a_j$ or $c_j$ (`mpoly_monomial_min1`,
 The distributed representation suits arithmetic, but some algorithms want
 a recursive or dense view, to which FLINT converts temporarily:
 
-- *Recursive sparse*: `nmod_mpolyu_t` and its relatives are sparse
-  polynomials in one or two main variables whose coefficients are sparse
-  polynomials in the others, and `nmod_mpolyn_t` is a sparse polynomial
+- *Recursive sparse*: polynomials in one or two main variables whose
+  coefficients are sparse polynomials in the others, or sparse polynomials
   whose coefficients are dense univariate polynomials in the last variable.
-  Brown's GCD algorithm works with the latter, Zippel's with the former
-  ([](algorithms/multivariate/gcd)).
+  The GCD algorithms of `gr_mpoly` work with such forms internally
+  ([](algorithms/multivariate/gcd)); `nmod_mpolyu_t` and its relatives in
+  the factoring modules are the typed versions.
 - *Univariate with multivariate coefficients*: `fmpz_mpoly_univar_t` and
   its relatives, public types used for resultants, discriminants and
   contents.

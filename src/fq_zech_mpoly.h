@@ -513,8 +513,6 @@ void _fq_zech_mpoly_set_fq_nmod_mpoly(
     const fq_nmod_mpoly_t B,
     const fq_nmod_mpoly_ctx_t ctxB);
 
-/* mpolyu ********************************************************************/
-
 #ifdef __cplusplus
 }
 #endif

@@ -12,6 +12,7 @@
 #include "test_helpers.h"
 #include "ulong_extras.h"
 #include "fmpz.h"
+#include "gr_poly.h"
 #include "gr_mpoly.h"
 
 TEST_FUNCTION_START(gr_mpoly_resultant, state)
@@ -230,6 +231,69 @@ TEST_FUNCTION_START(gr_mpoly_resultant, state)
         gr_mpoly_clear(A, ctx);
         gr_mpoly_clear(D1, ctx);
         gr_mpoly_clear(D2, ctx);
+        gr_mpoly_ctx_clear(ctx);
+        gr_ctx_clear(cctx);
+    }
+
+    /* rings that are not integral domains: univariate resultants agree
+       with gr_poly_resultant (Sylvester determinants), the others are not
+       computed (the subresultant algorithm is invalid there) */
+    for (iter = 0; iter < 100 * flint_test_multiplier(); iter++)
+    {
+        gr_ctx_t cctx;
+        gr_mpoly_ctx_t ctx;
+        gr_mpoly_t A, B, R;
+        gr_poly_t a, b;
+        gr_ptr r;
+        slong var, nvars = 1 + n_randint(state, 3);
+        int status = GR_SUCCESS;
+
+        gr_ctx_init_nmod(cctx, 4 + 2 * n_randint(state, 6));
+        gr_mpoly_ctx_init(ctx, cctx, nvars, (ordering_t) n_randint(state, 3));
+        var = n_randint(state, nvars);
+        gr_mpoly_init(A, ctx); gr_mpoly_init(B, ctx); gr_mpoly_init(R, ctx);
+        gr_poly_init(a, cctx); gr_poly_init(b, cctx);
+        r = gr_heap_init(cctx);
+
+        GR_MUST_SUCCEED(gr_poly_randtest(a, state, 1 + n_randint(state, 6), cctx));
+        GR_MUST_SUCCEED(gr_poly_randtest(b, state, 1 + n_randint(state, 6), cctx));
+        GR_MUST_SUCCEED(gr_mpoly_set_gr_poly(A, a, var, ctx));
+        GR_MUST_SUCCEED(gr_mpoly_set_gr_poly(B, b, var, ctx));
+
+        status = gr_mpoly_resultant(R, A, B, var, ctx);
+        if (status == GR_SUCCESS)
+        {
+            GR_MUST_SUCCEED(gr_poly_resultant(r, a, b, cctx));
+            GR_MUST_SUCCEED(gr_mpoly_set_scalar(A, r, ctx));
+            if (gr_mpoly_equal(R, A, ctx) != T_TRUE)
+            {
+                flint_printf("FAIL: resultant over a non-domain\n");
+                gr_ctx_println(cctx);
+                flint_printf("a = "); GR_IGNORE(gr_poly_print(a, cctx)); flint_printf("\n");
+                flint_printf("b = "); GR_IGNORE(gr_poly_print(b, cctx)); flint_printf("\n");
+                flint_printf("R = "); GR_IGNORE(gr_mpoly_print_pretty(R, ctx)); flint_printf("\n");
+                flint_abort();
+            }
+        }
+
+        /* with a second variable: no answer rather than a wrong one */
+        if (nvars >= 2)
+        {
+            GR_MUST_SUCCEED(gr_mpoly_gen(R, (var + 1) % nvars, ctx));
+            GR_MUST_SUCCEED(gr_mpoly_mul(R, R, B, ctx));
+            GR_MUST_SUCCEED(gr_mpoly_add(B, B, R, ctx));
+            status = gr_mpoly_resultant(R, A, B, var, ctx);
+            if (status == GR_SUCCESS && gr_mpoly_degree_si(A, var, ctx) > 0 &&
+                    gr_mpoly_degree_si(B, var, ctx) > 0)
+            {
+                flint_printf("FAIL: multivariate resultant over a non-domain\n");
+                flint_abort();
+            }
+        }
+
+        gr_heap_clear(r, cctx);
+        gr_poly_clear(a, cctx); gr_poly_clear(b, cctx);
+        gr_mpoly_clear(A, ctx); gr_mpoly_clear(B, ctx); gr_mpoly_clear(R, ctx);
         gr_mpoly_ctx_clear(ctx);
         gr_ctx_clear(cctx);
     }

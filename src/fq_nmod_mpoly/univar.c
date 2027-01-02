@@ -36,6 +36,22 @@
 #define TO_GR_U(A) _gr_mpoly_from_fq_nmod_mpoly_inplace((void *) (A)->coeffs, (A)->alloc, d)
 #define FROM_GR_U(A) _gr_mpoly_to_fq_nmod_mpoly_inplace((void *) (A)->coeffs, (A)->alloc, d)
 
+/* read-only views of inputs, which may be shared with other threads: the
+   coefficient structs of a univariate input are copied to V (of length
+   B->length) */
+static void
+_shallow_univar(gr_mpoly_univar_t res, gr_mpoly_struct * V,
+                                    const fq_nmod_mpoly_univar_t B, slong d)
+{
+    slong i;
+    for (i = 0; i < B->length; i++)
+        _gr_mpoly_shallow_from_fq_nmod_mpoly(V + i, B->coeffs + i, d);
+    res->coeffs = V;
+    res->exps = B->exps;
+    res->alloc = B->length;
+    res->length = B->length;
+}
+
 void fq_nmod_mpoly_univar_init(fq_nmod_mpoly_univar_t A, const fq_nmod_mpoly_ctx_t FLINT_UNUSED(ctx))
 {
     A->coeffs = NULL;
@@ -63,45 +79,87 @@ void fq_nmod_mpoly_univar_set_coeff_ui(fq_nmod_mpoly_univar_t A, ulong e, const 
 {
     /* c may be a coefficient of A, which is converted with A */
     int c_in_A = (c >= A->coeffs && c < A->coeffs + A->alloc);
+    gr_mpoly_struct cv[1];
+    const gr_mpoly_struct * cg = (const gr_mpoly_struct *) c;
     GR_VIEW(gctx, cctx, ctx);
     TO_GR_U(A);
     if (!c_in_A)
-        TO_GR(c);
-    GR_MUST_SUCCEED(gr_mpoly_univar_set_coeff_ui(GR_UNIVAR(A), e, GR_POLY(c), gctx));
-    if (!c_in_A)
-        FROM_GR(c);
+    {
+        _gr_mpoly_shallow_from_fq_nmod_mpoly(cv, c, d);
+        cg = cv;
+    }
+    GR_MUST_SUCCEED(gr_mpoly_univar_set_coeff_ui(GR_UNIVAR(A), e, cg, gctx));
     FROM_GR_U(A);
 }
 
 /* the coefficients of A are made with the bits of B */
 void fq_nmod_mpoly_to_univar(fq_nmod_mpoly_univar_t A, const fq_nmod_mpoly_t B, slong var, const fq_nmod_mpoly_ctx_t ctx)
 {
+    /* B may be a coefficient of A, which is converted with A */
+    int B_in_A = (B >= A->coeffs && B < A->coeffs + A->alloc);
+    gr_mpoly_struct Bv[1];
+    const gr_mpoly_struct * Bg = (const gr_mpoly_struct *) B;
     GR_VIEW(gctx, cctx, ctx);
     TO_GR_U(A);
-    TO_GR(B);
-    GR_MUST_SUCCEED(gr_mpoly_to_univar(GR_UNIVAR(A), GR_POLY(B), var, gctx));
-    FROM_GR(B);
+    if (!B_in_A)
+    {
+        _gr_mpoly_shallow_from_fq_nmod_mpoly(Bv, B, d);
+        Bg = Bv;
+    }
+    GR_MUST_SUCCEED(gr_mpoly_to_univar(GR_UNIVAR(A), Bg, var, gctx));
     FROM_GR_U(A);
 }
 
 void _fq_nmod_mpoly_from_univar(fq_nmod_mpoly_t A, flint_bitcnt_t Abits, const fq_nmod_mpoly_univar_t B, slong var, const fq_nmod_mpoly_ctx_t ctx)
 {
+    /* A may be a coefficient of B, which is then converted in place */
+    int A_in_B = (A >= B->coeffs && A < B->coeffs + B->alloc);
+    gr_mpoly_univar_t Bv;
+    gr_mpoly_struct * V;
+    const gr_mpoly_univar_struct * Bg = GR_UNIVAR(B);
     GR_VIEW(gctx, cctx, ctx);
-    TO_GR(A);
-    TO_GR_U(B);
-    GR_MUST_SUCCEED(_gr_mpoly_from_univar(GR_POLY(A), Abits, GR_UNIVAR(B), var, gctx));
-    FROM_GR_U(B);
-    FROM_GR(A);
+    V = A_in_B ? NULL : flint_malloc(FLINT_MAX(B->length, 1) * sizeof(gr_mpoly_struct));
+    if (A_in_B)
+        TO_GR_U(B);     /* which converts A */
+    else
+        TO_GR(A);
+    if (!A_in_B)
+    {
+        _shallow_univar(Bv, V, B, d);
+        Bg = Bv;
+    }
+    GR_MUST_SUCCEED(_gr_mpoly_from_univar(GR_POLY(A), Abits, Bg, var, gctx));
+    if (A_in_B)
+        FROM_GR_U(B);
+    else
+        FROM_GR(A);
+    flint_free(V);
 }
 
 void fq_nmod_mpoly_from_univar(fq_nmod_mpoly_t A, const fq_nmod_mpoly_univar_t B, slong var, const fq_nmod_mpoly_ctx_t ctx)
 {
+    /* A may be a coefficient of B, which is then converted in place */
+    int A_in_B = (A >= B->coeffs && A < B->coeffs + B->alloc);
+    gr_mpoly_univar_t Bv;
+    gr_mpoly_struct * V;
+    const gr_mpoly_univar_struct * Bg = GR_UNIVAR(B);
     GR_VIEW(gctx, cctx, ctx);
-    TO_GR(A);
-    TO_GR_U(B);
-    GR_MUST_SUCCEED(gr_mpoly_from_univar(GR_POLY(A), GR_UNIVAR(B), var, gctx));
-    FROM_GR_U(B);
-    FROM_GR(A);
+    V = A_in_B ? NULL : flint_malloc(FLINT_MAX(B->length, 1) * sizeof(gr_mpoly_struct));
+    if (A_in_B)
+        TO_GR_U(B);     /* which converts A */
+    else
+        TO_GR(A);
+    if (!A_in_B)
+    {
+        _shallow_univar(Bv, V, B, d);
+        Bg = Bv;
+    }
+    GR_MUST_SUCCEED(gr_mpoly_from_univar(GR_POLY(A), Bg, var, gctx));
+    if (A_in_B)
+        FROM_GR_U(B);
+    else
+        FROM_GR(A);
+    flint_free(V);
 }
 
 int fq_nmod_mpoly_univar_degree_fits_si(const fq_nmod_mpoly_univar_t A,

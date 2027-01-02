@@ -50,6 +50,25 @@ TEST_FUNCTION_START(nmod_mat_mul, state)
 {
     slong i;
 
+    /* an empty inner dimension, for every modulus size */
+    for (i = 0; i < 64; i++)
+    {
+        nmod_mat_t A, B, C;
+        ulong mod = n_nextprime(UWORD(1) << (i % FLINT_BITS), 1);
+        slong m = 2 + n_randint(state, 40), n = 2 + n_randint(state, 40);
+
+        nmod_mat_init(A, m, 0, mod);
+        nmod_mat_init(B, 0, n, mod);
+        nmod_mat_init(C, m, n, mod);
+        nmod_mat_randtest(C, state);
+        nmod_mat_mul(C, A, B);
+        if (!nmod_mat_is_zero(C))
+            TEST_FUNCTION_FAIL("k = 0: nonzero product (m = %wd, n = %wd)\n", m, n);
+        nmod_mat_clear(A);
+        nmod_mat_clear(B);
+        nmod_mat_clear(C);
+    }
+
     for (i = 0; i < 1000 * flint_test_multiplier(); i++)
     {
         nmod_mat_t A, B, C, D;

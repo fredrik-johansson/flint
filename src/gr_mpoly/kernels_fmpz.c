@@ -24,6 +24,14 @@
 typedef void (*_fmpz_mpoly_binary_func)(fmpz_mpoly_t, const fmpz_mpoly_t, const fmpz_mpoly_t, const fmpz_mpoly_ctx_t);
 typedef int (*_fmpz_mpoly_binary_func_int)(fmpz_mpoly_t, const fmpz_mpoly_t, const fmpz_mpoly_t, const fmpz_mpoly_ctx_t);
 
+/* whether the storage of A is worth reusing for a result from inputs of
+   len terms in all */
+static int
+_reuse_suits(const gr_mpoly_t A, slong len)
+{
+    return A->coeffs_alloc <= 64 + 8 * (double) len * len;
+}
+
 /* Calls func or ifunc with A, B, C in the fmpz_mpoly layout; returns the
    int result of ifunc, or 1 for func. */
 static int
@@ -37,14 +45,18 @@ _fmpz_binary(gr_mpoly_t A, const gr_mpoly_t B, const gr_mpoly_t C, gr_mpoly_ctx_
     _gr_mpoly_shallow_to_fmpz_mpoly(Cv, C, ctx);
     fmpz_mpoly_init(T, FCTX(ctx));
 
-    /* If A is not an input, its storage is reused for the result. */
-    if (A != B && A != C)
+    /* If A is not an input, its storage is reused for the result, unless
+       it is much larger than the inputs: the swap clears the coefficients
+       past the length of A (the whole allocation: 1 ms per tiny product
+       into a destination of 10^6 coefficients) */
+    if (A != B && A != C && _reuse_suits(A, B->length + C->length))
         _gr_mpoly_swap_fmpz_mpoly(A, T, ctx);
 
+    /* the same struct for a square, which fmpz_mpoly_mul detects */
     if (func != NULL)
-        func(T, Bv, Cv, FCTX(ctx));
+        func(T, Bv, (B == C) ? Bv : Cv, FCTX(ctx));
     else
-        res = ifunc(T, Bv, Cv, FCTX(ctx));
+        res = ifunc(T, Bv, (B == C) ? Bv : Cv, FCTX(ctx));
 
     _gr_mpoly_swap_fmpz_mpoly(A, T, ctx);
     fmpz_mpoly_clear(T, FCTX(ctx));
@@ -94,7 +106,7 @@ _gr_fmpz_mpoly_pow_ui(gr_mpoly_t A, const gr_mpoly_t B, ulong k, gr_mpoly_ctx_t 
 
     _gr_mpoly_shallow_to_fmpz_mpoly(Bv, B, ctx);
     fmpz_mpoly_init(T, FCTX(ctx));
-    if (A != B)
+    if (A != B && _reuse_suits(A, B->length * (double) k))
         _gr_mpoly_swap_fmpz_mpoly(A, T, ctx);
     res = fmpz_mpoly_pow_ui(T, Bv, k, FCTX(ctx));
     _gr_mpoly_swap_fmpz_mpoly(A, T, ctx);

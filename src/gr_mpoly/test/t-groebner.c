@@ -237,6 +237,55 @@ TEST_FUNCTION_START(gr_mpoly_groebner, state)
             }
         }
 
+        /* the fraction-free S-polynomial is a multiple of the monic one */
+        if (F->length >= 2 && gr_ctx_is_field(cctx) == T_TRUE)
+        {
+            gr_mpoly_t s1, s2, t1, t2;
+            gr_mpoly_init(s1, ctx); gr_mpoly_init(s2, ctx);
+            gr_mpoly_init(t1, ctx); gr_mpoly_init(t2, ctx);
+            if (gr_mpoly_spoly(s1, F->entries + 0, F->entries + 1, ctx) == GR_SUCCESS &&
+                gr_mpoly_spoly_fraction_free(s2, F->entries + 0, F->entries + 1, ctx) == GR_SUCCESS)
+            {
+                int ok = (s1->length == s2->length);
+                if (ok && s1->length > 0)
+                {
+                    GR_MUST_SUCCEED(gr_mpoly_mul_scalar(t1, s1, s2->coeffs, ctx));
+                    GR_MUST_SUCCEED(gr_mpoly_mul_scalar(t2, s2, s1->coeffs, ctx));
+                    ok = (gr_mpoly_equal(t1, t2, ctx) == T_TRUE);
+                }
+                if (!ok)
+                {
+                    flint_printf("FAIL: spoly_fraction_free, ring %d\n", which);
+                    flint_abort();
+                }
+            }
+            gr_mpoly_clear(s1, ctx); gr_mpoly_clear(s2, ctx);
+            gr_mpoly_clear(t1, ctx); gr_mpoly_clear(t2, ctx);
+        }
+
+        /* the ideal length limit: on failure, G2 still generates the ideal
+           of F (each F_i reduces to zero modulo a Groebner basis of G2) */
+        status = gr_mpoly_buchberger_naive_fraction_free_with_limits(G2, F, 1 + n_randint(state, 3), WORD_MAX, WORD_MAX, ctx);
+        if (status == GR_UNABLE &&
+            gr_mpoly_buchberger_naive_fraction_free_with_limits(H2, G2, 40, WORD_MAX, WORD_MAX, ctx) == GR_SUCCESS)
+        {
+            for (i = 0; i < F->length; i++)
+            {
+                gr_mpoly_t s;
+                gr_mpoly_init(s, ctx);
+                if (gr_ctx_is_field(cctx) == T_TRUE)
+                    GR_MUST_SUCCEED(gr_mpoly_reduction_monic_part(s, F->entries + i, H2, ctx));
+                else
+                    GR_MUST_SUCCEED(gr_mpoly_reduction_primitive_part(s, F->entries + i, H2, ctx));
+                if (s->length != 0)
+                {
+                    flint_printf("FAIL: the basis after a limit does not generate the ideal, ring %d\n", which);
+                    flint_abort();
+                }
+                gr_mpoly_clear(s, ctx);
+            }
+        }
+
 cleanup:
         gr_mpoly_vec_clear(F, ctx);
         gr_mpoly_vec_clear(F2, ctx);

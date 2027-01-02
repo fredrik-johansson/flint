@@ -97,9 +97,13 @@ _gr_ctx_prime_char_le(int * prime_field, const fmpz_t k, gr_ctx_t cctx)
         return 0;
     }
 
+    /* the Frobenius identity holds in every commutative ring of prime
+       characteristic p; some rings (nmod8, nmod32) report their modulus,
+       prime or not */
     fmpz_init(p);
     if (gr_ctx_fq_prime(p, cctx) == GR_SUCCESS && fmpz_abs_fits_ui(p) &&
-            fmpz_cmp(k, p) >= 0 && gr_ctx_is_commutative_ring(cctx) == T_TRUE)
+            fmpz_cmp(k, p) >= 0 && n_is_prime(fmpz_get_ui(p)) &&
+            gr_ctx_is_commutative_ring(cctx) == T_TRUE)
         res = fmpz_get_ui(p);
     fmpz_clear(p);
 
@@ -301,11 +305,44 @@ gr_mpoly_pow_ui_generic(gr_mpoly_t A, const gr_mpoly_t B, ulong k, gr_mpoly_ctx_
     return status;
 }
 
+/* B^k for k < 0: only units have inverses, which over an integral domain
+   are the constants with invertible coefficients */
+static int
+_gr_mpoly_pow_fmpz_neg(gr_mpoly_t A, const gr_mpoly_t B, const fmpz_t k, gr_mpoly_ctx_t ctx)
+{
+    gr_ctx_struct * cctx = GR_MPOLY_CCTX(ctx);
+    slong N = mpoly_words_per_exp(B->bits, GR_MPOLY_MCTX(ctx));
+
+    if (B->length == 0)
+        return GR_DOMAIN;
+
+    if (B->length == 1 && mpoly_monomial_is_zero(B->exps, N))
+    {
+        gr_ptr c;
+        fmpz_t e;
+        int status;
+
+        GR_TMP_INIT(c, cctx);
+        fmpz_init(e);
+        fmpz_neg(e, k);
+        status = gr_inv(c, B->coeffs, cctx);
+        if (status == GR_SUCCESS)
+            status = gr_pow_fmpz(c, c, e, cctx);
+        if (status == GR_SUCCESS)
+            status = gr_mpoly_set_scalar(A, c, ctx);
+        fmpz_clear(e);
+        GR_TMP_CLEAR(c, cctx);
+        return status;
+    }
+
+    return (gr_ctx_is_integral_domain(cctx) == T_TRUE) ? GR_DOMAIN : GR_UNABLE;
+}
+
 int
 gr_mpoly_pow_fmpz(gr_mpoly_t A, const gr_mpoly_t B, const fmpz_t k, gr_mpoly_ctx_t ctx)
 {
     if (fmpz_sgn(k) < 0)
-        return GR_DOMAIN;
+        return _gr_mpoly_pow_fmpz_neg(A, B, k, ctx);
 
     if (fmpz_abs_fits_ui(k))
         return gr_mpoly_pow_ui(A, B, fmpz_get_ui(k), ctx);

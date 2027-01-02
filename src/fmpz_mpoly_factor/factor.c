@@ -675,6 +675,7 @@ _factor(fmpz_mpoly_factor_t f, const fmpz_mpoly_t A,
     gr_mpoly_t GA;
     gr_mpoly_vec_t fac;
     fmpz_vec_t exp;
+    fmpz_t c;
     slong i;
     int status;
 
@@ -683,10 +684,13 @@ _factor(fmpz_mpoly_factor_t f, const fmpz_mpoly_t A,
     fmpz_vec_init(exp, 0);
 
     _gr_mpoly_shallow_from_fmpz_mpoly(GA, A, gctx);
-    status = _gr_mpoly_factor_reduce(f->constant, fac, exp, GA, gctx, _gr_core, &algo);
+    /* (the constant in c: f is unchanged on failure) */
+    fmpz_init(c);
+    status = _gr_mpoly_factor_reduce(c, fac, exp, GA, gctx, _gr_core, &algo);
 
     if (status == GR_SUCCESS)
     {
+        fmpz_swap(f->constant, c);
         fmpz_mpoly_factor_fit_length(f, fac->length, ctx);
         f->num = fac->length;
         for (i = 0; i < fac->length; i++)
@@ -696,6 +700,7 @@ _factor(fmpz_mpoly_factor_t f, const fmpz_mpoly_t A,
         }
     }
 
+    fmpz_clear(c);
     gr_mpoly_vec_clear(fac, gctx);
     fmpz_vec_clear(exp);
     gr_ctx_clear(cctx);

@@ -67,12 +67,9 @@ remainder theorem. This is transparent: the result is the GCD over
 $\mathbb{F}_p$ in all cases. The details, including the exact selection
 rules, are described in [](algorithms/multivariate/modp-gcd).
 
-The single-algorithm functions are exported mainly for testing and
-benchmarking. They treat zero inputs and the trivial cases like
-`nmod_mpoly_gcd`, and otherwise return 0 when the method cannot be applied
-(for example when the degree bounds would overflow the dense
-representation of Brown's algorithm) or fails, so a caller should be
-prepared to fall back to `nmod_mpoly_gcd`.
+The single-algorithm functions (`nmod_mpoly_gcd_brown` and so on) are
+kept for compatibility. They once used one algorithm each and could fail;
+they now compute the GCD as `nmod_mpoly_gcd` does.
 
 ## Example {#example}
 

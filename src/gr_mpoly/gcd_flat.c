@@ -158,10 +158,10 @@ _rp_clear(_rp_struct * R)
     nmod_poly_clear(R->mu);
     for (j = 0; j < R->nfac; j++)
     {
-        nmod_poly_clear(R->fac + j);
-        nmod_poly_clear(R->idem + j);
         if (R->fac[j].length > 2)
             fq_nmod_ctx_clear(R->fq + j);
+        nmod_poly_clear(R->fac + j);
+        nmod_poly_clear(R->idem + j);
     }
     flint_free(R->fac);
     flint_free(R->idem);
@@ -1551,9 +1551,10 @@ _image_gcd(_rpoly_struct * G, _rp_struct ** Rp, ulong p, const ulong * tau,
         _rp_init(R, p, FF->k, deg);
         if (!_rp_setup(R, FF, &T, state))
         {
-            /* (marks the cache invalid) */
+            /* an empty cache, marked invalid by the modulus 0 */
             _rp_clear(R);
             _rp_init(R, 2, FF->k, deg);
+            R->mod.n = 0;
             _tpow_clear(&T);
             return 0;
         }
@@ -1652,6 +1653,7 @@ _gr_mpoly_flat_gcd_modular(fmpz_mpoly_t G, const fmpz_mpoly_t A, const fmpz_mpol
     flint_rand_init(state);
     flint_rand_set_seed(state, 1 + A->length, 3 + B->length);
     _rp_init(&cache, 2, k, deg);
+    cache.mod.n = 0;        /* invalid: no prime matches */
     lm = flint_calloc(FLINT_MAX(n, 1), sizeof(ulong));
     tau = flint_calloc(FLINT_MAX(r, 1), sizeof(ulong));
     lmA = flint_malloc(nz * sizeof(ulong));
@@ -1880,7 +1882,6 @@ cleanup:
             fmpq_clear(Q + i);
         flint_free(Q);
     }
-    (void) nz;
     _rpoly_clear(&Gi);
     _pimg_clear(&S);
     _rp_clear(&cache);
@@ -2032,7 +2033,7 @@ _gr_mpoly_gcd_flat(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
     if (A->length == 0 || B->length == 0)
         return GR_UNABLE;
 
-    if (_gr_mpoly_flat_gcd_cutoffs && FF->r == 0 && _gr_mpoly_flat_field_degree(FF) * (A->length + B->length) <= FLAT_GCD_MPOLY_CUTOFF)
+    if (_gr_mpoly_flat_gcd_cutoffs && FF->r == 0 && (double) _gr_mpoly_flat_field_degree(FF) * (A->length + B->length) <= FLAT_GCD_MPOLY_CUTOFF)
         return GR_UNABLE;
 
     fmpz_mpoly_init(P, FF->Z);
@@ -2186,7 +2187,7 @@ _gr_poly_gcd_flat(gr_poly_t G, const gr_poly_t A, const gr_poly_t B, gr_ctx_t K,
         return GR_UNABLE;
 
     /* (small inputs over number fields: the Euclidean algorithm is faster) */
-    if (_gr_mpoly_flat_gcd_cutoffs && FF->r == 0 && _gr_mpoly_flat_field_degree(FF) * FLINT_MIN(A->length, B->length) <= FLAT_GCD_POLY_CUTOFF)
+    if (_gr_mpoly_flat_gcd_cutoffs && FF->r == 0 && (double) _gr_mpoly_flat_field_degree(FF) * FLINT_MIN(A->length, B->length) <= FLAT_GCD_POLY_CUTOFF)
         return GR_UNABLE;
 
     gr_mpoly_ctx_init(mctx, K, 1, ORD_LEX);
@@ -2252,13 +2253,13 @@ int
 _gr_poly_gcd_flat_suits(slong D, slong lenA, slong lenB)
 {
     (void) lenA;
-    return !_gr_mpoly_flat_gcd_cutoffs || D * lenB > FLAT_GCD_POLY_CUTOFF;
+    return !_gr_mpoly_flat_gcd_cutoffs || (double) D * lenB > FLAT_GCD_POLY_CUTOFF;
 }
 
 int
 _gr_mpoly_gcd_flat_suits(slong D, slong lenA, slong lenB)
 {
-    return !_gr_mpoly_flat_gcd_cutoffs || D * (lenA + lenB) > FLAT_GCD_MPOLY_CUTOFF;
+    return !_gr_mpoly_flat_gcd_cutoffs || (double) D * (lenA + lenB) > FLAT_GCD_MPOLY_CUTOFF;
 }
 
 /* ------------------------------------------------------------------------ */
@@ -2464,7 +2465,6 @@ _gr_poly_quotient_poly_gcd(gr_ptr G, slong * lenG, gr_srcptr A, slong lenA,
         if (_gr_mpoly_flat_field_init(&FF, K, 1) == GR_SUCCESS)
         {
             gr_poly_t a, b, g;
-            slong sz = K->sizeof_elem;
 
             /* (shallow copies of the inputs) */
             a->coeffs = (gr_ptr) A;
@@ -2482,7 +2482,6 @@ _gr_poly_quotient_poly_gcd(gr_ptr G, slong * lenG, gr_srcptr A, slong lenA,
             }
             gr_poly_clear(g, K);
             _gr_mpoly_flat_field_clear(&FF);
-            (void) sz;
         }
     }
 

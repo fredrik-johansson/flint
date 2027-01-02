@@ -117,6 +117,8 @@ static int _try_array_DEG(slong Btotaldeg, slong Ctotaldeg,
 }
 
 
+#define SQR_HEAP_MIN_LENGTH 24
+
 /* Squaring by the generic commutative heap algorithm, which computes
    each cross product once: faster than Johnson's product of B by B. */
 static void
@@ -178,7 +180,9 @@ void nmod_mpoly_mul(
     */
     if (nvars < 1 || min_length < 20 || max_length < 50)
     {
-        if (B == C)
+        /* the commutative squaring from SQR_HEAP_MIN_LENGTH terms (below,
+           its set-up costs up to 1.5 times Johnson's product) */
+        if (B == C && B->length >= SQR_HEAP_MIN_LENGTH)
             _nmod_mpoly_sqr_heap(A, B, ctx);
         else
             _nmod_mpoly_mul_johnson_maxfields(A, B, maxBfields, C, maxCfields, ctx);

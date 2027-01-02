@@ -845,6 +845,7 @@ reducible, in which case the correct factor is selected numerically.
 ::: function
 int gr_tower_sqrt_at(gr_ptr res, gr_srcptr x, slong k, gr_tower_t T)
 int gr_tower_sqrt(gr_ptr res, gr_srcptr x, gr_tower_t T)
+int gr_tower_sqrt_enclosure(gr_ptr res, gr_srcptr x, const acb_t zroot, gr_tower_t T)
 
 Sets `res` to the principal square root of `x` if it lies in $F_k$
 ($F_n$). Returns `GR_DOMAIN` if `x` is not a square in $F_k$, and
@@ -859,6 +860,9 @@ where rational numbers and rational functions are tested directly. No
 lattice reduction is involved. Elements whose value at a place of
 degree one of the steps is not a square are discarded before their
 norms are computed ([](algorithms/exact/tower-roots#radicals)).
+`gr_tower_sqrt_enclosure` decides the sign of the root found against
+`zroot`, an enclosure of the wanted root, instead of the principal
+branch.
 :::
 
 Above the degree `GR_TOWER_OPT_EXPRESS_DEGREE_LIMIT` (an option),
@@ -1160,6 +1164,7 @@ int gr_tower_flat_compose(fmpz_mpoly_q_t res, const fmpz_mpoly_q_t x, const fmpz
 truth_t gr_tower_flat_num_is_zero(fmpz_mpoly_q_t x, gr_tower_flat_t F)
 truth_t gr_tower_flat_num_is_zero_tried(fmpz_mpoly_q_t x, gr_tower_flat_t F, slong tried, slong * reached)
 slong gr_tower_flat_prec_limit(const fmpz_mpoly_q_t x, gr_tower_flat_t F)
+truth_t gr_tower_flat_equal(const fmpz_mpoly_q_t a, const fmpz_mpoly_q_t b, gr_tower_flat_t F, acb_t za, int * have_za)
 int gr_tower_flat_rationalize(fmpz_mpoly_q_t x, gr_tower_flat_t F)
 int gr_tower_flat_has_alg_var(const fmpz_mpoly_t p, gr_tower_flat_t F)
 slong gr_tower_flat_max_step(const fmpz_mpoly_t p, gr_tower_flat_t F)
@@ -1180,7 +1185,12 @@ Operations on flat elements. In order:
   the enclosures up to the precision `tried`, which the caller knows to
   contain zero, and reports the precision reached;
 * the precision up to which enclosures of `x` are tried before an
-  exact method ([](algorithms/exact/zero-testing#prec-limit)).
+  exact method ([](algorithms/exact/zero-testing#prec-limit));
+* whether `a` = `b`, comparing the fractions and enclosures before the
+  zero test of $a - b$, whose numerator can be much larger than those
+  of `a` and `b`; `za` (with `*have_za` 0 on the first call) caches an
+  enclosure of `a` for further comparisons with it, and both may be
+  `NULL`.
 
 Of the last three functions, `gr_tower_flat_rationalize` makes the
 denominator of `x` free of algebraic generators (`GR_UNABLE` beyond the

@@ -825,6 +825,33 @@ gr_mpoly_resultant(gr_mpoly_t R, const gr_mpoly_t A, const gr_mpoly_t B,
     if (_gr_mpoly_resultant_kronecker(R, A, B, var, 1, ctx) == GR_SUCCESS)
         return GR_SUCCESS;
 
+    /* outside integral domains the subresultant algorithm is not valid:
+       univariate inputs by gr_poly_resultant, others not */
+    if (gr_ctx_is_integral_domain(cctx) != T_TRUE)
+    {
+        gr_poly_t a, b;
+        gr_ptr r;
+        int status;
+
+        if (gr_mpoly_is_gr_poly(A, var, ctx) != T_TRUE ||
+            gr_mpoly_is_gr_poly(B, var, ctx) != T_TRUE)
+            return GR_UNABLE;
+
+        gr_poly_init(a, cctx);
+        gr_poly_init(b, cctx);
+        GR_TMP_INIT(r, cctx);
+        status = gr_mpoly_get_gr_poly(a, A, var, ctx);
+        status |= gr_mpoly_get_gr_poly(b, B, var, ctx);
+        if (status == GR_SUCCESS)
+            status = gr_poly_resultant(r, a, b, cctx);
+        if (status == GR_SUCCESS)
+            status = gr_mpoly_set_scalar(R, r, ctx);
+        GR_TMP_CLEAR(r, cctx);
+        gr_poly_clear(a, cctx);
+        gr_poly_clear(b, cctx);
+        return status;
+    }
+
     return _gr_mpoly_resultant_prs(R, A, B, var, ctx);
 }
 

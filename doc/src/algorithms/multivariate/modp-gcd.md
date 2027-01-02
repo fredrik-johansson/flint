@@ -313,10 +313,46 @@ at once that the GCD is 1 or one of the inputs, and chooses among Brown's
 algorithm (with sparse Zippel images), Zippel2, Hensel lifting and an
 extension of the field by the density of the inputs, their degrees
 compared with the number of points of the field, and the estimated cost
-of the dense recursion; the rules are in the documentation of
-`gr_mpoly_gcd_cofactors_generic`. Each algorithm returns failure rather
-than an incorrect result, and the next one is tried. The returned GCD is
-monic, and the cofactors are scaled accordingly.
+of the dense recursion. Each algorithm returns failure rather than an
+incorrect result, and the next one is tried. The returned GCD is monic,
+and the cofactors are scaled accordingly. The rules, with the constants
+of `src/gr_mpoly/gcd.c` that set them:
+
+- *Degree bounds.* Over fields of at least `EST_MIN_CARDINALITY`
+  elements, by evaluation at random points; they stop at the first
+  variable that rules out a GCD 1 and one input dividing the other,
+  unless all are wanted (for Hensel lifting). Over prime fields of fewer
+  elements they are taken in $\mathbb{F}_p$ when $p$ plus the number of
+  variables is at least 8, else in $\mathbb{F}_{p^k}$ of at least 1024
+  elements, with Zech logarithms for inputs of `EST_ZECH_MIN_TERMS` terms
+  or more, or where the univariate GCDs of a round reach twice the size of
+  the table.
+- *Hensel lifting at zero.* Over fields of at least
+  `HENSEL_MIN_CARDINALITY` elements, for sparse inputs (filling less than
+  1/`HENSEL_SPARSITY` of their degree boxes) whose leading coefficients in
+  the main variable have constant terms, unless Brown's dense recursion by
+  the degree bounds is estimated at less than `HENSEL_BROWN_RATIO` times
+  the terms of the inputs.
+- *Hensel lifting at random points.* Over smaller fields, for inputs of
+  fewer than `EXT_MIN_TERMS` terms with a degree above $q/2$ in some
+  variable, filling more than `HENSEL_SMALL_DENSITY` of their degree
+  boxes. The degree bounds skip the points that give a GCD of too large a
+  degree, and a lower degree is lifted only once a second point agrees.
+- *Extensions.* Over fields of fewer than `EXT_SMALL_FIELD` elements, for
+  inputs of `EXT_MIN_TERMS` terms or more (unless, in at most five
+  variables, $q$ is odd and exceeds every degree by at least 10: then
+  Brown's algorithm over $\mathbb{F}_q$ comes first), or when Brown's
+  algorithm runs out of points: the GCD over $\mathbb{F}_{q^k}$ of at
+  least `EXT_MIN_CARDINALITY` elements and `EXT_POINTS_PER_DEGREE` times
+  the degrees, mapped back. Zech logarithms are used up to `EXT_ZECH_MAX`
+  elements where they pay for their table (inputs of `EXT_ZECH_MIN_TERMS`
+  terms or more, or a degree box times the largest degree of at least the
+  size of the field), else the packed representation.
+- *Zippel2.* Where that extension would be packed, sparse inputs in three
+  or more variables go first to the smallest field $\mathbb{F}_{q^k}$ of
+  at least `Z2_EXT_MIN` elements and `Z2_EXT_POINTS_PER_DEGREE` times the
+  degrees, if it has at most `EXT_ZECH_MAX` elements ($\mathbb{F}_q$
+  itself when $k = 1$), with Zech logarithms.
 
 ## Use in FLINT {#use}
 
@@ -328,13 +364,13 @@ monic, and the cofactors are scaled accordingly.
 - Brown's algorithm, with Zippel's sparse images where an image is sparse:
   `_gr_mpoly_gcd_brown`; over fields with too few points, the same in an
   extension ([](#lem-ext)).
-- Zippel's algorithm with bivariate images and Berlekamp–Massey (Zippel2)
-  and Hensel lifting (`_gr_mpoly_gcd_hensel`) are cores of the generic GCD
-  too, chosen as described in the documentation of `gr_mpoly`.
+- Zippel's algorithm with bivariate images and Berlekamp–Massey
+  (Zippel2, `_gr_mpoly_gcd_zippel2`) and Hensel lifting
+  (`_gr_mpoly_gcd_hensel`) are cores of the generic GCD too, chosen as
+  above.
 - `nmod_mpoly_gcd_brown`, `nmod_mpoly_gcd_zippel`, `nmod_mpoly_gcd_zippel2`
   and `nmod_mpoly_gcd_hensel` (and the same for the other types) are kept
-  for compatibility: each uses the generic reductions with one of these
-  cores (`_gr_mpoly_gcd_cofactors_algo`), or the generic core where that one
-  cannot be used.
+  for compatibility: they compute the generic GCD, whatever algorithm it
+  chooses (`_gr_mpoly_gcd_cofactors_algo`).
 
 ::: functions nmod_mpoly_gcd nmod_mpoly_gcd_cofactors nmod_mpoly_gcd_brown nmod_mpoly_gcd_zippel nmod_mpoly_gcd_zippel2 nmod_mpoly_gcd_hensel fq_nmod_mpoly_gcd fmpz_mod_mpoly_gcd :::

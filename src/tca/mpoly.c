@@ -821,11 +821,12 @@ _eval_mod(const fmpz_mpoly_t c, const ulong * vals, slong n, slong nz, nmod_t mo
     r dividing g.) Returns 0 when no place among a few certifies it.
 */
 #define TCA_MPOLY_MODULAR_TRIES 3
+#define TCA_MPOLY_MODULAR_PLACES 200
 
 static int
 _modular_certificate(const gr_mpoly_t P, gr_mpoly_ctx_t Actx, gr_mpoly_flat_field_struct * FF, flint_rand_t state)
 {
-    slong n = FF->n, k = FF->k, r = FF->r, nz = n + k + r, g, try, i, j;
+    slong n = FF->n, k = FF->k, r = FF->r, nz = n + k + r, g, try, places, i, j;
     slong * degs, * degs2;
     fmpz_mpoly_t PF, Mc;
     ulong * vals;
@@ -848,7 +849,11 @@ _modular_certificate(const gr_mpoly_t P, gr_mpoly_ctx_t Actx, gr_mpoly_flat_fiel
     for (i = 0; i < n; i++)
         g = n_gcd(g, degs[i]);
 
-    for (try = 0; try < TCA_MPOLY_MODULAR_TRIES && !res; try++)
+    /* a place needs every M_j to have a simple root in F_l, which gets
+       rare with several algebraic steps: the places are searched for
+       (cheaply) apart from the tries, which count the factorizations */
+    for (try = 0, places = 0; try < TCA_MPOLY_MODULAR_TRIES && !res &&
+                                places < TCA_MPOLY_MODULAR_PLACES; places++)
     {
         ulong l = n_randprime(state, 24, 1);
         nmod_t mod;
@@ -900,6 +905,7 @@ _modular_certificate(const gr_mpoly_t P, gr_mpoly_ctx_t Actx, gr_mpoly_flat_fiel
 
         if (!ok)
             continue;
+        try++;
 
         /* the reduction of P over F_{l^g} */
         {

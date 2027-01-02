@@ -847,9 +847,6 @@ int fq_nmod_mpoly_resultant(fq_nmod_mpoly_t R,
 int fq_nmod_mpoly_discriminant(fq_nmod_mpoly_t R,
           const fq_nmod_mpoly_t A, slong var, const fq_nmod_mpoly_ctx_t ctx);
 
-/* mpolyu ********************************************************************/
-/* mpolyn ********************************************************************/
-
 /* mpolyun *******************************************************************/
 
 /*** gcd *********************************************************************/

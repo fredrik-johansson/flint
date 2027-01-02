@@ -11,6 +11,8 @@
 
 #include "test_helpers.h"
 #include "gr_poly.h"
+#include "fmpz_mat.h"
+#include "mpoly.h"
 #include "gr_mpoly.h"
 
 /* A = P(x_0) */
@@ -114,6 +116,43 @@ TEST_FUNCTION_START(gr_mpoly_compose, state)
                 fflush(stdout);
                 flint_abort();
             }
+        }
+
+        /* monomials by the matrix of the substitution (a random monomial
+           or zero for each variable, coefficient one) */
+        {
+            fmpz_mat_t M;
+            fmpz_mat_init(M, GR_MPOLY_MCTX(ctxAC)->nfields + 1, GR_MPOLY_MCTX(ctxB)->nfields);
+            fmpz_mat_zero(M);
+            for (i = 0; i < nB; i++)
+            {
+                if (n_randint(state, 4) == 0)
+                {
+                    GR_MUST_SUCCEED(gr_mpoly_zero(C + i, ctxAC));
+                    mpoly_compose_mat_fill_column(M, NULL, 0, i, GR_MPOLY_MCTX(ctxB), GR_MPOLY_MCTX(ctxAC));
+                }
+                else
+                {
+                    do {
+                        GR_MUST_SUCCEED(gr_mpoly_randtest_bits(C + i, state, 1, 1 + n_randint(state, 4), ctxAC));
+                    } while (C[i].length != 1);
+                    GR_MUST_SUCCEED(gr_one(C[i].coeffs, cctx));
+                    mpoly_compose_mat_fill_column(M, C[i].exps, C[i].bits, i, GR_MPOLY_MCTX(ctxB), GR_MPOLY_MCTX(ctxAC));
+                }
+            }
+            s1 = gr_mpoly_compose_gr_mpoly(A1, B, Cp, ctxB, ctxAC);
+            s2 = _gr_mpoly_compose_mat(A2, B, M, ctxB, ctxAC);
+            if (s1 == GR_SUCCESS && s2 == GR_SUCCESS)
+            {
+                gr_mpoly_assert_canonical(A2, ctxAC);
+                if (gr_mpoly_equal(A1, A2, ctxAC) == T_FALSE)
+                {
+                    flint_printf("FAIL: compose_mat\n");
+                    gr_ctx_println(cctx);
+                    flint_abort();
+                }
+            }
+            fmpz_mat_clear(M);
         }
 
         /* univariate */

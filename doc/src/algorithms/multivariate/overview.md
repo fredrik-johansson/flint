@@ -22,10 +22,13 @@ rational and rational function modules built on top of the integer one.
 | $\F_q$ | `fq_nmod_mpoly`, `fq_zech_mpoly` | `fq_nmod_mpoly_factor`, `fq_zech_mpoly_factor` | |
 
 The generic `gr_mpoly` implements arithmetic (heap multiplication and
-division, threaded versions) for any coefficient ring; the `gr` contexts
-for the specialised types (`gr_ctx_init_fmpz_mpoly` and others) call the
-specialised functions, which are faster and also provide GCDs and
-factorisation.
+division, threaded versions), GCDs, factorisation, resultants and
+Gröbner bases for any suitable coefficient ring. The GCDs and
+factorisations of the specialised modules are this generic code, reached
+through views of their polynomials without copying; their arithmetic
+keeps its own faster kernels (dense and array multiplication, division
+without intermediate reductions), which the `gr_mpoly` functions over
+these rings call in turn.
 
 ## Representation {#representation}
 
@@ -115,10 +118,10 @@ described in:
 
 ## Practical advice {#advice}
 
-- Use the specialised modules rather than `gr_mpoly` over $\Z$, $\Q$ and
-  finite fields: they accumulate coefficients without
-  intermediate reductions, use dense methods when they pay, and provide
-  GCDs and factorisation.
+- Over $\Z$, $\Q$ and finite fields, the specialised modules and
+  `gr_mpoly` share the algorithms; the specialised types avoid the
+  generic dispatch and keep their dense and array kernels, which matters
+  most for small inputs and arithmetic.
 - The ordering only matters for the leading terms (and hence for division
   with remainder and Gröbner bases) and for the speed of the array
   methods; lex order is the natural one for recursive computations.

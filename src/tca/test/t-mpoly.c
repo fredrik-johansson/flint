@@ -70,30 +70,32 @@ _tm_rand(gr_mpoly_t A, flint_rand_t state, slong len, ulong deg, int alg, gr_mpo
    I = i (0 in the real field), G = Gamma(1/5) (not known to be
    transcendental, let alone independent of pi), H = Gamma(1/3) and
    Q = e^pi (each algebraically independent of pi: Chudnovsky,
-   Nesterenko, but the three together not known to be) */
+   Nesterenko, but the three together not known to be), F = Gamma(1/6)
+   (algebraic over Q(pi, Gamma(1/3)), in a tower of several algebraic
+   steps) */
 static void
 _tm_parse(gr_mpoly_t A, const char * str, gr_mpoly_ctx_t ctx)
 {
     gr_ctx_struct * K = GR_MPOLY_CCTX(ctx);
     slong n = GR_MPOLY_NVARS(ctx), i;
-    const char * names[] = {"x", "y", "z", "S", "R", "P", "E", "W", "I", "G", "H", "Q"};
-    const char * vn[12];
+    const char * names[] = {"x", "y", "z", "S", "R", "P", "E", "W", "I", "G", "H", "Q", "F"};
+    const char * vn[13];
     gr_mpoly_ctx_t c6;
     gr_mpoly_t B;
-    gr_mpoly_struct * C[12];
-    gr_mpoly_struct V[12];
+    gr_mpoly_struct * C[13];
+    gr_mpoly_struct V[13];
     gr_ptr t;
 
     GR_TMP_INIT(t, K);
     for (i = 0; i < n; i++)
         vn[i] = names[i];
-    for (i = 0; i < 9; i++)
+    for (i = 0; i < 10; i++)
         vn[n + i] = names[3 + i];
-    gr_mpoly_ctx_init(c6, K, n + 9, ORD_LEX);
+    gr_mpoly_ctx_init(c6, K, n + 10, ORD_LEX);
     GR_MUST_SUCCEED(gr_ctx_set_gen_names(c6, vn));
     gr_mpoly_init(B, c6);
     GR_MUST_SUCCEED(gr_set_str(B, str, c6));
-    for (i = 0; i < n + 9; i++)
+    for (i = 0; i < n + 10; i++)
     {
         gr_mpoly_init(V + i, ctx);
         C[i] = V + i;
@@ -129,8 +131,12 @@ _tm_parse(gr_mpoly_t A, const char * str, gr_mpoly_ctx_t ctx)
     GR_MUST_SUCCEED(gr_pi(t, K));
     GR_MUST_SUCCEED(gr_exp(t, t, K));
     GR_MUST_SUCCEED(gr_mpoly_set_scalar(V + n + 8, t, ctx));
+    GR_MUST_SUCCEED(gr_set_ui(t, 1, K));
+    GR_MUST_SUCCEED(gr_div_ui(t, t, 6, K));
+    GR_MUST_SUCCEED(gr_gamma(t, t, K));
+    GR_MUST_SUCCEED(gr_mpoly_set_scalar(V + n + 9, t, ctx));
     GR_MUST_SUCCEED(gr_mpoly_compose_gr_mpoly(A, B, C, c6, ctx));
-    for (i = 0; i < n + 9; i++)
+    for (i = 0; i < n + 10; i++)
         gr_mpoly_clear(V + i, ctx);
     gr_mpoly_clear(B, c6);
     gr_mpoly_ctx_clear(c6);
@@ -414,6 +420,9 @@ TEST_FUNCTION_START(tca_mpoly, state)
         _tm_expect_proof("x^2 + H*P*y^2 + P", 2, 1, 1, C);
         _tm_expect_proof("x^2 + Q*y^2 + P", 2, 1, 1, C);
         _tm_expect_proof("x^2 + H*Q*y^2 + P", 2, -1, 1, C);
+        /* Gamma(1/6) = 2^(-1/3) sqrt(3/pi) Gamma(1/3)^2: a modular
+           certificate needs a place for each of the algebraic steps */
+        _tm_expect_proof("x^2 + F*y^2 + 1", 2, 1, 1, C);
 
         /* irreducible by the Newton polytope, whatever the coefficients */
         _tm_expect_proof("x^2 + G*y^3 + 1", 2, 1, 1, C);

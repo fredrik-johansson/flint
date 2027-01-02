@@ -867,12 +867,12 @@ int nmod_mpoly_gcd_hensel(nmod_mpoly_t G, const nmod_mpoly_t A, const nmod_mpoly
 int nmod_mpoly_gcd_zippel(nmod_mpoly_t G, const nmod_mpoly_t A, const nmod_mpoly_t B, const nmod_mpoly_ctx_t ctx)
 int nmod_mpoly_gcd_zippel2(nmod_mpoly_t G, const nmod_mpoly_t A, const nmod_mpoly_t B, const nmod_mpoly_ctx_t ctx)
 
-Set `G` to the monic GCD of `A` and `B` by one algorithm: Brown's dense
-interpolation, Hensel lifting, Zippel's sparse interpolation in one main
-variable, or sparse interpolation with two main variables and the leading
-coefficient known in advance. Return 0 if the algorithm cannot be applied
-or fails. The trivial cases (monomials, missing variables, univariate
-inputs) are handled first, as in `nmod_mpoly_gcd`.
+Set `G` to the monic GCD of `A` and `B`. These functions are kept for
+compatibility: they once used one algorithm each (Brown's dense
+interpolation, Hensel lifting, Zippel's sparse interpolation in one or two
+main variables) and could fail; they now compute the GCD as
+`nmod_mpoly_gcd` does, with whatever algorithm it chooses, and return 0 only where it
+would.
 :::
 
 ::: function
@@ -1113,6 +1113,14 @@ reduced modulo $n$ when a chunk is complete.
 :::
 
 ::: function
+void _nmod_mpoly_pow_rmul(nmod_mpoly_t A, const ulong * Bcoeffs, const ulong * Bexps, slong Blen, ulong k, slong N, const ulong * cmpmask, nmod_t mod, nmod_mpoly_t T)
+void nmod_mpoly_pow_rmul(nmod_mpoly_t A, const nmod_mpoly_t B, ulong k, const nmod_mpoly_ctx_t ctx)
+
+Set `A` to $B^k$ by repeated multiplication; the underscore version works
+on a term array and uses `T` as scratch space.
+:::
+
+::: function
 int _nmod_mpoly_divides_threaded_pool(nmod_mpoly_t Q, const nmod_mpoly_t A, const nmod_mpoly_t B, const nmod_mpoly_ctx_t ctx, const thread_pool_handle * handles, slong num_handles)
 int _nmod_mpoly_divides_monagan_pearce(nmod_mpoly_t Q, const ulong * coeff2, const ulong * exp2, slong len2, const ulong * coeff3, const ulong * exp3, slong len3, flint_bitcnt_t bits, slong N, const ulong * cmpmask, nmod_t fctx)
 
@@ -1276,11 +1284,9 @@ The GCD is that of `gr_mpoly`; see [](algorithms/multivariate/modp-gcd).
 int _nmod_mpoly_gcd_algo(nmod_mpoly_t G, nmod_mpoly_t Abar, nmod_mpoly_t Bbar, const nmod_mpoly_t A, const nmod_mpoly_t B, const nmod_mpoly_ctx_t ctx, unsigned int algo)
 
 Compute the GCD `G` and, when `Abar` and `Bbar` are not `NULL`, the
-cofactors of the nonzero `A` and `B`: the generic GCD of `gr_mpoly` with
-`MPOLY_GCD_USE_ALL`, otherwise the single algorithm `algo`
-(`MPOLY_GCD_USE_BROWN`, `MPOLY_GCD_USE_HENSEL`, `MPOLY_GCD_USE_ZIPPEL`,
-`MPOLY_GCD_USE_ZIPPEL2` or `MPOLY_GCD_USE_PRS`) through
-`_gr_mpoly_gcd_cofactors_algo`. `G` has the smaller bits of `A` and `B`,
+cofactors of the nonzero `A` and `B`: the generic GCD of `gr_mpoly`
+through `_gr_mpoly_gcd_cofactors_algo` (whatever `algo`, but for
+`MPOLY_GCD_USE_PRS`, the subresultants). `G` has the smaller bits of `A` and `B`,
 and the cofactors those of `A` and `B`. Return 1 for success.
 :::
 

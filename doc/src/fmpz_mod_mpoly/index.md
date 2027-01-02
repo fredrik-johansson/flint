@@ -681,10 +681,11 @@ int fmpz_mod_mpoly_gcd_zippel(fmpz_mod_mpoly_t G, const fmpz_mod_mpoly_t A, cons
 int fmpz_mod_mpoly_gcd_zippel2(fmpz_mod_mpoly_t G, const fmpz_mod_mpoly_t A, const fmpz_mod_mpoly_t B, const fmpz_mod_mpoly_ctx_t ctx)
 int fmpz_mod_mpoly_gcd_subresultant(fmpz_mod_mpoly_t G, const fmpz_mod_mpoly_t A, const fmpz_mod_mpoly_t B, const fmpz_mod_mpoly_ctx_t ctx)
 
-Set `G` to the monic GCD by one algorithm: Brown's dense interpolation,
-Hensel lifting, Zippel's sparse interpolation, sparse interpolation with
-two main variables, or the subresultant pseudo-remainder sequence in one
-variable. Return 0 if the algorithm cannot be applied.
+Set `G` to the monic GCD. These functions are kept for compatibility:
+they once used one algorithm each and could fail; they now compute the GCD
+as `fmpz_mod_mpoly_gcd` does (with whatever algorithm it chooses; the
+subresultant version still by the subresultant pseudo-remainder sequence)
+and return 0 only where it would.
 :::
 
 ::: function

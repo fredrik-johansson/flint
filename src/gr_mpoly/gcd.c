@@ -112,7 +112,6 @@ static int
 _coeff_content2(gr_ptr c, const gr_mpoly_t A, const gr_mpoly_t B, gr_mpoly_ctx_t ctx)
 {
     gr_ctx_struct * cctx = GR_MPOLY_CCTX(ctx);
-    gr_ptr t;
     int status;
 
     if (_is_field(ctx))
@@ -126,7 +125,6 @@ _coeff_content2(gr_ptr c, const gr_mpoly_t A, const gr_mpoly_t B, gr_mpoly_ctx_t
         B = T;
     }
 
-    (void) t;
     status = _gr_vec_content(c, A->coeffs, A->length, cctx);
     status |= _content_chained(c, B->coeffs, B->length, cctx);
 
@@ -574,8 +572,12 @@ _poly_divexact(gr_poly_t t, const gr_poly_t a, const gr_poly_t g, gr_ctx_t cctx)
     return status;
 }
 
+#define UNIVAR_MAX_FREE_LENGTH 16777216.0     /* 2^24 */
+#define UNIVAR_MAX_LENGTH_PER_TERM 1024.0
+
 /* ess(A) and ess(B) depend only on x_v: a univariate gcd. Not done (*done
-   = 0) where the coefficient ring has no univariate gcd. */
+   = 0) where the coefficient ring has no univariate gcd; GR_UNABLE (done)
+   where the dense polynomials would be far longer than the inputs. */
 static int
 _try_univar(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar, int * done,
             const gr_mpoly_t A, const gr_mpoly_t B,
@@ -594,6 +596,16 @@ _try_univar(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar, int * done,
     TMP_INIT;
 
     *done = 0;
+
+    /* no dense polynomials out of all proportion to the terms (x^(2^36)
+       + 1 aborted on the allocation): not computed */
+    if ((double) la + lb > UNIVAR_MAX_FREE_LENGTH &&
+        (double) la + lb > UNIVAR_MAX_LENGTH_PER_TERM * (double) (A->length + B->length))
+    {
+        *done = 1;
+        return GR_UNABLE;
+    }
+
     TMP_START;
 
     /* one block for the four polynomials, which never grow */
@@ -879,10 +891,12 @@ _gcd_missing_var(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
     gr_mpoly_univar_init(Au, ctx);
     gr_mpoly_init(M, ctx);
 
+    /* (gcds of other pairs: not with the data of this one, which for the
+       generic core says that its estimates were run) */
     status = gr_mpoly_to_univar(Au, A, v, ctx);
     status |= gr_mpoly_set(G, B, ctx);
     if (status == GR_SUCCESS)
-        status |= _univar_content(G, Au, ctx, core, data);
+        status |= _univar_content(G, Au, ctx, core, NULL);
 
     /* the coefficients of Au are free of x_v, so is G */
     if (status == GR_SUCCESS && FLINT_MIN(Aminv, Bminv) != 0)
@@ -1392,14 +1406,20 @@ _sort_keys_desc(slong * perm, slong * tmp, slong len, const ulong * keys,
     }
 }
 
+#if FLINT_BITS == 64
+#define KEY_HASH_MULTIPLIER UWORD(0x9e3779b97f4a7c15)
+#else
+#define KEY_HASH_MULTIPLIER UWORD(0x9e3779b9)
+#endif
+
 static ulong
 _key_hash(const ulong * key, slong N)
 {
     ulong h = 0;
     slong i;
     for (i = 0; i < N; i++)
-        h = (h ^ key[i]) * UWORD(0x9e3779b97f4a7c15);
-    return h ^ (h >> 29);
+        h = (h ^ key[i]) * KEY_HASH_MULTIPLIER;
+    return h ^ (h >> (FLINT_BITS / 2 - 3));
 }
 
 /* V = A in K[x_v][others], keys in V->bits (enough for A): the terms are
@@ -2256,7 +2276,7 @@ _brown_try_mul(gr_mpoly_t G, gr_mpoly_t QA, gr_mpoly_t QB, int * done,
     gr_ctx_struct * cctx = GR_MPOLY_CCTX(ctx);
     gr_poly_t h, q, r;
     gr_mpoly_t Gm, T, T2;
-    int status, ok = 0;
+    int status;
 
     *done = 0;
     gr_poly_init(h, cctx);
@@ -2302,7 +2322,6 @@ _brown_try_mul(gr_mpoly_t G, gr_mpoly_t QA, gr_mpoly_t QB, int * done,
             goto cleanup;
     }
 
-    ok = 1;
     status |= _mul_by_poly_v(Gm, c, v, ctx);
     gr_mpoly_swap(G, Gm, ctx);
     *done = (status == GR_SUCCESS);
@@ -2314,7 +2333,6 @@ cleanup:
     gr_mpoly_clear(Gm, ctx);
     gr_mpoly_clear(T, ctx);
     gr_mpoly_clear(T2, ctx);
-    (void) ok;
     return status;
 }
 
@@ -3055,7 +3073,7 @@ _skel_points(const gr_mpoly_t G, slong x0, gr_mpoly_ctx_t ctx)
 {
     mpoly_ctx_struct * mctx = GR_MPOLY_MCTX(ctx);
     slong i, N = mpoly_words_per_exp(G->bits, mctx), off, sh;
-    slong ngroups = 0, nmax = 0, ntop = 0, run = 0, S;
+    slong ngroups = 0, nmax = 0, ntop = 0, S;
     ulong mask = (-UWORD(1)) >> (FLINT_BITS - G->bits);
     ulong * e;
     slong * cnt;
@@ -3079,7 +3097,6 @@ _skel_points(const gr_mpoly_t G, slong x0, gr_mpoly_ctx_t ctx)
         nmax = FLINT_MAX(nmax, cnt[i]);
     }
     ntop = cnt[d];
-    (void) run;
     flint_free(cnt);
     flint_free(e);
 
@@ -3423,10 +3440,11 @@ _gr_mpoly_gcd_brown_mode(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
     gr_poly_struct * pam = ws->pam, * pbm = ws->pbm;
     gr_mpoly_struct * Aam = ws->Aam, * Bam = ws->Bam;
     gr_ptr am, a2;
-    int pairs = 0, have_split = 0, have_partner = 0;
+    int pairs = 0, have_partner = 0;
     _form_struct F;
     slong x0 = -1;
     int zip_mode = 0, zip_decided = 0, have_form = 0, zip_image = 0;
+    int tried_mask = 0, stable;     /* the stable interpolants (of a failed trial) */
     int have_H = 0, status = GR_SUCCESS, cmp, changed;
     /* images by probabilistic runs allowed; one of them in H */
     int prob_images = prob, used_prob = 0;
@@ -3588,7 +3606,6 @@ _gr_mpoly_gcd_brown_mode(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
     {
         status |= _vsplit_set(SA, VA, cctx);
         status |= _vsplit_set(SB, VB, cctx);
-        have_split = 1;
     }
 
     /* at the top level, images in several variables in parallel for large
@@ -3773,6 +3790,21 @@ have_image:
         FLINT_ASSERT(Ga->length > 0);
         mpoly_get_monomial_ui(lm, Ga->exps, Ga->bits, mctx);
 
+        /* a Zippel image is only known to lie in the support of the form:
+           it is used only with the leading monomial of the exact reference
+           (a smaller one may be the image of a proper divisor of the gcd,
+           e.g. of D with G = D U, U free of x0, when a term of G(a0) that
+           fixed the form vanished), else the image is computed in full */
+        if (zip_image && _cmp_monomials_ui(lm, lmH, ctx) != 0)
+        {
+            zip_image = 0;
+            status |= _brown_image(Ga, NULL, NULL, Aa, Ba, 0, _brown_ws_child(ws, ctx), ctx);
+            if (status != GR_SUCCESS)
+                goto cleanup;
+            FLINT_ASSERT(Ga->length > 0);
+            mpoly_get_monomial_ui(lm, Ga->exps, Ga->bits, mctx);
+        }
+
         /* a smaller leading monomial (or a coprime one), or the first
            image of H, only from exact images in a proved run */
         if (image_prob && !prob && (!have_H ||
@@ -3855,6 +3887,7 @@ have_image:
                 lmH[j] = lm[j];
             have_H = 1;
             used_prob = image_prob;
+            tried_mask = 0;
         }
         else
         {
@@ -3871,8 +3904,15 @@ have_image:
                 status |= _vpoly_interp(PB, S, &changedB, Cb, a, M, ma, ctx);
             }
 
-            /* one of the three stable before Brown's bound: try it */
-            if (status == GR_SUCCESS && M->length - 1 + 1 < bound2)
+            /* one of the three stable before Brown's bound: try it; not
+               again with the same stable interpolants, unchanged, as a
+               failed trial (a new stable one may allow the product check) */
+            stable = zip_mode ? !changed :
+                        (!changed) | ((!changedA) << 1) | ((!changedB) << 2);
+            if (tried_mask & ~stable)
+                tried_mask = 0;
+            if (status == GR_SUCCESS && M->length - 1 + 1 < bound2 &&
+                stable != tried_mask)
             {
                 int done = 0, which, all = 0;
                 if (prob && !zip_mode && !changed && !changedA && !changedB)
@@ -3917,6 +3957,7 @@ have_image:
                 }
                 if (done)
                     goto success;
+                tried_mask = stable;
             }
         }
 
@@ -4043,7 +4084,6 @@ cleanup:
     _form_clear(&F);
     *ws->used = *P.used;
     flint_rand_clear(P.state);
-    (void) have_split;
 
     if (status == GR_SUCCESS)
         status = _canonicalise(G, Abar, Bbar, ctx);
@@ -4510,10 +4550,6 @@ _gr_mpoly_ext_clear(gr_mpoly_ext_struct * ext, gr_ctx_t F)
     gr_ctx_clear(ext->E);
 }
 
-static int _gr_mpoly_gcd_zippel2(gr_mpoly_t G, gr_mpoly_t Abar,
-        gr_mpoly_t Bbar, const gr_mpoly_t A0, const gr_mpoly_t B0,
-        gr_mpoly_ctx_t ctx);
-
 /* Zippel2 needs fewer points than the other algorithms: through the
    smallest extension with Zech logarithms of at least Z2_EXT_MIN elements
    and Z2_EXT_POINTS_PER_DEGREE times the degrees */
@@ -4605,7 +4641,7 @@ _ext_plain_zech(const fmpz_t q, const gr_mpoly_t A, const gr_mpoly_t B, gr_mpoly
    zippel2, by _gr_mpoly_gcd_zippel2 in a small extension with Zech
    logarithms, where the plain extension would have none (GR_UNABLE if
    it has them, or there is no small one) */
-static int
+int
 _gr_mpoly_gcd_extension(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
         const gr_mpoly_t A, const gr_mpoly_t B, const fmpz_t q, int zippel2,
         gr_mpoly_ctx_t ctx)
@@ -5756,7 +5792,6 @@ int
 _gr_mpoly_gcd_multimod(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
             const gr_mpoly_t A, const gr_mpoly_t B, gr_mpoly_ctx_t ctx)
 {
-    gr_ctx_struct * cctx = GR_MPOLY_CCTX(ctx);
     mpoly_ctx_struct * mctx = GR_MPOLY_MCTX(ctx);
     flint_bitcnt_t bits = FLINT_MAX(A->bits, B->bits);
     slong N = mpoly_words_per_exp(bits, mctx), nprimes;
@@ -5767,7 +5802,7 @@ _gr_mpoly_gcd_multimod(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
     fmpz_t cA, cB, g, gamma, m, t;
     ulong p, * cmpmask, * lmH;
     int status = GR_SUCCESS, have_H = 0, done = 0, have_form = 0;
-    int tried_est = 0, tried_a = 0, tried_b = 0, alias_A, alias_B, cof = 1;
+    int tried_est = 0, tried_a = 0, tried_b = 0, alias_A, alias_B;
     int est_ok = 0, tried_div = 0, pre_ta = 1, pre_tb = 1, coprime = 0;
     gr_mpoly_t HA, HB, Abm, Bbm;
     fmpz_t bound;
@@ -6034,9 +6069,16 @@ _gr_mpoly_gcd_multimod(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
             status = _skel_image(Gm, Am, Bm, &F, state, pctx);
             if (status != GR_SUCCESS && status != GR_UNABLE)
                 goto next;
+            /* only with the leading monomial of the exact reference (see
+               the same test in _gr_mpoly_gcd_brown_mode) */
+            if (status == GR_SUCCESS)
+                status = _repack_to(Gm, bits, pctx);
+            if (status == GR_SUCCESS && (!have_H ||
+                    mpoly_monomial_cmp(Gm->exps, lmH, N, cmpmask) != 0))
+                status = GR_UNABLE;
             /* the cofactors by exact division mod p, which also checks the
                image (else it is computed in full) */
-            if (status == GR_SUCCESS && cof &&
+            if (status == GR_SUCCESS &&
                 (gr_mpoly_divides(Abm, Am, Gm, pctx) != GR_SUCCESS ||
                  gr_mpoly_divides(Bbm, Bm, Gm, pctx) != GR_SUCCESS))
                 status = GR_UNABLE;
@@ -6045,13 +6087,13 @@ _gr_mpoly_gcd_multimod(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
         {
             /* the estimates have ruled out a gcd 1, A | B and B | A */
             int skip = (nimages == 0 && est_ok);
-            status = _gr_mpoly_gcd_cofactors_reduce(Gm, cof ? Abm : NULL,
-                                        cof ? Bbm : NULL, Am, Bm, pctx,
+            status = _gr_mpoly_gcd_cofactors_reduce(Gm, Abm,
+                                        Bbm, Am, Bm, pctx,
                                         _gcd_core_generic, skip ? &skip : NULL);
         }
         if (status == GR_SUCCESS)
             status = _repack_to(Gm, bits, pctx);
-        if (status == GR_SUCCESS && cof)
+        if (status == GR_SUCCESS)
         {
             status |= _repack_to(Abm, bits, pctx);
             status |= _repack_to(Bbm, bits, pctx);
@@ -6126,11 +6168,8 @@ _gr_mpoly_gcd_multimod(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
         if (!have_H)
         {
             _lift_image(H, Gm, p, N, ctx);
-            if (cof)
-            {
-                _lift_image(HA, Abm, p, N, ctx);
-                _lift_image(HB, Bbm, p, N, ctx);
-            }
+            _lift_image(HA, Abm, p, N, ctx);
+            _lift_image(HB, Bbm, p, N, ctx);
             fmpz_set_ui(m, p);
             mpoly_monomial_set(lmH, Gm->exps, N);
             have_H = 1;
@@ -6138,20 +6177,17 @@ _gr_mpoly_gcd_multimod(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
         }
         else
         {
-            if (cof)
-            {
-                fmpz_set(t, m);
-                _crt_merge(HA, t, Abm, p, T, cmpmask, N, ctx);
-                fmpz_set(t, m);
-                _crt_merge(HB, t, Bbm, p, T, cmpmask, N, ctx);
-            }
+            fmpz_set(t, m);
+            _crt_merge(HA, t, Abm, p, T, cmpmask, N, ctx);
+            fmpz_set(t, m);
+            _crt_merge(HB, t, Bbm, p, T, cmpmask, N, ctx);
             changed = _crt_merge(H, m, Gm, p, T, cmpmask, N, ctx);
         }
 
         /* with the cofactors: done, without a division, once the modulus
            exceeds the bound and the heights rule out a wrapped product
            (as the typed fmpz_mpolyl_gcd_brown does) */
-        if (cof && fmpz_cmp(m, bound) > 0 && _height_ok(H, HA, m) &&
+        if (fmpz_cmp(m, bound) > 0 && _height_ok(H, HA, m) &&
                                              _height_ok(H, HB, m))
         {
             /* H HA = gamma Ap; with c = cont(H), Gt = H / c and
@@ -6172,8 +6208,8 @@ _gr_mpoly_gcd_multimod(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
         /* once stable: the primitive part of H, if it divides both; with
            the cofactors only where these divisions, by an H of few terms
            and words, cost less than the primes the heights still need */
-        if (!changed && (!cof || (!tried_div &&
-                _multimod_divide_first(H, m, bound))))
+        if (!changed && !tried_div &&
+                _multimod_divide_first(H, m, bound))
         {
             tried_div = 1;
             status |= gr_mpoly_set(Gt, H, ctx);
@@ -6242,7 +6278,6 @@ cleanup:
     gr_mpoly_clear(Qb, ctx);
     gr_mpoly_clear(HA, ctx); gr_mpoly_clear(HB, ctx);
     fmpz_clear(bound);
-    (void) cctx;
 
     return status;
 }
@@ -6885,10 +6920,8 @@ _z2_evals_step(gr_mpoly_t R, _z2_evals_struct * E, const gr_mpoly_t A,
 static int
 _z2_evals_value(gr_ptr v, _z2_evals_struct * E, const gr_mpoly_t A, gr_ctx_t cctx)
 {
-    slong sz = cctx->sizeof_elem;
     int status = _gr_vec_dot(v, NULL, 0, A->coeffs, E->cur, E->len, cctx);
     status |= _gr_vec_mul(E->cur, E->cur, E->inc, E->len, cctx);
-    (void) sz;
     return status;
 }
 
@@ -6962,8 +6995,6 @@ _z2_skel_start(_z2_skel_struct * S, slong req, gr_ctx_t cctx)
 static void
 _z2_skel_clear(_z2_skel_struct * S, gr_ctx_t cctx)
 {
-    slong sz = cctx->sizeof_elem;
-    (void) sz;
     _gr_vec_clear(S->h, S->len, cctx);
     _gr_vec_clear(S->sol, S->len, cctx);
     flint_free(S->h);
@@ -7192,7 +7223,7 @@ cleanup:
     return ok;
 }
 
-static int
+int
 _gr_mpoly_gcd_zippel2(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
         const gr_mpoly_t A0, const gr_mpoly_t B0, gr_mpoly_ctx_t ctx)
 {

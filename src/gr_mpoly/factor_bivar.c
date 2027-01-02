@@ -1669,6 +1669,13 @@ _bp_factor_smprime(int * success, gr_poly_t c, _bp_struct ** F, slong * Flen,
             break;
 
         status |= _elem_from_index(alpha_tmp, t, p, (p != 0) ? gen : NULL, K);
+        if (status != GR_SUCCESS)
+            break;
+        /* without a generator the points are the images of the integers,
+           which repeat from the characteristic on (a finite field whose
+           cardinality is unknown, e.g. a gr_poly_quotient) */
+        if (t > 0 && p == 0 && gr_is_zero(alpha_tmp, K) == T_TRUE)
+            break;
         status |= _bp_eval_gen1(Aeval, A, alpha_tmp, K);
         if (status != GR_SUCCESS)
             break;
@@ -4594,11 +4601,6 @@ _mpoly_deflate_perm(gr_mpoly_t A, flint_bitcnt_t bits, const ulong * strides,
     return status | gr_mpoly_canonical_associate(A, NULL, A, ctx);
 }
 
-/*
-    The irreducible factors of A in three or more variables (as for a
-    factorization core) over a finite field, by Wang's algorithm.
-    GR_UNABLE if it fails (as when the field is too small).
-*/
 /* B, primitive in each variable, of degree 2 in x = x_v: B = a x^2 + b x +
    c factors if and only if the discriminant D = b^2 - 4 a c is a square
    s^2, as the primitive parts of 2 a x + b +- s. With done, Af is set to
@@ -4699,6 +4701,11 @@ cleanup:
     return status;
 }
 
+/*
+    The irreducible factors of A in three or more variables (as for a
+    factorization core) over a finite field, by Wang's algorithm.
+    GR_UNABLE if it fails (as when the field is too small).
+*/
 int
 _gr_mpoly_factor_irred_multivar(gr_mpoly_vec_t Af, gr_mpoly_t A, gr_mpoly_ctx_t ctx)
 {

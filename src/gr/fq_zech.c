@@ -1184,9 +1184,6 @@ gr_method_tab_input _fq_zech_methods_input[] =
     {GR_METHOD_IS_SQUARE,       (gr_funcptr) _gr_fq_zech_is_square},
     {GR_METHOD_SQRT,            (gr_funcptr) _gr_fq_zech_sqrt},
 
-    {GR_METHOD_IS_SQUARE,       (gr_funcptr) _gr_fq_zech_is_square},
-    {GR_METHOD_SQRT,            (gr_funcptr) _gr_fq_zech_sqrt},
-
     {GR_METHOD_CTX_FQ_PRIME,            (gr_funcptr) _gr_ctx_fq_zech_prime},
     {GR_METHOD_CTX_FQ_DEGREE,           (gr_funcptr) _gr_ctx_fq_zech_degree},
     {GR_METHOD_CTX_FQ_ORDER,            (gr_funcptr) _gr_ctx_fq_zech_order},

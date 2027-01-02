@@ -599,10 +599,10 @@ _bpoly_value(const _bpoly_struct * S, const ulong * val, nmod_t mod)
     return _dot(S->cmod, val, 0, S->length, mod);
 }
 
-/* the XY-content of A (a gcd of polynomials in z, canonical): of a single
+/* the XY-content of the polynomial split as S (a gcd of polynomials in z, canonical): of a single
    term with the monomial content when a coefficient is a term */
 static int
-_xy_content(gr_mpoly_t c, const _bpoly_struct * S, const gr_mpoly_t A,
+_xy_content(gr_mpoly_t c, const _bpoly_struct * S,
                             const _bma_info_struct * I, gr_mpoly_ctx_t ctx)
 {
     slong g, i, k, n = I->n, m = I->m;
@@ -666,7 +666,6 @@ _xy_content(gr_mpoly_t c, const _bpoly_struct * S, const gr_mpoly_t A,
     }
 
     flint_free(e);
-    (void) A;
     return status;
 }
 
@@ -1593,6 +1592,11 @@ _bma_core(gr_mpoly_t Gp, gr_mpoly_t QA, gr_mpoly_t QB,
                 {
                     int over = 0;
                     fmpz_t sub;
+                    /* the points of the last minor variable are w^j
+                       whatever the bases (K[m - 1] = 1): with one minor
+                       variable the bases change nothing, a prime does */
+                    if (m <= 1)
+                        break;
                     fmpz_init(sub);
                     fmpz_one(sub);
                     for (k = 0; k < m; k++)
@@ -2248,8 +2252,8 @@ _gr_mpoly_gcd_bma(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
         _bpoly_clear(SB);
         goto cleanup;
     }
-    status |= _xy_content(cA, SA, A, I, ctx);
-    status |= _xy_content(cB, SB, B, I, ctx);
+    status |= _xy_content(cA, SA, I, ctx);
+    status |= _xy_content(cB, SB, I, ctx);
     _bpoly_clear(SA);
     _bpoly_clear(SB);
     if (status != GR_SUCCESS)
@@ -2290,12 +2294,13 @@ _gr_mpoly_gcd_bma(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
         slong * dgam = flint_malloc(n * sizeof(slong));
         slong * bG = flint_malloc(2 * I->m * sizeof(slong) + 1), * lG = bG + I->m;
         flint_rand_t state;
+        ulong * full;
 
         /* deg H = deg G + deg gamma - deg lc(G), the degrees of G and of
            its leading coefficient from trivariate images */
         flint_rand_init(state);
         mpoly_degrees_si(dgam, gamma->exps, gamma->length, gamma->bits, mctx);
-        ulong * full = flint_malloc(I->m * sizeof(ulong) + 1);
+        full = flint_malloc(I->m * sizeof(ulong) + 1);
 
         for (k = 0; k < I->m; k++)
             full[k] = I->degbound[k];

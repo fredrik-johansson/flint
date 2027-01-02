@@ -478,12 +478,17 @@ _tca_roots_squarefree(gr_vec_t roots, const gr_poly_t f_in, gr_ctx_t ctx)
     if (status == GR_SUCCESS && f->length - 1 >= 3 && !_tca_poly_is_binomial(f, ctx))
     {
         int found;
-        status = _tca_roots_two_powers(roots, f, &found, ctx);
-        if (status == GR_SUCCESS && found)
+        slong len0 = roots->length;
+        int s2 = _tca_roots_two_powers(roots, f, &found, ctx);
+        if (s2 == GR_SUCCESS && found)
         {
             gr_poly_clear(f, ctx);
             return GR_SUCCESS;
         }
+        /* a failure of the shortcut (under the effort limits, say) leaves
+           the other methods: the roots it appended are dropped */
+        if (s2 != GR_SUCCESS)
+            gr_vec_set_length(roots, len0, ctx);
     }
 
     /* exact factorization over the field of the coefficients, when it

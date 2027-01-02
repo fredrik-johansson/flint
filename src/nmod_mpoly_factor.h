@@ -297,8 +297,6 @@ int nmod_mpoly_factor_wang(nmod_mpoly_factor_t f,
 int nmod_mpoly_factor_zippel(nmod_mpoly_factor_t f,
                              const nmod_mpoly_t A, const nmod_mpoly_ctx_t ctx);
 
-/* gcd ***********************************************************************/
-
 /* zip helpers ***************************************************************/
 
 int n_polyu2n_add_zip_must_match(n_polyun_t Z, const n_bpoly_t A,

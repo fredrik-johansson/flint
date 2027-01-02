@@ -9,8 +9,35 @@
     (at your option) any later version.  See <https://www.gnu.org/licenses/>.
 */
 
+#include <stddef.h>
 #include "gr.h"
 #include "gr_mpoly.h"
+#include "n_poly_types.h"
+
+/* The views and kernels cast between gr_mpoly_struct and the typed structs
+   below (and between gr_poly_struct and n_poly_struct, fmpz_poly_struct):
+   compile-time checks that their layouts agree. */
+#define SAME_MPOLY_LAYOUT(T) \
+    (sizeof(T) == sizeof(gr_mpoly_struct) && \
+     offsetof(T, coeffs) == offsetof(gr_mpoly_struct, coeffs) && \
+     offsetof(T, exps) == offsetof(gr_mpoly_struct, exps) && \
+     offsetof(T, length) == offsetof(gr_mpoly_struct, length) && \
+     offsetof(T, bits) == offsetof(gr_mpoly_struct, bits) && \
+     offsetof(T, coeffs_alloc) == offsetof(gr_mpoly_struct, coeffs_alloc) && \
+     offsetof(T, exps_alloc) == offsetof(gr_mpoly_struct, exps_alloc))
+
+#define SAME_POLY_LAYOUT(T) \
+    (sizeof(T) == sizeof(gr_poly_struct) && \
+     offsetof(T, coeffs) == offsetof(gr_poly_struct, coeffs) && \
+     offsetof(T, alloc) == offsetof(gr_poly_struct, alloc) && \
+     offsetof(T, length) == offsetof(gr_poly_struct, length))
+
+typedef char _gr_mpoly_layout_check[
+    (SAME_MPOLY_LAYOUT(nmod_mpoly_struct) &&
+     SAME_MPOLY_LAYOUT(fmpz_mod_mpoly_struct) &&
+     SAME_MPOLY_LAYOUT(fq_nmod_mpoly_struct) &&
+     SAME_POLY_LAYOUT(n_poly_struct) &&
+     SAME_POLY_LAYOUT(fmpz_poly_struct)) ? 1 : -1];
 
 extern int _gr_mpoly_methods_initialized;
 extern gr_static_method_table _gr_mpoly_methods;

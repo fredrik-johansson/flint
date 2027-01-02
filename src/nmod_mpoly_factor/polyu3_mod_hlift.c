@@ -49,7 +49,7 @@ static void n_polyu_sort_terms(n_polyu_t A)
 }
 
 
-int n_polyu_mod_is_canonical(const n_polyu_t A, nmod_t mod)
+static int n_polyu_mod_is_canonical(const n_polyu_t A, nmod_t mod)
 {
     slong i;
     if (A->length < 0)

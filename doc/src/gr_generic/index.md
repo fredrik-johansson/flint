@@ -116,6 +116,22 @@ The default of `gr_ctx_cardinality_fmpz`: returns `GR_DOMAIN` if
 otherwise the order of the finite field (`gr_ctx_fq_order`).
 :::
 
+::: function
+gr_ptr gr_generic_ctx_fraction_domain(gr_ctx_t ctx)
+int gr_generic_get_fraction(gr_ptr num, gr_ptr den, gr_srcptr x, gr_ctx_t ctx)
+int gr_generic_set_fraction(gr_ptr res, gr_srcptr num, gr_srcptr den, gr_ctx_t ctx)
+
+The defaults of `gr_ctx_fraction_domain` (`NULL`: no fraction domain is
+declared), `gr_get_fraction` and `gr_set_fraction` (`GR_UNABLE`).
+:::
+
+::: function
+int gr_generic_height_bits(slong * res, gr_srcptr x, gr_ctx_t ctx)
+
+The default of `gr_height_bits`: 0 in finite rings, `GR_UNABLE`
+otherwise.
+:::
+
 ## Elements and output {#elements}
 
 

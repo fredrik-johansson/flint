@@ -1,7 +1,7 @@
 ---
 title: gr_mpoly.h
 header: gr_mpoly.h
-description: Sparse multivariate polynomials over any generic ring, with heap-based multiplication and division (also multithreaded), division with remainder by ideals and pseudo-division, as a generic ring in its own right.
+description: Sparse multivariate polynomials over any generic ring, with heap-based multiplication and division (also multithreaded), GCDs, factorisation, resultants and Gröbner bases, as a generic ring in its own right.
 category: Generic rings
 order: 9
 ---
@@ -22,11 +22,12 @@ Products are computed with Johnson's heap algorithm and exact quotients
 and divisions with remainder with the heap algorithm of Monagan and
 Pearce [@MonPea2007; @MonPea2009], in parallel for large inputs over
 thread-safe coefficient rings ([](algorithms/multivariate/multiplication),
-[](algorithms/multivariate/division)); see
-[](algorithms/multivariate/overview) for the specialised multivariate
-modules
-(`fmpz_mpoly`, `nmod_mpoly`, `fq_nmod_mpoly`, ...), which are much faster
-over their rings and also provide GCDs and factorisation.
+[](algorithms/multivariate/division)). The module also computes GCDs
+([](#gcd)), factorisations, resultants and Gröbner bases. The specialised
+multivariate modules (`fmpz_mpoly`, `nmod_mpoly`, `fq_nmod_mpoly`, ...;
+see [](algorithms/multivariate/overview)) use these GCDs and
+factorisations through views of their polynomials, and keep faster
+kernels for arithmetic over their rings, which `gr_mpoly` calls in turn.
 
 ## Types and conventions {#conventions}
 
@@ -668,7 +669,10 @@ x^{p^i e}$, so that only the powers $B^{k_i}$ with $k_i < p$ are computed
 by multiplication; the coefficients are raised to the power $p^i$ with
 `gr_fq_frobenius`, or not at all over $\mathbb{Z}/p\mathbb{Z}$.
 
-`gr_mpoly_pow_fmpz` returns `GR_DOMAIN` if $k < 0$. For $k$ that does not
+For $k < 0$, `gr_mpoly_pow_fmpz` computes the power of a constant with
+invertible coefficient, and otherwise returns `GR_DOMAIN` over integral
+domains (only those constants are units) and `GR_UNABLE` over other
+rings. For $k$ that does not
 fit a `ulong` it handles monomials, and polynomials in prime
 characteristic as above, and returns `GR_UNABLE` otherwise or if the
 result would have more terms than the size limit of the context (or than
@@ -736,82 +740,33 @@ computed.
 
 These call the GCD method of the coefficient ring (see [](#kernels)), by
 default `gr_mpoly_gcd_cofactors_generic`, which requires an exact field or
-unique factorization domain. It is `_gr_mpoly_gcd_cofactors_reduce` with a
-generic core. Over a field this is Brown's dense interpolation algorithm:
-the inputs are taken as polynomials in the other variables over
-$K[x_v]$, for the variable $x_v$ needing the fewest evaluation points;
-the GCDs of their images at $x_v = a$ (computed by the same dispatch with
-one variable fewer) are scaled by the GCD of the leading coefficients
-and interpolated, unlucky points being recognised by their leading
-monomials, until the interpolant is stable and its primitive part divides
-both inputs. The points are $1, 2, 3, \ldots$ and then, in small
-characteristic, random elements. Over finite fields degree bounds by
-evaluation come first, which find a GCD $1$, or one input dividing the
-other, at once; they stop at the first variable that rules out both
-(unless all the bounds are wanted, for Hensel lifting). For three or more
-variables the images come from one pass over the terms: their values at
-the point, summed by degree in each variable and divided by the powers of
-its coordinate. Over
-prime fields of fewer than 16 elements they are taken in the field itself
-when $p$ plus the number of variables is at least 8 (as in the typed
-modules), else or where that gives up in $GF(p^k)$ of at least 1024
-elements (with Zech logarithms for inputs of 256 terms or more). Over finite fields of at least
-$2^{16}$ elements, sparse inputs (filling less than 1/16 of their degree
-boxes) whose leading coefficients in the main variable have constant
-terms go to Hensel lifting at the point zero, which keeps them sparse,
-unless Brown's dense recursion by the degree bounds of the GCD (the
-points that determine the GCD or a cofactor, at each level, times the
-terms evaluated there) is estimated at less than 48 times the terms of
-the inputs:
-the GCD of the images in the main variable is lifted one variable at a
-time against a multiple of one input, or of a combination of the two
-(see `_gr_mpoly_gcd_hensel`). Over smaller finite fields, inputs of
-fewer than 200 terms with a degree above $q/2$ in some variable, filling
-more than 1/1000 of their degree boxes or total-degree simplices, go to
-Hensel lifting at random points first (as in the typed modules). Over
-finite fields of fewer than 4096
-elements, for larger inputs (unless, in at most five variables, $q$ is
-odd and exceeds every degree of the inputs by at least 10: then Brown's
-algorithm over $GF(q)$ comes first) or when Brown's algorithm runs out
-of points, the GCD is computed over an extension $GF(q^k)$ and mapped back:
-of at least 4096 elements and 16 times the degrees, with Zech logarithms
-up to $2^{16}$ elements for inputs of 64 terms or more, else packed
-(with an embedding where $q$ is not prime, and a sparse modulus). Where
-that extension would be packed, sparse inputs in three or more variables
-(filling less than 1/20 of their degree boxes) go first to the smallest
-field $GF(q^k)$ with at least 512 elements and 8 times the degrees, if it
-has at most $2^{16}$ elements: $GF(q)$ itself when $k = 1$ (a copy with
-Zech logarithms where $q$ is not prime and the arithmetic is packed),
-else an extension with Zech logarithms. There the GCD is computed by
-Zippel's algorithm with two main variables:
-bivariate image GCDs (by Brown's algorithm) scaled by the GCD of the
-leading coefficients in the main variables, dense interpolation in the
-third variable and sparse interpolation (transposed Vandermonde systems)
-in the others from the support of the previous level; the result is
-checked by division and by its degrees in the main variables against the
-images. Over $\mathbb{Z}$ the core is `_gr_mpoly_gcd_bma` for sparse inputs in
-five or more variables, else the multimodular `_gr_mpoly_gcd_multimod`;
-over $\mathbb{Q}$ the same, after clearing denominators (the GCD made
-monic, the cofactors scaled back). Over
-other unique factorization domains, the core takes the
-GCD of the contents with respect to one variable (recursively) times the
-primitive part of the subresultant pseudo-GCD of the primitive parts
-(Ducos's algorithm, see `gr_mpoly_univar_pseudo_gcd`), the variable
-minimising its degree times the number of terms of the leading
-coefficients.
+unique factorization domain. The result is proven: every algorithm ends
+with exact divisions and a degree or leading-monomial argument, and
+returns `GR_UNABLE` rather than an unproven answer.
 
-On random inputs (see `src/gr_mpoly/profile/p-gcd.c`) the generic version
-takes 0.2 to 1.1 times the time of the typed algorithms over `nmod`,
-`fmpz_mod` and the packed `fq_nmod` ring with large fields, and 0.02 to
-1.4 times over small ones such as $\mathbb{F}_3$, $\mathbb{F}_{17}$ and
-$\mathbb{F}_{27}$. On the inputs of `src/nmod_mpoly/profile/p-gcd.c` it
-takes 0.4 to 1.4 times the time of the typed GCD.
+`gr_mpoly_gcd_cofactors_generic` is `_gr_mpoly_gcd_cofactors_reduce`
+(zero and monomial inputs, monomial and variable contents, deflation,
+variables of only one input, univariate inputs) with a generic core:
+
+- over fields, Brown's dense interpolation (`_gr_mpoly_gcd_brown`, with
+  Zippel's sparse images where the images are sparse); over finite fields
+  also Hensel lifting (`_gr_mpoly_gcd_hensel`), Zippel's algorithm with two
+  main variables (`_gr_mpoly_gcd_zippel2`) and the computation in an
+  extension of a small field (`_gr_mpoly_gcd_extension`), chosen by the
+  rules of [](algorithms/multivariate/modp-gcd#choice);
+- over $\mathbb{Z}$, the Berlekamp–Massey algorithm (`_gr_mpoly_gcd_bma`)
+  for sparse inputs in five or more variables, else the multimodular
+  algorithm (`_gr_mpoly_gcd_multimod`); over $\mathbb{Q}$ the same after
+  clearing denominators;
+- over other unique factorization domains, the GCD of the contents with
+  respect to one variable (recursively) times the primitive part of the
+  subresultant pseudo-GCD of the primitive parts (Ducos's algorithm, see
+  `gr_mpoly_univar_pseudo_gcd`), the variable minimising its degree times
+  the number of terms of the leading coefficients.
+
 Over `nmod` and word-size `fmpz_mod` with prime moduli, `fmpz`, `fmpq`
-(by clearing denominators) and the packed `fq_nmod` ring, the methods
-call the typed modules (`nmod_mpoly_gcd` and so on), which are all this
-generic GCD: `fmpz_mpoly_gcd` (thus also over `fmpq`), `nmod_mpoly_gcd`,
-`fmpz_mod_mpoly_gcd` (for word-size moduli) and `fq_nmod_mpoly_gcd` (thus
-also `fq_zech_mpoly_gcd`).
+and the packed `fq_nmod` ring, the methods call the typed modules
+(`nmod_mpoly_gcd` and so on), which are themselves this generic GCD.
 :::
 
 ::: function
@@ -908,10 +863,65 @@ returns `GR_UNABLE`.
 :::
 
 ::: function
-int _gr_mpoly_gcd_hensel(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar, const gr_mpoly_t A, const gr_mpoly_t B, int only_zero, gr_mpoly_ctx_t ctx)
+int _gr_mpoly_gcd_zippel2(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar, const gr_mpoly_t A, const gr_mpoly_t B, gr_mpoly_ctx_t ctx)
 
-The GCD by Hensel lifting over a field with enough elements for random
-points, for `A` and `B` with the same variables (at least two). The main
+Zippel's algorithm with two main variables over a finite field with
+enough points (used by the generic GCD in small fields, in their
+extensions with Zech logarithms): bivariate image GCDs scaled by the GCD
+of the leading coefficients in the main variables, dense interpolation in
+the third variable and sparse interpolation (transposed Vandermonde
+systems) in the others from the support of the previous level. The result
+is proven by exact division and by its degrees in the main variables
+against the exact images. Sets `G` (canonical) and the cofactors (either
+may be `NULL`), or returns `GR_UNABLE`.
+:::
+
+::: function
+int _gr_mpoly_gcd_extension(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar, const gr_mpoly_t A, const gr_mpoly_t B, const fmpz_t q, int zippel2, gr_mpoly_ctx_t ctx)
+
+The GCD and cofactors over a finite field of `q` elements through an
+extension $GF(q^k)$ with enough points (see
+[](algorithms/multivariate/modp-gcd#choice)), mapped back; with
+`zippel2`, by `_gr_mpoly_gcd_zippel2` in the smallest such extension with
+Zech logarithms (or in $F$ itself when it has enough points). Without
+`zippel2`, returns `GR_UNABLE` if `q` is large enough not to need an
+extension; with it, where the plain extension would have Zech logarithms
+or no small one with them exists.
+:::
+
+::: function
+int _gr_mpoly_ext_init(gr_mpoly_ext_struct * ext, gr_ctx_t F, slong k)
+int _gr_mpoly_ext_map(gr_mpoly_t B, gr_mpoly_ctx_t Bctx, const gr_mpoly_t A, gr_mpoly_ctx_t Actx, const gr_mpoly_ext_struct * ext, int down)
+void _gr_mpoly_ext_clear(gr_mpoly_ext_struct * ext, gr_ctx_t F)
+int _gr_mpoly_ext_frobenius_combine(gr_mpoly_vec_t Af, gr_mpoly_ctx_t ctx, const gr_mpoly_vec_t AfE, gr_mpoly_ctx_t Ectx, const gr_mpoly_ext_struct * ext)
+
+The extensions $E = GF(q^k)$ of a finite field $F$ used by the GCD and the
+factorization: `_gr_mpoly_ext_init` makes $E$ and the embedding of $F$,
+`_gr_mpoly_ext_map` maps a polynomial up to $E$, or with `down` back to $F$
+(`GR_UNABLE` if a coefficient is not in $F$), and
+`_gr_mpoly_ext_frobenius_combine` combines the irreducible factors over
+$E$ of a polynomial over $F$ into those over $F$, as products over the
+orbits of the Frobenius automorphism.
+:::
+
+::: function
+int _gr_mpoly_zip_master_poly(gr_ptr p, gr_srcptr w, slong n, gr_ctx_t cctx)
+int _gr_mpoly_zip_tvand_solve(gr_ptr x, gr_srcptr w, gr_srcptr b, gr_srcptr p, slong n, gr_ctx_t cctx)
+
+The transposed Vandermonde systems of sparse interpolation:
+`_gr_mpoly_zip_master_poly` sets `p` to $\prod_{i<n} (z - w_i)$ (length
+$n + 1$), and `_gr_mpoly_zip_tvand_solve` solves
+$\sum_j x_j w_j^{i+1} = b_i$, $i < n$, for distinct nonzero $w_j$ with that
+polynomial (`GR_DOMAIN` if the system is singular).
+:::
+
+::: function
+int _gr_mpoly_gcd_hensel(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar, const gr_mpoly_t A, const gr_mpoly_t B, int only_zero, gr_mpoly_ctx_t ctx)
+int _gr_mpoly_gcd_hensel_bounded(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar, const gr_mpoly_t A, const gr_mpoly_t B, int only_zero, const slong * gbound, gr_mpoly_ctx_t ctx)
+
+The GCD by Hensel lifting over a finite field, for `A` and `B` with the
+same variables (at least two), exponents of at most one word and degrees
+in proportion to their terms. The main
 variable $X$ is the one of smallest $\min(\deg A, \deg B)$, which makes
 the univariate partial fractions that every lifting step solves cheapest,
 and the others are lifted in order of increasing degree; the contents in $X$ are removed
@@ -923,8 +933,14 @@ $\gamma H$ at $\alpha$ is lifted with the leading coefficients $\gamma$ and
 $\mathrm{lc}_X(H)$ imposed (multivariate partial fractions by expansion in
 $x_i - \alpha_i$), and `G` is the primitive part of the first factor,
 checked by division. With `only_zero`, only the point zero is tried, which
-keeps sparse inputs sparse in the expansions. Sets `G` (not canonical) and
-the cofactors, or returns `GR_UNABLE`.
+keeps sparse inputs sparse in the expansions; otherwise zero, then random
+points, where a degree of the image GCD below the least seen (or below
+the bound) is lifted only once a second point agrees. With `gbound`
+(upper bounds on the degrees of the GCD in each variable, or `NULL`), the
+points giving a larger degree in $X$ are skipped. The first lifted
+variable is lifted with dense univariate products at a nonzero point or
+for dense images. Sets `G` (not canonical) and the cofactors, or returns
+`GR_UNABLE`.
 :::
 
 ::: function
@@ -1012,17 +1028,14 @@ the requested cofactors, or `GR_UNABLE`.
 ::: function
 int _gr_mpoly_gcd_cofactors_algo(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar, const gr_mpoly_t A, const gr_mpoly_t B, unsigned int algo, gr_mpoly_ctx_t ctx)
 
-As `gr_mpoly_gcd_cofactors_generic` with `algo` = `MPOLY_GCD_USE_ALL`;
-otherwise the reductions of `_gr_mpoly_gcd_cofactors_reduce` with a core
-of the single algorithm `algo`, for the algorithm-specific functions of the
-typed modules (kept for compatibility): `MPOLY_GCD_USE_BROWN` or
-`MPOLY_GCD_USE_ZIPPEL` (`_gr_mpoly_gcd_brown`, which takes Zippel's sparse
-images by itself), `MPOLY_GCD_USE_HENSEL` (`_gr_mpoly_gcd_hensel` at zero,
-then at random points), `MPOLY_GCD_USE_ZIPPEL2` (Zippel's algorithm with
-two main variables) or `MPOLY_GCD_USE_PRS` (the subresultants), over small
-finite fields in an extension. Over $\mathbb{Z}$ and $\mathbb{Q}$ (but for
-the subresultants), and where the algorithm cannot be used, the generic
-core does the work.
+For the algorithm-specific functions of the typed modules (kept for
+compatibility): with `algo` = `MPOLY_GCD_USE_PRS`, the reductions of
+`_gr_mpoly_gcd_cofactors_reduce` with the subresultant core; with any
+other value of `algo`, `gr_mpoly_gcd_cofactors_generic`, whatever
+algorithm it chooses. The individual algorithms are `_gr_mpoly_gcd_brown`
+(which takes Zippel's sparse images by itself), `_gr_mpoly_gcd_hensel`,
+`_gr_mpoly_gcd_zippel2`, `_gr_mpoly_gcd_bma`, `_gr_mpoly_gcd_multimod` and
+`_gr_mpoly_gcd_separate`.
 :::
 
 ::: function
@@ -1100,7 +1113,8 @@ cofactors `Abar` and `Bbar` (either may be `NULL`; from the divisions of
 the check). They return `GR_UNABLE` where the modular algorithm does,
 and, with $K_0 = \mathbb{Q}$, for small inputs: when $D$ times the
 length of the shorter input (univariate), respectively times the sum of
-the lengths (multivariate), is at most 12, respectively 16, the
+the lengths (multivariate), is at most `FLAT_GCD_POLY_CUTOFF` = 12,
+respectively `FLAT_GCD_MPOLY_CUTOFF` = 80, the
 Euclidean algorithm and Brown's algorithm over $L$ are faster. These
 are the gcd methods of the `gr_poly_quotient` towers over $\mathbb{Q}$
 and $\mathbb{Q}(t)$ which are fields (`_gr_poly_quotient_poly_gcd`,
@@ -1136,6 +1150,30 @@ The methods `GR_METHOD_POLY_GCD` and `GR_METHOD_MPOLY_GCD` of the
 over a tower of fields over $\mathbb{Q}$ or $\mathbb{Q}(t)$ known to be
 a field, and otherwise (and where the modular algorithm returns
 `GR_UNABLE`) the generic algorithms.
+:::
+
+::: function
+int _gr_poly_quotient_poly_factor(gr_ptr c, gr_vec_t fac, fmpz_vec_t mult, const gr_poly_t F, int flags, gr_ctx_t K)
+int _gr_poly_quotient_mpoly_factor(gr_ptr c, gr_mpoly_vec_t fac, fmpz_vec_t exp, const gr_mpoly_t A, int flags, gr_mpoly_ctx_t ctx)
+
+The methods `GR_METHOD_POLY_FACTOR` and `GR_METHOD_MPOLY_FACTOR` of the
+`gr_poly_quotient` contexts: `gr_poly_factor_tower`, respectively
+`gr_mpoly_factor_tower`, over towers over $\mathbb{Q}$ or
+$\mathbb{Q}(t_1, \ldots, t_r)$, and the generic versions otherwise (finite
+fields).
+:::
+
+::: function
+slong _gr_mpoly_flat_field_degree(const gr_mpoly_flat_field_struct * FF)
+int _gr_poly_gcd_flat_suits(slong D, slong lenA, slong lenB)
+int _gr_mpoly_gcd_flat_suits(slong D, slong lenA, slong lenB)
+int _gr_mpoly_flat_gcd_tower_suits(slong k, slong D, slong lenA, slong lenB)
+
+The size tests of the modular gcds: the degree $D = [L : K_0]$ of the flat
+field (saturating), and whether `_gr_poly_gcd_flat` and `_gr_mpoly_gcd_flat`
+are used for inputs of the given lengths in a field of degree $D$
+(`FLAT_GCD_POLY_CUTOFF`, `FLAT_GCD_MPOLY_CUTOFF`) and a tower of $k$
+algebraic steps.
 :::
 
 ::: function
@@ -1255,7 +1293,10 @@ factors, calling the kernel method `GR_METHOD_MPOLY_FACTOR`, whose default
 is `gr_mpoly_factor_generic`. `flags` is 0, or `GR_FACTOR_PARTIAL` to
 accept factors which could not be split further or not be proven
 irreducible (see `gr_factor`); by default only proven factorizations are
-returned.
+returned. Over a field, `c` is the leading coefficient and the factors are
+monic (canonical associates); over $\mathbb{Z}$ and other rings which are
+not fields, `c` holds the content and sign and the factors are primitive
+with canonical leading coefficient.
 The generic version uses the reductions with the core
 `_gr_mpoly_factor_irred_generic`, which handles finite fields: over other
 fields it returns `GR_UNABLE` when a factor in two or more variables is
@@ -1291,8 +1332,8 @@ recombination of these the true factors. It returns `GR_UNABLE` if no
 point is found, that is when $F$ is too small;
 `_gr_mpoly_factor_irred_generic` then factors $A$ over an extension
 $GF(q^k)$ with at least 64 elements and 4 times the product of the
-degree bounds (with Zech logarithms up to $2^{16}$ elements, as the GCD
-does), and multiplies the orbits of the factors under the Frobenius of
+degree bounds (with Zech logarithms up to $2^{16}$ elements), and
+multiplies the orbits of the factors under the Frobenius of
 the extension over $F$, which are the irreducible factors over $F$. In
 three or more variables it calls `_gr_mpoly_factor_irred_multivar`.
 :::
@@ -1992,8 +2033,9 @@ void gr_mpoly_univar_fit_length(gr_mpoly_univar_t A, slong length, gr_mpoly_ctx_
 void gr_mpoly_univar_zero(gr_mpoly_univar_t A, gr_mpoly_ctx_t ctx)
 void gr_mpoly_univar_swap(gr_mpoly_univar_t A, gr_mpoly_univar_t B, gr_mpoly_ctx_t ctx)
 slong gr_mpoly_univar_length(const gr_mpoly_univar_t A, gr_mpoly_ctx_t ctx)
+int gr_mpoly_univar_set(gr_mpoly_univar_t A, const gr_mpoly_univar_t B, gr_mpoly_ctx_t ctx)
 
-Memory management and basic access.
+Memory management and basic access; `gr_mpoly_univar_set` copies `B`.
 :::
 
 ::: function

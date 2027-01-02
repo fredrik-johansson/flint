@@ -25,6 +25,8 @@ void fq_nmod_mpoly_evaluate_one_fq_nmod(fq_nmod_mpoly_t A,
     slong d = fq_nmod_ctx_degree(ctx->fqctx);
     ulong * t;
     int aliased = (A == B);
+    gr_mpoly_struct B_view[1];
+    const gr_mpoly_struct * B_gr = (const gr_mpoly_struct *) B;
 
     _gr_mpoly_ctx_view_fq_nmod_mpoly(gctx, cctx, ctx);
     t = FLINT_ARRAY_ALLOC(d, ulong);
@@ -32,10 +34,11 @@ void fq_nmod_mpoly_evaluate_one_fq_nmod(fq_nmod_mpoly_t A,
 
     _gr_mpoly_from_fq_nmod_mpoly_inplace(A, 1, d);
     if (!aliased)
-        _gr_mpoly_from_fq_nmod_mpoly_inplace((void *) B, 1, d);
-    GR_MUST_SUCCEED(gr_mpoly_evaluate_one((gr_mpoly_struct *) A, (const gr_mpoly_struct *) B, var, t, gctx));
-    if (!aliased)
-        _gr_mpoly_to_fq_nmod_mpoly_inplace((void *) B, 1, d);
+    {
+        _gr_mpoly_shallow_from_fq_nmod_mpoly(B_view, B, d);
+        B_gr = B_view;
+    }
+    GR_MUST_SUCCEED(gr_mpoly_evaluate_one((gr_mpoly_struct *) A, B_gr, var, t, gctx));
     _gr_mpoly_to_fq_nmod_mpoly_inplace(A, 1, d);
 
     flint_free(t);

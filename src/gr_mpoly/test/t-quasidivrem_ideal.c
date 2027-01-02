@@ -124,5 +124,32 @@ TEST_FUNCTION_START(gr_mpoly_quasidivrem_ideal, state)
         gr_ctx_clear(cctx);
     }
 
+    /* a zero divisor over Z (the typed path threw) */
+    {
+        gr_ctx_t cctx;
+        gr_mpoly_ctx_t ctx;
+        gr_mpoly_t A, R;
+        gr_mpoly_vec_t B, Q;
+        gr_ptr scale;
+
+        gr_ctx_init_fmpz(cctx);
+        gr_mpoly_ctx_init(ctx, cctx, 2, ORD_LEX);
+        gr_mpoly_init(A, ctx);
+        gr_mpoly_init(R, ctx);
+        gr_mpoly_vec_init(B, 2, ctx);
+        gr_mpoly_vec_init(Q, 0, ctx);
+        scale = gr_heap_init(cctx);
+        GR_MUST_SUCCEED(gr_mpoly_gen(A, 0, ctx));
+        GR_MUST_SUCCEED(gr_mpoly_gen(gr_mpoly_vec_entry_ptr(B, 1, ctx), 1, ctx));
+        GR_IGNORE(gr_mpoly_quasidivrem_ideal(scale, Q, R, A, B, ctx));
+        gr_heap_clear(scale, cctx);
+        gr_mpoly_vec_clear(B, ctx);
+        gr_mpoly_vec_clear(Q, ctx);
+        gr_mpoly_clear(A, ctx);
+        gr_mpoly_clear(R, ctx);
+        gr_mpoly_ctx_clear(ctx);
+        gr_ctx_clear(cctx);
+    }
+
     TEST_FUNCTION_END(state);
 }

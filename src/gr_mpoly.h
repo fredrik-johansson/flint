@@ -117,7 +117,13 @@ truth_t gr_mpoly_ctx_is_threadsafe(gr_mpoly_ctx_t ctx);
 
    gr_mpoly_ctx_init allocates such a context, and the views below point
    into the typed context they are made from. A view needs no clearing, and
-   must not be used after the typed context or cctx is cleared. */
+   must not be used after the typed context or cctx is cleared.
+
+   The one exception: _gr_mpoly_ctx_init_view on a bare mpoly_ctx_t (as in
+   _nmod_mpoly_eval_all_ui and fmpz_mpoly_evaluate_all_fmpz_mod, whose
+   monomial data may come from an fmpz_mpoly context) makes a view for
+   functions that call no kernel, such as gr_mpoly_evaluate; such a view
+   must not be passed to others. */
 
 void _gr_mpoly_ctx_init_view(gr_mpoly_ctx_t ctx, gr_ctx_t cctx, const mpoly_ctx_struct * mctx);
 void _gr_mpoly_ctx_update_base(gr_mpoly_ctx_t ctx);
@@ -636,6 +642,8 @@ WARN_UNUSED_RESULT int _gr_mpoly_gcd_multimod(gr_mpoly_t G, gr_mpoly_t Abar, gr_
 WARN_UNUSED_RESULT int _gr_mpoly_gcd_hensel(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar, const gr_mpoly_t A, const gr_mpoly_t B, int only_zero, gr_mpoly_ctx_t ctx);
 WARN_UNUSED_RESULT int _gr_mpoly_gcd_hensel_bounded(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar, const gr_mpoly_t A, const gr_mpoly_t B, int only_zero, const slong * gbound, gr_mpoly_ctx_t ctx);
 WARN_UNUSED_RESULT int _gr_mpoly_gcd_bma(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar, const gr_mpoly_t A, const gr_mpoly_t B, gr_mpoly_ctx_t ctx);
+WARN_UNUSED_RESULT int _gr_mpoly_gcd_zippel2(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar, const gr_mpoly_t A, const gr_mpoly_t B, gr_mpoly_ctx_t ctx);
+WARN_UNUSED_RESULT int _gr_mpoly_gcd_extension(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar, const gr_mpoly_t A, const gr_mpoly_t B, const fmpz_t q, int zippel2, gr_mpoly_ctx_t ctx);
 WARN_UNUSED_RESULT int _gr_mpoly_gcd_separate(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar, const gr_mpoly_t A, const gr_mpoly_t B, gr_mpoly_ctx_t ctx);
 WARN_UNUSED_RESULT int _gr_mpoly_gcd_cofactors_reduce(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar, const gr_mpoly_t A, const gr_mpoly_t B, gr_mpoly_ctx_t ctx, gr_mpoly_gcd_core_func core, void * data);
 WARN_UNUSED_RESULT int _gr_mpoly_gcd_cofactors_algo(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar, const gr_mpoly_t A, const gr_mpoly_t B, unsigned int algo, gr_mpoly_ctx_t ctx);

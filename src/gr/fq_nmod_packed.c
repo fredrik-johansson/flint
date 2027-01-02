@@ -941,11 +941,16 @@ _fq_mpoly_call(gr_mpoly_t A, const gr_mpoly_t B, const gr_mpoly_t C, gr_mpoly_ct
     FQ_MPOLY_VIEW(TB, B, d);
     FQ_MPOLY_VIEW(TC, C, d);
 
-    /* aliased inputs must see the output's struct */
-    if (f != NULL)
-        f(TA, (A == B) ? TA : TB, (A == C) ? TA : TC, tctx);
-    else
-        res = g(TA, (A == B) ? TA : TB, (A == C) ? TA : TC, tctx);
+    /* aliased inputs must see the output's struct, and equal inputs the
+       same struct (for the squaring paths of the typed functions) */
+    {
+        fq_nmod_mpoly_struct * PB = (A == B) ? TA : TB;
+        fq_nmod_mpoly_struct * PC = (A == C) ? TA : (B == C) ? PB : TC;
+        if (f != NULL)
+            f(TA, PB, PC, tctx);
+        else
+            res = g(TA, PB, PC, tctx);
+    }
 
     FQ_MPOLY_UNVIEW(A, TA, d);
     return res;

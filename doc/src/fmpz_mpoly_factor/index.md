@@ -247,9 +247,9 @@ See [](fmpz_mpoly/gcd) and [](algorithms/multivariate/gcd).
 int _fmpz_mpoly_gcd_algo(fmpz_mpoly_t G, fmpz_mpoly_t Abar, fmpz_mpoly_t Bbar, const fmpz_mpoly_t A, const fmpz_mpoly_t B, const fmpz_mpoly_ctx_t ctx, unsigned int algo)
 
 The GCD behind `fmpz_mpoly_gcd` and its variants, for nonzero $A$ and
-$B$: the generic GCD of `gr_mpoly` with `MPOLY_GCD_USE_ALL`, or with the
-single algorithm `algo` (one of the `MPOLY_GCD_USE_*` flags) through
-`_gr_mpoly_gcd_cofactors_algo`. `Abar` and `Bbar` may be `NULL` if the
+$B$: the generic GCD of `gr_mpoly` through `_gr_mpoly_gcd_cofactors_algo`
+(whatever `algo`, one of the `MPOLY_GCD_USE_*` flags, but for the
+subresultants). `Abar` and `Bbar` may be `NULL` if the
 cofactors are not wanted. Returns 1 for success.
 :::
 

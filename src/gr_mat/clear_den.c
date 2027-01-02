@@ -30,7 +30,8 @@ _gr_mat_clear_den_suits(slong r, slong c, slong cutoff, gr_ctx_t K)
 {
     gr_ctx_struct * R = gr_ctx_fraction_domain(K);
 
-    if (R == NULL)
+    /* fraction-free elimination needs exact arithmetic */
+    if (R == NULL || gr_ctx_is_exact(R) != T_TRUE)
         return 0;
 
     return FLINT_MIN(r, c) >= ((R->which_ring == GR_CTX_FMPZ) ? 5 : cutoff);

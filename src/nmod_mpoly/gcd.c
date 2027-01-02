@@ -24,9 +24,9 @@
 #include "fq_nmod_mpoly.h"
 #include "nmod_mpoly_factor.h"
 
-/* The generic gcd of gr_mpoly; with a single algorithm (for the
-   algorithm-specific functions), that one. The modulus is assumed
-   prime. */
+/* The generic gcd of gr_mpoly, also for the algorithm-specific functions
+   (algo is used only for the subresultants, see
+   _gr_mpoly_gcd_cofactors_algo). The modulus is assumed prime. */
 int _nmod_mpoly_gcd_algo(
     nmod_mpoly_t G,
     nmod_mpoly_t Abar,

@@ -671,9 +671,10 @@ int fq_nmod_mpoly_gcd_hensel(fq_nmod_mpoly_t G, const fq_nmod_mpoly_t A, const f
 int fq_nmod_mpoly_gcd_zippel(fq_nmod_mpoly_t G, const fq_nmod_mpoly_t A, const fq_nmod_mpoly_t B, const fq_nmod_mpoly_ctx_t ctx)
 int fq_nmod_mpoly_gcd_zippel2(fq_nmod_mpoly_t G, const fq_nmod_mpoly_t A, const fq_nmod_mpoly_t B, const fq_nmod_mpoly_ctx_t ctx)
 
-Set `G` to the monic GCD by one algorithm: Brown's dense interpolation,
-Hensel lifting, Zippel's sparse interpolation, or sparse interpolation
-with two main variables. Return 0 if the algorithm cannot be applied.
+Set `G` to the monic GCD. These functions are kept for compatibility:
+they once used one algorithm each and could fail; they now compute the GCD
+as `fq_nmod_mpoly_gcd` does, with whatever algorithm it chooses, and
+return 1.
 :::
 
 ::: function
@@ -870,10 +871,9 @@ polynomials with `fq_nmod_mpolyn_t` coefficients, as the corresponding
 int _fq_nmod_mpoly_gcd_algo(fq_nmod_mpoly_t G, fq_nmod_mpoly_t Abar, fq_nmod_mpoly_t Bbar, const fq_nmod_mpoly_t A, const fq_nmod_mpoly_t B, const fq_nmod_mpoly_ctx_t ctx, unsigned int algo)
 
 Computes the GCD `G` and, if `Abar` and `Bbar` are not `NULL`, the
-cofactors of the nonzero `A` and `B` with the algorithms in the bit mask
-`algo` (the `MPOLY_GCD_USE_` constants): with `MPOLY_GCD_USE_ALL`, the
-generic GCD of `gr_mpoly`, otherwise the single algorithm asked for
-through `_gr_mpoly_gcd_cofactors_algo`, with the outputs in the bits of
+cofactors of the nonzero `A` and `B` through
+`_gr_mpoly_gcd_cofactors_algo` (the generic GCD of `gr_mpoly` whatever
+`algo`, but for the subresultants), with the outputs in the bits of
 the typed algorithms (`G` in the smaller bits of `A` and `B`, the
 cofactors in those of `A` and `B`). Returns 1 for success.
 :::

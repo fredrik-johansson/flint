@@ -118,6 +118,11 @@ gr_mpoly_univar_pseudo_gcd(gr_mpoly_univar_t G, const gr_mpoly_univar_t A,
     gr_mpoly_univar_t T;
     int success, status = GR_SUCCESS;
 
+    /* the subresultant algorithms divide exactly, which is not unique
+       outside integral domains (over Z/8 the quotients are not) */
+    if (gr_ctx_is_integral_domain(GR_MPOLY_CCTX(ctx)) != T_TRUE)
+        return GR_UNABLE;
+
     _gr_mpoly_void_ring_init(R, vctx, ctx);
     mpoly_univar_init(Ax, R);
     mpoly_univar_init(Bx, R);
@@ -182,6 +187,11 @@ gr_mpoly_univar_discriminant(gr_mpoly_t d, const gr_mpoly_univar_t A,
     gr_mpoly_univar_t T;
     int success, status = GR_SUCCESS;
 
+    /* the subresultant algorithms divide exactly, which is not unique
+       outside integral domains (over Z/8 the quotients are not) */
+    if (gr_ctx_is_integral_domain(GR_MPOLY_CCTX(ctx)) != T_TRUE)
+        return GR_UNABLE;
+
     _gr_mpoly_void_ring_init(R, vctx, ctx);
     mpoly_univar_init(Ax, R);
 
@@ -212,6 +222,11 @@ gr_mpoly_univar_resultant(gr_mpoly_t r, const gr_mpoly_univar_t A,
     mpoly_univar_t Ax, Bx;
     gr_mpoly_univar_t T;
     int success, status = GR_SUCCESS;
+
+    /* the subresultant algorithms divide exactly, which is not unique
+       outside integral domains (over Z/8 the quotients are not) */
+    if (gr_ctx_is_integral_domain(GR_MPOLY_CCTX(ctx)) != T_TRUE)
+        return GR_UNABLE;
 
     _gr_mpoly_void_ring_init(R, vctx, ctx);
     mpoly_univar_init(Ax, R);

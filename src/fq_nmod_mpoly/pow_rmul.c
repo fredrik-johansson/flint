@@ -21,14 +21,17 @@ void fq_nmod_mpoly_pow_rmul(fq_nmod_mpoly_t A, const fq_nmod_mpoly_t B, ulong k,
     gr_mpoly_ctx_t gctx;
     slong d = fq_nmod_ctx_degree(ctx->fqctx);
     int aliased = ((const void *) A == (const void *) B);
+    gr_mpoly_struct B_view[1];
+    const gr_mpoly_struct * B_gr = (const gr_mpoly_struct *) B;
 
     _gr_mpoly_ctx_view_fq_nmod_mpoly(gctx, cctx, ctx);
     _gr_mpoly_from_fq_nmod_mpoly_inplace(A, 1, d);
     if (!aliased)
-        _gr_mpoly_from_fq_nmod_mpoly_inplace((void *) B, 1, d);
-    status = gr_mpoly_pow_rmul((gr_mpoly_struct *) A, (const gr_mpoly_struct *) B, k, gctx);
-    if (!aliased)
-        _gr_mpoly_to_fq_nmod_mpoly_inplace((void *) B, 1, d);
+    {
+        _gr_mpoly_shallow_from_fq_nmod_mpoly(B_view, B, d);
+        B_gr = B_view;
+    }
+    status = gr_mpoly_pow_rmul((gr_mpoly_struct *) A, B_gr, k, gctx);
     _gr_mpoly_to_fq_nmod_mpoly_inplace(A, 1, d);
     GR_MUST_SUCCEED(status);
 }

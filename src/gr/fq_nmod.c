@@ -19,6 +19,7 @@
 #include "fq_nmod_mat.h"
 #include "fq_nmod_poly.h"
 #include "fq_nmod_poly_factor.h"
+#include "n_poly.h"
 #include "fmpz_mod_poly.h"
 #include "gr.h"
 #include "gr/impl.h"
@@ -147,6 +148,26 @@ _gr_fq_nmod_set_ui(fq_nmod_t res, ulong v, const gr_ctx_t ctx)
 {
     fq_nmod_set_ui(res, v, FQ_CTX(ctx));
     return GR_SUCCESS;
+}
+
+
+/* elements of the packed fq_nmod ring over the same field */
+static int
+_gr_fq_nmod_set_other(fq_nmod_t res, gr_srcptr x, gr_ctx_t x_ctx, const gr_ctx_t ctx)
+{
+    if (x_ctx->which_ring == GR_CTX_FQ_NMOD_PACKED)
+    {
+        const fq_nmod_ctx_struct * xfq = (const fq_nmod_ctx_struct *) GR_CTX_DATA_AS_PTR(x_ctx);
+
+        if (xfq == FQ_CTX(ctx) ||
+            (xfq->mod.n == FQ_CTX(ctx)->mod.n && nmod_poly_equal(xfq->modulus, FQ_CTX(ctx)->modulus)))
+        {
+            n_fq_get_fq_nmod(res, x, FQ_CTX(ctx));
+            return GR_SUCCESS;
+        }
+    }
+
+    return gr_generic_set_other(res, x, x_ctx, (gr_ctx_struct *) ctx);
 }
 
 static int
@@ -996,6 +1017,7 @@ gr_method_tab_input _fq_nmod_methods_input[] =
     {GR_METHOD_SET_SI,          (gr_funcptr) _gr_fq_nmod_set_si},
     {GR_METHOD_SET_UI,          (gr_funcptr) _gr_fq_nmod_set_ui},
     {GR_METHOD_SET_FMPZ,        (gr_funcptr) _gr_fq_nmod_set_fmpz},
+    {GR_METHOD_SET_OTHER,       (gr_funcptr) _gr_fq_nmod_set_other},
     {GR_METHOD_GET_FMPZ,        (gr_funcptr) _gr_fq_nmod_get_fmpz},
     {GR_METHOD_NEG,             (gr_funcptr) _gr_fq_nmod_neg},
     {GR_METHOD_ADD,             (gr_funcptr) _gr_fq_nmod_add},

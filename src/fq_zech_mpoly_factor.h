@@ -79,8 +79,6 @@ int fq_zech_mpoly_factor_wang(fq_zech_mpoly_factor_t f,
 int fq_zech_mpoly_factor_zippel(fq_zech_mpoly_factor_t f,
                        const fq_zech_mpoly_t A, const fq_zech_mpoly_ctx_t ctx);
 
-/* misc **********************************************************************/
-
 #ifdef __cplusplus
 }
 #endif

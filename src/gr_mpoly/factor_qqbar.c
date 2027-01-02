@@ -490,14 +490,13 @@ _absolute_factors(gr_mpoly_vec_t Af, gr_mpoly_ctx_t ctx, const gr_mpoly_t P,
     {
         gr_mpoly_ctx_t Bctx, Lctx;
         gr_ctx_struct * QQ;
-        gr_mpoly_t Q2, M, N, D, PL, T;
+        gr_mpoly_t Q2, M, N, D, PL;
         gr_mpoly_vec_t Lfac;
         fmpz_vec_t Lexp;
         fmpz_poly_t Nz;
         fmpq_poly_t pe, thetaL_poly;
         _qfield_struct L;
         qqbar_ptr betas;
-        qqbar_t beta;
         gr_ptr thetaL, alphaL, u;
         slong s = 0, dN, F_index;
         int Linit = 0;
@@ -513,7 +512,6 @@ _absolute_factors(gr_mpoly_vec_t Af, gr_mpoly_ctx_t ctx, const gr_mpoly_t P,
         fmpz_poly_init(Nz);
         fmpq_poly_init(pe);
         fmpq_poly_init(thetaL_poly);
-        qqbar_init(beta);
 
         /* q(y, t) over Q, with theta -> t */
         {
@@ -638,7 +636,6 @@ _absolute_factors(gr_mpoly_vec_t Af, gr_mpoly_ctx_t ctx, const gr_mpoly_t P,
             u = gr_heap_init(LL);
             _gr_mpoly_ctx_init_same_monomials(Lctx, LL, Pctx);
             gr_mpoly_init(PL, Lctx);
-            gr_mpoly_init(T, Lctx);
             gr_mpoly_vec_init(Lfac, 0, Lctx);
             fmpz_vec_init(Lexp, 0);
 
@@ -768,7 +765,6 @@ _absolute_factors(gr_mpoly_vec_t Af, gr_mpoly_ctx_t ctx, const gr_mpoly_t P,
             gr_mpoly_vec_clear(Lfac, Lctx);
             fmpz_vec_clear(Lexp);
             gr_mpoly_clear(PL, Lctx);
-            gr_mpoly_clear(T, Lctx);
             gr_mpoly_ctx_clear(Lctx);
             gr_heap_clear(thetaL, LL);
             gr_heap_clear(alphaL, LL);
@@ -777,7 +773,6 @@ _absolute_factors(gr_mpoly_vec_t Af, gr_mpoly_ctx_t ctx, const gr_mpoly_t P,
         }
 
         _qqbar_vec_clear(betas, FLINT_MAX(dN, 1));
-        qqbar_clear(beta);
         fmpq_poly_clear(pe);
         fmpq_poly_clear(thetaL_poly);
         fmpz_poly_clear(Nz);
@@ -799,7 +794,6 @@ irreducible:
     Af->length++;
 
 cleanup:
-    (void) found;
     gr_heap_clear(qc, KPol);
     gr_vec_clear(qfac, KPol);
     fmpz_vec_clear(qexp);

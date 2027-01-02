@@ -35,6 +35,9 @@ int _fq_nmod_mpoly_gcd_algo(
     gr_mpoly_ctx_t gctx;
     slong deg;
     int alias_A, alias_B, status;
+    gr_mpoly_struct A_view[1], B_view[1];
+    const gr_mpoly_struct * A_gr = (const gr_mpoly_struct *) A;
+    const gr_mpoly_struct * B_gr = (const gr_mpoly_struct *) B;
     /* the bits of the typed algorithms, which callers rely on (G in the
        smaller bits of the inputs, the cofactors in those of A and B) */
     flint_bitcnt_t gbits = FLINT_MIN(A->bits, B->bits), abits = A->bits, bbits = B->bits;
@@ -46,27 +49,30 @@ int _fq_nmod_mpoly_gcd_algo(
 
     deg = fq_nmod_ctx_degree(ctx->fqctx);
     alias_A = (A == G || A == Abar || A == Bbar);
-    alias_B = (B != A && (B == G || B == Abar || B == Bbar));
+    alias_B = (B == G || B == Abar || B == Bbar);
 
     _gr_mpoly_from_fq_nmod_mpoly_inplace(G, 1, deg);
     if (Abar != NULL)
         _gr_mpoly_from_fq_nmod_mpoly_inplace(Abar, 1, deg);
     if (Bbar != NULL)
         _gr_mpoly_from_fq_nmod_mpoly_inplace(Bbar, 1, deg);
+    /* the inputs that are not outputs by read-only views (they may be
+       shared with other threads) */
     if (!alias_A)
-        _gr_mpoly_from_fq_nmod_mpoly_inplace((void *) A, 1, deg);
-    if (!alias_B && B != A)
-        _gr_mpoly_from_fq_nmod_mpoly_inplace((void *) B, 1, deg);
+    {
+        _gr_mpoly_shallow_from_fq_nmod_mpoly(A_view, A, deg);
+        A_gr = A_view;
+    }
+    if (!alias_B)
+    {
+        _gr_mpoly_shallow_from_fq_nmod_mpoly(B_view, B, deg);
+        B_gr = B_view;
+    }
 
     status = _gr_mpoly_gcd_cofactors_algo((gr_mpoly_struct *) G,
                 (gr_mpoly_struct *) Abar, (gr_mpoly_struct *) Bbar,
-                (const gr_mpoly_struct *) A, (const gr_mpoly_struct *) B,
-                algo, gctx);
+                A_gr, B_gr, algo, gctx);
 
-    if (!alias_B && B != A)
-        _gr_mpoly_to_fq_nmod_mpoly_inplace((void *) B, 1, deg);
-    if (!alias_A)
-        _gr_mpoly_to_fq_nmod_mpoly_inplace((void *) A, 1, deg);
     if (Bbar != NULL)
         _gr_mpoly_to_fq_nmod_mpoly_inplace(Bbar, 1, deg);
     if (Abar != NULL)

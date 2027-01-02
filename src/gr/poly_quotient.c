@@ -275,6 +275,43 @@ _gr_poly_quotient_ctx_is_complex_vector_space(gr_ctx_t ctx)
 }
 
 static truth_t _gr_poly_quotient_ctx_is_finite(gr_ctx_t ctx) { return gr_ctx_is_finite(BASE(ctx)); }
+
+/* The size |base|^deg m of a quotient with a fixed modulus (a pretended
+   field may refine its modulus); as a finite field, the characteristic,
+   and the degree over a prime field base (whose generator the class of x
+   then is, as for the other finite fields). */
+static int
+_gr_poly_quotient_ctx_cardinality_fmpz(fmpz_t res, gr_ctx_t ctx)
+{
+    int status;
+
+    if (QCTX(ctx)->is_pretend_field == T_TRUE || DEG(ctx) < 0)
+        return GR_UNABLE;
+    status = gr_ctx_cardinality_fmpz(res, BASE(ctx));
+    if (status == GR_SUCCESS)
+        fmpz_pow_ui(res, res, DEG(ctx));
+    return status;
+}
+
+static int
+_gr_poly_quotient_ctx_fq_prime(fmpz_t res, gr_ctx_t ctx)
+{
+    if (QCTX(ctx)->is_field != T_TRUE || QCTX(ctx)->is_pretend_field == T_TRUE)
+        return GR_UNABLE;
+    return gr_ctx_fq_prime(res, BASE(ctx));
+}
+
+static int
+_gr_poly_quotient_ctx_fq_degree(slong * res, gr_ctx_t ctx)
+{
+    slong d;
+
+    if (QCTX(ctx)->is_field != T_TRUE || QCTX(ctx)->is_pretend_field == T_TRUE ||
+            gr_ctx_fq_degree(&d, BASE(ctx)) != GR_SUCCESS || d != 1)
+        return GR_UNABLE;
+    *res = DEG(ctx);
+    return GR_SUCCESS;
+}
 static truth_t _gr_poly_quotient_ctx_is_finite_characteristic(gr_ctx_t ctx) { return gr_ctx_is_finite_characteristic(BASE(ctx)); }
 static truth_t _gr_poly_quotient_ctx_is_exact(gr_ctx_t ctx) { return gr_ctx_is_exact(BASE(ctx)); }
 static truth_t _gr_poly_quotient_ctx_is_canonical(gr_ctx_t ctx) { return gr_ctx_is_canonical(BASE(ctx)); }
@@ -1406,6 +1443,9 @@ gr_method_tab_input _gr_poly_quotient_methods_input[] =
     {GR_METHOD_CTX_IS_COMPLEX_VECTOR_SPACE, (gr_funcptr) _gr_poly_quotient_ctx_is_complex_vector_space},
     {GR_METHOD_CTX_IS_THREADSAFE,       (gr_funcptr) _gr_poly_quotient_ctx_is_threadsafe},
     {GR_METHOD_CTX_IS_FINITE,           (gr_funcptr) _gr_poly_quotient_ctx_is_finite},
+    {GR_METHOD_CTX_CARDINALITY_FMPZ,    (gr_funcptr) _gr_poly_quotient_ctx_cardinality_fmpz},
+    {GR_METHOD_CTX_FQ_PRIME,            (gr_funcptr) _gr_poly_quotient_ctx_fq_prime},
+    {GR_METHOD_CTX_FQ_DEGREE,           (gr_funcptr) _gr_poly_quotient_ctx_fq_degree},
     {GR_METHOD_CTX_IS_FINITE_CHARACTERISTIC, (gr_funcptr) _gr_poly_quotient_ctx_is_finite_characteristic},
     {GR_METHOD_CTX_IS_EXACT,            (gr_funcptr) _gr_poly_quotient_ctx_is_exact},
     {GR_METHOD_CTX_IS_CANONICAL,        (gr_funcptr) _gr_poly_quotient_ctx_is_canonical},

@@ -23,23 +23,28 @@ int fq_nmod_mpoly_quadratic_root(
     gr_mpoly_ctx_t gctx;
     slong d = fq_nmod_ctx_degree(ctx->fqctx);
     int status;
+    gr_mpoly_struct A_view[1], B_view[1];
+    const gr_mpoly_struct * A_gr = (const gr_mpoly_struct *) A;
+    const gr_mpoly_struct * B_gr = (const gr_mpoly_struct *) B;
 
     _gr_mpoly_ctx_view_fq_nmod_mpoly(gctx, cctx, ctx);
 
-    /* convert the distinct structs in place */
+    /* the output in place, the other inputs by read-only views (the
+       inputs may be shared with other threads) */
     _gr_mpoly_from_fq_nmod_mpoly_inplace(Q, 1, d);
     if ((const void *) A != (const void *) Q)
-        _gr_mpoly_from_fq_nmod_mpoly_inplace((void *) A, 1, d);
-    if ((const void *) B != (const void *) Q && (const void *) B != (const void *) A)
-        _gr_mpoly_from_fq_nmod_mpoly_inplace((void *) B, 1, d);
+    {
+        _gr_mpoly_shallow_from_fq_nmod_mpoly(A_view, A, d);
+        A_gr = A_view;
+    }
+    if ((const void *) B != (const void *) Q)
+    {
+        _gr_mpoly_shallow_from_fq_nmod_mpoly(B_view, B, d);
+        B_gr = B_view;
+    }
 
-    status = gr_mpoly_quadratic_root((gr_mpoly_struct *) Q,
-                (const gr_mpoly_struct *) A, (const gr_mpoly_struct *) B, gctx);
+    status = gr_mpoly_quadratic_root((gr_mpoly_struct *) Q, A_gr, B_gr, gctx);
 
-    if ((const void *) B != (const void *) Q && (const void *) B != (const void *) A)
-        _gr_mpoly_to_fq_nmod_mpoly_inplace((void *) B, 1, d);
-    if ((const void *) A != (const void *) Q)
-        _gr_mpoly_to_fq_nmod_mpoly_inplace((void *) A, 1, d);
     _gr_mpoly_to_fq_nmod_mpoly_inplace(Q, 1, d);
 
     if (status != GR_SUCCESS)

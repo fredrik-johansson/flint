@@ -46,8 +46,16 @@ TEST_FUNCTION_START(gr_mpoly_pow, state)
         fmpz_t kk;
         int status = GR_SUCCESS;
 
-        switch (n_randint(state, 5))
+        switch (n_randint(state, 6))
         {
+            case 3:
+                /* composite moduli, whose rings may report the modulus
+                   as the characteristic */
+                if (n_randint(state, 2))
+                    GR_MUST_SUCCEED(gr_ctx_init_nmod8(cctx, 4 + 2 * n_randint(state, 4)));
+                else
+                    GR_MUST_SUCCEED(gr_ctx_init_nmod32(cctx, 4 + 2 * n_randint(state, 4)));
+                break;
             case 0:
                 gr_ctx_init_nmod(cctx, n_randtest_prime(state, 0) % 16 + 2);
                 if (gr_ctx_is_field(cctx) != T_TRUE)
@@ -184,9 +192,54 @@ TEST_FUNCTION_START(gr_mpoly_pow, state)
         gr_ctx_clear(cctx);
     }
 
-    if (tested < 20 * flint_test_multiplier() || tested_char < 10 * flint_test_multiplier() || tested_huge == 0)
+    /* huge powers of binomials in characteristic 2, independently of the
+       multiplier (rare in the loop above) */
+    for (iter = 0; iter < 10; iter++)
     {
-        flint_printf("FAIL: only %wd, %wd and %wd nontrivial cases\n", tested, tested_char, tested_huge);
+        gr_ctx_t cctx;
+        gr_mpoly_ctx_t ctx;
+        gr_mpoly_t B, C, D;
+        fmpz_t kk;
+        int status = GR_SUCCESS;
+
+        if (iter % 2)
+            gr_ctx_init_nmod(cctx, 2);
+        else
+            gr_ctx_init_fq_nmod(cctx, 2, 2 + n_randint(state, 3), "a");
+        gr_mpoly_ctx_init(ctx, cctx, 1 + n_randint(state, 4), (ordering_t) n_randint(state, 3));
+        gr_mpoly_init(B, ctx); gr_mpoly_init(C, ctx); gr_mpoly_init(D, ctx);
+        fmpz_init(kk);
+
+        do {
+            status = gr_mpoly_randtest_bits(B, state, 2, 2 + n_randint(state, 5), ctx);
+        } while (status != GR_SUCCESS || B->length != 2);
+
+        fmpz_one(kk);
+        fmpz_mul_2exp(kk, kk, 70 + n_randint(state, 50));
+        status = gr_mpoly_pow_fmpz(C, B, kk, ctx);
+        if (status == GR_SUCCESS)
+        {
+            gr_mpoly_assert_canonical(C, ctx);
+            status |= gr_mpoly_mul(D, C, C, ctx);
+            fmpz_mul_2exp(kk, kk, 1);
+            status |= gr_mpoly_pow_fmpz(C, B, kk, ctx);
+        }
+        if (status != GR_SUCCESS || gr_mpoly_equal(C, D, ctx) != T_TRUE)
+        {
+            flint_printf("FAIL: huge power of a binomial in characteristic 2\n");
+            gr_ctx_println(ctx);
+            flint_abort();
+        }
+
+        fmpz_clear(kk);
+        gr_mpoly_clear(B, ctx); gr_mpoly_clear(C, ctx); gr_mpoly_clear(D, ctx);
+        gr_mpoly_ctx_clear(ctx);
+        gr_ctx_clear(cctx);
+    }
+
+    if (tested < 20 * flint_test_multiplier() || tested_char < 10 * flint_test_multiplier())
+    {
+        flint_printf("FAIL: only %wd and %wd nontrivial cases (%wd huge)\n", tested, tested_char, tested_huge);
         flint_abort();
     }
 

@@ -483,7 +483,7 @@ _gb_level(slong len)
     return k;
 }
 
-/* G += A (subtract: G -= A); A is destroyed */
+/* G += A (subtract: G -= A); A is not changed */
 static int
 _gb_add(_gb_struct * G, gr_mpoly_t A, int subtract, gr_mpoly_ctx_t ctx)
 {
@@ -681,8 +681,6 @@ _rem_pre(gr_poly_t r, const gr_poly_t t, const gr_poly_t b, const gr_poly_t binv
     return status;
 }
 
-/* d0, d1 with t = d0 b1 + d1 b0 at level l; GR_UNABLE if the degree
-   bounds are exceeded */
 /* the univariate step: d_j = t inv_j mod b_j, in X */
 static int
 _pfrac_univar(gr_poly_t d0, gr_poly_t d1, const gr_poly_t t,
@@ -712,6 +710,8 @@ _pfrac_univar(gr_poly_t d0, gr_poly_t d1, const gr_poly_t t,
     return status;
 }
 
+/* d0, d1 with t = d0 b1 + d1 b0 at level l; GR_UNABLE if the degree
+   bounds are exceeded */
 static int
 _pfrac(gr_mpoly_t d0, gr_mpoly_t d1, const gr_mpoly_t t, slong l,
                                     _pfrac_struct * I, gr_mpoly_ctx_t ctx)
@@ -749,7 +749,10 @@ _pfrac(gr_mpoly_t d0, gr_mpoly_t d1, const gr_mpoly_t t, slong l,
         _gb_struct GB;
         gr_srcptr a = GR_ENTRY(I->alpha, l - 1, sz);
 
+        slong * nz, nnz = 0;
+
         T = flint_malloc(3 * len * sizeof(gr_mpoly_struct));
+        nz = flint_malloc(len * sizeof(slong));
         D[0] = T + len;
         D[1] = D[0] + len;
         for (k = 0; k < 3 * len; k++)
@@ -769,12 +772,15 @@ _pfrac(gr_mpoly_t d0, gr_mpoly_t d1, const gr_mpoly_t t, slong l,
             /* s = T_k - sum_{i < k} D_j[i] P_j[k - i] */
             status |= gr_mpoly_set(s, T + k, ctx);
             status |= _gb_add(&GB, s, 0, ctx);
-            for (i = 0; i < k; i++)
+            /* over the i < k where D[0][i] or D[1][i] is nonzero */
+            for (i = 0; i < nnz; i++)
                 for (j = 0; j < 2; j++)
                 {
-                    if (k - i >= I->plen[2 * l + j] || gr_mpoly_is_zero(D[j] + i, ctx) == T_TRUE)
+                    slong e = nz[i];
+                    if (k - e >= I->plen[2 * l + j] || D[j][e].length == 0 ||
+                            P[j][k - e].length == 0)
                         continue;
-                    status |= gr_mpoly_mul(u, D[j] + i, P[j] + k - i, ctx);
+                    status |= gr_mpoly_mul(u, D[j] + e, P[j] + k - e, ctx);
                     status |= _gb_add(&GB, u, 1, ctx);
                 }
             status |= _gb_empty(s, &GB, ctx);
@@ -797,6 +803,8 @@ _pfrac(gr_mpoly_t d0, gr_mpoly_t d1, const gr_mpoly_t t, slong l,
                 }
                 gr_mpoly_swap(D[j] + k, nd, ctx);
             }
+            if (D[0][k].length != 0 || D[1][k].length != 0)
+                nz[nnz++] = k;
         }
 
         if (status == GR_SUCCESS)
@@ -808,6 +816,7 @@ _pfrac(gr_mpoly_t d0, gr_mpoly_t d1, const gr_mpoly_t t, slong l,
         for (k = 0; k < 3 * len; k++)
             gr_mpoly_clear(T + k, ctx);
         flint_free(T);
+        flint_free(nz);
         gr_mpoly_clear(s, ctx);
         gr_mpoly_clear(u, ctx);
         gr_mpoly_clear(nd0, ctx);
@@ -815,6 +824,30 @@ _pfrac(gr_mpoly_t d0, gr_mpoly_t d1, const gr_mpoly_t t, slong l,
         _gb_clear(&GB, ctx);
         return status;
     }
+}
+
+/* sorted index lists of the nonzero Taylor coefficients */
+static void
+_insert_sorted(slong * L, slong * n, slong j)
+{
+    slong i = *n;
+    while (i > 0 && L[i - 1] > j)
+    {
+        L[i] = L[i - 1];
+        i--;
+    }
+    L[i] = j;
+    (*n)++;
+}
+
+static void
+_remove_sorted(slong * L, slong * n, slong j)
+{
+    slong i, k = 0;
+    for (i = 0; i < *n; i++)
+        if (L[i] != j)
+            L[k++] = L[i];
+    *n = k;
 }
 
 /*
@@ -954,34 +987,88 @@ _hlift2(gr_mpoly_t f0, gr_mpoly_t f1, const gr_mpoly_t A, slong m,
     if (dense)
         status = _hlift2_univar(B0, B1, Aq, len, &l0, &l1, degs[m], &I, vars[0], ctx);
 
-    for (j = 1; j < len && !dense && status == GR_SUCCESS; j++)
+    /* the sparse loop, over the nonzero Taylor coefficients only (sparse
+       inputs of high degree have few: the loop over all index pairs was
+       1.7 times the time of the typed code at degree 32000) */
+    if (!dense)
     {
-        /* t = A_j - sum_i B0[i] B1[j - i] */
-        status |= gr_mpoly_set(t, Aq + j, ctx);
-        status |= _gb_add(&GB, t, 0, ctx);
-        for (i = 0; i <= j; i++)
+        slong * nz0, * nz1, n0 = 0, n1 = 0, a0, k;
+
+        nz0 = flint_malloc(2 * len * sizeof(slong));
+        nz1 = nz0 + len;
+        for (i = 0; i < l0; i++)
+            if (B0[i].length != 0)
+                nz0[n0++] = i;
+        for (i = 0; i < l1; i++)
+            if (B1[i].length != 0)
+                nz1[n1++] = i;
+
+        for (j = 1; j < len && status == GR_SUCCESS; j++)
         {
-            if (i >= l0 || j - i >= l1)
+            /* t = A_j - sum_i B0[i] B1[j - i], over the shorter list */
+            int any = (Aq[j].length != 0);
+            status |= gr_mpoly_set(t, Aq + j, ctx);
+            status |= _gb_add(&GB, t, 0, ctx);
+            if (n0 <= n1)
+            {
+                for (a0 = 0; a0 < n0 && nz0[a0] <= j; a0++)
+                {
+                    k = j - nz0[a0];
+                    if (k >= l1 || B1[k].length == 0)
+                        continue;
+                    status |= gr_mpoly_mul(u, B0 + nz0[a0], B1 + k, ctx);
+                    status |= _gb_add(&GB, u, 1, ctx);
+                    any = 1;
+                }
+            }
+            else
+            {
+                for (a0 = 0; a0 < n1 && nz1[a0] <= j; a0++)
+                {
+                    k = j - nz1[a0];
+                    if (k >= l0 || B0[k].length == 0)
+                        continue;
+                    status |= gr_mpoly_mul(u, B0 + k, B1 + nz1[a0], ctx);
+                    status |= _gb_add(&GB, u, 1, ctx);
+                    any = 1;
+                }
+            }
+            status |= _gb_empty(t, &GB, ctx);
+            if (!any || gr_mpoly_is_zero(t, ctx) == T_TRUE)
                 continue;
-            status |= gr_mpoly_mul(u, B0 + i, B1 + j - i, ctx);
-            status |= _gb_add(&GB, u, 1, ctx);
+
+            status |= _pfrac(d0, d1, t, m - 1, &I, ctx);
+            if (status != GR_SUCCESS)
+                break;
+
+            /* B0[j], B1[j] may already be nonzero (from the Taylor
+               expansion), then they are in the lists */
+            {
+                int was0 = (B0[j].length != 0 && j < l0), was1 = (B1[j].length != 0 && j < l1);
+                status |= gr_mpoly_add(B0 + j, B0 + j, d0, ctx);
+                status |= gr_mpoly_add(B1 + j, B1 + j, d1, ctx);
+                if (gr_mpoly_is_zero(B0 + j, ctx) != T_TRUE)
+                {
+                    if (!was0)
+                        _insert_sorted(nz0, &n0, j);
+                    l0 = FLINT_MAX(l0, j + 1);
+                }
+                else if (was0)
+                    _remove_sorted(nz0, &n0, j);
+                if (gr_mpoly_is_zero(B1 + j, ctx) != T_TRUE)
+                {
+                    if (!was1)
+                        _insert_sorted(nz1, &n1, j);
+                    l1 = FLINT_MAX(l1, j + 1);
+                }
+                else if (was1)
+                    _remove_sorted(nz1, &n1, j);
+            }
+            if ((l0 - 1) + (l1 - 1) > degs[m])
+                status = GR_UNABLE;
         }
-        status |= _gb_empty(t, &GB, ctx);
-        if (gr_mpoly_is_zero(t, ctx) == T_TRUE)
-            continue;
 
-        status |= _pfrac(d0, d1, t, m - 1, &I, ctx);
-        if (status != GR_SUCCESS)
-            break;
-
-        status |= gr_mpoly_add(B0 + j, B0 + j, d0, ctx);
-        status |= gr_mpoly_add(B1 + j, B1 + j, d1, ctx);
-        if (gr_mpoly_is_zero(B0 + j, ctx) != T_TRUE)
-            l0 = FLINT_MAX(l0, j + 1);
-        if (gr_mpoly_is_zero(B1 + j, ctx) != T_TRUE)
-            l1 = FLINT_MAX(l1, j + 1);
-        if ((l0 - 1) + (l1 - 1) > degs[m])
-            status = GR_UNABLE;
+        flint_free(nz0);
     }
 
     /* the product has degree at most degs[m] (also when no correction
@@ -1012,6 +1099,11 @@ cleanup:
 /* the driver *************************************************************/
 
 #define HENSEL_ALPHA_TRIES 10
+
+/* degrees above which the memory of the expansions (about 150 bytes per
+   unit of degree) must be in proportion to the terms */
+#define HENSEL_MAX_FREE_DEGREE (WORD(1) << 20)
+#define HENSEL_MAX_DEGREE_PER_TERM 256
 #define HENSEL_MU_TRIES 10
 
 /*
@@ -1058,7 +1150,10 @@ _gcd_hensel_pp(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
         int lcok = 1;
 
         /* a point keeping deg_X: zero first, which keeps sparse inputs
-           sparse in the expansions, then random */
+           sparse in the expansions, then random (without a degree bound
+           and with random points allowed, the image at zero only serves as
+           the first witness of the degree, and the lift is at the second,
+           random point) */
         for (i = 0; i < n; i++)
         {
             gr_ptr ai = GR_ENTRY(alpha, i, sz);
@@ -1309,6 +1404,11 @@ _gr_mpoly_gcd_hensel_bounded(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
     gr_mpoly_t cA, cB, cG, Ap, Bp, Gp, Ab, Bb;
     int status = GR_SUCCESS;
 
+    /* the expansions need the degrees in a word, and memory in proportion
+       to them */
+    if (A->bits > FLINT_BITS || B->bits > FLINT_BITS)
+        return GR_UNABLE;
+
     degA = flint_malloc(3 * nvars * sizeof(slong));
     degB = degA + nvars;
     vars = degB + nvars;
@@ -1319,6 +1419,13 @@ _gr_mpoly_gcd_hensel_bounded(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
     n = 0;
     for (i = 0; i < nvars; i++)
     {
+        if (FLINT_MAX(degA[i], degB[i]) > HENSEL_MAX_FREE_DEGREE &&
+            FLINT_MAX(degA[i], degB[i]) > HENSEL_MAX_DEGREE_PER_TERM * (double) (A->length + B->length))
+        {
+            flint_free(degA);
+            return GR_UNABLE;
+        }
+
         /* a variable of only one input: not for this algorithm (whose lift
            would miss it) */
         if ((degA[i] > 0) != (degB[i] > 0))

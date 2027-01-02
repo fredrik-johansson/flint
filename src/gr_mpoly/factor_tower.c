@@ -337,13 +337,11 @@ _gr_mpoly_flat_field_unflat_elem(gr_ptr res, const fmpz_mpoly_struct * p, slong 
     {
         gr_ctx_struct * B = T->K[j - 1];
         fmpz_mpoly_univar_t U;
-        fmpz_mpoly_t c;
         gr_poly_t q;
         slong i;
         int status = GR_SUCCESS;
 
         fmpz_mpoly_univar_init(U, T->Z);
-        fmpz_mpoly_init(c, T->Z);
         gr_poly_init(q, B);
         fmpz_mpoly_to_univar(U, p, AVAR(T, j), T->Z);
         for (i = 0; i < U->length && status == GR_SUCCESS; i++)
@@ -363,7 +361,6 @@ _gr_mpoly_flat_field_unflat_elem(gr_ptr res, const fmpz_mpoly_struct * p, slong 
         if (status == GR_SUCCESS)
             status = gr_poly_quotient_set_poly(res, q, T->K[j]);
         gr_poly_clear(q, B);
-        fmpz_mpoly_clear(c, T->Z);
         fmpz_mpoly_univar_clear(U, T->Z);
         return status;
     }

@@ -34,6 +34,20 @@ int fmpz_mod_mpoly_divides_monagan_pearce(fmpz_mod_mpoly_t Q,
         return 1;
     }
 
+    /* as nmod_mpoly_divides: the leading coefficient of B must be a unit
+       (else the generic division reports GR_DOMAIN, which also means that
+       B does not divide A) */
+    {
+        fmpz_t g;
+        int unit;
+        fmpz_init(g);
+        fmpz_gcd(g, B->coeffs + 0, fmpz_mod_mpoly_ctx_modulus(ctx));
+        unit = fmpz_is_one(g);
+        fmpz_clear(g);
+        if (!unit)
+            flint_throw(FLINT_IMPINV, "fmpz_mod_mpoly_divides_monagan_pearce: leading coefficient is not invertible");
+    }
+
     _gr_mpoly_ctx_view_fmpz_mod_mpoly(gctx, cctx, ctx);
     status = gr_mpoly_divides_heap(GP(Q), GS(A), GS(B), gctx);
     if (status == GR_SUCCESS)
@@ -41,5 +55,5 @@ int fmpz_mod_mpoly_divides_monagan_pearce(fmpz_mod_mpoly_t Q,
     fmpz_mod_mpoly_zero(Q, ctx);
     if (status == GR_DOMAIN)
         return 0;
-    flint_throw(FLINT_IMPINV, "fmpz_mod_mpoly_divides_monagan_pearce: leading coefficient is not invertible");
+    flint_throw(FLINT_ERROR, "fmpz_mod_mpoly_divides_monagan_pearce: unable to divide");
 }

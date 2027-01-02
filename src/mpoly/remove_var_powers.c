@@ -59,5 +59,8 @@ void mpoly_remove_var_powers(
         }
     }
 
+    for (i = 0; i < mctx->nfields; i++)
+        fmpz_clear(minfields + i);
+
     TMP_END;
 }

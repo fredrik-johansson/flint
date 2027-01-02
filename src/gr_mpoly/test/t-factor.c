@@ -15,6 +15,7 @@
 #include "fmpz_vec.h"
 #include "nmod_mpoly_factor.h"
 #include "fmpz_mod_mpoly_factor.h"
+#include "gr_poly.h"
 #include "gr_mpoly.h"
 
 /* a field */
@@ -145,104 +146,43 @@ _rand_univar(gr_mpoly_t A, slong v, slong deg, flint_rand_t state, gr_mpoly_ctx_
 }
 
 /*
-    The factorization c, fac, exp equals the one by the typed algorithms of
-    nmod_mpoly (nmod_mpoly_factor_wang, which does not use the generic
-    code in three or more variables). In two variables, both are mapped by
-    y -> y + z into three variables, where irreducible factors stay
-    irreducible.
+    The number of irreducible factors (with multiplicity) is at least the
+    number of nonconstant factors planted: an independent lower bound (the
+    typed factorizations are now the same generic code), which catches a
+    reducible factor reported as irreducible.
 */
 static int
-_matches_typed(gr_srcptr c, const gr_mpoly_vec_t fac, const fmpz_vec_t exp,
-            const gr_mpoly_t A, const nmod_mpoly_ctx_t nctx, gr_mpoly_ctx_t ctx)
+_at_least(const fmpz_vec_t exp, slong planted)
 {
-    nmod_mpoly_factor_t nf;
-    nmod_mpoly_ctx_t n3;
-    nmod_mpoly_t A3, g3;
-    nmod_mpoly_struct * gens[2];
-    const nmod_mpoly_ctx_struct * tctx = nctx;
-    const nmod_mpoly_struct * TA = (const nmod_mpoly_struct *) A;
-    slong i, j, ntyped, ngen, nvars = nctx->minfo->nvars;
-    int ok, lifted = (nvars == 2);
-
-    if (lifted)
-    {
-        nmod_mpoly_ctx_init(n3, 3, nctx->minfo->ord, nctx->mod.n);
-        nmod_mpoly_init(A3, n3);
-        nmod_mpoly_init(g3, n3);
-        gens[0] = flint_malloc(2 * sizeof(nmod_mpoly_struct));
-        gens[1] = gens[0] + 1;
-        nmod_mpoly_init(gens[0], n3);
-        nmod_mpoly_init(gens[1], n3);
-        nmod_mpoly_gen(gens[0], 0, n3);
-        nmod_mpoly_gen(gens[1], 1, n3);
-        nmod_mpoly_gen(g3, 2, n3);
-        nmod_mpoly_add(gens[1], gens[1], g3, n3);
-        if (!nmod_mpoly_compose_nmod_mpoly(A3, TA, gens, nctx, n3))
-        {
-            flint_printf("FAIL: compose\n");
-            flint_abort();
-        }
-        tctx = n3;
-        TA = A3;
-    }
-
-    nmod_mpoly_factor_init(nf, tctx);
-    if (!nmod_mpoly_factor_wang(nf, TA, tctx))
-    {
-        flint_printf("FAIL: typed\n");
-        flint_abort();
-    }
-
-    for (ntyped = 0, i = 0; i < nf->num; i++)
-        ntyped += fmpz_get_si(nf->exp + i);
-    for (ngen = 0, i = 0; i < fac->length; i++)
-        ngen += fmpz_get_si(exp->entries + i);
-
-    /* every factor is one of the typed ones, with its exponent */
-    for (i = 0; i < fac->length && ntyped == ngen; i++)
-    {
-        const nmod_mpoly_struct * g = (const nmod_mpoly_struct *) (fac->entries + i);
-
-        if (lifted)
-        {
-            if (!nmod_mpoly_compose_nmod_mpoly(g3, g, gens, nctx, n3))
-            {
-                flint_printf("FAIL: compose\n");
-                flint_abort();
-            }
-            nmod_mpoly_make_monic(g3, g3, n3);
-            g = g3;
-        }
-
-        for (j = 0; j < nf->num; j++)
-            if (nmod_mpoly_equal(g, nf->poly + j, tctx) &&
-                fmpz_equal(exp->entries + i, nf->exp + j))
-                break;
-        if (j == nf->num)
-            ngen = -1;
-    }
-
-    ok = (ntyped == ngen && nf->constant == *(const ulong *) c);
-    nmod_mpoly_factor_clear(nf, tctx);
-
-    if (lifted)
-    {
-        nmod_mpoly_clear(gens[0], n3);
-        nmod_mpoly_clear(gens[1], n3);
-        flint_free(gens[0]);
-        nmod_mpoly_clear(A3, n3);
-        nmod_mpoly_clear(g3, n3);
-        nmod_mpoly_ctx_clear(n3);
-    }
-
-    return ok;
+    slong i, n = 0;
+    for (i = 0; i < exp->length; i++)
+        n += fmpz_get_si(exp->entries + i);
+    return n >= planted;
 }
 
-/* A = c times a product of n random polynomials (some squared) */
-static void
+/* every planted factor irreducible: the count is exact */
+static int
+_at_least_exactly(const fmpz_vec_t exp, slong planted)
+{
+    slong i, n = 0;
+    for (i = 0; i < exp->length; i++)
+        n += fmpz_get_si(exp->entries + i);
+    return n == planted;
+}
+
+static int
+_nonconstant(const gr_mpoly_t f, gr_mpoly_ctx_t ctx)
+{
+    return f->length > 1 || (f->length == 1 && gr_mpoly_total_degree_si(f, ctx) > 0);
+}
+
+/* A = c times a product of n random polynomials (some squared); returns
+   the number of nonconstant ones, with multiplicity */
+static slong
 _rand_product(gr_mpoly_t A, slong n, slong len, slong deg, flint_rand_t state,
                                                             gr_mpoly_ctx_t ctx)
 {
+    slong planted = 0;
     gr_ctx_struct * cctx = GR_MPOLY_CCTX(ctx);
     gr_mpoly_t f, T;
     gr_ptr c;
@@ -260,18 +200,112 @@ _rand_product(gr_mpoly_t A, slong n, slong len, slong deg, flint_rand_t state,
                                                 2 + n_randint(state, deg), ctx));
         if (f->length == 0)
             continue;
-        GR_MUST_SUCCEED(gr_mpoly_pow_ui(T, f, 1 + (n_randint(state, 5) == 0), ctx));
-        GR_MUST_SUCCEED(gr_mpoly_mul(A, A, T, ctx));
+        {
+            ulong e = 1 + (n_randint(state, 5) == 0);
+            GR_MUST_SUCCEED(gr_mpoly_pow_ui(T, f, e, ctx));
+            GR_MUST_SUCCEED(gr_mpoly_mul(A, A, T, ctx));
+            if (_nonconstant(f, ctx))
+                planted += e;
+        }
     }
 
     gr_heap_clear(c, cctx);
     gr_mpoly_clear(f, ctx);
     gr_mpoly_clear(T, ctx);
+
+    return planted;
+}
+
+/*
+    Over a finite field without a known cardinality or characteristic for
+    the point search (or where all its points are bad): the factorisation
+    must end (it looped through the same few points), and be right where it
+    succeeds. The field is GF(2)[t]/(t^2 + t + 1); the first input has bad
+    points only.
+*/
+static void
+_factor_quotient_field(flint_rand_t state)
+{
+    gr_ctx_t base, K;
+    gr_mpoly_ctx_t ctx;
+    gr_poly_t m;
+    gr_mpoly_vec_t fac;
+    fmpz_vec_t exp;
+    gr_mpoly_t A, B, P;
+    gr_ptr c;
+    slong iter, i;
+
+    gr_ctx_init_nmod(base, 2);
+    gr_poly_init(m, base);
+    GR_MUST_SUCCEED(gr_poly_set_coeff_ui(m, 0, 1, base));
+    GR_MUST_SUCCEED(gr_poly_set_coeff_ui(m, 1, 1, base));
+    GR_MUST_SUCCEED(gr_poly_set_coeff_ui(m, 2, 1, base));
+    gr_ctx_init_gr_poly_quotient(K, base, m);
+    GR_MUST_SUCCEED(gr_ctx_set_is_field(K, T_TRUE));
+    gr_mpoly_ctx_init(ctx, K, 2, ORD_LEX);
+    gr_mpoly_init(A, ctx);
+    gr_mpoly_init(B, ctx);
+    gr_mpoly_init(P, ctx);
+    gr_mpoly_vec_init(fac, 0, ctx);
+    fmpz_vec_init(exp, 0);
+    c = gr_heap_init(K);
+
+    for (iter = 0; iter < 10; iter++)
+    {
+        int status;
+
+        if (iter == 0)
+        {
+            ulong E[7][2] = {{3,4},{3,2},{2,2},{1,4},{1,2},{1,0},{0,2}};
+            GR_MUST_SUCCEED(gr_one(c, K));
+            GR_MUST_SUCCEED(gr_mpoly_zero(A, ctx));
+            for (i = 0; i < 7; i++)
+                GR_MUST_SUCCEED(gr_mpoly_set_coeff_scalar_ui(A, c, E[i], ctx));
+        }
+        else
+        {
+            do {
+                GR_MUST_SUCCEED(gr_mpoly_randtest_bits(A, state, 1 + n_randint(state, 5), 3, ctx));
+                GR_MUST_SUCCEED(gr_mpoly_randtest_bits(B, state, 1 + n_randint(state, 5), 3, ctx));
+                GR_MUST_SUCCEED(gr_mpoly_mul(A, A, B, ctx));
+            } while (A->length == 0);
+        }
+
+        status = gr_mpoly_factor(c, fac, exp, A, 0, ctx);
+        if (status == GR_SUCCESS)
+        {
+            GR_MUST_SUCCEED(gr_mpoly_set_scalar(P, c, ctx));
+            for (i = 0; i < fac->length; i++)
+            {
+                GR_MUST_SUCCEED(gr_mpoly_pow_fmpz(B, fac->entries + i, exp->entries + i, ctx));
+                GR_MUST_SUCCEED(gr_mpoly_mul(P, P, B, ctx));
+            }
+            if (gr_mpoly_equal(P, A, ctx) != T_TRUE)
+            {
+                flint_printf("FAIL: factorisation over a quotient field\n");
+                flint_printf("A = "); GR_IGNORE(gr_mpoly_print_pretty(A, ctx)); flint_printf("\n");
+                flint_abort();
+            }
+        }
+    }
+
+    gr_heap_clear(c, K);
+    gr_mpoly_clear(A, ctx);
+    gr_mpoly_clear(B, ctx);
+    gr_mpoly_clear(P, ctx);
+    gr_mpoly_vec_clear(fac, ctx);
+    fmpz_vec_clear(exp);
+    gr_mpoly_ctx_clear(ctx);
+    gr_ctx_clear(K);
+    gr_poly_clear(m, base);
+    gr_ctx_clear(base);
 }
 
 TEST_FUNCTION_START(gr_mpoly_factor, state)
 {
-    slong iter;
+    slong iter, planted, huge_ok;
+
+    _factor_quotient_field(state);
 
     /* squarefree factorization of products of powers */
     for (iter = 0; iter < 200 * flint_test_multiplier(); iter++)
@@ -383,6 +417,7 @@ TEST_FUNCTION_START(gr_mpoly_factor, state)
 
         GR_MUST_SUCCEED(gr_randtest_not_zero(c, state, cctx));
         GR_MUST_SUCCEED(gr_mpoly_set_scalar(A, c, ctx));
+        planted = 0;
         for (v = 0; v < nvars; v++)
         {
             slong k = n_randint(state, 3);
@@ -395,6 +430,8 @@ TEST_FUNCTION_START(gr_mpoly_factor, state)
                     _rand_univar(f, v, 6, state, ctx);
                 GR_MUST_SUCCEED(gr_mpoly_pow_ui(T, f, e, ctx));
                 GR_MUST_SUCCEED(gr_mpoly_mul(A, A, T, ctx));
+                if (_nonconstant(f, ctx))
+                    planted += e;
             }
         }
 
@@ -407,9 +444,9 @@ TEST_FUNCTION_START(gr_mpoly_factor, state)
             flint_abort();
         }
 
-        if (!_matches_typed(c, fac, exp, A, nctx, ctx))
+        if (!_at_least(exp, planted))
         {
-            flint_printf("FAIL: reductions against the typed factorization\n");
+            flint_printf("FAIL: reductions, fewer factors than planted\n");
             flint_printf("p = %wu\nA = ", p); gr_mpoly_print_pretty(A, ctx); flint_printf("\n");
             flint_abort();
         }
@@ -423,7 +460,7 @@ TEST_FUNCTION_START(gr_mpoly_factor, state)
         nmod_mpoly_ctx_clear(nctx);
     }
 
-    /* two variables: the generic bivariate core against nmod_mpoly_factor */
+    /* two variables: the generic bivariate core */
     for (iter = 0; iter < 300 * flint_test_multiplier(); iter++)
     {
         gr_ctx_t cctx;
@@ -452,6 +489,7 @@ TEST_FUNCTION_START(gr_mpoly_factor, state)
         GR_MUST_SUCCEED(gr_randtest_not_zero(c, state, cctx));
         GR_MUST_SUCCEED(gr_mpoly_set_scalar(A, c, ctx));
         n = 1 + n_randint(state, 4);
+        planted = 0;
         for (j = 0; j < n; j++)
         {
             ulong e = 1 + (n_randint(state, 4) == 0);
@@ -461,12 +499,14 @@ TEST_FUNCTION_START(gr_mpoly_factor, state)
                 continue;
             GR_MUST_SUCCEED(gr_mpoly_pow_ui(T, f, e, ctx));
             GR_MUST_SUCCEED(gr_mpoly_mul(A, A, T, ctx));
+            if (_nonconstant(f, ctx))
+                planted += e;
         }
 
         status = gr_mpoly_factor_generic(c, fac, exp, A, 0, ctx);
 
         if (status == GR_SUCCESS &&
-            (!_check_product(A, c, fac, exp, ctx) || !_matches_typed(c, fac, exp, A, nctx, ctx)))
+            (!_check_product(A, c, fac, exp, ctx) || !_at_least(exp, planted)))
         {
             slong i;
             flint_printf("FAIL: bivariate\n");
@@ -495,8 +535,8 @@ TEST_FUNCTION_START(gr_mpoly_factor, state)
         nmod_mpoly_ctx_clear(nctx);
     }
 
-    /* three to five variables: Wang's and Zippel's lifting against the
-       typed nmod_mpoly_factor_wang, for dense and sparse products */
+    /* three to five variables: Wang's and Zippel's lifting, for dense and
+       sparse products */
     for (iter = 0; iter < 100 * flint_test_multiplier(); iter++)
     {
         gr_ctx_t cctx;
@@ -521,14 +561,14 @@ TEST_FUNCTION_START(gr_mpoly_factor, state)
         c = gr_heap_init(cctx);
 
         if (sparse)
-            _rand_product(A, 1 + n_randint(state, 3), 5, 6 + n_randint(state, 6), state, ctx);
+            planted = _rand_product(A, 1 + n_randint(state, 3), 5, 6 + n_randint(state, 6), state, ctx);
         else
-            _rand_product(A, 1 + n_randint(state, 3), 12, 3, state, ctx);
+            planted = _rand_product(A, 1 + n_randint(state, 3), 12, 3, state, ctx);
 
         status = gr_mpoly_factor_generic(c, fac, exp, A, 0, ctx);
 
         if (status != GR_SUCCESS || !_check_product(A, c, fac, exp, ctx) ||
-                                    !_matches_typed(c, fac, exp, A, nctx, ctx))
+                                    !_at_least(exp, planted))
         {
             slong i;
             flint_printf("FAIL: multivariate, status %d\n", status);
@@ -549,19 +589,17 @@ TEST_FUNCTION_START(gr_mpoly_factor, state)
     }
 
     /* four or five variables over fmpz_mod (elements with heap data):
-       sparse products, Zippel's lifting, against fmpz_mod_mpoly_factor_wang */
+       sparse products, Zippel's lifting */
     for (iter = 0; iter < 40 * flint_test_multiplier(); iter++)
     {
         gr_ctx_t cctx;
         gr_mpoly_ctx_t ctx;
         fmpz_mod_mpoly_ctx_t fctx;
-        fmpz_mod_mpoly_factor_t ff;
         gr_mpoly_t A;
         gr_mpoly_vec_t fac;
         fmpz_vec_t exp;
         gr_ptr c;
         fmpz_t p;
-        slong i, j, nt, ng;
         int status, ok;
 
         fmpz_init(p);
@@ -573,33 +611,13 @@ TEST_FUNCTION_START(gr_mpoly_factor, state)
         gr_mpoly_init(A, ctx);
         gr_mpoly_vec_init(fac, 0, ctx);
         fmpz_vec_init(exp, 0);
-        fmpz_mod_mpoly_factor_init(ff, fctx);
         c = gr_heap_init(cctx);
 
-        _rand_product(A, 2 + n_randint(state, 2), 6, 6 + n_randint(state, 4), state, ctx);
+        planted = _rand_product(A, 2 + n_randint(state, 2), 6, 6 + n_randint(state, 4), state, ctx);
 
         status = gr_mpoly_factor_generic(c, fac, exp, A, 0, ctx);
-        ok = (status == GR_SUCCESS && _check_product(A, c, fac, exp, ctx));
-
-        /* the same factors as the typed Wang */
-        if (ok)
-        {
-            ok = fmpz_mod_mpoly_factor_wang(ff, (const fmpz_mod_mpoly_struct *) A, fctx);
-            for (nt = 0, i = 0; i < ff->num; i++)
-                nt += fmpz_get_si(ff->exp + i);
-            for (ng = 0, i = 0; i < fac->length; i++)
-                ng += fmpz_get_si(exp->entries + i);
-            ok = ok && (nt == ng);
-            for (i = 0; i < fac->length && ok; i++)
-            {
-                for (j = 0; j < ff->num; j++)
-                    if (fmpz_mod_mpoly_equal((const fmpz_mod_mpoly_struct *) (fac->entries + i),
-                                             ff->poly + j, fctx) &&
-                        fmpz_equal(exp->entries + i, ff->exp + j))
-                        break;
-                ok = (j < ff->num);
-            }
-        }
+        ok = (status == GR_SUCCESS && _check_product(A, c, fac, exp, ctx) &&
+              _at_least(exp, planted));
 
         if (!ok)
         {
@@ -613,7 +631,6 @@ TEST_FUNCTION_START(gr_mpoly_factor, state)
         gr_mpoly_vec_clear(fac, ctx);
         fmpz_vec_clear(exp);
         gr_mpoly_clear(A, ctx);
-        fmpz_mod_mpoly_factor_clear(ff, fctx);
         fmpz_mod_mpoly_ctx_clear(fctx);
         fmpz_clear(p);
     }
@@ -645,8 +662,11 @@ TEST_FUNCTION_START(gr_mpoly_factor, state)
         c = gr_heap_init(cctx);
 
         GR_MUST_SUCCEED(gr_mpoly_one(A, ctx));
+        /* the first with enough local factors for the Hensel tree (30 +
+           5 bits(deg) or more, whatever the multiplier): 70 linear ones */
         n = WORD(1) << (2 + n_randint(state, 3));
-        k = 1 + n_randint(state, 3);
+        k = (iter == 0) ? 0 : 1 + n_randint(state, 3);
+        planted = k;
         for (j = 0; j < k; j++)
         {
             GR_MUST_SUCCEED(gr_mpoly_zero(f, ctx));
@@ -661,7 +681,8 @@ TEST_FUNCTION_START(gr_mpoly_factor, state)
             GR_MUST_SUCCEED(gr_mpoly_set_coeff_scalar_ui(f, c, e, ctx));
             GR_MUST_SUCCEED(gr_mpoly_mul(A, A, f, ctx));
         }
-        k = n_randint(state, 50);
+        k = (iter == 0) ? 70 : n_randint(state, 50);
+        planted += k;
         for (j = 0; j < k; j++)
         {
             GR_MUST_SUCCEED(gr_mpoly_zero(f, ctx));
@@ -680,7 +701,7 @@ TEST_FUNCTION_START(gr_mpoly_factor, state)
         status = gr_mpoly_factor_generic(c, fac, exp, A, 0, ctx);
 
         if (status != GR_SUCCESS || !_check_product(A, c, fac, exp, ctx) ||
-            !_matches_typed(c, fac, exp, A, nctx, ctx))
+            !_at_least(exp, planted) || !_at_least_exactly(exp, planted))
         {
             flint_printf("FAIL: many local factors, status %d\n", status);
             flint_printf("A = "); gr_mpoly_print_pretty(A, ctx); flint_printf("\n");
@@ -774,6 +795,76 @@ TEST_FUNCTION_START(gr_mpoly_factor, state)
         gr_mpoly_clear(T, ctx);
         gr_mpoly_ctx_clear(ctx);
         gr_ctx_clear(cctx);
+    }
+
+    /* exponents above one word: products with a variable inflated by a
+       huge stride (and a huge shift) */
+    huge_ok = 0;
+    for (iter = 0; iter < 20 * flint_test_multiplier(); iter++)
+    {
+        gr_ctx_t cctx;
+        gr_mpoly_ctx_t ctx;
+        gr_mpoly_t A, B;
+        gr_mpoly_vec_t fac;
+        fmpz_vec_t exp;
+        gr_ptr c;
+        fmpz * shift, * stride;
+        slong nvars = 2 + n_randint(state, 2), v, i;
+        int status;
+
+        if (n_randint(state, 2))
+            gr_ctx_init_fmpz(cctx);
+        else
+            gr_ctx_init_nmod(cctx, n_randtest_prime(state, 0));
+        gr_mpoly_ctx_init(ctx, cctx, nvars, (ordering_t) n_randint(state, 3));
+        gr_mpoly_init(A, ctx);
+        gr_mpoly_init(B, ctx);
+        gr_mpoly_vec_init(fac, 0, ctx);
+        fmpz_vec_init(exp, 0);
+        c = gr_heap_init(cctx);
+        shift = _fmpz_vec_init(nvars);
+        stride = _fmpz_vec_init(nvars);
+
+        planted = _rand_product(B, 1 + n_randint(state, 3), 5, 4, state, ctx);
+        for (i = 0; i < nvars; i++)
+            fmpz_one(stride + i);
+        v = n_randint(state, nvars);
+        fmpz_one(stride + v);
+        fmpz_mul_2exp(stride + v, stride + v, 64 + n_randint(state, 20));
+        if (n_randint(state, 2))
+            fmpz_mul_2exp(shift + v, stride + v, 1);
+        GR_MUST_SUCCEED(gr_mpoly_inflate(A, B, shift, stride, ctx));
+
+        status = gr_mpoly_factor(c, fac, exp, A, 0, ctx);
+        if (status == GR_SUCCESS &&
+            (!_check_product(A, c, fac, exp, ctx) || !_at_least(exp, planted)))
+        {
+            flint_printf("FAIL: huge exponents\n");
+            flint_printf("A = "); gr_mpoly_print_pretty(A, ctx); flint_printf("\n");
+            flint_abort();
+        }
+        if (status != GR_SUCCESS && status != GR_UNABLE)
+        {
+            flint_printf("FAIL: huge exponents, status %d\n", status);
+            flint_abort();
+        }
+        huge_ok += (status == GR_SUCCESS);
+
+        _fmpz_vec_clear(shift, nvars);
+        _fmpz_vec_clear(stride, nvars);
+        gr_heap_clear(c, cctx);
+        gr_mpoly_vec_clear(fac, ctx);
+        fmpz_vec_clear(exp);
+        gr_mpoly_clear(A, ctx);
+        gr_mpoly_clear(B, ctx);
+        gr_mpoly_ctx_clear(ctx);
+        gr_ctx_clear(cctx);
+    }
+
+    if (flint_test_multiplier() >= 1 && huge_ok == 0)
+    {
+        flint_printf("FAIL: no factorization with huge exponents\n");
+        flint_abort();
     }
 
     TEST_FUNCTION_END(state);

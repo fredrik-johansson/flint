@@ -28,6 +28,7 @@ int fq_nmod_mpoly_factor_content(
     gr_mpoly_vec_t fac;
     fmpz_vec_t exp;
     slong i, deg = fq_nmod_ctx_degree(ctx->fqctx);
+    gr_mpoly_struct A_view[1];   /* read-only: A may be shared */
     ulong * c;
     int status;
 
@@ -37,10 +38,9 @@ int fq_nmod_mpoly_factor_content(
     fmpz_vec_init(exp, 0);
     c = flint_malloc(deg * sizeof(ulong));
 
-    _gr_mpoly_from_fq_nmod_mpoly_inplace((void *) A, 1, deg);
+    _gr_mpoly_shallow_from_fq_nmod_mpoly(A_view, A, deg);
     status = _gr_mpoly_factor_content(c, fac, exp,
-                                (const gr_mpoly_struct *) A, gctx);
-    _gr_mpoly_to_fq_nmod_mpoly_inplace((void *) A, 1, deg);
+                                A_view, gctx);
 
     if (status == GR_SUCCESS)
     {

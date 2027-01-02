@@ -74,6 +74,20 @@ int fmpz_mod_mpoly_divides(
         return 1;
     }
 
+    /* as nmod_mpoly_divides: the leading coefficient of B must be a unit
+       (else the generic division reports GR_DOMAIN, which also means that
+       B does not divide A) */
+    {
+        fmpz_t g;
+        int unit;
+        fmpz_init(g);
+        fmpz_gcd(g, B->coeffs + 0, fmpz_mod_mpoly_ctx_modulus(ctx));
+        unit = fmpz_is_one(g);
+        fmpz_clear(g);
+        if (!unit)
+            flint_throw(FLINT_IMPINV, "fmpz_mod_mpoly_divides: leading coefficient is not invertible");
+    }
+
     if (fmpz_mod_mpoly_is_zero(A, ctx))
     {
         fmpz_mod_mpoly_zero(Q, ctx);
@@ -139,7 +153,7 @@ do_heap:
         {
             fmpz_mod_mpoly_zero(Q, ctx);
             if (status != GR_DOMAIN)
-                flint_throw(FLINT_IMPINV, "fmpz_mod_mpoly_divides: leading coefficient is not invertible");
+                flint_throw(FLINT_ERROR, "fmpz_mod_mpoly_divides: unable to divide");
             success = 0;
         }
     }

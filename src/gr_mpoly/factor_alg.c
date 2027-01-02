@@ -459,6 +459,9 @@ _gr_poly_factor_alg(gr_ptr c, gr_vec_t fac, fmpz_vec_t mult, const gr_poly_t F,
         gr_poly_struct * f = sqf->entries + i;
         ulong e;
 
+        if (f->length < 2)
+            continue;
+
         /* f as a monic polynomial in one variable */
         status |= gr_mpoly_zero(A, ctx);
         for (j = f->length - 1; j >= 0 && status == GR_SUCCESS; j--)
