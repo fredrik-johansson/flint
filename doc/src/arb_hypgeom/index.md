@@ -1354,6 +1354,21 @@ uses binary splitting, which is fastest when $z$ has few bits.
 ($N \le 2$, $N \le 8$ up to 1024 bits, $N \le 4$ up to 4096 bits),
 binary splitting from 8192 bits if $z$ has at most $\mathit{prec}/1000$
 bits, and rectangular splitting otherwise.
+
+Up to 448 bits, for $N > 8$ and parameters whose numerators and
+denominators are below $2^{24}$ (and no $a_i$ a nonpositive integer),
+`arb_hypgeom_sum_fmpq_arb_rs` sums by the forward recurrence in fixed
+point instead: the terms as limb arrays with a common unit above the
+largest term and the precision raised by the bits its bound of the
+propagated errors needs, the divisions by the integer factors of the
+denominators delayed while their product fits in 57 bits, the errors
+bounded a priori in double precision from the magnitudes of the terms,
+and the radius of $z$ through a majorant of the derivative. This takes
+0.5 to 0.8 of the time of the rectangular splitting in balls from 64 to
+384 bits (${}_0F_1$ with 30 to 140 terms). The result is then not exact
+for exact dyadic data, and for inexact $z$ in long alternating series
+may lose up to $\log_2 N$ bits against the propagation of the radius
+in ball arithmetic.
 :::
 :::
 

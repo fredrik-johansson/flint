@@ -21,6 +21,17 @@ void arb_hypgeom_gamma_stirling_choose_param(int * reflect, slong * r, slong * n
 void arb_hypgeom_gamma_stirling_inner(arb_t s, const arb_t z, slong N, slong prec);
 int arb_hypgeom_gamma_exact(arb_t res, const arb_t x, int reciprocal, slong prec);
 double arf_get_d_log2_abs_approx_clamped(const arf_t x);
+
+/* arb_hypgeom_sum_fmpq_arb in fixed point for small parameters and real
+   z at modest precision (sum_fmpq_arb_fx.c); returns 0 if it does not
+   apply */
+int _arb_hypgeom_sum_fmpq_arb_fx(arb_t res, const fmpq * a, slong alen, const fmpq * b, slong blen,
+    const arb_t z, int reciprocal, slong N, slong prec);
+
+/* arb_hypgeom_sum_fmpq_arb_rs in ball arithmetic only (without the
+   fixed-point kernel) */
+void _arb_hypgeom_sum_fmpq_arb_rs_balls(arb_t res, const fmpq * a, slong alen, const fmpq * b, slong blen,
+    const arb_t z, int reciprocal, slong N, slong prec);
 int _arf_increment_fast(arf_t x, slong prec);
 void _arb_increment_fast(arb_t x, slong prec);
 

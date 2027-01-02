@@ -57,6 +57,21 @@ double arf_get_d_log2_abs_approx_clamped(const arf_t x)
 
 #define RS(x) arb_##x
 #define RSV(x) _arb_vec_##x
-#define RS_FUNC arb_hypgeom_sum_fmpq_arb_rs
+#define RS_FUNC _arb_hypgeom_sum_fmpq_arb_rs_balls
 #define RS_LOG2_ABS(z) arf_get_d_log2_abs_approx_clamped(arb_midref(z))
 #include "sum_fmpq_rs.inc"
+
+/* (the fixed-point kernel where it applies, see sum_fmpq_arb_fx.c: 0.5 to
+   0.8 of the time of the rectangular splitting in balls from 64 to 384
+   bits, for 0F1 with 30 to 140 terms; none at 512 bits) */
+#define FX_MAX_PREC 448
+
+void
+arb_hypgeom_sum_fmpq_arb_rs(arb_t res, const fmpq * a, slong alen, const fmpq * b, slong blen, const arb_t z, int reciprocal, slong N, slong prec)
+{
+    if (N > 8 && prec <= FX_MAX_PREC
+        && _arb_hypgeom_sum_fmpq_arb_fx(res, a, alen, b, blen, z, reciprocal, N, prec))
+        return;
+
+    _arb_hypgeom_sum_fmpq_arb_rs_balls(res, a, alen, b, blen, z, reciprocal, N, prec);
+}
