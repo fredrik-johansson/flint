@@ -68,29 +68,47 @@ _acb_hypgeom_gamma_upper_bb_fmpq_zmin(const acb_t s, slong prec)
     return 64.0;
 }
 
-/* For the values (not the jets, which have not been measured so): from
-   about 5 10^5 bits also below 8, where the bit-burst steps, whose
-   cost hardly depends on z, cost less than the series at 0, whose
-   terms decrease by log(N / z) each: the ratio of the costs (warm
-   constants, min of two or three runs; s = 0, 1/2, -3/2, 1/3, 7, z = c (1 +
-   pi 2^-10) of full precision, c = 10^-6 to 3) is close to g(prec) log(prec
-   / z), with g ~ 0.083 (prec / 524288)^-0.847 for s = 1/2 and 1/3 (0.12
-   at 262144, 0.048 at 10^6, 0.027 at 2 10^6; for s = 0 and integers
-   somewhat less), so that the steps pay for log(prec / z) < 1 / g:
-   |z| >= 3 at 524288 bits (s = 1/2: 1.12 of the time at c = 1, 0.97 at
-   c = 3; s = 0: 0.84 at c = 1), 9 10^-4 at 10^6 (s = 1/2: 1.19 at 10^-4,
-   0.84 at 0.02), 10^-10 at 2 10^6 (0.73 to 0.81 at 10^-6); the lower
-   function likewise (s = 1/2: 1.19 at 262144 bits and c = 1, 0.86 and
-   0.66 at 10^6 and c = 0.02, 1) */
+/* For the values (not the jets, which have not been measured so), from
+   16384 bits: the bit-burst steps, whose cost hardly depends on z,
+   against the series at 0 (the rational series of arb_hypgeom, whose
+   terms decrease by log(N / z) each; warm constants, min of two or three
+   runs, z = c (1 + pi 2^-10) of full precision): the ratio of the costs
+   is close to g log(prec / z), so that the steps pay for log(prec / z) <
+   1 / g, with g ~ 0.115 (prec / 262144)^-0.5 up to 524288 bits and 0.083
+   (prec / 524288)^-0.847 above for s = 1/2, 1/3 (0.26, 0.23, 0.16, 0.115
+   at 32768 to 262144 bits, 0.083 at 524288, 0.048 at 10^6, 0.027 at 2
+   10^6), and about 1 / (1 + 0.08 |s|) of that for larger s (0.6 to 0.8
+   for s = 15/2).  The bit-burst algorithm thus pays from |z| ~ 1500 at
+   32768 bits, 850 at 65536, 280 at 131072, 45 at 262144, 2.4 at 524288,
+   10^-3 at 10^6, 10^-10 at 2 10^6 (s = 1/2, 1/3: at 131072 bits 2.1 times
+   the cost of the series at c = 1, 1.0 at 256, 0.6 at 2048; at 262144
+   bits 1.1 to 1.6 for c = 1 to 32, 0.84 to 0.92 at 128; at 10^6 bits
+   1.19 at 10^-4, 0.84 at 0.02; s = 15/2 at 131072 bits 1.05 at c = 8,
+   0.91 at 16); the lower function likewise (s = 1/2: 1.19 at 262144
+   bits and c = 1, 0.86 and 0.66 at 10^6 and c = 0.02, 1).  The |z| of 8
+   from 32768 bits had been measured against a series which had been
+   taking a second attempt. */
 double
 _acb_hypgeom_gamma_upper_bb_fmpq_zmin_value(const acb_t s, slong prec)
 {
-    double z0 = _acb_hypgeom_gamma_upper_bb_fmpq_zmin(s, prec);
+    double z0 = _acb_hypgeom_gamma_upper_bb_fmpq_zmin(s, prec), p = (double) prec, g, sa;
 
-    if (prec >= 262144)
-        z0 = fmin(z0, (double) prec * exp(-12.05 * pow((double) prec / 524288.0, 0.847)));
+    if (prec < 16384)
+        return z0;
 
-    return z0;
+    g = (prec <= 524288) ? 0.115 * pow(p / 262144.0, -0.5) : 0.083 * pow(p / 524288.0, -0.847);
+    sa = fabs(arf_get_d(arb_midref(acb_realref(s)), ARF_RND_NEAR));
+    if (!(sa < 1e9))
+        return z0;
+
+    g = p * exp(-(1.0 + 0.08 * sa) / g);
+
+    /* (at a nonpositive integer, whose series cancels, the bound above
+       until the precision where the steps pay below it) */
+    if (acb_is_int(s) && arb_is_nonpositive(acb_realref(s)))
+        return fmin(z0, g);
+
+    return g;
 }
 
 static void
