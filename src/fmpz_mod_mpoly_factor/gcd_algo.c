@@ -63,9 +63,10 @@ static int _try_nmod(
     return success;
 }
 
-/* The generic gcd of gr_mpoly, by nmod_mpoly for a word-size modulus,
-   also for the algorithm-specific functions (algo is used only for the
-   subresultants). The modulus is assumed prime. */
+/* The generic gcd of gr_mpoly, by nmod_mpoly for a word-size modulus, or
+   for a single MPOLY_GCD_USE_* bit that algorithm alone
+   (_gr_mpoly_gcd_cofactors_algo; 0 where it fails). The modulus is
+   assumed prime. */
 int _fmpz_mod_mpoly_gcd_algo(
     fmpz_mod_mpoly_t G,
     fmpz_mod_mpoly_t Abar,

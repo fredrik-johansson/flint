@@ -651,6 +651,13 @@ WARN_UNUSED_RESULT int _gr_mpoly_gcd_cofactors_algo(gr_mpoly_t G, gr_mpoly_t Aba
 WARN_UNUSED_RESULT int gr_mpoly_gcd_cofactors_generic(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar, const gr_mpoly_t A, const gr_mpoly_t B, gr_mpoly_ctx_t ctx);
 WARN_UNUSED_RESULT int _gr_mpoly_gcd_core_default(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar, const gr_mpoly_t A, const gr_mpoly_t B, const gr_mpoly_gcd_limits_struct * L, gr_mpoly_ctx_t ctx, void * data);
 
+/* the GCD by one algorithm (the cofactors may be NULL), GR_UNABLE where it fails */
+WARN_UNUSED_RESULT int gr_mpoly_gcd_brown(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar, const gr_mpoly_t A, const gr_mpoly_t B, gr_mpoly_ctx_t ctx);
+WARN_UNUSED_RESULT int gr_mpoly_gcd_zippel(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar, const gr_mpoly_t A, const gr_mpoly_t B, gr_mpoly_ctx_t ctx);
+WARN_UNUSED_RESULT int gr_mpoly_gcd_zippel2(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar, const gr_mpoly_t A, const gr_mpoly_t B, gr_mpoly_ctx_t ctx);
+WARN_UNUSED_RESULT int gr_mpoly_gcd_hensel(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar, const gr_mpoly_t A, const gr_mpoly_t B, gr_mpoly_ctx_t ctx);
+WARN_UNUSED_RESULT int gr_mpoly_gcd_subresultant(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar, const gr_mpoly_t A, const gr_mpoly_t B, gr_mpoly_ctx_t ctx);
+
 GR_MPOLY_INLINE WARN_UNUSED_RESULT int
 gr_mpoly_gcd_cofactors(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar, const gr_mpoly_t A, const gr_mpoly_t B, gr_mpoly_ctx_t ctx)
 {

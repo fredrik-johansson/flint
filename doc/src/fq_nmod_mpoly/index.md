@@ -671,10 +671,12 @@ int fq_nmod_mpoly_gcd_hensel(fq_nmod_mpoly_t G, const fq_nmod_mpoly_t A, const f
 int fq_nmod_mpoly_gcd_zippel(fq_nmod_mpoly_t G, const fq_nmod_mpoly_t A, const fq_nmod_mpoly_t B, const fq_nmod_mpoly_ctx_t ctx)
 int fq_nmod_mpoly_gcd_zippel2(fq_nmod_mpoly_t G, const fq_nmod_mpoly_t A, const fq_nmod_mpoly_t B, const fq_nmod_mpoly_ctx_t ctx)
 
-Set `G` to the monic GCD. These functions are kept for compatibility:
-they once used one algorithm each and could fail; they now compute the GCD
-as `fq_nmod_mpoly_gcd` does, with whatever algorithm it chooses, and
-return 1.
+Try to set `G` to the monic GCD with one algorithm, after the same
+reductions as `fq_nmod_mpoly_gcd`: Brown's dense interpolation, Hensel
+lifting, Brown's interpolation with Zippel's sparse images, and Zippel's
+algorithm with two main variables (see `gr_mpoly_gcd_brown` and the
+others). They return 0 where the algorithm fails, with no other algorithm
+tried. For comparing algorithms and for testing.
 :::
 
 ::: function

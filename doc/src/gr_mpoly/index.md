@@ -1032,15 +1032,53 @@ the requested cofactors, or `GR_UNABLE`.
 :::
 
 ::: function
+int gr_mpoly_gcd_brown(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar, const gr_mpoly_t A, const gr_mpoly_t B, gr_mpoly_ctx_t ctx)
+int gr_mpoly_gcd_zippel(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar, const gr_mpoly_t A, const gr_mpoly_t B, gr_mpoly_ctx_t ctx)
+int gr_mpoly_gcd_zippel2(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar, const gr_mpoly_t A, const gr_mpoly_t B, gr_mpoly_ctx_t ctx)
+int gr_mpoly_gcd_hensel(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar, const gr_mpoly_t A, const gr_mpoly_t B, gr_mpoly_ctx_t ctx)
+int gr_mpoly_gcd_subresultant(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar, const gr_mpoly_t A, const gr_mpoly_t B, gr_mpoly_ctx_t ctx)
+
+The GCD and cofactors as `gr_mpoly_gcd_cofactors_generic` gives them (the
+same reductions, the same canonical result, either cofactor may be `NULL`),
+with one algorithm alone in the core, for comparing algorithms and for
+testing. Each returns `GR_UNABLE` where its algorithm fails or does not
+apply, with no other algorithm tried; the default GCD is usually faster.
+
+- `gr_mpoly_gcd_brown`: Brown's dense interpolation with dense images
+  only; over $\mathbb{Z}$ the multimodular algorithm with such images,
+  over $\mathbb{Q}$ the same after clearing denominators.
+- `gr_mpoly_gcd_zippel`: Brown's interpolation with Zippel's sparse
+  images wherever a skeleton is known (over $\mathbb{Z}$ and $\mathbb{Q}$
+  likewise in the multimodular algorithm).
+- `gr_mpoly_gcd_zippel2`: over finite fields, Zippel's algorithm with two
+  main variables (`_gr_mpoly_gcd_zippel2`); over $\mathbb{Z}$ and
+  $\mathbb{Q}$, the Berlekamp–Massey algorithm (`_gr_mpoly_gcd_bma`).
+  With fewer than three variables present, as `gr_mpoly_gcd_brown`.
+- `gr_mpoly_gcd_hensel`: over finite fields, Hensel lifting
+  (`_gr_mpoly_gcd_hensel`); over $\mathbb{Z}$ and $\mathbb{Q}$, the
+  multimodular algorithm with Hensel images.
+- `gr_mpoly_gcd_subresultant`: the primitive part of the subresultant
+  pseudo-remainder sequence (Ducos's algorithm), in any unique
+  factorization domain or exact field.
+
+Over a finite field too small for the algorithm, the computation moves to
+an extension field, as in the default GCD. Brown's and Zippel's algorithms
+work over exact fields, $\mathbb{Z}$ and $\mathbb{Q}$, Zippel2 and Hensel
+lifting over finite fields, $\mathbb{Z}$ and $\mathbb{Q}$; elsewhere, and
+over $\mathbb{Z}$ and $\mathbb{Q}$ with exponents of more than one word
+(except in the Berlekamp–Massey algorithm), they return `GR_UNABLE`.
+:::
+
+::: function
 int _gr_mpoly_gcd_cofactors_algo(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar, const gr_mpoly_t A, const gr_mpoly_t B, unsigned int algo, gr_mpoly_ctx_t ctx)
 
-For the algorithm-specific functions of the typed modules (kept for
-compatibility): with `algo` = `MPOLY_GCD_USE_PRS`, the reductions of
-`_gr_mpoly_gcd_cofactors_reduce` with the subresultant core; with any
-other value of `algo`, `gr_mpoly_gcd_cofactors_generic`, whatever
-algorithm it chooses. The individual algorithms are `_gr_mpoly_gcd_brown`
-(which takes Zippel's sparse images by itself), `_gr_mpoly_gcd_hensel`,
-`_gr_mpoly_gcd_zippel2`, `_gr_mpoly_gcd_bma`, `_gr_mpoly_gcd_multimod` and
+For the algorithm-specific functions of the typed modules: with `algo` a
+single one of `MPOLY_GCD_USE_BROWN`, `MPOLY_GCD_USE_ZIPPEL`,
+`MPOLY_GCD_USE_ZIPPEL2`, `MPOLY_GCD_USE_HENSEL` and `MPOLY_GCD_USE_PRS`,
+the function above for that algorithm; with `algo` zero or several of them,
+`gr_mpoly_gcd_cofactors_generic`. The individual cores are
+`_gr_mpoly_gcd_brown`, `_gr_mpoly_gcd_hensel`, `_gr_mpoly_gcd_zippel2`,
+`_gr_mpoly_gcd_bma`, `_gr_mpoly_gcd_multimod` and
 `_gr_mpoly_gcd_separate`.
 :::
 

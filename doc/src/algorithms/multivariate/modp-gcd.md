@@ -376,8 +376,10 @@ of `src/gr_mpoly/gcd.c` that set them:
   (`_gr_mpoly_gcd_hensel`) are cores of the generic GCD too, chosen as
   above.
 - `nmod_mpoly_gcd_brown`, `nmod_mpoly_gcd_zippel`, `nmod_mpoly_gcd_zippel2`
-  and `nmod_mpoly_gcd_hensel` (and the same for the other types) are kept
-  for compatibility: they compute the generic GCD, whatever algorithm it
-  chooses (`_gr_mpoly_gcd_cofactors_algo`).
+  and `nmod_mpoly_gcd_hensel` (and the same for the other types) run one
+  of these algorithms alone, after the same reductions and in an extension
+  where the field is too small, and return 0 where it fails
+  (`gr_mpoly_gcd_brown` and the others, through
+  `_gr_mpoly_gcd_cofactors_algo`).
 
 ::: functions nmod_mpoly_gcd nmod_mpoly_gcd_cofactors nmod_mpoly_gcd_brown nmod_mpoly_gcd_zippel nmod_mpoly_gcd_zippel2 nmod_mpoly_gcd_hensel fq_nmod_mpoly_gcd fmpz_mod_mpoly_gcd :::

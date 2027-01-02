@@ -22,6 +22,7 @@
 #include "t-factor_char0.c"
 #include "t-factor_tower.c"
 #include "t-gcd.c"
+#include "t-gcd_algorithms.c"
 #include "t-gcd_flat.c"
 #include "t-gcd_paths.c"
 #include "t-gen.c"
@@ -73,6 +74,7 @@ test_struct tests[] =
     TEST_FUNCTION(gr_mpoly_factor_char0),
     TEST_FUNCTION(gr_mpoly_factor_tower),
     TEST_FUNCTION(gr_mpoly_gcd),
+    TEST_FUNCTION(gr_mpoly_gcd_algorithms),
     TEST_FUNCTION(gr_mpoly_gcd_flat),
     TEST_FUNCTION(gr_mpoly_gcd_paths),
     TEST_FUNCTION(gr_mpoly_gen),

@@ -714,8 +714,10 @@ int fmpq_mpoly_gcd_subresultant(fmpq_mpoly_t G, const fmpq_mpoly_t A, const fmpq
 int fmpq_mpoly_gcd_zippel(fmpq_mpoly_t G, const fmpq_mpoly_t A, const fmpq_mpoly_t B, const fmpq_mpoly_ctx_t ctx)
 int fmpq_mpoly_gcd_zippel2(fmpq_mpoly_t G, const fmpq_mpoly_t A, const fmpq_mpoly_t B, const fmpq_mpoly_ctx_t ctx)
 
-Set $G$ to the monic GCD of $A$ and $B$ using one particular algorithm.
-The warning on `fmpz_mpoly_gcd_zippel` applies to `fmpq_mpoly_gcd_zippel`.
+Try to set $G$ to the monic GCD of $A$ and $B$ with one algorithm: that
+of `fmpz_mpoly_gcd_brown` and the others on the numerators after clearing
+denominators (the subresultants over $\mathbb{Q}$ itself). They return 0
+where the algorithm fails. For comparing algorithms and for testing.
 :::
 
 ::: function

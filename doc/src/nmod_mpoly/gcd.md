@@ -40,17 +40,18 @@ more variables use Zippel's algorithm with two main variables instead,
 in the field itself when it has at least 512 elements and eight per
 degree, else in a smaller extension with Zech logarithms.
 
-The single-algorithm functions use the typed implementations of four
-algorithms, which `nmod_mpoly_gcd` chose among before:
+The single-algorithm functions run one algorithm each, after the same
+reductions (through `gr_mpoly_gcd_brown` and the others), and return 0
+where it fails, with no other algorithm tried:
 
 - `nmod_mpoly_gcd_brown`: Brown's dense algorithm [@Bro1971], which
   evaluates one variable at many points, computes the GCDs of the images
   recursively and interpolates. It is the method of choice for dense
   inputs in few variables.
-- `nmod_mpoly_gcd_zippel`: Zippel's sparse interpolation [@Zip1979],
-  which determines the monomials of the GCD from one image and the
-  coefficients from further images by solving linear systems; efficient
-  when the GCD is sparse.
+- `nmod_mpoly_gcd_zippel`: Brown's algorithm with Zippel's sparse
+  interpolation [@Zip1979] for the images, which determines the monomials
+  of the GCD from one image and the coefficients from further images by
+  solving linear systems; efficient when the GCD is sparse.
 - `nmod_mpoly_gcd_zippel2`: sparse interpolation with two main variables,
   using a known multiple of the leading coefficient of the GCD to fix the
   normalisation of the images [@HuMon2016].
@@ -67,9 +68,9 @@ remainder theorem. This is transparent: the result is the GCD over
 $\mathbb{F}_p$ in all cases. The details, including the exact selection
 rules, are described in [](algorithms/multivariate/modp-gcd).
 
-The single-algorithm functions (`nmod_mpoly_gcd_brown` and so on) are
-kept for compatibility. They once used one algorithm each and could fail;
-they now compute the GCD as `nmod_mpoly_gcd` does.
+The single-algorithm functions (`nmod_mpoly_gcd_brown` and so on) are for
+comparing the algorithms and for testing; `nmod_mpoly_gcd` is usually
+faster and succeeds wherever they do.
 
 ## Example {#example}
 

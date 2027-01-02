@@ -351,8 +351,8 @@ lifting is efficient, and it needs only one good evaluation point, which
 matters over small finite fields ([](algorithms/multivariate/modp-gcd)).
 Its weakness is the cost of dense lifting for sparse polynomials in many
 variables. `fmpz_mpoly_gcd` does not use it over $\mathbb{Z}$ (only over
-finite fields); `fmpz_mpoly_gcd_hensel` is kept for compatibility and
-computes the generic GCD. A last method, `fmpz_mpoly_gcd_subresultant`,
+finite fields); `fmpz_mpoly_gcd_hensel` runs the multimodular algorithm
+with Hensel lifting for the images modulo each prime. A last method, `fmpz_mpoly_gcd_subresultant`,
 computes the last nonzero subresultant in a well chosen main variable
 with Ducos' algorithm [@Duc2000] and is useful only for very small
 inputs.
@@ -381,8 +381,10 @@ fit), never returning a wrong result, and the next one is used.
 - Berlekamp–Massey: `_gr_mpoly_gcd_bma` ([](#alg-zippel2)).
 - Subresultants: `fmpz_mpoly_gcd_subresultant`.
 - `fmpz_mpoly_gcd_brown`, `fmpz_mpoly_gcd_zippel`, `fmpz_mpoly_gcd_zippel2`
-  and `fmpz_mpoly_gcd_hensel` are kept for compatibility and compute the
-  generic GCD.
+  and `fmpz_mpoly_gcd_hensel` run one algorithm each (the multimodular
+  algorithm with dense, sparse or Hensel images, and Berlekamp–Massey),
+  through `gr_mpoly_gcd_brown` and the others, and return 0 where it
+  fails.
 - `fmpq_mpoly_gcd` and friends apply these to the integer parts; the
   finite field versions are described in [](algorithms/multivariate/modp-gcd).
 

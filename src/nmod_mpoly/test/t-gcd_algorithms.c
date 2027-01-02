@@ -12,13 +12,16 @@
 #include "test_helpers.h"
 #include "nmod_mpoly.h"
 
-/* The algorithm-specific GCD functions are wrappers of the generic GCD
-   (gr_mpoly_gcd, tested on its own): they agree with nmod_mpoly_gcd, which
-   the gcd divides the inputs and is divisible by a known common factor;
-   in place too. */
+/* The algorithm-specific GCD functions run their algorithm alone (through
+   gr_mpoly_gcd_brown and the others, tested on their own) and return 0 where
+   it fails: where they succeed they agree with nmod_mpoly_gcd, which divides
+   the inputs and is divisible by a known common factor; in place too. Brown
+   and Zippel always succeed; Brown and Hensel get the low degrees that suit
+   them (Zippel2 mostly those), and Hensel and Zippel2 succeed on most of
+   their inputs. */
 TEST_FUNCTION_START(nmod_mpoly_gcd_algorithms, state)
 {
-    slong i;
+    slong i, tries[2] = {0, 0}, wins[2] = {0, 0};
 
     for (i = 0; i < 50 * flint_test_multiplier(); i++)
     {
@@ -56,46 +59,61 @@ TEST_FUNCTION_START(nmod_mpoly_gcd_algorithms, state)
         if (!nmod_mpoly_is_zero(a, ctx) && !nmod_mpoly_is_zero(b, ctx))
         {
 
-            ok = nmod_mpoly_gcd_brown(h, a, b, ctx);
-            nmod_mpoly_assert_canonical(h, ctx);
-            if (!ok || !nmod_mpoly_equal(h, g, ctx))
+            if (e <= 9)
             {
-                flint_printf("FAIL: nmod_mpoly_gcd_brown\n");
-                fflush(stdout);
-                flint_abort();
+                ok = nmod_mpoly_gcd_brown(h, a, b, ctx);
+                nmod_mpoly_assert_canonical(h, ctx);
+                if (!ok || !nmod_mpoly_equal(h, g, ctx))
+                {
+                    flint_printf("FAIL: nmod_mpoly_gcd_brown\n");
+                    fflush(stdout);
+                    flint_abort();
+                }
             }
 
-            ok = nmod_mpoly_gcd_hensel(h, a, b, ctx);
-            nmod_mpoly_assert_canonical(h, ctx);
-            if (!ok || !nmod_mpoly_equal(h, g, ctx))
+            if (e <= 9)
             {
-                flint_printf("FAIL: nmod_mpoly_gcd_hensel\n");
-                fflush(stdout);
-                flint_abort();
+                ok = nmod_mpoly_gcd_hensel(h, a, b, ctx);
+                nmod_mpoly_assert_canonical(h, ctx);
+                tries[0]++;
+                wins[0] += (ok != 0);
+                if (ok && !nmod_mpoly_equal(h, g, ctx))
+                {
+                    flint_printf("FAIL: nmod_mpoly_gcd_hensel\n");
+                    fflush(stdout);
+                    flint_abort();
+                }
             }
 
-            ok = nmod_mpoly_gcd_zippel(h, a, b, ctx);
-            nmod_mpoly_assert_canonical(h, ctx);
-            if (!ok || !nmod_mpoly_equal(h, g, ctx))
             {
-                flint_printf("FAIL: nmod_mpoly_gcd_zippel\n");
-                fflush(stdout);
-                flint_abort();
+                ok = nmod_mpoly_gcd_zippel(h, a, b, ctx);
+                nmod_mpoly_assert_canonical(h, ctx);
+                if (!ok || !nmod_mpoly_equal(h, g, ctx))
+                {
+                    flint_printf("FAIL: nmod_mpoly_gcd_zippel\n");
+                    fflush(stdout);
+                    flint_abort();
+                }
             }
 
-            ok = nmod_mpoly_gcd_zippel2(h, a, b, ctx);
-            nmod_mpoly_assert_canonical(h, ctx);
-            if (!ok || !nmod_mpoly_equal(h, g, ctx))
+            if (e <= 9 || n_randint(state, 4) == 0)
             {
-                flint_printf("FAIL: nmod_mpoly_gcd_zippel2\n");
-                fflush(stdout);
-                flint_abort();
+                ok = nmod_mpoly_gcd_zippel2(h, a, b, ctx);
+                nmod_mpoly_assert_canonical(h, ctx);
+                tries[1]++;
+                wins[1] += (ok != 0);
+                if (ok && !nmod_mpoly_equal(h, g, ctx))
+                {
+                    flint_printf("FAIL: nmod_mpoly_gcd_zippel2\n");
+                    fflush(stdout);
+                    flint_abort();
+                }
             }
 
             /* in place */
             nmod_mpoly_set(h, a, ctx);
             ok = nmod_mpoly_gcd_zippel2(h, h, b, ctx);
-            if (!ok || !nmod_mpoly_equal(h, g, ctx))
+            if (ok && !nmod_mpoly_equal(h, g, ctx))
             {
                 flint_printf("FAIL: aliasing\n");
                 fflush(stdout);
@@ -110,6 +128,14 @@ TEST_FUNCTION_START(nmod_mpoly_gcd_algorithms, state)
         nmod_mpoly_clear(h, ctx);
         nmod_mpoly_clear(q, ctx);
         nmod_mpoly_ctx_clear(ctx);
+    }
+
+    if (2 * wins[0] < tries[0] || 2 * wins[1] < tries[1])
+    {
+        flint_printf("FAIL: hensel %wd/%wd, zippel2 %wd/%wd succeeded\n",
+                     wins[0], tries[0], wins[1], tries[1]);
+        fflush(stdout);
+        flint_abort();
     }
 
     TEST_FUNCTION_END(state);

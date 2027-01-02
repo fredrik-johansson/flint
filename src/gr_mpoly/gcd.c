@@ -60,15 +60,31 @@ static int _gcd_core_generic(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
             const gr_mpoly_t A, const gr_mpoly_t B,
             const gr_mpoly_gcd_limits_struct * L, gr_mpoly_ctx_t ctx, void * data);
 
+/* whether Brown's algorithm and the multimodular GCD take Zippel's images:
+   never (Brown's dense algorithm), by the rules of _zip_choose, or wherever
+   they can (forced Zippel) */
+#define ZIP_NEVER 0
+#define ZIP_AUTO 1
+#define ZIP_ALWAYS 2
+
+static int _gr_mpoly_gcd_brown_zip(gr_mpoly_t G, gr_mpoly_t Abar,
+        gr_mpoly_t Bbar, const gr_mpoly_t A, const gr_mpoly_t B,
+        const gr_mpoly_gcd_limits_struct * L, int zip, gr_mpoly_ctx_t ctx);
+
+static int _gcd_core_forced(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
+            const gr_mpoly_t A, const gr_mpoly_t B,
+            const gr_mpoly_gcd_limits_struct * L, gr_mpoly_ctx_t ctx, void * data);
+
 /* Brown's algorithm alone: GR_UNABLE where it fails (too few points), so
-   that its images do not fall back to slower cores */
+   that its images do not fall back to slower cores; data, if not NULL,
+   points to the mode of Zippel's images (ZIP_AUTO otherwise) */
 static int
 _gcd_core_brown_only(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
             const gr_mpoly_t A, const gr_mpoly_t B,
             const gr_mpoly_gcd_limits_struct * L, gr_mpoly_ctx_t ctx, void * data)
 {
-    (void) data;
-    return _gr_mpoly_gcd_brown(G, Abar, Bbar, A, B, L, ctx);
+    return _gr_mpoly_gcd_brown_zip(G, Abar, Bbar, A, B, L,
+                    (data == NULL) ? ZIP_AUTO : *(const int *) data, ctx);
 }
 
 static int
@@ -898,12 +914,14 @@ _gcd_missing_var(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
     gr_mpoly_univar_init(Au, ctx);
     gr_mpoly_init(M, ctx);
 
-    /* (gcds of other pairs: not with the data of this one, which for the
-       generic core says that its estimates were run) */
+    /* gcds of other pairs: not with the data of this one for the generic
+       core, where it says that its estimates were run; with it for the
+       others (the algorithm, the Zippel mode) */
     status = gr_mpoly_to_univar(Au, A, v, ctx);
     status |= gr_mpoly_set(G, B, ctx);
     if (status == GR_SUCCESS)
-        status |= _univar_content(G, Au, ctx, core, NULL);
+        status |= _univar_content(G, Au, ctx, core,
+                                  (core == _gcd_core_generic) ? NULL : data);
 
     /* the coefficients of Au are free of x_v, so is G */
     if (status == GR_SUCCESS && FLINT_MIN(Aminv, Bminv) != 0)
@@ -3130,16 +3148,18 @@ _skel_points(const gr_mpoly_t G, slong x0, gr_mpoly_ctx_t ctx)
 #define ZIP_SPARSITY 2
 #define ZIP_COST_RATIO 1.0
 
+
 static int
 _zip_choose(slong * x0, const gr_mpoly_t G, const gr_mpoly_t A,
-                const gr_mpoly_t B, slong v, gr_mpoly_ctx_t ctx)
+                const gr_mpoly_t B, slong v, int mode, gr_mpoly_ctx_t ctx)
 {
     slong j, nvars = GR_MPOLY_NVARS(ctx), present = 0, S;
     slong * deg, * dA, * dB;
     double box = 1, lenAB, skel, brown;
     int r;
 
-    if (gr_ctx_is_finite(GR_MPOLY_CCTX(ctx)) != T_TRUE || G->bits > FLINT_BITS)
+    if (mode == ZIP_NEVER ||
+        gr_ctx_is_finite(GR_MPOLY_CCTX(ctx)) != T_TRUE || G->bits > FLINT_BITS)
         return 0;
 
     deg = flint_malloc(3 * nvars * sizeof(slong));
@@ -3160,12 +3180,14 @@ _zip_choose(slong * x0, const gr_mpoly_t G, const gr_mpoly_t A,
             *x0 = j;
     }
 
-    r = (present >= 2 && (double) G->length * ZIP_SPARSITY <= box);
+    r = (present >= 2 && (mode == ZIP_ALWAYS || (double) G->length * ZIP_SPARSITY <= box));
 
     if (r)
     {
         S = _skel_points(G, *x0, ctx);
         r = (S > 0);
+        if (mode == ZIP_ALWAYS)
+            goto done;
         lenAB = (double) A->length + (double) B->length;
         skel = (double) S * lenAB;
 
@@ -3174,6 +3196,7 @@ _zip_choose(slong * x0, const gr_mpoly_t G, const gr_mpoly_t A,
         r = r && (skel < ZIP_COST_RATIO * brown);
     }
 
+done:
     flint_free(deg);
     return r;
 }
@@ -3191,6 +3214,7 @@ typedef struct _brown_ws_struct
     gr_mpoly_t Ca, Cb, A1s, B1s, Aa, Ba, Ga, Hm, QA, QB, Aam, Bam;
     gr_vec_t used;
     ulong * lm;
+    int zip;                    /* ZIP_NEVER, ZIP_AUTO or ZIP_ALWAYS */
     struct _brown_ws_struct * next;
 }
 _brown_ws_struct;
@@ -3223,6 +3247,7 @@ _brown_ws_new(gr_mpoly_ctx_t ctx)
     gr_mpoly_init(ws->Aam, ctx); gr_mpoly_init(ws->Bam, ctx);
     gr_vec_init(ws->used, 0, cctx);
     ws->lm = flint_malloc(4 * FLINT_MAX(nvars, 1) * sizeof(ulong));
+    ws->zip = ZIP_AUTO;
     ws->next = NULL;
 
     return ws;
@@ -3270,6 +3295,7 @@ _brown_ws_child(_brown_ws_struct * ws, gr_mpoly_ctx_t ctx)
 {
     if (ws->next == NULL)
         ws->next = _brown_ws_new(ctx);
+    ws->next->zip = ws->zip;
     return ws->next;
 }
 
@@ -3365,7 +3391,7 @@ _brown_image(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
     }
 
     status = _gr_mpoly_gcd_cofactors_reduce(G, Abar, Bbar, A, B, ctx,
-                                            _gcd_core_brown_only, NULL);
+                                            _gcd_core_brown_only, &ws->zip);
 
 cleanup:
     TMP_END;
@@ -3664,6 +3690,7 @@ _gr_mpoly_gcd_brown_mode(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
                 gr_mpoly_init(J->Ca, ctx);
                 gr_mpoly_init(J->Cb, ctx);
                 J->ws = _brown_ws_new(ctx);
+                J->ws->zip = ws->zip;
             }
         }
     }
@@ -3898,7 +3925,7 @@ have_image:
         if (!zip_decided && w < 0)
         {
             zip_decided = 1;
-            zip_mode = _zip_choose(&x0, Ga, Aa, Ba, v, ctx);
+            zip_mode = _zip_choose(&x0, Ga, Aa, Ba, v, ws->zip, ctx);
         }
         if (zip_mode && !zip_image)
         {
@@ -4131,6 +4158,25 @@ _gr_mpoly_gcd_brown(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
         const gr_mpoly_gcd_limits_struct * L, gr_mpoly_ctx_t ctx)
 {
     return _gr_mpoly_gcd_brown_mode(G, Abar, Bbar, A, B, L, 0, NULL, ctx);
+}
+
+/* the same with the given mode of Zippel's images */
+static int
+_gr_mpoly_gcd_brown_zip(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
+        const gr_mpoly_t A, const gr_mpoly_t B,
+        const gr_mpoly_gcd_limits_struct * L, int zip, gr_mpoly_ctx_t ctx)
+{
+    _brown_ws_struct * ws;
+    int status;
+
+    if (zip == ZIP_AUTO)
+        return _gr_mpoly_gcd_brown_mode(G, Abar, Bbar, A, B, L, 0, NULL, ctx);
+
+    ws = _brown_ws_new(ctx);
+    ws->zip = zip;
+    status = _gr_mpoly_gcd_brown_mode(G, Abar, Bbar, A, B, L, 0, ws, ctx);
+    _brown_ws_free(ws, ctx);
+    return status;
 }
 
 /*
@@ -4672,10 +4718,24 @@ _ext_plain_zech(const fmpz_t q, const gr_mpoly_t A, const gr_mpoly_t B, gr_mpoly
    zippel2, by _gr_mpoly_gcd_zippel2 in a small extension with Zech
    logarithms, where the plain extension would have none (GR_UNABLE if
    it has them, or there is no small one) */
+static int _gcd_extension_algo(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
+        const gr_mpoly_t A, const gr_mpoly_t B, const fmpz_t q, int zippel2,
+        unsigned int algo, gr_mpoly_ctx_t ctx);
+
 int
 _gr_mpoly_gcd_extension(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
         const gr_mpoly_t A, const gr_mpoly_t B, const fmpz_t q, int zippel2,
         gr_mpoly_ctx_t ctx)
+{
+    return _gcd_extension_algo(G, Abar, Bbar, A, B, q, zippel2, MPOLY_GCD_USE_ALL, ctx);
+}
+
+/* the same, in the extension with the algorithm algo (as in
+   _gr_mpoly_gcd_cofactors_algo) unless zippel2 */
+static int
+_gcd_extension_algo(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
+        const gr_mpoly_t A, const gr_mpoly_t B, const fmpz_t q, int zippel2,
+        unsigned int algo, gr_mpoly_ctx_t ctx)
 {
     gr_ctx_struct * cctx = GR_MPOLY_CCTX(ctx);
     gr_ctx_t E;
@@ -4685,8 +4745,11 @@ _gr_mpoly_gcd_extension(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
     fmpz_t qk;
     _ext_embed_struct X;
     int prime, embed = 0, zech, status = GR_SUCCESS;
+    /* Zippel2 alone (gr_mpoly_gcd_zippel2), which failed in F itself: in
+       a proper extension, with or without Zech logarithms */
+    int force = (zippel2 && algo == MPOLY_GCD_USE_ZIPPEL2);
 
-    if (zippel2 && _ext_plain_zech(q, A, B, ctx))
+    if (zippel2 && !force && _ext_plain_zech(q, A, B, ctx))
         return GR_UNABLE;
 
     /* k minimal with q^k >= EXT_MIN_CARDINALITY and enough points for the
@@ -4697,10 +4760,15 @@ _gr_mpoly_gcd_extension(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
     else
         k = _ext_degree(qk, q, A, B, EXT_MIN_CARDINALITY, EXT_POINTS_PER_DEGREE, ctx);
     /* Zech logarithms where they pay for their tables (_ext_zech_pays) */
+    if (force && k == 1)
+    {
+        k = 2;
+        fmpz_mul(qk, q, q);
+    }
     zech = (fmpz_cmp_ui(qk, EXT_ZECH_MAX) <= 0 &&
             (zippel2 || _ext_zech_pays(qk, A, B, ctx)));
     fmpz_clear(qk);
-    if ((k == 1 && !zippel2) || (zippel2 && !zech))
+    if ((k == 1 && !zippel2) || (zippel2 && !zech && !force))
         return GR_UNABLE;
 
     prime = fmpz_abs_fits_ui(q) && n_is_prime(fmpz_get_ui(q));
@@ -4734,7 +4802,7 @@ _gr_mpoly_gcd_extension(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
             while (ke % pu == 0)
                 ke++;
             ezech = zech && n_pow(pu, d * ke) <= EXT_ZECH_MAX;
-            if (zippel2 && !ezech)
+            if (zippel2 && !ezech && !force)
             {
                 fmpz_clear(pp);
                 return GR_UNABLE;
@@ -4746,7 +4814,7 @@ _gr_mpoly_gcd_extension(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
         fmpz_clear(pp);
     }
 
-    if (zippel2 && !prime && !embed)
+    if (zippel2 && !prime && !embed && !force)
         return GR_UNABLE;
 
     if (!prime && !embed)
@@ -4795,7 +4863,7 @@ _gr_mpoly_gcd_extension(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
     }
     if (status == GR_SUCCESS)
         status = zippel2 ? _gr_mpoly_gcd_zippel2(GE, AbE, BbE, AE, BE, Ectx)
-                         : gr_mpoly_gcd_cofactors_generic(GE, AbE, BbE, AE, BE, Ectx);
+                         : _gr_mpoly_gcd_cofactors_algo(GE, AbE, BbE, AE, BE, algo, Ectx);
     if (status == GR_SUCCESS)
     {
         if (embed)
@@ -5830,10 +5898,27 @@ _height_ok(const gr_mpoly_t H, const gr_mpoly_t HA, const fmpz_t m)
     nonzero with exponents of at most FLINT_BITS bits; G canonical
     (positive leading coefficient). GR_UNABLE if no good primes are found.
 */
+static int _gcd_multimod_algo(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
+            const gr_mpoly_t A, const gr_mpoly_t B, unsigned int algo,
+            gr_mpoly_ctx_t ctx);
+
 int
 _gr_mpoly_gcd_multimod(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
             const gr_mpoly_t A, const gr_mpoly_t B, gr_mpoly_ctx_t ctx)
 {
+    return _gcd_multimod_algo(G, Abar, Bbar, A, B, MPOLY_GCD_USE_ALL, ctx);
+}
+
+/* the same with the images of one algorithm if algo is one of
+   MPOLY_GCD_USE_BROWN (dense), _ZIPPEL (Zippel's images after the first)
+   and _HENSEL, else (MPOLY_GCD_USE_ALL) those of the generic GCD */
+static int
+_gcd_multimod_algo(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
+            const gr_mpoly_t A, const gr_mpoly_t B, unsigned int algo,
+            gr_mpoly_ctx_t ctx)
+{
+    int zip = (algo == MPOLY_GCD_USE_ZIPPEL) ? ZIP_ALWAYS :
+              (algo == MPOLY_GCD_USE_ALL) ? ZIP_AUTO : ZIP_NEVER;
     mpoly_ctx_struct * mctx = GR_MPOLY_MCTX(ctx);
     flint_bitcnt_t bits = FLINT_MAX(A->bits, B->bits);
     slong N = mpoly_words_per_exp(bits, mctx), nprimes;
@@ -6129,7 +6214,12 @@ _gr_mpoly_gcd_multimod(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
         {
             /* the estimates have ruled out a gcd 1, A | B and B | A */
             int skip = (nimages == 0 && est_ok);
-            status = _gr_mpoly_gcd_cofactors_reduce(Gm, Abm,
+            if (algo != MPOLY_GCD_USE_ALL)
+                status = _gr_mpoly_gcd_cofactors_reduce(Gm, Abm,
+                                        Bbm, Am, Bm, pctx,
+                                        _gcd_core_forced, &algo);
+            else
+                status = _gr_mpoly_gcd_cofactors_reduce(Gm, Abm,
                                         Bbm, Am, Bm, pctx,
                                         _gcd_core_generic, skip ? &skip : NULL);
         }
@@ -6196,7 +6286,7 @@ _gr_mpoly_gcd_multimod(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
                 goto next;
             }
 
-            if (_zip_choose(&x0, Gm, Am, Bm, -1, pctx))
+            if (_zip_choose(&x0, Gm, Am, Bm, -1, zip, pctx))
             {
                 _form_set(&F, Gm, x0, pctx);
                 have_form = 1;
@@ -6504,7 +6594,8 @@ _fmpq_from_fmpz_scaled(gr_mpoly_t G, gr_mpoly_ctx_t ctx, const gr_mpoly_t g,
 */
 static int
 _gcd_fmpq_via_fmpz(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
-            const gr_mpoly_t A, const gr_mpoly_t B, gr_mpoly_ctx_t ctx)
+            const gr_mpoly_t A, const gr_mpoly_t B, unsigned int algo,
+            gr_mpoly_ctx_t ctx)
 {
     gr_ctx_t zc;
     gr_mpoly_ctx_t Zctx;
@@ -6527,8 +6618,8 @@ _gcd_fmpq_via_fmpz(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
     _fmpq_clear_denominators(a, dA, Zctx, A, ctx);
     _fmpq_clear_denominators(b, dB, Zctx, B, ctx);
 
-    status = gr_mpoly_gcd_cofactors_generic(g, (Abar != NULL) ? ab : NULL,
-                                (Bbar != NULL) ? bb : NULL, a, b, Zctx);
+    status = _gr_mpoly_gcd_cofactors_algo(g, (Abar != NULL) ? ab : NULL,
+                                (Bbar != NULL) ? bb : NULL, a, b, algo, Zctx);
 
     if (status == GR_SUCCESS)
     {
@@ -7914,7 +8005,7 @@ _gcd_core_generic(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
     /* over Q, over Z with the denominators cleared */
     if (GR_MPOLY_CCTX(ctx)->which_ring == GR_CTX_FMPQ)
     {
-        status = _gcd_fmpq_via_fmpz(G, Abar, Bbar, A, B, ctx);
+        status = _gcd_fmpq_via_fmpz(G, Abar, Bbar, A, B, MPOLY_GCD_USE_ALL, ctx);
         if (status != GR_UNABLE)
             return status;
     }
@@ -8671,20 +8762,159 @@ _gcd_core_prs(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
     return status;
 }
 
-/* For the algorithm-specific functions of the typed modules, kept for
-   compatibility: the subresultants for MPOLY_GCD_USE_PRS, otherwise the
-   generic gcd (whose choice of algorithm was faster than the typed
-   single-algorithm functions) */
+/*
+    The core of one algorithm (data points to algo, one of the
+    MPOLY_GCD_USE_* bits), with no other algorithm to fall back on:
+    GR_UNABLE where it fails.
+
+    - MPOLY_GCD_USE_BROWN: over a field, Brown's dense algorithm (no
+      Zippel images); over a finite field with too few points, the same in
+      an extension. Over Z, the multimodular algorithm with these images
+      modulo each prime.
+    - MPOLY_GCD_USE_ZIPPEL: the same with Zippel's images wherever they
+      can be taken (after the first image of each level).
+    - MPOLY_GCD_USE_ZIPPEL2: over a finite field, Zippel's algorithm with
+      bivariate images (in an extension if the field is small); over Z,
+      the Berlekamp-Massey algorithm (as fmpz_mpoly_gcd_zippel2 was). In
+      two variables, where the images would be the inputs, Brown's.
+    - MPOLY_GCD_USE_HENSEL: over a finite field, Hensel lifting from a
+      random point (in an extension if the field is small); over Z, the
+      multimodular algorithm with such images.
+    - MPOLY_GCD_USE_PRS: the subresultants.
+
+    Over Q, the same over Z after clearing denominators.
+*/
+static int
+_gcd_core_forced(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
+            const gr_mpoly_t A, const gr_mpoly_t B,
+            const gr_mpoly_gcd_limits_struct * L, gr_mpoly_ctx_t ctx, void * data)
+{
+    unsigned int algo = *(const unsigned int *) data;
+    gr_ctx_struct * cctx = GR_MPOLY_CCTX(ctx);
+    int status = GR_UNABLE;
+    slong j, present = 0;
+
+    if (algo == MPOLY_GCD_USE_PRS)
+        return _gcd_core_prs(G, Abar, Bbar, A, B, L, ctx, NULL);
+
+    /* in two variables the bivariate images of Zippel2 would be the
+       inputs: Brown's algorithm instead */
+    for (j = 0; j < GR_MPOLY_NVARS(ctx); j++)
+        present += (L->Amax[j] != 0);
+    if (algo == MPOLY_GCD_USE_ZIPPEL2 && present < 3)
+        algo = MPOLY_GCD_USE_BROWN;
+
+    if (cctx->which_ring == GR_CTX_FMPZ)
+    {
+        if (algo == MPOLY_GCD_USE_ZIPPEL2)
+            return _gcd_bma_noalias(G, Abar, Bbar, A, B, ctx);
+        if (A->bits > FLINT_BITS || B->bits > FLINT_BITS)
+            return GR_UNABLE;
+        return _gcd_multimod_algo(G, Abar, Bbar, A, B, algo, ctx);
+    }
+
+    if (cctx->which_ring == GR_CTX_FMPQ)
+        return _gcd_fmpq_via_fmpz(G, Abar, Bbar, A, B, algo, ctx);
+
+    if (!_is_field(ctx))
+        return GR_UNABLE;
+
+    if (algo == MPOLY_GCD_USE_BROWN || algo == MPOLY_GCD_USE_ZIPPEL)
+    {
+        status = _gr_mpoly_gcd_brown_zip(G, Abar, Bbar, A, B, L,
+                (algo == MPOLY_GCD_USE_BROWN) ? ZIP_NEVER : ZIP_ALWAYS, ctx);
+    }
+    else if (algo == MPOLY_GCD_USE_ZIPPEL2)
+    {
+        if (gr_ctx_is_finite(cctx) != T_TRUE)
+            return GR_UNABLE;
+        status = _gr_mpoly_gcd_zippel2(G, Abar, Bbar, A, B, ctx);
+    }
+    else if (algo == MPOLY_GCD_USE_HENSEL)
+    {
+        if (gr_ctx_is_finite(cctx) != T_TRUE)
+            return GR_UNABLE;
+        status = _gr_mpoly_gcd_hensel(G, Abar, Bbar, A, B, 0, ctx);
+        if (status == GR_SUCCESS)
+            status = _canonicalise(G, Abar, Bbar, ctx);
+    }
+    else
+    {
+        return GR_UNABLE;
+    }
+
+    /* a finite field with too few points: the same in an extension */
+    if (status == GR_UNABLE && gr_ctx_is_finite(cctx) == T_TRUE)
+    {
+        fmpz_t q;
+        fmpz_init(q);
+        if (gr_ctx_cardinality_fmpz(q, cctx) == GR_SUCCESS)
+            status = _gcd_extension_algo(G, Abar, Bbar, A, B, q,
+                            algo == MPOLY_GCD_USE_ZIPPEL2, algo, ctx);
+        fmpz_clear(q);
+    }
+
+    return status;
+}
+
+/*
+    The GCD by one algorithm, for the algorithm-specific functions: algo a
+    single MPOLY_GCD_USE_* bit, as in _gcd_core_forced, after the same
+    reductions as the generic GCD; GR_UNABLE where that algorithm fails.
+    Any other algo (several bits, MPOLY_GCD_USE_ALL) is the generic GCD.
+*/
 int
 _gr_mpoly_gcd_cofactors_algo(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
         const gr_mpoly_t A, const gr_mpoly_t B, unsigned int algo,
         gr_mpoly_ctx_t ctx)
 {
-    if (algo != MPOLY_GCD_USE_PRS)
+    gr_ctx_struct * cctx = GR_MPOLY_CCTX(ctx);
+
+    if (algo == 0 || (algo & (algo - 1)) != 0)
         return gr_mpoly_gcd_cofactors_generic(G, Abar, Bbar, A, B, ctx);
 
+    if (gr_ctx_is_exact(cctx) != T_TRUE ||
+        (gr_ctx_is_field(cctx) != T_TRUE &&
+         gr_ctx_is_unique_factorization_domain(cctx) != T_TRUE))
+        return GR_UNABLE;
+
     return _gr_mpoly_gcd_cofactors_reduce(G, Abar, Bbar, A, B, ctx,
-                                                    _gcd_core_prs, NULL);
+                                                _gcd_core_forced, &algo);
+}
+
+int
+gr_mpoly_gcd_brown(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
+            const gr_mpoly_t A, const gr_mpoly_t B, gr_mpoly_ctx_t ctx)
+{
+    return _gr_mpoly_gcd_cofactors_algo(G, Abar, Bbar, A, B, MPOLY_GCD_USE_BROWN, ctx);
+}
+
+int
+gr_mpoly_gcd_zippel(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
+            const gr_mpoly_t A, const gr_mpoly_t B, gr_mpoly_ctx_t ctx)
+{
+    return _gr_mpoly_gcd_cofactors_algo(G, Abar, Bbar, A, B, MPOLY_GCD_USE_ZIPPEL, ctx);
+}
+
+int
+gr_mpoly_gcd_zippel2(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
+            const gr_mpoly_t A, const gr_mpoly_t B, gr_mpoly_ctx_t ctx)
+{
+    return _gr_mpoly_gcd_cofactors_algo(G, Abar, Bbar, A, B, MPOLY_GCD_USE_ZIPPEL2, ctx);
+}
+
+int
+gr_mpoly_gcd_hensel(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
+            const gr_mpoly_t A, const gr_mpoly_t B, gr_mpoly_ctx_t ctx)
+{
+    return _gr_mpoly_gcd_cofactors_algo(G, Abar, Bbar, A, B, MPOLY_GCD_USE_HENSEL, ctx);
+}
+
+int
+gr_mpoly_gcd_subresultant(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
+            const gr_mpoly_t A, const gr_mpoly_t B, gr_mpoly_ctx_t ctx)
+{
+    return _gr_mpoly_gcd_cofactors_algo(G, Abar, Bbar, A, B, MPOLY_GCD_USE_PRS, ctx);
 }
 
 /* the generic core, for the cores of other modules to fall back on */

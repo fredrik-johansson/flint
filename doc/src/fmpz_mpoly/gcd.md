@@ -74,11 +74,14 @@ primes still needed).
 
 ## The algorithms {#algorithms}
 
-The single-algorithm functions `fmpz_mpoly_gcd_brown`,
-`fmpz_mpoly_gcd_zippel`, `fmpz_mpoly_gcd_zippel2` and
-`fmpz_mpoly_gcd_hensel` are kept for compatibility and compute the
-generic GCD, which uses the first four of these algorithms;
-`fmpz_mpoly_gcd_subresultant` uses the subresultants. The algorithms are:
+The generic GCD uses the first three of these algorithms. The
+single-algorithm functions run one each and return 0 where it fails:
+`fmpz_mpoly_gcd_brown` the multimodular algorithm with dense images only,
+`fmpz_mpoly_gcd_zippel` with Zippel's sparse images,
+`fmpz_mpoly_gcd_zippel2` the Berlekamp–Massey algorithm,
+`fmpz_mpoly_gcd_hensel` the multimodular algorithm with Hensel lifting
+for the images, and `fmpz_mpoly_gcd_subresultant` the subresultants. The
+algorithms are:
 
 - **Brown** [@Bro1971] (`_gr_mpoly_gcd_multimod`): the GCD and both
   cofactors are computed modulo word-size primes by dense evaluation and

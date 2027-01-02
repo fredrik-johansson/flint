@@ -1228,12 +1228,13 @@ int fmpz_mpoly_gcd_zippel2(fmpz_mpoly_t G, const fmpz_mpoly_t A, const fmpz_mpol
 
 Try to compute the GCD with one specific algorithm, after the same
 preprocessing as `fmpz_mpoly_gcd` (which may solve easy cases directly):
-Brown's dense modular algorithm, Hensel lifting (EEZ-GCD), the
-subresultant pseudo-remainder sequence in a well chosen main variable,
-Zippel's sparse modular algorithm, and the sparse algorithm based on
-Berlekamp–Massey interpolation of Hu and Monagan. They return 0 if the
-algorithm is not applicable or fails, for example `fmpz_mpoly_gcd_zippel2`
-with fewer than three variables. Intended for testing and benchmarking.
+the multimodular algorithm with Brown's dense images, with Hensel lifting
+for the images, the subresultant pseudo-remainder sequence in a well
+chosen main variable, the multimodular algorithm with Zippel's sparse
+images, and the sparse algorithm based on Berlekamp–Massey interpolation
+of Hu and Monagan (Brown's with fewer than three variables present). They
+return 0 if the algorithm is not applicable or fails, with no other
+algorithm tried. Intended for testing and benchmarking.
 :::
 
 ::: function

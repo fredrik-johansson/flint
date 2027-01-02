@@ -57,8 +57,8 @@ int _fmpz_mpoly_gcd_algo(
         _gr_mpoly_swap_fmpz_mpoly(bb, Bbar, gctx);
 
     /* all algorithms: the generic gcd of gr_mpoly (multimodular, with
-       Brown's, Zippel's and Hensel's images, or Berlekamp-Massey); a
-       single one for the algorithm-specific functions */
+       Brown's, Zippel's and Hensel's images, or Berlekamp-Massey); for a
+       single MPOLY_GCD_USE_* bit that algorithm alone, 0 where it fails */
     status = _gr_mpoly_gcd_cofactors_algo(g, (Abar != NULL) ? ab : NULL,
                 (Bbar != NULL) ? bb : NULL, a, b, algo, gctx);
 
