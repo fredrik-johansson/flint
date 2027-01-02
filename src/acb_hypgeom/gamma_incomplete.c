@@ -2088,10 +2088,85 @@ gamma_u_real_window(double s, double r, slong prec)
     return 0;
 }
 
+/* Whether the terminating expansion of Gamma(n, x), x > 0, costs less
+   than the series at 0 or the expansion cut short: the series (for x <
+   n) and the truncated expansion (for x > n) converge by |log2(x/n)| bits
+   per term, so that n terms pay for n |log2(x/n)| <= prec; up to 64
+   terms always (the cost of the exponential), and at most 2 prec terms
+   near the transition x ~ n, where the other methods cost at least as
+   much as that many terms (Gamma(7, z) at z = 1 (1 + pi 2^-10), against
+   the series at 0 and the bit-burst steps: 0.023 against 0.22 ms at 4096
+   bits, 0.66 against 7.2 ms at 32768, 5.2 against 82 ms at 131072, 0.066
+   against 5.7 s at 10^6 bits, about the cost of the exponential) */
+static int
+gamma_int_sum_pays(double n, double x, slong prec)
+{
+    if (!(n >= 1.0 && n <= 1e6 && x > 0.0 && x < 1e300))
+        return 0;
+    if (n <= 64.0)
+        return 1;
+    return n <= 2.0 * (double) prec && n * fabs(log2(x / n)) <= (double) prec;
+}
+
+/* Gamma(n, x) (upper) or gamma(n, x) = Gamma(n) - Gamma(n, x) (lower,
+   for x >= n, where Q(n, x) <= 1/2 loses at most a bit) for an integer
+   n >= 1 and exact x > 0: Q(n, x) = e^(-x) sum_{k<n} x^k / k! */
+static void
+gamma_int_sum(arb_t res, ulong n, const arb_t x, int upper, slong prec)
+{
+    fmpq_t b;
+    arb_t S, t;
+    slong wp = prec + 6 + FLINT_BIT_COUNT(n);
+
+    fmpq_init(b);
+    arb_init(S);
+    arb_init(t);
+
+    fmpq_one(b);
+    arb_hypgeom_sum_fmpq_arb_rs(S, NULL, 0, b, 1, x, 0, n, wp);
+    arb_neg(t, x);
+    arb_exp(t, t, wp);
+    arb_mul(S, S, t, wp);
+    if (!upper)
+    {
+        arb_sub_ui(S, S, 1, wp);
+        arb_neg(S, S);
+    }
+    arb_fac_ui(t, n - 1, wp);
+    arb_mul(res, S, t, prec);
+
+    fmpq_clear(b);
+    arb_clear(S);
+    arb_clear(t);
+}
+
 /* the kernels for exact data ahead of the estimates (U on the real line, the bit-burst kernels) */
 static int
 gamma_core_u_kernels(gamma_state * S)
 {
+    /* An integer s = n >= 1 and exact real z > 0 (E_n, the gamma
+       distribution of integer shape): the expansion at infinity
+       terminates, Gamma(n, z) = (n - 1)! e^(-z) sum_{k<n} z^k / k!,
+       with positive terms, so that nothing cancels; the sum costs n
+       terms and the exponential. */
+    if (!S->inexact && acb_is_real(S->s) && acb_is_real(S->z) && acb_is_int(S->s)
+        && arb_is_positive(acb_realref(S->s)) && arb_is_positive(acb_realref(S->z)) && S->goal >= S->prec
+        && gamma_int_sum_pays(S->num, S->zn, S->prec)
+        && (S->upper || S->zn >= S->num))
+    {
+        arb_t u;
+        arb_init(u);
+        gamma_int_sum(u, (ulong) S->num, acb_realref(S->z), S->upper, S->prec + 10);
+        if (arb_is_finite(u) && arb_rel_accuracy_bits(u) >= S->accept)
+        {
+            arb_set_round(acb_realref(S->res), u, S->prec);
+            arb_zero(acb_imagref(S->res));
+            arb_clear(u);
+            return GAMMA_RETURN;
+        }
+        arb_clear(u);
+    }
+
     /* Real s >= 1000 and exact real z > 0 near the transition (see
        gamma_u_real_window): Gamma(s, z) = e^(-z) U(1 - s, 1 - s, z)
        by the integral on the real line (arb_hypgeom_u_integration, the
@@ -2177,7 +2252,7 @@ gamma_core_u_kernels(gamma_state * S)
         && (S->prec >= 256 || (S->prec >= 128 && S->zn >= 20.0 && acb_is_int(S->s) && arb_is_nonpositive(acb_realref(S->s))))
         && acb_is_real(S->s) && acb_is_real(S->z)
         && arb_is_positive(acb_realref(S->z)) && gamma_s_bits(S) <= ACB_HYPGEOM_GAMMA_BB_SBITS(S->prec) && acb_bits(S->z) > 128
-        && S->zn >= _acb_hypgeom_gamma_upper_bb_fmpq_zmin(S->s, S->prec) && S->zn < 1e15 && S->num < 1e9
+        && S->zn >= _acb_hypgeom_gamma_upper_bb_fmpq_zmin_value(S->s, S->prec) && S->zn < 1e15 && S->num < 1e9
         && (S->num <= 256.0 || S->zn < 0.95 * S->num) && S->goal >= S->prec
         && !isfinite(asymp_terms(arf_get_d(arb_midref(acb_realref(S->s)), ARF_RND_NEAR), 0.0, S->zn, S->accept + 2, 0.0)))
     {
@@ -2331,7 +2406,7 @@ gamma_core_u_kernels(gamma_state * S)
        but below the |z| of the upper function 1.3 to 2.5) */
     if (!S->upper && S->qexact && S->prec >= 256 && acb_is_real(S->s) && acb_is_real(S->z)
         && arb_is_positive(acb_realref(S->z)) && gamma_s_bits(S) <= ACB_HYPGEOM_GAMMA_BB_SBITS(S->prec) && acb_bits(S->z) > 128
-        && S->zn >= _acb_hypgeom_gamma_upper_bb_fmpq_zmin(S->s, S->prec) && S->zn < 1e15 && S->num <= 256.0
+        && S->zn >= _acb_hypgeom_gamma_upper_bb_fmpq_zmin_value(S->s, S->prec) && S->zn < 1e15 && S->num <= 256.0
         && !(acb_is_int(S->s) && arb_is_nonpositive(acb_realref(S->s))) && S->goal >= S->prec)
     {
         fmpq_t a;
@@ -3353,48 +3428,6 @@ gamma_incomplete_x(acb_t res, const acb_t s, const acb_t z, int upper,
             acb_set_round(res, res, prec);
             goto finish;
         }
-    }
-
-    /* Very high precision, real data, an exact s of few bits (integers,
-       halves: E_1, erfc): the bit-burst algorithm of the rational s
-       (gamma_upper_rational.c, which decides where it applies) */
-    if (!plain && prec >= 2000000 && real_case && acb_is_exact(s) && acb_is_exact(z)
-        && arb_bits(acb_realref(s)) <= 8 && arb_is_positive(acb_realref(z)))
-    {
-        fmpq_t q;
-        arb_t r;
-        int done;
-
-        fmpq_init(q);
-        arb_init(r);
-        arf_get_fmpq(q, arb_midref(acb_realref(s)));
-        done = _arb_hypgeom_gamma_incomplete_fmpq_fast(r, q, acb_realref(z), 1, 1,
-            regularized == 2 ? 0 : regularized, upper, prec + 10);
-        if (done && regularized == 2)
-        {
-            /* Gamma(s, z) z^-s; gamma(s, z) z^-s / Gamma(s) */
-            arb_t p;
-            arb_init(p);
-            arb_pow(p, acb_realref(z), acb_realref(s), prec + 10);
-            arb_div(r, r, p, prec + 10);
-            if (!upper)
-            {
-                arb_gamma_fmpq(p, q, prec + 10);
-                arb_div(r, r, p, prec + 10);
-            }
-            arb_clear(p);
-        }
-        if (done && arb_is_finite(r))
-        {
-            arb_set_round(acb_realref(res), r, prec);
-            arb_zero(acb_imagref(res));
-        }
-        else
-            done = 0;
-        fmpq_clear(q);
-        arb_clear(r);
-        if (done)
-            goto finish;
     }
 
     /* compensation for the log-scale of Gamma(s) and z^s; capped, since

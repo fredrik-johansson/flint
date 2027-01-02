@@ -46,8 +46,6 @@ fmpq_is_dyadic(const fmpq_t s)
 }
 
 /* whether the real kernels apply (and pay) at the midpoint of z */
-/* the least precision for the bit-burst route of a dyadic s (below) */
-#define GAMMA_DYADIC_BB_PREC 2000000
 
 static int
 gamma_upper_rational_use_bb(const fmpq_t s, const arb_t z, slong len, int upper, slong prec)
@@ -72,6 +70,23 @@ gamma_upper_rational_use_bb(const fmpq_t s, const arb_t z, slong len, int upper,
 
     if (sd > 256.0 && (zd >= 0.95 * sd || !upper))
         return 0;
+
+    /* (the values at a z of many bits: not below the |z| from which the
+       steps pay against the series of the general code, with the exact s
+       of the context: s = 1/3, z = c (1 + pi 2^-10), c = 10^-6 to 1, 1.9 to
+       2.9 times the cost at 131072 bits, 1.4 to 2.2 at 262144; 0.52 and
+       0.77 at 10^6 bits for c = 1, 0.02, but 1.19 for 10^-6) */
+    if (len == 1 && arb_bits(z) > 128)
+    {
+        acb_t t;
+        double z0;
+        acb_init(t);
+        arb_set_fmpq(acb_realref(t), s, 64);
+        z0 = _acb_hypgeom_gamma_upper_bb_fmpq_zmin_value(t, prec);
+        acb_clear(t);
+        if (zd < z0)
+            return 0;
+    }
 
     /* (the values, against the general methods with s as a ball: 1.0 to
        1.8 times the cost below 512 bits, 0.25 to 1.5 at 512 (1.35 to 1.5
@@ -334,37 +349,11 @@ _arb_hypgeom_gamma_incomplete_fmpq_fast(arb_ptr res, const fmpq_t s, const arb_t
     if (s_len <= 0 || z_len <= 0)
         return 0;
 
-    /* A dyadic s (integers, halves: E_1, erfc) has exact kernels in the
-       general code; the bit-burst algorithm of the rational s costs less
-       only at very high precision, for the values at moderate z: s = 1/2,
-       0 at z = 1 (1 + pi 2^-10): 0.70 and 0.74 of the time at 10^6 bits
-       (but 1.1 and 1.5 at z = 10), 0.48 and 0.49 at 2 10^6, 0.37 and 0.39
-       at 3 10^6) */
+    /* (a dyadic s, integers and halves (E_1, erfc), has exact kernels in
+       the general code, which also chooses the bit-burst algorithm of the
+       rational s, at high precision even for small z) */
     if (fmpq_is_dyadic(s))
-    {
-        if (!(s_len == 1 && z_len == 1 && prec >= GAMMA_DYADIC_BB_PREC
-              && arb_is_positive(z) && arf_cmpabs_2exp_si(arb_midref(z), 4) < 0
-              && arf_cmpabs_2exp_si(arb_midref(z), -10) > 0
-              && fmpz_bits(fmpq_numref(s)) <= 7
-              && gamma_upper_rational_use_bb(s, z, 1, upper, prec)
-              && (fmpz_sgn(fmpq_numref(s)) > 0 || (upper && regularized == 0))))
-            return 0;
-
-        arb_init(zm);
-        arb_get_mid_arb(zm, z);
-        if (upper ? _acb_hypgeom_gamma_upper_bb_fmpq(res, s, zm, prec + 10)
-                  : _acb_hypgeom_gamma_lower_bb_fmpq(res, s, zm, prec + 10))
-        {
-            if (!add_z_error(res, s, z, 1))
-                arb_indeterminate(res);
-            regularize(res, s, z, 1, regularized, upper, prec + 10);
-            arb_set_round(res, res, prec);
-            arb_clear(zm);
-            return 1;
-        }
-        arb_clear(zm);
         return 0;
-    }
 
     if (s_len == 1 && z_len == 1 && _arb_hypgeom_gamma_rational_series_use(s, z, prec))
     {

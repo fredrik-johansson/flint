@@ -57,6 +57,31 @@ _acb_hypgeom_gamma_upper_bb_fmpq_zmin(const acb_t s, slong prec)
     return 64.0;
 }
 
+/* For the values (not the jets, which have not been measured so): from
+   about 5 10^5 bits also below 8, where the bit-burst steps, whose
+   cost hardly depends on z, cost less than the series at 0, whose
+   terms decrease by log(N / z) each: the ratio of the costs (warm
+   constants, min of two or three runs; s = 0, 1/2, -3/2, 1/3, 7, z = c (1 +
+   pi 2^-10) of full precision, c = 10^-6 to 3) is close to g(prec) log(prec
+   / z), with g ~ 0.083 (prec / 524288)^-0.847 for s = 1/2 and 1/3 (0.12
+   at 262144, 0.048 at 10^6, 0.027 at 2 10^6; for s = 0 and integers
+   somewhat less), so that the steps pay for log(prec / z) < 1 / g:
+   |z| >= 3 at 524288 bits (s = 1/2: 1.12 of the time at c = 1, 0.97 at
+   c = 3; s = 0: 0.84 at c = 1), 9 10^-4 at 10^6 (s = 1/2: 1.19 at 10^-4,
+   0.84 at 0.02), 10^-10 at 2 10^6 (0.73 to 0.81 at 10^-6); the lower
+   function likewise (s = 1/2: 1.19 at 262144 bits and c = 1, 0.86 and
+   0.66 at 10^6 and c = 0.02, 1) */
+double
+_acb_hypgeom_gamma_upper_bb_fmpq_zmin_value(const acb_t s, slong prec)
+{
+    double z0 = _acb_hypgeom_gamma_upper_bb_fmpq_zmin(s, prec);
+
+    if (prec >= 262144)
+        z0 = fmin(z0, (double) prec * exp(-12.05 * pow((double) prec / 524288.0, 0.847)));
+
+    return z0;
+}
+
 static void
 bbr_trunc(arb_t t, const arb_t z, slong b)
 {
