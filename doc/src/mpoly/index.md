@@ -1087,10 +1087,9 @@ through the `left` and `right` fields of the nodes.
 
 ## Helpers for GCD computations {#gcd}
 
-The GCD functions of all coefficient rings first analyse the exponents of
-both inputs and record the results in an `mpoly_gcd_info_t`, which is
-used to dispose of easy cases and to choose an algorithm and a variable
-order. See [](algorithms/multivariate/gcd).
+Helpers for the exponent analysis at the start of a GCD computation
+(see [](algorithms/multivariate/gcd)), and the flags of the typed
+`_gcd_algo` functions.
 
 ::: macro
 MPOLY_GCD_USE_HENSEL
@@ -1104,26 +1103,6 @@ Bit flags (1, 2, 4, 8, 16 and their union 31) selecting the GCD
 algorithms that may be used: Hensel lifting, Brown's dense algorithm,
 Zippel's sparse algorithm, the sparse algorithm based on Berlekamp–Massey
 interpolation, and pseudo-remainder sequences.
-:::
-
-::: type
-mpoly_gcd_info_struct
-mpoly_gcd_info_t
-
-Data about a GCD problem $\gcd(A, B)$ in $n$ variables: for each variable
-the maximal and minimal exponent in $A$ and $B$ and the number of terms
-attaining them, the common stride of the exponents, the degrees after
-deflation, bounds and term count estimates for the GCD, the number
-`mvars` of variables that actually occur, the densities of $A$ and $B$,
-for each algorithm an estimated cost and a variable permutation, and the
-bit set `can_use` of algorithms that may be applied.
-:::
-
-::: function
-void mpoly_gcd_info_init(mpoly_gcd_info_t Iv, slong nvars)
-void mpoly_gcd_info_clear(mpoly_gcd_info_t Iv)
-
-Initialise for $\mathit{nvars} > 0$ variables, and free.
 :::
 
 ::: function
@@ -1141,44 +1120,6 @@ For each variable $v$, sets `strides[v]` to the GCD of all $e -
 \min_A$ for exponents $e$ of $v$ in $A$ and all $e - \min_B$ for
 exponents in $B$, given the limits computed by `mpoly_gcd_info_limits`.
 Deflating by these strides does not change the GCD.
-:::
-
-::: function
-void mpoly_gcd_info_set_perm(mpoly_gcd_info_t Iv, slong Alength, slong Blength, const mpoly_ctx_t mctx)
-
-Sets `Iv->mvars` to the number of variables that occur in $A$ (after the
-monomial content is removed, they occur in both), initialises the
-variable permutations of all algorithms to these variables in their
-natural order, sets the densities (the number of terms divided by the
-product of the deflated degrees plus one) and clears `can_use`.
-:::
-
-::: function
-slong mpoly_gcd_info_get_brown_upper_limit(const mpoly_gcd_info_t Iv, slong var, slong bound)
-
-Returns the number of interpolation steps in the variable of index `var`
-of the Brown permutation after which Brown's algorithm should stop
-attempting early divisibility tests, or 0 if the degree bounds of `Iv` are
-not reliable.
-:::
-
-::: function
-void mpoly_gcd_info_measure_hensel(mpoly_gcd_info_t Iv, slong Alength, slong Blength, const mpoly_ctx_t mctx)
-void mpoly_gcd_info_measure_brown(mpoly_gcd_info_t Iv, slong Alength, slong Blength, const mpoly_ctx_t mctx)
-void mpoly_gcd_info_measure_bma(mpoly_gcd_info_t Iv, slong Alength, slong Blength, const mpoly_ctx_t mctx)
-void mpoly_gcd_info_measure_zippel(mpoly_gcd_info_t Iv, slong Alength, slong Blength, const mpoly_ctx_t mctx)
-void mpoly_gcd_info_measure_zippel2(mpoly_gcd_info_t Iv, slong Alength, slong Blength, const mpoly_ctx_t mctx)
-
-Decide whether an algorithm is applicable and, if so, set its bit in
-`Iv->can_use`, choose its variable order and estimate its cost. Brown and
-Hensel need at least two variables whose dense representations fit, and
-their cost is modelled from the products of the degrees of $G$, $A/G$
-and $B/G$; Zippel chooses as main variable one with few leading and
-trailing terms; the Berlekamp–Massey based method (`measure_bma`, used
-for `MPOLY_GCD_USE_ZIPPEL2`) needs at least three variables and chooses
-two main variables of small degree that fit in half a word.
-`measure_zippel2` is the analogue for the Zippel2 variant used by the
-`nmod` and `fq_nmod` modules.
 :::
 
 ::: function

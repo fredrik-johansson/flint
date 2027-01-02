@@ -107,48 +107,6 @@ typedef struct {
     slong (*length)(const void *, const void *);
 } mpoly_void_ring_t[1];
 
-typedef struct
-{
-    ulong * Amax_exp;
-    ulong * Amin_exp;
-    ulong * Astride;
-    slong * Adeflate_deg;
-    slong * Alead_count;
-    slong * Atail_count;
-
-    ulong * Bmax_exp;
-    ulong * Bmin_exp;
-    ulong * Bstride;
-    slong * Bdeflate_deg;
-    slong * Blead_count;
-    slong * Btail_count;
-
-    ulong * Gmin_exp;
-    ulong * Abarmin_exp;
-    ulong * Bbarmin_exp;
-    ulong * Gstride;
-    slong * Gterm_count_est;
-    slong * Gdeflate_deg_bound;
-
-    flint_bitcnt_t Gbits, Abarbits, Bbarbits;
-
-    slong mvars;
-    slong Adeflate_tdeg;
-    slong Bdeflate_tdeg;
-
-    double Adensity;
-    double Bdensity;
-
-    double hensel_time, brown_time, zippel_time, zippel2_time;
-    slong * hensel_perm, * brown_perm, * zippel_perm, * zippel2_perm;
-    unsigned int can_use;
-    int Gdeflate_deg_bounds_are_nice; /* all of Gdeflate_deg_bound came from real gcd computations */
-
-    char * data;
-} mpoly_gcd_info_struct;
-
-typedef mpoly_gcd_info_struct mpoly_gcd_info_t[1];
-
 /* res_y(A, B) through Kronecker substitution: the variables other than y are
    shifted and deflated, then packed into a single variable t, so that the
    dense bivariate resultant over (t, y) applies. See resultant_kronecker.c */
