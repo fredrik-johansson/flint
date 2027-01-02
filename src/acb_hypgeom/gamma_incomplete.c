@@ -3355,6 +3355,48 @@ gamma_incomplete_x(acb_t res, const acb_t s, const acb_t z, int upper,
         }
     }
 
+    /* Very high precision, real data, an exact s of few bits (integers,
+       halves: E_1, erfc): the bit-burst algorithm of the rational s
+       (gamma_upper_rational.c, which decides where it applies) */
+    if (!plain && prec >= 2000000 && real_case && acb_is_exact(s) && acb_is_exact(z)
+        && arb_bits(acb_realref(s)) <= 8 && arb_is_positive(acb_realref(z)))
+    {
+        fmpq_t q;
+        arb_t r;
+        int done;
+
+        fmpq_init(q);
+        arb_init(r);
+        arf_get_fmpq(q, arb_midref(acb_realref(s)));
+        done = _arb_hypgeom_gamma_incomplete_fmpq_fast(r, q, acb_realref(z), 1, 1,
+            regularized == 2 ? 0 : regularized, upper, prec + 10);
+        if (done && regularized == 2)
+        {
+            /* Gamma(s, z) z^-s; gamma(s, z) z^-s / Gamma(s) */
+            arb_t p;
+            arb_init(p);
+            arb_pow(p, acb_realref(z), acb_realref(s), prec + 10);
+            arb_div(r, r, p, prec + 10);
+            if (!upper)
+            {
+                arb_gamma_fmpq(p, q, prec + 10);
+                arb_div(r, r, p, prec + 10);
+            }
+            arb_clear(p);
+        }
+        if (done && arb_is_finite(r))
+        {
+            arb_set_round(acb_realref(res), r, prec);
+            arb_zero(acb_imagref(res));
+        }
+        else
+            done = 0;
+        fmpq_clear(q);
+        arb_clear(r);
+        if (done)
+            goto finish;
+    }
+
     /* compensation for the log-scale of Gamma(s) and z^s; capped, since
        no accuracy is attainable when the exponent is huge anyway */
     wp = prec;
