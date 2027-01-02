@@ -82,12 +82,88 @@ ei_by_gamma(const arb_t z, slong prec)
     return N > 0 && (double) N <= FLINT_MIN(1.0, 512.0 / (double) prec) * (double) prec;
 }
 
+/* Ei(x) for x > 0 by the bit-burst algorithm along the negative real
+   axis (_acb_hypgeom_ei_bb) from 16384 bits, where it costs less than the
+   series (whose terms decrease by log(N / x) each) and the expansion at
+   infinity does not yet converge: the ratio of the costs (min of two
+   runs, x = c (1 + pi 2^-10)) is close to g log(prec / x), with g ~ 0.086
+   (prec / 262144)^-0.55 up to 262144 bits and 0.086 (prec / 262144)^-0.75
+   above (0.25, 0.185, 0.086, 0.05, 0.031 at 16384, 65536, 262144, 524288,
+   10^6 bits), so that it pays for log(prec / x) < 1 / g: x from about
+   1300 at 16384 bits, 270 at 65536, 2.4 at 262144, 2 10^-3 at 524288,
+   2 10^-8 at 10^6 (at 10^6 bits 0.58, 0.46, 0.20 of the time for c =
+   10^-3, 1, 1000; at 65536 bits 1.17 for c = 100, 0.78 for 1000), and up
+   to x ~ 0.66 prec (at 16384 bits 0.64 for c = 9000, 5.8 for 12000) */
+static int
+ei_bb_pays(const arb_t z, slong prec)
+{
+    double x, p = (double) prec, g;
+
+    if (prec < 16384 || !arb_is_positive(z)
+        || arf_cmpabs_2exp_si(arb_midref(z), -60) <= 0
+        || arf_cmp_si(arb_midref(z), prec) >= 0)
+        return 0;
+
+    x = arf_get_d(arb_midref(z), ARF_RND_NEAR);
+    g = 0.086 * pow(p / 262144.0, (prec <= 262144) ? -0.55 : -0.75);
+    return x > p * exp(-1.0 / g) && x < 0.66 * p;
+}
+
+/* (the precision that a ball x supports: Ei(x) has the relative
+   condition number x e^x / |Ei(x)| ~ 1 + 1/x, whence the bits of x) */
+static slong
+ei_bb_prec(const arb_t z, slong prec)
+{
+    slong acc;
+
+    if (arb_is_exact(z))
+        return prec;
+    acc = FLINT_MAX(arb_rel_accuracy_bits(z), 0);
+    return FLINT_MIN(prec, acc + 32 + FLINT_MAX(arf_abs_bound_lt_2exp_si(arb_midref(z)), 0));
+}
+
+/* Ei at the midpoint of x > 0 by the bit-burst algorithm, with the
+   propagated error: |Ei'(t)| = e^t / t on the ball */
+static int
+ei_bb_ball(arb_t res, const arb_t z, slong prec)
+{
+    arb_t m, t;
+    mag_t err;
+    int ok;
+
+    arb_init(m);
+    arb_init(t);
+    mag_init(err);
+
+    arb_get_mid_arb(m, z);
+    ok = _acb_hypgeom_ei_bb(m, m, prec);
+    if (ok && !mag_is_zero(arb_radref(z)))
+    {
+        arb_exp(t, z, 30);
+        arb_div(t, t, z, 30);
+        arb_get_mag(err, t);
+        mag_mul(err, err, arb_radref(z));
+        arb_add_error_mag(m, err);
+    }
+    if (ok)
+        arb_set_round(res, m, prec);
+
+    arb_clear(m);
+    arb_clear(t);
+    mag_clear(err);
+    return ok;
+}
+
 void
 arb_hypgeom_ei(arb_t res, const arb_t z, slong prec)
 {
     if (!arb_is_finite(z))
     {
         arb_indeterminate(res);
+    }
+    else if (ei_bb_pays(z, ei_bb_prec(z, prec)) && ei_bb_ball(res, z, ei_bb_prec(z, prec)))
+    {
+        return;
     }
     else if (ei_by_gamma(z, prec))
     {

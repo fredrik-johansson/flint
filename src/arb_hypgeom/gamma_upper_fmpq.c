@@ -530,7 +530,17 @@ _arb_hypgeom_gamma_upper_singular_si_bsplit(arb_t res, slong n, const arb_t z, s
 
     arb_set_ui(M, n + 1);
     arb_digamma(M, M, prec);
-    arb_log(Q, z, prec);
+    /* (for z < 0 the real part, with log |z|: on the negative real axis
+       the imaginary part is constant) */
+    if (arb_is_negative(z))
+    {
+        arb_neg(Q, z);
+        arb_log(Q, Q, prec);
+    }
+    else
+    {
+        arb_log(Q, z, prec);
+    }
     arb_sub(M, M, Q, prec);
     arb_fac_ui(Q, n, prec);
     arb_div(M, M, Q, prec);

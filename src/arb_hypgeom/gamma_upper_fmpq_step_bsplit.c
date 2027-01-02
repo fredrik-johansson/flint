@@ -23,10 +23,24 @@ taylor_M(mag_t M, const arb_t a, const arb_t z, const mag_t x, slong Rexp)
     arb_init(t);
     arb_init(u);
 
+    /* |t^(a-1)| on the disk |t - z| <= R is at most (|z| + sgn(a - 1) R)^(a-1)
+       (|z| for a negative z and an integer a, as on the negative real axis,
+       where t^(a-1) needs no branch) */
     arb_sub_ui(u, a, 1, 53);
     arb_sgn(t, u);
     arb_mul_2exp_si(t, t, Rexp);
-    arb_add(t, z, t, 53);
+    if (arb_is_negative(z))
+    {
+        arb_t v;
+        arb_init(v);
+        arb_neg(v, z);
+        arb_add(t, v, t, 53);
+        arb_clear(v);
+    }
+    else
+    {
+        arb_add(t, z, t, 53);
+    }
     arb_pow(t, t, u, 53);
 
     arb_one(u);

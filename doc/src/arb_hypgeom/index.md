@@ -870,7 +870,14 @@ Sets `res` to the exponential integral $\operatorname{Ei}(z) =
 defined for real $z \ne 0$. For $z < 0$ from 4096 bits, and below
 where Legendre's continued fraction applies, this is $-\Gamma(0, -z)$
 (`arb_hypgeom_gamma_upper`, with the continued fraction and the
-bit-burst algorithm); otherwise a wrapper of `acb_hypgeom_ei`.
+bit-burst algorithm). For $z > 0$ from 16384 bits, from the $z$ where it
+pays up to about $0.66\,\mathit{prec}$, it is $-\operatorname{Re}
+\Gamma(0, -z)$ by the bit-burst algorithm along the negative real axis,
+where the imaginary part of $\Gamma(0, \cdot)$ is constant, with the
+real Taylor steps of the incomplete gamma function (from about $z =
+270$ at 65536 bits, $2.4$ at 262144, $2 \cdot 10^{-8}$ at $10^6$; at
+$10^6$ bits 0.2 to 0.6 of the time of the series). Otherwise a wrapper
+of `acb_hypgeom_ei`.
 :::
 
 ::: function
@@ -1487,7 +1494,9 @@ void _arb_hypgeom_gamma_upper_singular_si_bsplit(arb_t res, slong n, const arb_t
 
 Sets `res` to the series at zero of $\Gamma(-n,z)$, for an integer $n
 \ge 0$, truncated before the term of index $N$ and computed by binary
-splitting. The truncation error is not included.
+splitting. The truncation error is not included. For $z < 0$ this is
+the real part, with $\log |z|$ (the same on both sides of the cut,
+where the imaginary part is constant).
 :::
 
 The following functions compute jets $\Gamma(a + \varepsilon, z)$ (truncated

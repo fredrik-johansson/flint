@@ -715,3 +715,87 @@ _acb_hypgeom_gamma_lower_bb_fmpq(arb_t res, const fmpq_t a, const arb_t z, slong
 {
     return _acb_hypgeom_gamma_lower_bb_fmpq_jet(res, a, z, 1, prec);
 }
+
+/*
+    Ei(x) = -Re Gamma(0, -x) for exact real x > 0 by the bit-burst algorithm
+    along the negative real axis.  There Gamma(0, z) = -Ei(-z) -+ i pi has
+    a constant imaginary part, so that its real part satisfies the same
+    equation and is stepped by the same real Taylor steps (at an integer a
+    they need no branch of z^(a-1), and their bound takes |z|).  The start
+    at the truncation z_0 = -x_0 of z = -x is the series -gamma - log x_0
+    - sum_{k>=1} x_0^k / (k k!), whose terms are positive; then the steps
+    to the truncations of doubling lengths.  The tolerance is absolute,
+    relative to the size of Ei(x_0) at 64 bits (Ei has a zero at
+    0.3725...; near it the estimate tightens the tolerance, and at it
+    this fails).  For x up to about 4 prec: beyond, the terms of the
+    start grow to e^x.  Returns 0 if not applicable or short of the
+    precision.
+*/
+int
+_acb_hypgeom_ei_bb(arb_t res, const arb_t x, slong prec)
+{
+    slong start_bits, wp, N;
+    arb_t z, z0, G0, t;
+    mag_t err, tol;
+    fmpq_t a;
+    double m;
+    int ok = 0;
+
+    if (!arb_is_exact(x) || !arb_is_positive(x)
+        || arf_cmpabs_2exp_si(arb_midref(x), -60) <= 0
+        || arf_cmp_si(arb_midref(x), 4 * prec + 64) > 0)
+        return 0;
+
+    arb_init(z); arb_init(z0); arb_init(G0); arb_init(t);
+    mag_init(err); mag_init(tol);
+    fmpq_init(a);
+
+    arb_neg(z, x);
+
+    start_bits = 64;
+    while (arf_cmpabs_2exp_si(arb_midref(x), -start_bits / 4) < 0)
+        start_bits *= 2;
+    bbr_trunc(z0, z, start_bits);
+
+    /* (x of at most start_bits bits, z_0 = z: the start alone) */
+    if (arb_is_zero(z0))
+        goto cleanup;
+
+    /* the size of Ei(x_0) */
+    {
+        acb_t u;
+        acb_init(u);
+        arb_neg(acb_realref(u), z0);
+        acb_hypgeom_ei(u, u, 64);
+        ok = arb_is_finite(acb_realref(u)) && !arb_contains_zero(acb_realref(u));
+        if (ok)
+            m = (double) arf_abs_bound_lt_2exp_si(arb_midref(acb_realref(u))) - 2.0;
+        acb_clear(u);
+        if (!ok)
+            goto cleanup;
+        ok = 0;
+    }
+
+    wp = prec + 10;
+    mag_set_ui_2exp_si(tol, 1, (slong) m - wp);
+
+    N = _arb_hypgeom_gamma_upper_singular_si_choose_N(err, 0, z0, tol);
+    _arb_hypgeom_gamma_upper_singular_si_bsplit(G0, 0, z0, N, wp);
+    arb_add_error_mag(G0, err);
+
+    if (!arb_is_finite(G0))
+        goto cleanup;
+
+    gamma_bb_fmpq_steps(G0, a, z0, t, z, tol, start_bits, 1, wp);
+
+    arb_neg(G0, G0);
+    ok = arb_is_finite(G0) && arb_rel_accuracy_bits(G0) >= prec - 2;
+    if (ok)
+        arb_set_round(res, G0, prec);
+
+cleanup:
+    arb_clear(z); arb_clear(z0); arb_clear(G0); arb_clear(t);
+    mag_clear(err); mag_clear(tol);
+    fmpq_clear(a);
+    return ok;
+}
