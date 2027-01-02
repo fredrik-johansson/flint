@@ -291,6 +291,77 @@ gamma_upper_taylor_bsplit(arb_mat_t M, arb_t Q,
     }
 }
 
+/* The sum S = sum_(n<N) c_n x^(n+1) / (n+1) of the Taylor coefficients
+   c_n of t^(a-1) e^-t / P at z0 (P = z0^(a-1) e^-z0), by the forward
+   recurrence q z0 (n+1) c_(n+1) = ((p - q(1+n)) - q z0) c_n - q c_(n-1)
+   for a = p/q, in balls (the wanted solution dominates the other, which
+   decays like 1 / n!), with e_n = c_n x^n: per term two products by x
+   and q x^2 (short for the intermediate steps of the bit-burst algorithm),
+   a product by the exact coefficient and a division by the exact
+   q z0 (n+1), against the 3 x 3 matrix products of the binary splitting.
+   (At 256 to 4096 bits, Gamma(1/4, z) with z = 128 to 1000: 0.45 to 0.8
+   of the time of the binary splitting for the steps of the bit-burst
+   algorithm from 64 to 512 bits and 0.45 to 0.57 for the last step to z
+   of full length; at 16384 bits 1.0 to 1.4 for the short steps, 0.64 for
+   the last one) */
+static void
+gamma_upper_taylor_forward(arb_t S, const fmpz_t p, const fmpz_t q, const arb_t z0, const arb_t x, slong N, slong prec)
+{
+    arb_t e0, e1, e2, u, v, xq2, d, qz0, alpha;
+    fmpz_t c;
+    slong n;
+
+    arb_init(e0); arb_init(e1); arb_init(e2); arb_init(u); arb_init(v);
+    arb_init(xq2); arb_init(d); arb_init(qz0); arb_init(alpha);
+    fmpz_init(c);
+
+    /* q x^2 and q z0 (exact) */
+    arb_mul(xq2, x, x, ARF_PREC_EXACT);
+    arb_mul_fmpz(xq2, xq2, q, ARF_PREC_EXACT);
+    arb_mul_fmpz(qz0, z0, q, ARF_PREC_EXACT);
+
+    arb_one(e0);
+    arb_one(S);
+    for (n = 0; n + 1 < N; n++)
+    {
+        /* alpha = (p - q (1 + n)) - q z0 */
+        fmpz_mul_ui(c, q, n + 1);
+        fmpz_sub(c, p, c);
+        arb_sub_fmpz(alpha, qz0, c, ARF_PREC_EXACT);
+        arb_neg(alpha, alpha);
+
+        /* e_(n+1) = (alpha x e_n - q x^2 e_(n-1)) / (q z0 (n + 1)) */
+        arb_mul(u, x, e0, prec);
+        arb_mul(u, u, alpha, prec);
+        if (n > 0)
+        {
+            arb_mul(v, xq2, e1, prec);
+            arb_sub(u, u, v, prec);
+        }
+        arb_mul_ui(d, qz0, n + 1, ARF_PREC_EXACT);
+        arb_div(e2, u, d, prec);
+
+        arb_div_ui(u, e2, n + 2, prec);
+        arb_add(S, S, u, prec);
+
+        arb_swap(e1, e0);
+        arb_swap(e0, e2);
+    }
+    arb_mul(S, S, x, prec);
+
+    arb_clear(e0); arb_clear(e1); arb_clear(e2); arb_clear(u); arb_clear(v);
+    arb_clear(xq2); arb_clear(d); arb_clear(qz0); arb_clear(alpha);
+    fmpz_clear(c);
+}
+
+/* the forward recurrence below 8192 bits, and for steps with x of more
+   than prec / 4 bits */
+static int
+gamma_upper_taylor_use_forward(const arb_t x, slong prec)
+{
+    return prec < 8192 || (slong) arf_bits(arb_midref(x)) > prec / 4;
+}
+
 /*
 Given Gz0 = Gamma(a, z0) and P = z0^(a-1) exp(-z0), compute Gz1 = Gz0 -
 int_z0^z1 t^(a-1) e^-t dt = Gamma(a, z1) by the Taylor expansion at z0.
@@ -319,11 +390,20 @@ _arb_gamma_upper_fmpq_step_bsplit_p(arb_t Gz1, const fmpq_t a, const arb_t z0, c
     arb_set_fmpq(a_real, a, 53);
     arb_hypgeom_gamma_upper_taylor_choose(&N, err, a_real, z0, xmag, abs_tol);
 
-    gamma_upper_taylor_bsplit(M, Q, fmpq_numref(a), fmpq_denref(a), z0, x, NULL, 0, N, 0, prec);
+    if (arb_is_exact(x) && arb_is_exact(z0) && gamma_upper_taylor_use_forward(x, prec))
+    {
+        gamma_upper_taylor_forward(Q, fmpq_numref(a), fmpq_denref(a), z0, x, N, prec);
+        arb_mul(Q, Q, P, prec);
+        arb_sub(Gz1, Gz0, Q, prec);
+    }
+    else
+    {
+        gamma_upper_taylor_bsplit(M, Q, fmpq_numref(a), fmpq_denref(a), z0, x, NULL, 0, N, 0, prec);
 
-    arb_mul(arb_mat_entry(M, 2, 0), arb_mat_entry(M, 2, 0), Gz0, prec);
-    arb_submul(arb_mat_entry(M, 2, 0), arb_mat_entry(M, 2, 1), P, prec);
-    arb_div(Gz1, arb_mat_entry(M, 2, 0), Q, prec);
+        arb_mul(arb_mat_entry(M, 2, 0), arb_mat_entry(M, 2, 0), Gz0, prec);
+        arb_submul(arb_mat_entry(M, 2, 0), arb_mat_entry(M, 2, 1), P, prec);
+        arb_div(Gz1, arb_mat_entry(M, 2, 0), Q, prec);
+    }
 
     arb_add_error_mag(Gz1, err);
 
@@ -374,16 +454,28 @@ _arb_gamma_upper_fmpq_step_bsplit(arb_t Gz1, const fmpq_t a, const arb_t z0, con
     arb_set_fmpq(a_real, a, 53);
     arb_hypgeom_gamma_upper_taylor_choose(&N, err, a_real, z0, xmag, abs_tol);
 
-    gamma_upper_taylor_bsplit(M, Q, fmpq_numref(a), fmpq_denref(a), z0, x, NULL, 0, N, 0, prec);
-
-    arb_mul(arb_mat_entry(M, 2, 0), arb_mat_entry(M, 2, 0), Gz0, prec);
-
     fmpq_sub_ui(a1, a, 1);
-    arb_pow_fmpq(arb_mat_entry(M, 0, 0), z0, a1, prec);
-    arb_mul(arb_mat_entry(M, 0, 0), arb_mat_entry(M, 0, 0), expmz0, prec);
-    arb_submul(arb_mat_entry(M, 2, 0), arb_mat_entry(M, 2, 1), arb_mat_entry(M, 0, 0), prec);
 
-    arb_div(Gz1, arb_mat_entry(M, 2, 0), Q, prec);
+    if (arb_is_exact(x) && arb_is_exact(z0) && gamma_upper_taylor_use_forward(x, prec))
+    {
+        gamma_upper_taylor_forward(Q, fmpq_numref(a), fmpq_denref(a), z0, x, N, prec);
+        arb_pow_fmpq(arb_mat_entry(M, 0, 0), z0, a1, prec);
+        arb_mul(arb_mat_entry(M, 0, 0), arb_mat_entry(M, 0, 0), expmz0, prec);
+        arb_mul(Q, Q, arb_mat_entry(M, 0, 0), prec);
+        arb_sub(Gz1, Gz0, Q, prec);
+    }
+    else
+    {
+        gamma_upper_taylor_bsplit(M, Q, fmpq_numref(a), fmpq_denref(a), z0, x, NULL, 0, N, 0, prec);
+
+        arb_mul(arb_mat_entry(M, 2, 0), arb_mat_entry(M, 2, 0), Gz0, prec);
+
+        arb_pow_fmpq(arb_mat_entry(M, 0, 0), z0, a1, prec);
+        arb_mul(arb_mat_entry(M, 0, 0), arb_mat_entry(M, 0, 0), expmz0, prec);
+        arb_submul(arb_mat_entry(M, 2, 0), arb_mat_entry(M, 2, 1), arb_mat_entry(M, 0, 0), prec);
+
+        arb_div(Gz1, arb_mat_entry(M, 2, 0), Q, prec);
+    }
 
     arb_add_error_mag(Gz1, err);
 
