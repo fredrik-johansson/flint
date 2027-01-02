@@ -659,8 +659,14 @@ erfc_impl(arb_t res, const arb_t z, slong prec, int gamma)
        (at 4096, 16384 and 65536 bits, x^2 / log 2 = 0.5 to 0.92 prec:
        0.14 to 0.69 of the time; from 0.45 prec at 2048 bits, 0.68 to
        0.96; at 1024 bits and below, or for less cancellation, it costs
-       more; above x^2 / log 2 = prec the asymptotic expansion costs less) */
-    if (gamma && prec >= 2048 && x * x * INV_LOG2 >= 0.45 * prec && x * x * INV_LOG2 <= prec
+       more; above x^2 / log 2 = prec the asymptotic expansion costs less).
+       With the fixed-point kernel for the series (_arb_hypgeom_gamma_lower_sum_rs_1),
+       from 0.72 prec at 2048 bits (x = 27, 30: 434 and 408 us against 274
+       and 319 us for the series; x = 33: 374 against 396), 0.58 at 4096
+       (x = 38: 1041 against 952, x = 42: 1010 against 1137), 0.45 from
+       8192 (x = 52: 4.2 against 5.0 ms) */
+    if (gamma && prec >= 2048 && x * x * INV_LOG2 <= prec
+        && x * x * INV_LOG2 >= prec * ((prec >= 8192) ? 0.45 : 0.72 - 0.135 * log2((double) prec / 2048.0))
         && arb_hypgeom_erf_gamma(res, z, 1, prec))
         return;
 

@@ -12,7 +12,9 @@
 #include <math.h>
 #include "ulong_extras.h"
 #include "arb.h"
+#include "fmpq.h"
 #include "arb_hypgeom.h"
+#include "arb_hypgeom/impl.h"
 
 static slong
 asymp_prec(slong k, double logdz, slong prec)
@@ -42,6 +44,23 @@ _arb_hypgeom_gamma_upper_sum_rs_1(arb_t res, ulong p, ulong q, const arb_t z, sl
     arb_t s, t;
     arb_ptr zpow;
     nn_ptr cs;
+
+    /* (the fixed-point kernel where it applies, see
+       sum_fmpq_arb_fxrs.c: for the expansion of erfc, (1/2)_k / z^k with
+       z = x^2, 0.97 of the time at 148 bits, 0.69 to 0.84 at 276 to 2068
+       bits, but 1.5 at 84 bits) */
+    if (N > 8 && prec > 128)
+    {
+        fmpq_t a;
+        int ok;
+
+        fmpq_init(a);
+        fmpq_set_ui(a, p, q);
+        ok = _arb_hypgeom_sum_fmpq_arb_fxrs(res, a, 1, NULL, 0, z, 1, N, prec);
+        fmpq_clear(a);
+        if (ok)
+            return;
+    }
 
     m = n_sqrt(N);
     m = FLINT_MAX(m, 2);

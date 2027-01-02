@@ -1482,7 +1482,8 @@ void _arb_hypgeom_gamma_lower_sum_rs_1(arb_t res, ulong p, ulong q, const arb_t 
 
 Sets `res` to $\sum_{k=0}^{N-1} z^k / (a)_k$ with $a = p/q$, computed
 by rectangular splitting. Requires that $p + qN$ fits in a word. Used
-for the error function.
+for the error function. For $N > 8$ and $p, q < 2^{24}$ this uses the
+fixed-point kernel of `arb_hypgeom_sum_fmpq_arb_rs`.
 :::
 
 ::: function
@@ -1490,7 +1491,9 @@ void _arb_hypgeom_gamma_upper_sum_rs_1(arb_t res, ulong p, ulong q, const arb_t 
 
 Sets `res` to $\sum_{k=0}^{N-1} (a)_k / z^k$ with $a = p/q$, computed
 by rectangular splitting. Requires that $p + qN$ fits in a word. Used
-for the asymptotic expansion of the error function.
+for the asymptotic expansion of the error function. For $N > 8$, $p, q
+< 2^{24}$ and more than 128 bits this uses the fixed-point kernel of
+`arb_hypgeom_sum_fmpq_arb_rs`.
 :::
 
 ::: function
