@@ -867,7 +867,10 @@ void arb_hypgeom_ei(arb_t res, const arb_t z, slong prec)
 
 Sets `res` to the exponential integral $\operatorname{Ei}(z) =
 -\int_{-z}^\infty e^{-t}/t \, dt$ (a principal value for $z > 0$),
-defined for real $z \ne 0$. Wrapper of `acb_hypgeom_ei`.
+defined for real $z \ne 0$. For $z < 0$ from 4096 bits, and below
+where Legendre's continued fraction applies, this is $-\Gamma(0, -z)$
+(`arb_hypgeom_gamma_upper`, with the continued fraction and the
+bit-burst algorithm); otherwise a wrapper of `acb_hypgeom_ei`.
 :::
 
 ::: function

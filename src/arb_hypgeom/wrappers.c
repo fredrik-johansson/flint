@@ -9,9 +9,11 @@
     (at your option) any later version.  See <https://www.gnu.org/licenses/>.
 */
 
+#include <math.h>
 #include "acb.h"
 #include "arb_hypgeom.h"
 #include "acb_hypgeom.h"
+#include "acb_hypgeom/impl.h"
 
 void
 arb_hypgeom_erfi(arb_t res, const arb_t z, slong prec)
@@ -53,12 +55,50 @@ arb_hypgeom_fresnel(arb_t res1, arb_t res2, const arb_t z, int normalized, slong
     }
 }
 
+/* Ei(-x) = -E_1(x) = -Gamma(0, x) for x > 0, where the incomplete gamma
+   function costs less than the series of Ei (min of three runs, x = c (1
+   + pi 2^-10): 0.99 to 1.02 of the time from 4096 bits for c = 0.01 to 100,
+   0.42 to 0.79 for c = 1000; 0.43 at 10^6 bits for c = 1, where it takes
+   the bit-burst algorithm), and below 4096 bits where it takes Legendre's
+   continued fraction (see gamma_core_u_kernels: 0.22 to 0.27 at 64 and 256
+   bits for c = 30 and 100; otherwise 1.04 to 1.5, the overhead of the
+   general code) */
+static int
+ei_by_gamma(const arb_t z, slong prec)
+{
+    double x;
+    slong N;
+
+    if (!arb_is_negative(z) || arf_cmpabs_2exp_si(arb_midref(z), 50) > 0
+        || arf_cmpabs_2exp_si(arb_midref(z), -50) < 0)
+        return 0;
+    if (prec >= 4096)
+        return 1;
+
+    x = -arf_get_d(arb_midref(z), ARF_RND_NEAR);
+    if (!(1.4426950408889634 * x < 1.15 * ((double) prec + 8.0)))
+        return 0;
+    N = _acb_hypgeom_gamma_upper_cf_steps(x, prec + 10);
+    return N > 0 && (double) N <= FLINT_MIN(1.0, 512.0 / (double) prec) * (double) prec;
+}
+
 void
 arb_hypgeom_ei(arb_t res, const arb_t z, slong prec)
 {
     if (!arb_is_finite(z))
     {
         arb_indeterminate(res);
+    }
+    else if (ei_by_gamma(z, prec))
+    {
+        arb_t s, t;
+        arb_init(s);
+        arb_init(t);
+        arb_neg(t, z);
+        arb_hypgeom_gamma_upper(t, s, t, 0, prec);
+        arb_neg(res, t);
+        arb_clear(s);
+        arb_clear(t);
     }
     else
     {
