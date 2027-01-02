@@ -15,6 +15,7 @@
 #include "arb.h"
 #include "arb_mat.h"
 #include "arb_hypgeom.h"
+#include "arb_hypgeom/impl.h"
 
 static void
 taylor_M(mag_t M, const arb_t a, const arb_t z, const mag_t x, slong Rexp)
@@ -288,6 +289,50 @@ gamma_upper_taylor_bsplit(arb_mat_t M, arb_t Q,
         arb_mat_clear(M2);
         arb_clear(Q2);
     }
+}
+
+/*
+Given Gz0 = Gamma(a, z0) and P = z0^(a-1) exp(-z0), compute Gz1 = Gz0 -
+int_z0^z1 t^(a-1) e^-t dt = Gamma(a, z1) by the Taylor expansion at z0.
+The increment is P times a real number for real z0, z1; on the negative
+real axis, where z0^(a-1) has a constant phase, P may be its real factor
+(_acb_hypgeom_gamma_lower_negaxis_bb); the bound takes |z0|.
+*/
+void
+_arb_gamma_upper_fmpq_step_bsplit_p(arb_t Gz1, const fmpq_t a, const arb_t z0, const arb_t z1, const arb_t Gz0, const arb_t P, const mag_t abs_tol, slong prec)
+{
+    arb_t x, Q, a_real;
+    arb_mat_t M;
+    mag_t xmag, err;
+    slong N;
+
+    mag_init(xmag);
+    mag_init(err);
+    arb_init(x);
+    arb_init(Q);
+    arb_init(a_real);
+    arb_mat_init(M, 3, 3);
+
+    arb_sub(x, z1, z0, prec);
+    arb_get_mag(xmag, x);
+
+    arb_set_fmpq(a_real, a, 53);
+    arb_hypgeom_gamma_upper_taylor_choose(&N, err, a_real, z0, xmag, abs_tol);
+
+    gamma_upper_taylor_bsplit(M, Q, fmpq_numref(a), fmpq_denref(a), z0, x, NULL, 0, N, 0, prec);
+
+    arb_mul(arb_mat_entry(M, 2, 0), arb_mat_entry(M, 2, 0), Gz0, prec);
+    arb_submul(arb_mat_entry(M, 2, 0), arb_mat_entry(M, 2, 1), P, prec);
+    arb_div(Gz1, arb_mat_entry(M, 2, 0), Q, prec);
+
+    arb_add_error_mag(Gz1, err);
+
+    mag_clear(xmag);
+    mag_clear(err);
+    arb_clear(x);
+    arb_clear(Q);
+    arb_clear(a_real);
+    arb_mat_clear(M);
 }
 
 /*

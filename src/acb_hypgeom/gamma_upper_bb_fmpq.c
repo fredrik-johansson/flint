@@ -17,6 +17,7 @@
 #include "arb_hypgeom.h"
 #include "acb_hypgeom.h"
 #include "acb_hypgeom/impl.h"
+#include "arb_hypgeom/impl.h"
 
 /*
     Gamma(a, z) for rational a and exact real z > 0 by the bit-burst
@@ -797,5 +798,137 @@ cleanup:
     arb_clear(z); arb_clear(z0); arb_clear(G0); arb_clear(t);
     mag_clear(err); mag_clear(tol);
     fmpq_clear(a);
+    return ok;
+}
+
+/*
+    h(w) = int_0^w t^(a-1) e^t dt = w^a / a sum_k (a)_k / (a + 1)_k w^k / k!
+    for rational a > 0 and exact w > 0, which is gamma(a, z) e^(-i pi a)
+    on the negative real axis z = w e^(i pi) (erfi(x) = h(x^2) / sqrt(pi)
+    for a = 1/2), by the bit-burst algorithm: the start at the truncation
+    w_0 of w is the series (positive terms, by binary splitting); the steps
+    to the truncations of doubling lengths are the real Taylor steps of
+    Gamma(a, z) at z_0 = -w_0, where the increment has the constant phase
+    of z^(a-1) and its real factor is w_0^(a-1) e^(w_0)
+    (_arb_gamma_upper_fmpq_step_bsplit_p; the disk of its bound avoids
+    0).  The tolerance is absolute, relative to an estimate of h(w_0) by
+    its largest term.  For w up to about 4 prec.  Returns 0 if not
+    applicable or short of the precision.
+*/
+int
+_acb_hypgeom_gamma_lower_negaxis_bb(arb_t res, const fmpq_t a, const arb_t w, slong prec)
+{
+    slong start_bits, wp, N, k, bits;
+    arb_t z, z0, z1, w0, h0, h1, t, P, e0;
+    mag_t err, tol, term, u;
+    fmpq_t b[2];
+    double ad, wd, m, lt;
+    int ok = 0;
+
+    if (!arb_is_exact(w) || !arb_is_positive(w) || fmpq_sgn(a) <= 0
+        || fmpz_bits(fmpq_numref(a)) > 64 || fmpz_bits(fmpq_denref(a)) > 64
+        || fmpq_cmp_ui(a, 1000) > 0
+        || arf_cmpabs_2exp_si(arb_midref(w), -60) <= 0
+        || arf_cmp_si(arb_midref(w), 4 * prec + 64) > 0)
+        return 0;
+
+    arb_init(z); arb_init(z0); arb_init(z1); arb_init(w0); arb_init(h0); arb_init(h1);
+    arb_init(t); arb_init(P); arb_init(e0);
+    mag_init(err); mag_init(tol); mag_init(term); mag_init(u);
+    fmpq_init(b[0]); fmpq_init(b[1]);
+
+    arb_neg(z, w);
+    start_bits = 64;
+    while (arf_cmpabs_2exp_si(arb_midref(w), -start_bits / 4) < 0)
+        start_bits *= 2;
+    bbr_trunc(z0, z, start_bits);
+    arb_neg(w0, z0);
+
+    /* (z0 rounds down: w_0 >= w > 0) */
+    ad = fmpq_get_d(a);
+    wd = arf_get_d(arb_midref(w0), ARF_RND_NEAR);
+
+    /* log2 of the largest term of h(w_0), below h(w_0) */
+    k = (slong) fmax(0.0, floor(wd));
+    m = (ad * log(wd) + k * log(wd) - lgamma(k + 1.0) - log(ad + k)) * 1.4426950408889634 - 4.0;
+
+    wp = prec + 10;
+    mag_set_ui_2exp_si(tol, 1, (slong) m - wp);
+
+    /* the start: N terms, then the tail after the term N, whose ratio is
+       at most w_0 / (N + 1) <= 1/2 for N >= 2 w_0 */
+    arb_get_mag(u, w0);
+    lt = ad * log(wd);
+    for (N = 1; ; N++)
+    {
+        /* log of w^(a+N) / (N! (a + N)) */
+        double l = lt + N * log(wd) - lgamma(N + 1.0) - log(ad + N);
+        if (N >= 2 * wd + 2 && l * 1.4426950408889634 < m - wp - 2)
+            break;
+    }
+    /* rigorous: term_N = w^(a + N) / (N! (a + N)), tail <= 2 term_N */
+    mag_pow_ui(term, u, N);
+    mag_rfac_ui(err, N);
+    mag_mul(term, term, err);
+    mag_div_ui(term, term, (ulong) (ad + N));
+    arb_pow_fmpq(t, w0, a, 64);
+    arb_get_mag(err, t);
+    mag_mul(term, term, err);
+    mag_mul_2exp_si(err, term, 1);
+
+    /* sum_k (a)_k / ((a + 1)_k (1)_k) w_0^k */
+    fmpq_add_ui(b[0], a, 1);
+    fmpq_one(b[1]);
+    arb_hypgeom_sum_fmpq_arb_bs(h0, a, 1, b[0], 2, w0, 0, N, wp);
+    arb_pow_fmpq(t, w0, a, wp);
+    arb_mul(h0, h0, t, wp);
+    arb_div_fmpz(h0, h0, fmpq_numref(a), wp);
+    arb_mul_fmpz(h0, h0, fmpq_denref(a), wp);
+    arb_add_error_mag(h0, err);
+
+    if (!arb_is_finite(h0))
+        goto cleanup;
+
+    /* the steps; e0 = e^(w_0) */
+    arb_exp(e0, w0, wp);
+    fmpq_sub_ui(b[0], a, 1);
+
+    for (bits = 2 * start_bits; ; bits *= 2)
+    {
+        int last = !(bits < wp / 8);
+
+        if (arb_equal(z0, z))
+            break;
+        if (last)
+            arb_set(z1, z);
+        else
+            bbr_trunc(z1, z, bits);
+        if (!arb_equal(z1, z0))
+        {
+            /* P = w_0^(a-1) e^(w_0) */
+            arb_pow_fmpq(P, w0, b[0], wp);
+            arb_mul(P, P, e0, wp);
+            _arb_gamma_upper_fmpq_step_bsplit_p(h1, a, z0, z1, h0, P, tol, wp);
+            arb_swap(h0, h1);
+            /* e^(w_1) = e^(w_0) e^(z_0 - z_1) */
+            arb_sub(t, z0, z1, wp);
+            arb_exp(t, t, wp);
+            arb_mul(e0, e0, t, wp);
+            arb_swap(z0, z1);
+            arb_neg(w0, z0);
+        }
+        if (last)
+            break;
+    }
+
+    ok = arb_is_finite(h0) && arb_rel_accuracy_bits(h0) >= prec - 2;
+    if (ok)
+        arb_set_round(res, h0, prec);
+
+cleanup:
+    arb_clear(z); arb_clear(z0); arb_clear(z1); arb_clear(w0); arb_clear(h0); arb_clear(h1);
+    arb_clear(t); arb_clear(P); arb_clear(e0);
+    mag_clear(err); mag_clear(tol); mag_clear(term); mag_clear(u);
+    fmpq_clear(b[0]); fmpq_clear(b[1]);
     return ok;
 }

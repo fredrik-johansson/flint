@@ -721,6 +721,7 @@ int _acb_hypgeom_gamma_upper_bb_fmpq(arb_t res, const fmpq_t a, const arb_t z, s
 double _acb_hypgeom_gamma_upper_bb_fmpq_zmin(const acb_t s, slong prec);
 double _acb_hypgeom_gamma_upper_bb_fmpq_zmin_value(const acb_t s, slong prec);
 int _acb_hypgeom_ei_bb(arb_t res, const arb_t x, slong prec);
+int _acb_hypgeom_gamma_lower_negaxis_bb(arb_t res, const fmpq_t a, const arb_t w, slong prec);
 int _acb_hypgeom_gamma_upper_bb_fmpq_jet(arb_ptr res, const fmpq_t a, const arb_t z,
     slong len, slong prec);
 int _acb_hypgeom_gamma_upper_cf_fmpq(arb_t res, const fmpq_t a, const arb_t z, slong prec);

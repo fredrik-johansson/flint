@@ -10,24 +10,114 @@
 */
 
 #include <math.h>
+#include "fmpq.h"
 #include "acb.h"
 #include "arb_hypgeom.h"
 #include "acb_hypgeom.h"
 #include "acb_hypgeom/impl.h"
 
+/* erfi(x) = sgn(x) h(x^2) / sqrt(pi), h(w) = int_0^w t^(-1/2) e^t dt (the
+   lower gamma function of a = 1/2 on the negative real axis), by the
+   bit-burst algorithm (_acb_hypgeom_gamma_lower_negaxis_bb) from 16384
+   bits where it costs less than the series of erfi and the expansion at
+   infinity does not yet converge: the ratio of the costs (min of two
+   runs, x^2 = c (1 + pi 2^-10)) is close to g log(prec / x^2), g ~ 0.095
+   (prec / 262144)^-0.53 up to 262144 bits and 0.095 (prec /
+   262144)^-0.48 above (0.27, 0.21, 0.095, 0.05 at 16384, 65536, 262144,
+   10^6 bits), so that it pays for log(prec / x^2) < 1 / g: x^2 from about
+   340 at 65536 bits, 7 at 262144, 2 10^-3 at 10^6 (at 10^6 bits 0.69 and
+   0.23 of the time for c = 1, 1000; at 262144 bits 1.24 for c = 1, 0.88
+   for 30), and up to x^2 ~ 0.66 prec */
+static int
+erfi_bb_pays(const arb_t z, slong prec)
+{
+    double x, p = (double) prec, g;
+
+    if (prec < 16384 || arb_contains_zero(z)
+        || arf_cmpabs_2exp_si(arb_midref(z), -30) <= 0
+        || arf_cmpabs_2exp_si(arb_midref(z), 30) >= 0)
+        return 0;
+
+    x = arf_get_d(arb_midref(z), ARF_RND_NEAR);
+    x = x * x;
+    g = 0.095 * pow(p / 262144.0, (prec <= 262144) ? -0.53 : -0.48);
+    return x > p * exp(-1.0 / g) && x < 0.66 * p;
+}
+
+/* at the midpoint, with the exact square, and the propagated error:
+   |erfi'(t)| = 2 e^(t^2) / sqrt(pi) <= 2 e^(t^2) on the ball */
+static int
+erfi_bb_ball(arb_t res, const arb_t z, slong prec)
+{
+    arb_t m, w, t;
+    fmpq_t h;
+    mag_t err;
+    int ok;
+
+    arb_init(m);
+    arb_init(w);
+    arb_init(t);
+    fmpq_init(h);
+    mag_init(err);
+
+    arb_get_mid_arb(m, z);
+    arb_sqr(w, m, ARF_PREC_EXACT);
+    fmpq_set_si(h, 1, 2);
+    ok = _acb_hypgeom_gamma_lower_negaxis_bb(w, h, w, prec + 4);
+    if (ok)
+    {
+        arb_const_sqrt_pi(t, prec + 4);
+        arb_div(w, w, t, prec + 4);
+        if (arf_sgn(arb_midref(m)) < 0)
+            arb_neg(w, w);
+        if (!mag_is_zero(arb_radref(z)))
+        {
+            arb_sqr(t, z, 30);
+            arb_exp(t, t, 30);
+            arb_mul_2exp_si(t, t, 1);
+            arb_get_mag(err, t);
+            mag_mul(err, err, arb_radref(z));
+            arb_add_error_mag(w, err);
+        }
+        arb_set_round(res, w, prec);
+    }
+
+    arb_clear(m);
+    arb_clear(w);
+    arb_clear(t);
+    fmpq_clear(h);
+    mag_clear(err);
+    return ok;
+}
+
 void
 arb_hypgeom_erfi(arb_t res, const arb_t z, slong prec)
 {
+    slong wp;
+
     if (!arb_is_finite(z))
     {
         arb_indeterminate(res);
+        return;
+    }
+
+    /* (the precision a ball supports: the relative condition number of
+       erfi is about 2 x^2 for large x) */
+    wp = prec;
+    if (!arb_is_exact(z))
+        wp = FLINT_MIN(prec, FLINT_MAX(arb_rel_accuracy_bits(z), 0) + 32
+            + 2 * FLINT_MAX(arf_abs_bound_lt_2exp_si(arb_midref(z)), 0));
+
+    if (erfi_bb_pays(z, wp) && erfi_bb_ball(res, z, wp))
+    {
+        return;
     }
     else
     {
         acb_t t;
         acb_init(t);
         arb_set(acb_realref(t), z);
-        acb_hypgeom_erfi(t, t, prec);
+        acb_hypgeom_erfi(t, t, wp);
         arb_swap(res, acb_realref(t));
         acb_clear(t);
     }

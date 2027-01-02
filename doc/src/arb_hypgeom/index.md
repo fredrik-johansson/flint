@@ -600,7 +600,15 @@ void arb_hypgeom_erfi(arb_t res, const arb_t z, slong prec)
 
 Sets `res` to the imaginary error function $\operatorname{erfi}(z) =
 -i \operatorname{erf}(iz) = \frac{2}{\sqrt\pi} \int_0^z e^{t^2} dt$.
-Wrapper of `acb_hypgeom_erfi`.
+From 16384 bits, for $z^2$ from where it pays up to about
+$0.66\,\mathit{prec}$, this is $\operatorname{sgn}(z)\, h(z^2) /
+\sqrt\pi$ with $h(w) = \int_0^w t^{-1/2} e^t dt$ (the lower incomplete
+gamma function of $a = 1/2$ on the negative real axis) by the bit-burst
+algorithm with the real Taylor steps of the incomplete gamma function
+(from about $z^2 = 340$ at 65536 bits, $7$ at 262144, $2 \cdot 10^{-3}$
+at $10^6$; at $10^6$ bits 0.23 to 0.7 of the time of the series).
+Otherwise a wrapper of `acb_hypgeom_erfi`, at the precision that the
+input supports.
 :::
 
 ::: function
