@@ -1369,7 +1369,11 @@ radius of $z$ through a majorant of the derivative. This takes 0.45 to
 bits, 0.65 at 768 bits and 0.7 to 0.85 at 1024 bits (${}_0F_1$ with 30
 to 400 terms). The result is then not exact for exact dyadic data, and
 for inexact $z$ in long alternating series may lose up to $\log_2 N$
-bits against the propagation of the radius in ball arithmetic.
+bits against the propagation of the radius in ball arithmetic. The
+same kernel for complex $z$ (four high products by $w^r$ per block, the
+error bounded as a modulus) serves the sums with rational parameters of
+`acb_hypgeom_pfq_sum` up to 640 bits, at 0.35 to 0.45 of the time of
+ball arithmetic up to 256 bits and 0.8 at 512 bits.
 :::
 :::
 
