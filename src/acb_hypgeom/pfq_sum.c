@@ -335,8 +335,8 @@ _pfq_sum_choose(const pfq_sum_plan * P, int declined)
         return PFQ_KERNEL_RS;
 
     /* (likewise with a real z, where rectangular splitting takes the
-       fixed-point kernel of arb_hypgeom_sum_fmpq_arb_rs up to 1024 bits,
-       see sum_fmpq_arb_fxrs.c; also for the sums in 1/z, the asymptotic
+       fixed-point kernel of arb_hypgeom_sum_fmpq_arb_rs, see
+       sum_fmpq_arb_fxrs.c; also for the sums in 1/z, the asymptotic
        series 2F0 of K, I and U: K_10.25(200.5), I_10.25(300.5) at 96 and
        128 bits 0.7 to 0.8 of the time of nfloat) */
     if (P->rsexact_rz)

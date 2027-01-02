@@ -38,6 +38,11 @@ TEST_FUNCTION_START(arb_hypgeom_sum_fmpq_arb_fxrs, state)
         blen = n_randint(state, 4);
         prec = 2 + n_randint(state, 1100);
         N = n_randint(state, 400);
+        if (n_randint(state, 16) == 0)
+        {
+            prec = 2 + n_randint(state, 8000);
+            N = n_randint(state, 3000);
+        }
         reciprocal = (alen > blen) && n_randint(state, 2);
 
         for (i = 0; i < 3; i++)

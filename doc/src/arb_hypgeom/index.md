@@ -1355,25 +1355,30 @@ uses binary splitting, which is fastest when $z$ has few bits.
 binary splitting from 8192 bits if $z$ has at most $\mathit{prec}/1000$
 bits, and rectangular splitting otherwise.
 
-Up to 1024 bits, for $N > 8$ and parameters whose numerators and
-denominators are below $2^{24}$ (and no $a_i$ a nonpositive integer),
+For $N > 8$ and parameters whose numerators and denominators are below
+$2^{24}$ (and no $a_i$ a nonpositive integer),
 `arb_hypgeom_sum_fmpq_arb_rs` sums by rectangular splitting in fixed
-point instead: blocks of terms over which the products of the integer
-factors fit in 57 bits, Horner's rule over the blocks from the last one
-with one high product by $w^r$ and one division by a word per block,
-the powers of $w$ shifted and multiplied by the word coefficients per
-term, each partial sum as a limb array with a unit from a bound of its
-tail, the errors bounded block by block in double precision, and the
-radius of $z$ through a majorant of the derivative. This takes 0.45 to
-0.55 of the time of the rectangular splitting in balls from 64 to 512
-bits, 0.65 at 768 bits and 0.7 to 0.85 at 1024 bits (${}_0F_1$ with 30
-to 400 terms). The result is then not exact for exact dyadic data, and
+point instead. With $m \approx \sqrt{N}$ powers $w^j$ as normalised
+mantissas with exponents (by squarings and products, which skip the
+zero low limbs of the powers of a short $w$), Horner's rule in $w^m$
+runs from the last term over groups of terms within a block of $m$
+over which the products of the integer factors fit in 57 bits: per
+term a shift of a power and a multiplication by a word coefficient
+into an accumulator, per group a multiplication and a division by a
+word, per block one high product by $w^m$. Each partial sum is a limb
+array with a unit from a bound of its tail, with fewer limbs where the
+tail is small against the largest term (precision tapering); the
+errors are bounded group by group in double precision, and the radius
+of $z$ enters through a majorant of the derivative. This takes 0.3 to
+0.55 of the time of the rectangular splitting in balls from 64 to 8192
+bits and 0.2 to 0.4 from 16384 to 262144 bits (${}_0F_1$ with 20 to
+20000 terms). The result is then not exact for exact dyadic data, and
 for inexact $z$ in long alternating series may lose up to $\log_2 N$
 bits against the propagation of the radius in ball arithmetic. The
-same kernel for complex $z$ (four high products by $w^r$ per block, the
-error bounded as a modulus) serves the sums with rational parameters of
-`acb_hypgeom_pfq_sum` up to 640 bits, at 0.35 to 0.45 of the time of
-ball arithmetic up to 256 bits and 0.8 at 512 bits.
+same kernel for complex $z$ (four high products by $w^m$ per block,
+the error bounded as a modulus) serves the sums with rational
+parameters of `acb_hypgeom_pfq_sum`, at 0.3 to 0.65 of the time of
+ball arithmetic from 64 to 32768 bits (12 to 11000 terms).
 :::
 :::
 

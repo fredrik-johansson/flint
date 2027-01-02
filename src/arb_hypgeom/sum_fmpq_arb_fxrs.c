@@ -18,195 +18,71 @@
 /*
     The sum S = sum_(k<N) t_k, t_0 = 1, t_(k+1) = t_k w A(k) / B(k), of
     arb_hypgeom_sum_fmpq_arb by rectangular splitting in fixed point, for
-    small rational parameters and a real w at modest precision.
+    small rational parameters and a real w.
 
     A(k) = prod (alpha_l + delta_l k), B(k) = prod (beta_l + gamma_l k)
     for a_l = alpha_l / delta_l, b_l = beta_l / gamma_l (integers of one
-    word, by exact finite differences) and W = w prod gamma_l / prod
+    word, by exact finite differences), W = w prod gamma_l / prod
     delta_l, whose midpoint is rounded to n limbs: +-Wm 2^eW, Wm in [1/2,
     1) (the rest of W and its radius R enter as a perturbation, below).
 
-    The terms are split into blocks of r <= 32 terms from k_i while the
-    product of max(|A|, |B|) over the block stays below 2^d (d =
-    FLINT_BITS - 7), and the sum is taken by Horner's rule over the
-    blocks from the last one,
+    With m ~ sqrt(N) powers W^j = M_j 2^(E_j) (normalised mantissas M_j
+    of L = n + 2 limbs, by squarings and products, which skip the zero low
+    limbs of the powers of a short W), Horner's rule in W^m
+    runs from the last term down, over groups of r terms within a block of
+    m that keep the product of max(|A|, |B|) below 2^d (d = FLINT_BITS
+    - 7): with j_0 = k_0 mod m for the group from k_0, the quantity s =
+    W^(k mod m) T_k, T_k = sum_(l >= k) t_l / t_k, satisfies
 
-        s_i = (sum_(j<r) kappa_j W^j + PA W^r s_(i+1)) / D,
-        kappa_j = A(k_i) ... A(k_i+j-1) B(k_i+j) ... B(k_i+r-1),
-        PA = A(k_i) ... A(k_i+r-1),  D = B(k_i) ... B(k_i+r-1),
+        s' = (sum_(i<r) kappa_i W^(j_0+i) + PA s) / D,
+        kappa_i = A(k_0) ... A(k_0+i-1) B(k_0+i) ... B(k_0+r-1),
+        PA = A(k_0) ... A(k_0+r-1),  D = B(k_0) ... B(k_0+r-1),
 
-    so that s_i = sum_(k >= k_i) t_k / t_(k_i) and S = s_0: per term a
-    shift of a power Wm^j (computed once, with a guard limb) and its
-    multiplication by the word kappa_j into an accumulator, per block one
-    high product by Wm^r, one multiplication by a word and one division
-    by a word.  Each s_i is a fixed-point number of n fraction limbs with
-    its own unit 2^(sigma_i) above the bound u_i = sum_(k >= k_i) d_k /
-    d_(k_i) of s_i (computed along, in double precision), from magnitudes
-    d_k >= |t_k| for rho >= |W| + R (so that the units follow the tails:
-    no growth of the errors of small terms as in the forward
-    recurrence).
+    and at the start of a block of m, s is multiplied by W^m.  Per term a
+    shift of a power and an addmul by the word kappa_i into an
+    accumulator, per group a shift of s, a multiplication by a word and a
+    division by a word, per block one high product by M_m.  Each s has a
+    unit 2^sigma above the bound rho^j_0 u of |s|, u = sum_(l >= k) d_l /
+    d_k for magnitudes d_k >= |t_k| of rho >= |W| + R (computed along, in
+    double precision), so that the units follow the tails; and n' <= n
+    fraction limbs, fewer where the tail sum u d_k is small against the
+    largest term (precision tapering: the errors of s there count
+    times d_k).
 
-    Errors, in ulps of s_i: each shifted power falls short by at most 1
-    (the error of the power itself, 2j + 2 units of its guard limb, is
-    below 2^(j - 65) D ulps, and all of them together below one ulp after
-    the division), the high product by Wm^r by 2, its shift by 1, the
-    division by 1, and the error of s_(i+1) enters with its factor; these
-    are bounded block by block in double precision (rounded up by a
-    final factor).  The perturbation of the sum by R is at most R times
-    sum_(k >= 1) k d_k / rho, by the recurrence of u_i with the weights k.
-    Returns 0 if some parameter, A(k) or B(k) is too large or zero, or
+    Errors, in ulps of s: each shifted power falls short by at most 1 (the
+    errors of the normalised powers, about 3m units of their last limb,
+    are far below one ulp after the division), the shift of s by 1, the
+    division by 1, the high product by M_m by 2 and its truncation of M_m
+    below 1; the error of s enters with the factor of the shift (and of
+    M_m at the start of a block).  These
+    are bounded group by group in double precision (rounded up by a final
+    factor).  The perturbation of the sum by R is at most R times
+    sum_(k >= 1) k d_k / rho, from the recurrence of u with the weights
+    k.  Returns 0 if some parameter, A(k) or B(k) is too large or zero, or
     the magnitudes leave the range of the representation (the caller
     uses the other methods then).
 */
 
-/* the blocks from the last one; returns 0 on failure */
-FLINT_FORCE_INLINE int
-fx_rs_main(nn_ptr s, double * err, slong * sigma0, double * u0, slong xn, slong n, nn_srcptr Pw,
-    const double * wmr, slong eW, int Wneg, double rho, const slong * Aa, const slong * Ba,
-    const slong * bst, slong nb)
-{
-    ulong acc[FX_MAX_LIMBS + 2], T[FX_MAX_LIMBS + 2], H[FX_MAX_LIMBS + 2];
-    slong PAj[FX_RMAX + 1], SBj[FX_RMAX + 1];
-    slong i, j, r, k0, sg = 0, sgprev = 0, sgn1 = 0;
-    double e1 = 0.0, u = 0.0, uk = 0.0;
-    int have_next = 0;
 
-    for (i = nb - 1; i >= 0; i--)
-    {
-        double enum_ = 0.0;
-        slong PA, D, sD;
-        ulong Dabs;
-
-        k0 = bst[i];
-        r = bst[i + 1] - k0;
-
-        /* u_i = sum_(j<r) Q_j + Q_r u_(i+1), Q_j = prod_(l<j) rho |A| / |B|,
-           and the unit 2^sigma_i > 2 u_i */
-        {
-            double sm = 0.0, sk = 0.0, Q = 1.0;
-            slong e;
-            for (j = 0; j < r; j++)
-            {
-                sm += Q;
-                sk += (double) (k0 + j) * Q;
-                Q *= rho * fabs((double) Aa[k0 + j]) / fabs((double) Ba[k0 + j]);
-            }
-            u = sm + Q * u;
-            uk = sk + Q * uk;
-            if (!(u < 1e290))
-                return 0;
-            /* (u >= 1, a normal double) */
-            e = fx_exponent(u * (1.0 + 1e-10));
-            sgprev = sg;
-            sg = e + 1;
-            if (sg > n * FLINT_BITS - 2)
-                return 0;
-        }
-
-        PAj[0] = 1;
-        for (j = 0; j < r; j++)
-            PAj[j + 1] = PAj[j] * Aa[k0 + j];
-        SBj[r] = 1;
-        for (j = r - 1; j >= 0; j--)
-            SBj[j] = SBj[j + 1] * Ba[k0 + j];
-        D = SBj[0];
-        sD = (D < 0) ? -1 : 1;
-        Dabs = FLINT_ABS(D);
-        PA = PAj[r] * sD;
-
-        for (j = 0; j < xn; j++)
-            acc[j] = 0;
-
-        /* j = 0: kappa_0 = |D|, the power 1 = 2^(n FLINT_BITS - sigma_i) ulps */
-        {
-            slong pos = n * FLINT_BITS - sg;
-            if (pos < 0 || pos >= xn * FLINT_BITS)
-                return 0;
-            for (j = 0; j < xn; j++)
-                T[j] = 0;
-            T[pos / FLINT_BITS] = UWORD(1) << (pos % FLINT_BITS);
-            fx_addmul_1(acc, T, xn, Dabs, 0);
-        }
-
-        for (j = 1; j < r; j++)
-        {
-            slong kap = PAj[j] * SBj[j] * sD;
-            ulong kabs = FLINT_ABS(kap);
-            int neg = (kap < 0) ^ (Wneg & (int) (j & 1));
-
-            fx_shift(T, Pw + j * xn, xn, j * eW - sg - FLINT_BITS);
-            fx_addmul_1(acc, T, xn, kabs, neg);
-            enum_ += (double) kabs;
-        }
-
-        /* the next block, PA W^r s_(i+1) */
-        if (have_next)
-        {
-            slong sh2 = r * eW + sgprev - sg;
-            ulong PAabs = FLINT_ABS(PA);
-            int neg = (PA < 0) ^ (Wneg & (int) (r & 1)) ^ sgn1;
-
-            flint_mpn_mulhigh_n(H, s, Pw + r * xn, xn);
-            fx_shift(T, H, xn, sh2);
-            fx_addmul_1(acc, T, xn, PAabs, neg);
-            enum_ += (double) PAabs * ((e1 * wmr[r] + 3.0) * fx_pow2(sh2) + 1.0);
-        }
-
-        /* s_i = acc / D */
-        {
-            int neg = (slong) acc[xn - 1] < 0;
-            unsigned int norm;
-            ulong dinv;
-
-            if (neg)
-                mpn_neg(acc, acc, xn);
-            if (Dabs != 1)
-            {
-                norm = flint_clz(Dabs);
-                dinv = n_preinvert_limb_prenorm(Dabs << norm);
-                flint_mpn_divrem_1_preinv(s, acc, xn, Dabs, dinv, norm);
-            }
-            else
-            {
-                for (j = 0; j < xn; j++)
-                    s[j] = acc[j];
-            }
-            /* |s| < 2^(n FLINT_BITS - 1) */
-            if (s[xn - 1] != 0 || (s[xn - 2] >> (FLINT_BITS - 1)) != 0)
-                return 0;
-            sgn1 = neg;
-            e1 = enum_ / (double) Dabs + 2.0;
-        }
-
-        have_next = 1;
-    }
-
-    if (sgn1)
-        mpn_neg(s, s, xn);
-    *err = e1;
-    *sigma0 = sg;
-    *u0 = uk;
-    return 1;
-}
+/* (tapering from this many limbs) */
+#define FX_TAPER_LIMBS 4
 
 int
 _arb_hypgeom_sum_fmpq_arb_fxrs(arb_t res, const fmpq * a, slong alen, const fmpq * b, slong blen,
     const arb_t z, int reciprocal, slong N, slong prec)
 {
-    slong i, n, eW, xn, wp, nb, sigma0;
-    double rho, Rd, err, eest, amp, u0;
+    slong i, j, n, L, eW, wp, ng, m, cnum, cden, rmax, g, sg, ns;
+    double rho, l2rho, Rd, err, eest, amp, u, uk, lmax, es, mm;
     slong ai[3], aq[3], bi[3], bq[3];
-    slong *Aa = NULL, *Ba = NULL, *bst = NULL;
+    slong *Aa = NULL, *Ba = NULL, *gst = NULL, *Ep = NULL;
+    double * lg = NULL;
+    nn_ptr Mp = NULL, sv = NULL, acc = NULL, T = NULL;
     arb_t W;
     arf_t Wmid;
     mag_t Rw;
-    ulong V[FX_MAX_LIMBS + 2], s[FX_MAX_LIMBS + 2];
-    nn_ptr Pw = NULL;
-    double wmr[FX_RMAX + 1];
-    int Wneg, ok = 0;
-    slong cnum, cden, rmax;
+    int Wneg, ssgn, ok = 0, taper;
 
-    if (N <= 2 || prec > 1024 || !arb_is_finite(z))
+    if (N <= 2 || !arb_is_finite(z))
         return 0;
 
     if (!fx_params(ai, aq, bi, bq, &cnum, &cden, a, alen, b, blen, N))
@@ -235,6 +111,7 @@ _arb_hypgeom_sum_fmpq_arb_fxrs(arb_t res, const fmpq * a, slong alen, const fmpq
         ok = 1;
         goto cleanup;
     }
+    /* (|W| within 2^+-512: the doubles below stay in range) */
     if (!arb_is_finite(W) || arb_contains_zero(W)
         || COEFF_IS_MPZ(ARF_EXP(arb_midref(W))) || FLINT_ABS(ARF_EXP(arb_midref(W))) > 8 * FLINT_BITS)
         goto cleanup;
@@ -242,27 +119,40 @@ _arb_hypgeom_sum_fmpq_arb_fxrs(arb_t res, const fmpq * a, slong alen, const fmpq
     rho = fabs(arf_get_d(arb_midref(W), ARF_RND_UP));
     Rd = mag_get_d(arb_radref(W));
     rho = (rho + Rd) * (1.0 + 1e-12);
+    l2rho = log2(rho) + 1e-12;
+
+    /* the limbs, the powers */
+    n = (prec + 16 + FLINT_BITS - 1) / FLINT_BITS;
+    taper = (n >= FX_TAPER_LIMBS);
+    m = FLINT_MAX(2, n_sqrt(N));
 
     Aa = flint_malloc(sizeof(slong) * N);
     Ba = flint_malloc(sizeof(slong) * N);
-    bst = flint_malloc(sizeof(slong) * (N + 1));
+    gst = flint_malloc(sizeof(slong) * (N + 1));
+    if (taper)
+        lg = flint_malloc(sizeof(double) * (N + 1));
 
-    if (!fx_blocks(Aa, Ba, bst, &nb, &rmax, &amp, ai, aq, alen, bi, bq, blen, N, FX_RMAX))
+    if (!fx_groups(Aa, Ba, gst, &ng, &rmax, &amp, lg, l2rho, ai, aq, alen, bi, bq, blen, N, m, FX_RMAX))
         goto cleanup;
 
-    /* the limbs: the error of s_0, about 8 r ulps per block (times amp),
-       times 2^sigma_0 <= 4 N 2^(log2 max term), below 2^(log2 max term
-       - prec - 12) */
+    /* (n for the error, about 8 r ulps per group, times amp, times
+       2^sigma_0 <= 4 N 2^(log2 max term), below 2^(log2 max term - prec
+       - 12)) */
     {
         int e;
-        eest = 8.0 * (double) (nb + 1) * (double) rmax * amp * (double) N;
+        eest = 8.0 * (double) (ng + 1) * (double) rmax * amp * (double) N;
         frexp(eest, &e);
         n = (prec + 16 + e + FLINT_BITS - 1) / FLINT_BITS;
+        n = FLINT_MAX(n, 2);
     }
-    n = FLINT_MAX(n, 2);
-    if (n + 1 > FX_MAX_LIMBS)
-        goto cleanup;
-    xn = n + 1;
+    L = n + 2;
+
+    /* (the largest term, approximately, from the starts of the groups;
+       lg[ng] is that of t_N, outside the sum) */
+    lmax = 0.0;
+    if (taper)
+        for (g = 0; g < ng; g++)
+            lmax = FLINT_MAX(lmax, lg[g]);
 
     if (n * FLINT_BITS + 64 > wp && !arb_is_exact(W))
     {
@@ -289,66 +179,184 @@ _arb_hypgeom_sum_fmpq_arb_fxrs(arb_t res, const fmpq * a, slong alen, const fmpq
 
     eW = ARF_EXP(Wmid);
     Wneg = ARF_SGNBIT(Wmid);
+
+    /* the normalised powers M_j 2^(E_j), j <= m: M_0 2^E_0 = (1/2) 2^1 */
+    Mp = flint_malloc(sizeof(ulong) * L * (m + 1));
+    Ep = flint_malloc(sizeof(slong) * (m + 1));
+    flint_mpn_zero(Mp, L);
+    Mp[L - 1] = UWORD(1) << (FLINT_BITS - 1);
+    Ep[0] = 1;
     {
         nn_srcptr wp2;
         slong wn;
         ARF_GET_MPN_READONLY(wp2, wn, Wmid);
-        flint_mpn_zero(V, xn);
-        flint_mpn_copyi(V + xn - wn, wp2, wn);
+        flint_mpn_zero(Mp + L, L);
+        flint_mpn_copyi(Mp + L + L - wn, wp2, wn);
+        Ep[1] = eW;
+    }
+    for (j = 2; j <= m; j++)
+    {
+        slong c;
+        if (j % 2 == 0)
+        {
+            c = fx_mulhigh_short_normalised(Mp + j * L, Mp + (j / 2) * L, Mp + (j / 2) * L, L);
+            Ep[j] = 2 * Ep[j / 2] - c;
+        }
+        else
+        {
+            c = fx_mulhigh_short_normalised(Mp + j * L, Mp + (j - 1) * L, Mp + L, L);
+            Ep[j] = Ep[j - 1] + Ep[1] - c;
+        }
     }
 
-    /* the powers Wm^j (xn fraction limbs, one of them a guard limb),
-       j <= rmax, and upper bounds wmr[j] >= Wm^j */
-    Pw = flint_malloc(sizeof(ulong) * xn * (rmax + 1));
-    flint_mpn_zero(Pw, xn);
-    flint_mpn_copyi(Pw + xn, V, xn);
-    for (i = 2; i <= rmax; i++)
-        flint_mpn_mulhigh_n(Pw + i * xn, Pw + (i - 1) * xn, V, xn);
+    /* mm >= M_m */
+    mm = (double) Mp[m * L + L - 1] * ldexp(1.0, -FLINT_BITS) + ldexp(1.0, -50);
+
+    sv = flint_malloc(sizeof(ulong) * (n + 2));
+    acc = flint_malloc(sizeof(ulong) * (n + 2));
+    T = flint_malloc(sizeof(ulong) * (2 * n + 4));
+
+    /* Horner's rule from the last group; s (ns + 1 limbs, sign ssgn,
+       unit 2^sg), its error es in ulps; u, uk the bounds of T_k and of
+       sum_(l >= k) l d_l / d_k */
+    u = uk = 0.0;
+    es = 0.0;
+    sg = 0;
+    ns = 0;
+    ssgn = 0;
+    for (g = ng - 1; g >= 0; g--)
     {
-        double wd = ldexp(fabs(arf_get_d(Wmid, ARF_RND_UP)), (int) -eW) * (1.0 + 1e-15);
-        wmr[0] = 1.0;
-        for (i = 1; i <= rmax; i++)
-            wmr[i] = wmr[i - 1] * wd;
+        slong k0 = gst[g], r = gst[g + 1] - k0, j0 = k0 % m, sg2, n2, xn2;
+        slong PAj[FX_RMAX + 1], SBj[FX_RMAX + 1], D, PA, sD;
+        ulong Dabs, PAabs;
+        double eacc = 0.0;
+
+        /* the multiplication by W^m at the start of a block of m */
+        if (g < ng - 1 && gst[g + 1] % m == 0)
+        {
+            fx_mulhigh_short(T, sv, Mp + m * L + L - (ns + 1), ns + 1);
+            flint_mpn_copyi(sv, T, ns + 1);
+            sg += Ep[m];
+            ssgn ^= Wneg & (int) (m & 1);
+            /* (the error times M_m < 1 in the new unit: with 1 instead,
+               the bound would double per block, as M_m >= 1/2) */
+            es = es * mm + 3.0;
+        }
+
+        /* u, uk at k0, the unit 2^sg2 > 2 rho^j0 u (u >= 1) */
+        {
+            double sm = 0.0, sk = 0.0, Q = 1.0;
+            for (i = 0; i < r; i++)
+            {
+                sm += Q;
+                sk += (double) (k0 + i) * Q;
+                Q *= rho * fabs((double) Aa[k0 + i]) / fabs((double) Ba[k0 + i]);
+            }
+            u = sm + Q * u;
+            uk = sk + Q * uk;
+            if (!(u < 1e290) || !(uk < 1e290))
+                goto cleanup;
+            sg2 = fx_exponent(u * (1.0 + 1e-10)) + (slong) ceil((double) j0 * l2rho) + 1;
+        }
+
+        /* the limbs of this group: fewer where the tail u d_k0 is small
+           against the largest term */
+        n2 = n;
+        if (taper)
+        {
+            double tl = lmax - (lg[g] + (double) fx_exponent(u));
+            if (tl > FLINT_BITS)
+                n2 = FLINT_MAX(1, n - (slong) (tl / FLINT_BITS));
+        }
+        n2 = FLINT_MAX(n2, ns);
+        xn2 = n2 + 1;
+
+        PAj[0] = 1;
+        for (i = 0; i < r; i++)
+            PAj[i + 1] = PAj[i] * Aa[k0 + i];
+        SBj[r] = 1;
+        for (i = r - 1; i >= 0; i--)
+            SBj[i] = SBj[i + 1] * Ba[k0 + i];
+        D = SBj[0];
+        sD = (D < 0) ? -1 : 1;
+        Dabs = FLINT_ABS(D);
+        PA = PAj[r] * sD;
+        PAabs = FLINT_ABS(PA);
+
+        flint_mpn_zero(acc, xn2);
+
+        /* sum_i kappa_i W^(j0+i): M_j 2^(E_j) in ulps 2^(sg2 - n2 B) */
+        for (i = 0; i < r; i++)
+        {
+            slong jj = j0 + i;
+            slong kap = PAj[i] * SBj[i] * sD;
+            ulong kabs = FLINT_ABS(kap);
+            int neg = (kap < 0) ^ (Wneg & (int) (jj & 1));
+
+            fx_shift2(T, xn2, Mp + jj * L, L, Ep[jj] - sg2 + FLINT_BITS * (n2 - L));
+            fx_addmul_v(acc, T, xn2, kabs, neg);
+            eacc += (double) kabs;
+        }
+
+        /* PA s */
+        if (g < ng - 1)
+        {
+            slong sh = sg - sg2 + FLINT_BITS * (n2 - ns);
+
+            fx_shift2(T, xn2, sv, ns + 1, sh);
+            fx_addmul_v(acc, T, xn2, PAabs, (PA < 0) ^ ssgn);
+            eacc += (double) PAabs * (es * fx_pow2(sh) + 1.0);
+        }
+
+        /* s = acc / D */
+        {
+            int neg = (slong) acc[xn2 - 1] < 0;
+
+            if (neg)
+                mpn_neg(acc, acc, xn2);
+            if (Dabs != 1)
+            {
+                unsigned int norm = flint_clz(Dabs);
+                ulong dinv = n_preinvert_limb_prenorm(Dabs << norm);
+                flint_mpn_divrem_1_preinv(sv, acc, xn2, Dabs, dinv, norm);
+            }
+            else
+                flint_mpn_copyi(sv, acc, xn2);
+
+            /* |s| < 2^(n2 B - 1) */
+            if (sv[xn2 - 1] != 0 || (sv[xn2 - 2] >> (FLINT_BITS - 1)) != 0)
+                goto cleanup;
+
+            ssgn = neg;
+            es = eacc / (double) Dabs + 2.0;
+            sg = sg2;
+            ns = n2;
+        }
     }
 
-    switch (xn)
+    /* S = s 2^(sg - ns B) */
     {
-        case 3: ok = fx_rs_main(s, &err, &sigma0, &u0, 3, 2, Pw, wmr, eW, Wneg, rho, Aa, Ba, bst, nb); break;
-        case 4: ok = fx_rs_main(s, &err, &sigma0, &u0, 4, 3, Pw, wmr, eW, Wneg, rho, Aa, Ba, bst, nb); break;
-        case 5: ok = fx_rs_main(s, &err, &sigma0, &u0, 5, 4, Pw, wmr, eW, Wneg, rho, Aa, Ba, bst, nb); break;
-        case 6: ok = fx_rs_main(s, &err, &sigma0, &u0, 6, 5, Pw, wmr, eW, Wneg, rho, Aa, Ba, bst, nb); break;
-        default: ok = fx_rs_main(s, &err, &sigma0, &u0, xn, n, Pw, wmr, eW, Wneg, rho, Aa, Ba, bst, nb);
-    }
-    if (!ok)
-        goto cleanup;
-
-    /* S = s 2^(sigma_0 - n FLINT_BITS) */
-    {
-        int neg = (slong) s[xn - 1] < 0;
-        slong sn = xn;
+        slong sn = ns + 1;
         mag_t e1, e2;
-
-        if (neg)
-            mpn_neg(s, s, xn);
 
         mag_init(e1);
         mag_init(e2);
 
-        while (sn > 0 && s[sn - 1] == 0)
+        while (sn > 0 && sv[sn - 1] == 0)
             sn--;
         if (sn == 0)
             arf_zero(arb_midref(res));
         else
         {
-            arf_set_mpn(arb_midref(res), s, sn, neg);
-            arf_mul_2exp_si(arb_midref(res), arb_midref(res), sigma0 - n * FLINT_BITS);
+            arf_set_mpn(arb_midref(res), sv, sn, ssgn);
+            arf_mul_2exp_si(arb_midref(res), arb_midref(res), sg - ns * FLINT_BITS);
         }
 
+        err = es;
         mag_set_d(e1, err * 1.01 + 1.0);
-        mag_mul_2exp_si(e1, e1, sigma0 - n * FLINT_BITS);
+        mag_mul_2exp_si(e1, e1, sg - ns * FLINT_BITS);
 
-        /* (u0 = sum_(k>=1) k d_k, from the same recurrence as u_i) */
-        mag_set_d(e2, u0 * 1.01 / rho);
+        mag_set_d(e2, uk * 1.01 / rho);
         mag_mul(e2, e2, Rw);
         mag_add(e1, e1, e2);
 
@@ -362,8 +370,13 @@ _arb_hypgeom_sum_fmpq_arb_fxrs(arb_t res, const fmpq * a, slong alen, const fmpq
 cleanup:
     flint_free(Aa);
     flint_free(Ba);
-    flint_free(bst);
-    flint_free(Pw);
+    flint_free(gst);
+    flint_free(lg);
+    flint_free(Mp);
+    flint_free(Ep);
+    flint_free(sv);
+    flint_free(acc);
+    flint_free(T);
     arb_clear(W);
     arf_clear(Wmid);
     mag_clear(Rw);
