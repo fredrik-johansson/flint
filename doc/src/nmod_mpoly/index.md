@@ -1198,14 +1198,11 @@ void nmod_mpoly_geobucket_empty(nmod_mpoly_t p, nmod_mpoly_geobucket_t B, const 
 
 ### Recursive and dense representations
 
-The GCD algorithms work with polynomials in a few main variables whose
+The factoring code works with polynomials in a few main variables whose
 coefficients are polynomials in the others. An `nmod_mpolyu_t` is a sparse
 univariate polynomial with `nmod_mpoly_t` coefficients, all with the same
-exponent bits and lexicographic ordering. An `nmod_mpolyn_t` (defined in
-`mpoly_types.h`) is a multivariate polynomial whose coefficients are
-univariate `n_poly_t` polynomials in the last variable, and an
-`nmod_mpolyun_t` a sparse univariate polynomial with `nmod_mpolyn_t`
-coefficients. An `nmod_mpolyd_t` is a dense polynomial: with degree bounds
+exponent bits and lexicographic ordering. An `nmod_mpolyd_t` is a dense
+polynomial: with degree bounds
 $(r_0, \ldots, r_{k-1})$, the coefficient of $x_0^{e_0} \cdots
 x_{k-1}^{e_{k-1}}$ is stored at index $e_{k-1} + r_{k-1}(e_{k-2} +
 r_{k-2}(\cdots))$.

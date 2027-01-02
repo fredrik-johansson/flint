@@ -847,24 +847,6 @@ modulo $h$ in one variable and work over $\mathbb{F}_{q^n}$. The names
 start with `bad_` because the construction is a simple, not particularly
 fast one (see `fq_nmod_embed` for the general machinery).
 
-### Recursive representations
-
-::: type
-fq_nmod_mpolyu_struct
-fq_nmod_mpolyu_t
-fq_nmod_mpolyn_struct
-fq_nmod_mpolyn_t
-fq_nmod_mpolyun_struct
-fq_nmod_mpolyun_t
-
-Sparse univariate polynomials with `fq_nmod_mpoly_t` coefficients (in a
-lexicographic context with uniform exponent bits), multivariate
-polynomials whose coefficients are univariate polynomials in the last
-variable (stored as `n_fq_poly_struct`), and sparse univariate
-polynomials with `fq_nmod_mpolyn_t` coefficients, as the corresponding
-`nmod_mpoly` types.
-:::
-
 ### GCD algorithms
 
 ::: function

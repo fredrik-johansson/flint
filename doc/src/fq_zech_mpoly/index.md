@@ -352,17 +352,3 @@ Convert between Zech logarithm and polynomial representation of the same
 field (the `fq_nmod_ctx` of the Zech context) with the same variables and
 ordering.
 :::
-
-::: type
-fq_zech_mpolyu_struct
-fq_zech_mpolyu_t
-fq_zech_mpolyn_struct
-fq_zech_mpolyn_t
-fq_zech_mpolyun_struct
-fq_zech_mpolyun_t
-fq_zech_mpoly_geobucket_struct
-fq_zech_mpoly_geobucket_t
-
-Recursive representations and geobuckets, as for `fq_nmod_mpoly`. Only
-`fq_zech_mpolyu_t` has functions.
-:::

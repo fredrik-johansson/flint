@@ -85,7 +85,6 @@ typedef struct
 
 typedef fq_nmod_mpoly_ctx_struct fq_nmod_mpoly_ctx_t[1];
 
-
 typedef struct {
     slong elem_size;
     const void * ctx;
@@ -190,35 +189,6 @@ typedef struct {
 } mpoly_compression_struct;
 
 typedef mpoly_compression_struct mpoly_compression_t[1];
-
-/*
-    nmod_mpolyn_t
-    multivariates with n_poly_t coefficients
-*/
-typedef struct
-{
-   n_poly_struct * coeffs;
-   ulong * exps;
-   slong alloc;
-   slong length;
-   slong bits;
-} nmod_mpolyn_struct;
-typedef nmod_mpolyn_struct nmod_mpolyn_t[1];
-
-/*
-    nmod_mpolyun_t
-    sparse univariates with nmod_mpolyn_t coefficients
-        with uniform bits and LEX ordering
-*/
-typedef struct
-{
-    nmod_mpolyn_struct * coeffs;
-    ulong * exps;
-    slong alloc;
-    slong length;
-    flint_bitcnt_t bits;   /* default bits to construct coeffs */
-} nmod_mpolyun_struct;
-typedef nmod_mpolyun_struct nmod_mpolyun_t[1];
 
 typedef enum {
     nmod_gcds_success,

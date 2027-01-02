@@ -138,37 +138,6 @@ typedef struct
 
 typedef fmpz_mod_tpoly_struct fmpz_mod_tpoly_t[1];
 
-/*
-    fmpz_mod_mpolyu_t
-    sparse univariates with fmpz_mod_mpoly_t coefficients
-        with uniform bits and LEX ordering
-*/
-typedef struct
-{
-   fmpz_mod_mpoly_struct * coeffs;
-   ulong * exps;
-   slong alloc;
-   slong length;
-   flint_bitcnt_t bits;    /* default bits to construct coeffs */
-} fmpz_mod_mpolyu_struct;
-typedef fmpz_mod_mpolyu_struct fmpz_mod_mpolyu_t[1];
-
-/*
-    fmpz_mod_mpolyn_t
-    sparse multivariates with fmpz_mod_poly_t coefficients
-        with LEX ordering
-*/
-typedef struct
-{
-   fmpz_mod_poly_struct * coeffs;
-   ulong * exps;
-   slong alloc;
-   slong length;
-   slong bits;
-} fmpz_mod_mpolyn_struct;
-
-typedef fmpz_mod_mpolyn_struct fmpz_mod_mpolyn_t[1];
-
 /*****************************************************************************/
 
 int fmpz_mod_mpoly_factor_separable(fmpz_mod_mpoly_factor_t f,

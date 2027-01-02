@@ -46,52 +46,6 @@ typedef struct
 
 typedef fq_nmod_mpoly_univar_struct fq_nmod_mpoly_univar_t[1];
 
-/*
-    fq_nmod_mpolyu_t
-    sparse univariates with fq_nmod_mpoly_t coefficients
-        with uniform bits and LEX ordering
-*/
-typedef struct
-{
-   fq_nmod_mpoly_struct * coeffs;
-   ulong * exps;
-   slong alloc;
-   slong length;
-   flint_bitcnt_t bits;    /* default bits to construct coeffs */
-} fq_nmod_mpolyu_struct;
-
-typedef fq_nmod_mpolyu_struct fq_nmod_mpolyu_t[1];
-
-/*
-    fq_nmod_mpolyn_t
-    multivariates with fq_nmod_poly_t coefficients
-*/
-typedef struct
-{
-   n_fq_poly_struct * coeffs;
-   ulong * exps;
-   slong alloc;
-   slong length;
-   slong bits;
-} fq_nmod_mpolyn_struct;
-typedef fq_nmod_mpolyn_struct fq_nmod_mpolyn_t[1];
-
-/*
-    fq_nmod_mpolyun_t
-    sparse univariates with fq_nmod_mpolyn_t coefficients
-        with uniform bits and LEX ordering
-*/
-typedef struct
-{
-    fq_nmod_mpolyn_struct * coeffs;
-    ulong * exps;
-    slong alloc;
-    slong length;
-    flint_bitcnt_t bits;   /* default bits to construct coeffs */
-} fq_nmod_mpolyun_struct;
-
-typedef fq_nmod_mpolyun_struct fq_nmod_mpolyun_t[1];
-
 /* Embeddings ****************************************************************/
 
 /* see fq_nmod_mpoly/fq_nmod_embed.c for more info */
@@ -847,11 +801,8 @@ int fq_nmod_mpoly_resultant(fq_nmod_mpoly_t R,
 int fq_nmod_mpoly_discriminant(fq_nmod_mpoly_t R,
           const fq_nmod_mpoly_t A, slong var, const fq_nmod_mpoly_ctx_t ctx);
 
-/* mpolyun *******************************************************************/
-
-/*** gcd *********************************************************************/
-
 int fq_nmod_next(fq_nmod_t alpha, const fq_nmod_ctx_t fqctx);
+
 /******************************************************************************
 
    Internal consistency checks

@@ -76,64 +76,6 @@ typedef struct
 
 typedef fq_zech_mpoly_univar_struct fq_zech_mpoly_univar_t[1];
 
-/*
-    fq_zech_mpolyu_t
-    sparse univariates with fq_zech_mpoly_t coefficients
-        with uniform bits and LEX ordering
-*/
-typedef struct
-{
-   fq_zech_mpoly_struct * coeffs;
-   ulong * exps;
-   slong alloc;
-   slong length;
-   flint_bitcnt_t bits;    /* default bits to construct coeffs */
-} fq_zech_mpolyu_struct;
-
-typedef fq_zech_mpolyu_struct fq_zech_mpolyu_t[1];
-
-/*
-    fq_zech_mpolyn_t
-    multivariates with fq_zech_poly_t coefficients
-*/
-typedef struct
-{
-   fq_zech_poly_struct * coeffs;
-   ulong * exps;
-   slong alloc;
-   slong length;
-   slong bits;
-} fq_zech_mpolyn_struct;
-typedef fq_zech_mpolyn_struct fq_zech_mpolyn_t[1];
-
-/*
-    fq_zech_mpolyun_t
-    sparse univariates with fq_zech_mpolyn_t coefficients
-        with uniform bits and LEX ordering
-*/
-typedef struct
-{
-    fq_zech_mpolyn_struct * coeffs;
-    ulong * exps;
-    slong alloc;
-    slong length;
-    flint_bitcnt_t bits;   /* default bits to construct coeffs */
-} fq_zech_mpolyun_struct;
-
-typedef fq_zech_mpolyun_struct fq_zech_mpolyun_t[1];
-
-/*
-    fq_zech_mpoly_geobucket_t
-    power of 4 increment
-*/
-typedef struct fq_zech_mpoly_geobucket
-{
-    fq_zech_mpoly_struct polys[FLINT_BITS/2];
-    slong length;
-} fq_zech_mpoly_geobucket_struct;
-
-typedef fq_zech_mpoly_geobucket_struct fq_zech_mpoly_geobucket_t[1];
-
 /* Context object ************************************************************/
 
 void fq_zech_mpoly_ctx_init_deg(fq_zech_mpoly_ctx_t ctx, slong nvars,

@@ -168,17 +168,6 @@ of $x^i$ as a polynomial in $y$; and an array of bivariate polynomials
 (used for lists of factors).
 :::
 
-::: type
-fmpz_mod_mpolyu_struct
-fmpz_mod_mpolyu_t
-fmpz_mod_mpolyn_struct
-fmpz_mod_mpolyn_t
-
-Sparse univariate polynomials with `fmpz_mod_mpoly` coefficients, and
-multivariate polynomials with `fmpz_mod_poly` coefficients in the last
-variable, as the corresponding `nmod_mpoly` types.
-:::
-
 ### Bivariate and sparse polynomials
 
 ::: function
