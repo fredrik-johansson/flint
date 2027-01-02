@@ -1352,8 +1352,13 @@ the full-precision powers of $w$ by integers; `arb_hypgeom_sum_fmpq_arb_bs`
 uses binary splitting, which is fastest when $z$ has few bits.
 `arb_hypgeom_sum_fmpq_arb` uses the forward recurrence for few terms
 ($N \le 2$, $N \le 8$ up to 1024 bits, $N \le 4$ up to 4096 bits),
-binary splitting from 8192 bits if $z$ has at most $\mathit{prec}/1000$
-bits, and rectangular splitting otherwise.
+binary splitting if the terms add few bits to its numbers, $t =
+\operatorname{bits}(z) + \sum_i \log_2(q_i (|a_i| + N)) <
+\mathit{prec}^{0.77} f^{0.8} / 220$ over the parameters $a_i$ and $b_j$
+with denominators $q_i$, where $f$ is the bit size of the larger of
+the integer factors $\prod (p_i + k q_i)$ of the term ratio at $k = N$
+over the $a_i = p_i/q_i$ or over the $b_j$, and
+rectangular splitting otherwise.
 
 For $N > 8$ and parameters whose numerators and denominators are below
 $2^{24}$ (and no $a_i$ a nonpositive integer),

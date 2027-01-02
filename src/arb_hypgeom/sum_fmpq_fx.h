@@ -21,6 +21,7 @@
 #include <math.h>
 #include <stdint.h>
 #include "mpn_extras.h"
+#include "ulong_extras.h"
 #include "double_extras.h"
 #include "fmpq.h"
 
@@ -159,6 +160,152 @@ fx_params(slong * ai, slong * aq, slong * bi, slong * bq, slong * cnum, slong * 
     return (amax < ldexp(1.0, FX_D_BITS)) && (bmax < ldexp(1.0, FX_D_BITS));
 }
 
+/* Nonnegative doubles with an exponent, m 2^e (m in [1/2, 1) or 0), for
+   the tail bounds u, which outgrow the doubles where the terms grow by
+   more than 2^1000 before they decay (the series of J_nu(x) for x above
+   700 or so); the sums are upper bounds up to parts below 2^-1000 of
+   the larger, which the callers' relative margins cover */
+typedef struct
+{
+    double m;
+    slong e;
+}
+fx_xd;
+
+FLINT_FORCE_INLINE fx_xd
+fx_xd_set_d(double x)
+{
+    fx_xd r;
+    int e = 0;
+
+    r.m = (x == 0.0) ? 0.0 : frexp(x, &e);
+    r.e = e;
+    return r;
+}
+
+FLINT_FORCE_INLINE fx_xd
+fx_xd_mul(fx_xd a, fx_xd b)
+{
+    fx_xd r = fx_xd_set_d(a.m * b.m);
+    r.e += a.e + b.e;
+    return r;
+}
+
+FLINT_FORCE_INLINE fx_xd
+fx_xd_add(fx_xd a, fx_xd b)
+{
+    fx_xd r;
+    slong d;
+
+    if (a.m == 0.0)
+        return b;
+    if (b.m == 0.0)
+        return a;
+    if (a.e < b.e)
+    {
+        r = a; a = b; b = r;
+    }
+    d = b.e - a.e;
+    r = fx_xd_set_d(a.m + ((d < -1000) ? ldexp(1.0, -1000) : ldexp(b.m, (int) d)));
+    r.e += a.e;
+    return r;
+}
+
+/* log2 of the upper bound of x times (1 + 1e-10), rounded down, as
+   fx_exponent */
+FLINT_FORCE_INLINE slong
+fx_xd_exponent(fx_xd x)
+{
+    return fx_exponent(x.m * (1.0 + 1e-10)) + x.e;
+}
+
+/* the tail bounds at the start k0 of a group of r terms from those at
+   its end: u = sum_(i<r) Q_i + Q_r u, uk = sum_(i<r) (k0 + i) Q_i + Q_r
+   uk, Q_i = prod_(l<i) rho |A(k0+l)| / |B(k0+l)| (in doubles where they
+   stay in range) */
+static void
+fx_tail_group(fx_xd * u, fx_xd * uk, const slong * Aa, const slong * Ba, slong k0, slong r, double rho)
+{
+    double sm = 0.0, sk = 0.0, Q = 1.0;
+    fx_xd xsm, xsk, xQ;
+    slong i;
+
+    for (i = 0; i < r; i++)
+    {
+        sm += Q;
+        sk += (double) (k0 + i) * Q;
+        Q *= rho * fabs((double) Aa[k0 + i]) / fabs((double) Ba[k0 + i]);
+    }
+
+    if (Q < 1e250 && Q > 1e-250 && sk < 1e250)
+    {
+        xsm = fx_xd_set_d(sm);
+        xsk = fx_xd_set_d(sk);
+        xQ = fx_xd_set_d(Q);
+    }
+    else
+    {
+        xsm = xsk = fx_xd_set_d(0.0);
+        xQ = fx_xd_set_d(1.0);
+        for (i = 0; i < r; i++)
+        {
+            xsm = fx_xd_add(xsm, xQ);
+            xsk = fx_xd_add(xsk, fx_xd_mul(fx_xd_set_d((double) (k0 + i)), xQ));
+            xQ = fx_xd_mul(xQ, fx_xd_set_d(rho * fabs((double) Aa[k0 + i]) / fabs((double) Ba[k0 + i])));
+        }
+    }
+
+    *u = fx_xd_add(xsm, fx_xd_mul(xQ, *u));
+    *uk = fx_xd_add(xsk, fx_xd_mul(xQ, *uk));
+}
+
+/* moves the odd parts of cnum and cden into A(k) and B(k) as constant
+   factors (ai, bi of length 4, with the factors of W left powers of two,
+   so that a short w gives a short W), if the bounds of A(k), B(k) for k
+   < N + 3 stay below 2^d and the factors are below 2^maxbits; returns
+   whether it did */
+static int
+fx_fold(slong * ai, slong * aq, slong * alen, slong * bi, slong * bq, slong * blen,
+    slong * cnum, slong * cden, slong N, slong maxbits)
+{
+    ulong co = *cnum, cd = *cden;
+    double amax, bmax;
+    slong i;
+
+    while (co % 2 == 0)
+        co /= 2;
+    while (cd % 2 == 0)
+        cd /= 2;
+    if ((co == 1 && cd == 1) || FLINT_BIT_COUNT(co) + FLINT_BIT_COUNT(cd) > maxbits)
+        return 0;
+
+    amax = (double) co;
+    for (i = 0; i < *alen; i++)
+        amax *= (double) FLINT_ABS(ai[i]) + (double) (N + 2) * (double) aq[i];
+    bmax = (double) cd;
+    for (i = 0; i < *blen; i++)
+        bmax *= (double) FLINT_ABS(bi[i]) + (double) (N + 2) * (double) bq[i];
+    if (!(amax < ldexp(1.0, FX_D_BITS)) || !(bmax < ldexp(1.0, FX_D_BITS)))
+        return 0;
+
+    /* cnum / cden over A / B: the numerator gets the odd part of cnum */
+    if (co != 1)
+    {
+        ai[*alen] = co;
+        aq[*alen] = 0;
+        (*alen)++;
+    }
+    if (cd != 1)
+    {
+        bi[*blen] = cd;
+        bq[*blen] = 0;
+        (*blen)++;
+    }
+    *cnum /= co;
+    *cden /= cd;
+    return 1;
+}
+
 /* dst = floor(src 2^sh) in dn limbs (the value fits), src of sn limbs;
    reads only the limbs of src that reach dst */
 static void
@@ -276,6 +423,30 @@ fx_mulhigh_short_normalised(nn_ptr r, nn_srcptr x, nn_srcptr y, slong n)
         pr = flint_mpn_mulhigh_normalised(r, x + zx, n - zx, y + zy, n - zy, n);
 
     return (slong) pr.m2;
+}
+
+/* q = floor(a / d) for a of n limbs (a is overwritten): from this many
+   limbs as a - (a mod d) divided exactly, a remainder and a Hensel
+   division being cheaper than the division with a preinverse (0.4 +
+   1.9 against 3.7 ns per limb, 2.8 for mpn_divrem_1) */
+#define FX_DIVEXACT_LIMBS 8
+
+FLINT_FORCE_INLINE void
+fx_div_1(nn_ptr q, nn_ptr a, slong n, ulong d)
+{
+    if (n >= FX_DIVEXACT_LIMBS)
+    {
+        ulong r = mpn_mod_1(a, n, d);
+        if (r != 0)
+            mpn_sub_1(a, a, n, r);
+        mpn_divexact_1(q, a, n, d);
+    }
+    else
+    {
+        unsigned int norm = flint_clz(d);
+        ulong dinv = n_preinvert_limb_prenorm(d << norm);
+        flint_mpn_divrem_1_preinv(q, a, n, d, dinv, norm);
+    }
 }
 
 /* r += c x (sub: r -= c x) modulo B^n, inline for short arrays */

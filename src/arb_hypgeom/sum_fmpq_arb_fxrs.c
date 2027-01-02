@@ -58,9 +58,10 @@
     are bounded group by group in double precision (rounded up by a final
     factor).  The perturbation of the sum by R is at most R times
     sum_(k >= 1) k d_k / rho, from the recurrence of u with the weights
-    k.  Returns 0 if some parameter, A(k) or B(k) is too large or zero, or
-    the magnitudes leave the range of the representation (the caller
-    uses the other methods then).
+    k (u and uk as doubles with an exponent: with growing terms, as in the
+    series of J_nu(x) at large x, they exceed the range of the doubles).
+    Returns 0 if some parameter, A(k) or B(k) is too large or zero, or
+    |W| is outside 2^(+-512) (the caller uses the other methods then).
 */
 
 
@@ -72,8 +73,9 @@ _arb_hypgeom_sum_fmpq_arb_fxrs(arb_t res, const fmpq * a, slong alen, const fmpq
     const arb_t z, int reciprocal, slong N, slong prec)
 {
     slong i, j, n, L, eW, wp, ng, m, cnum, cden, rmax, g, sg, ns;
-    double rho, l2rho, Rd, err, eest, amp, u, uk, lmax, es, mm;
-    slong ai[3], aq[3], bi[3], bq[3];
+    double rho, l2rho, Rd, err, eest, amp, lmax, es, mm;
+    fx_xd u, uk;
+    slong ai[4], aq[4], bi[4], bq[4], alen2 = alen, blen2 = blen;
     slong *Aa = NULL, *Ba = NULL, *gst = NULL, *Ep = NULL;
     double * lg = NULL;
     nn_ptr Mp = NULL, sv = NULL, acc = NULL, T = NULL;
@@ -87,6 +89,11 @@ _arb_hypgeom_sum_fmpq_arb_fxrs(arb_t res, const fmpq * a, slong alen, const fmpq
 
     if (!fx_params(ai, aq, bi, bq, &cnum, &cden, a, alen, b, blen, N))
         return 0;
+
+    /* with a short z, the odd parts of cnum and cden go into A(k) and
+       B(k), so that W and its powers stay short */
+    if (!reciprocal && 4 * arf_bits(arb_midref(z)) <= prec)
+        fx_fold(ai, aq, &alen2, bi, bq, &blen2, &cnum, &cden, N, 16);
 
     arb_init(W);
     arf_init(Wmid);
@@ -132,7 +139,7 @@ _arb_hypgeom_sum_fmpq_arb_fxrs(arb_t res, const fmpq * a, slong alen, const fmpq
     if (taper)
         lg = flint_malloc(sizeof(double) * (N + 1));
 
-    if (!fx_groups(Aa, Ba, gst, &ng, &rmax, &amp, lg, l2rho, ai, aq, alen, bi, bq, blen, N, m, FX_RMAX))
+    if (!fx_groups(Aa, Ba, gst, &ng, &rmax, &amp, lg, l2rho, ai, aq, alen2, bi, bq, blen2, N, m, FX_RMAX))
         goto cleanup;
 
     /* (n for the error, about 8 r ulps per group, times amp, times
@@ -219,7 +226,7 @@ _arb_hypgeom_sum_fmpq_arb_fxrs(arb_t res, const fmpq * a, slong alen, const fmpq
     /* Horner's rule from the last group; s (ns + 1 limbs, sign ssgn,
        unit 2^sg), its error es in ulps; u, uk the bounds of T_k and of
        sum_(l >= k) l d_l / d_k */
-    u = uk = 0.0;
+    u = uk = fx_xd_set_d(0.0);
     es = 0.0;
     sg = 0;
     ns = 0;
@@ -244,27 +251,15 @@ _arb_hypgeom_sum_fmpq_arb_fxrs(arb_t res, const fmpq * a, slong alen, const fmpq
         }
 
         /* u, uk at k0, the unit 2^sg2 > 2 rho^j0 u (u >= 1) */
-        {
-            double sm = 0.0, sk = 0.0, Q = 1.0;
-            for (i = 0; i < r; i++)
-            {
-                sm += Q;
-                sk += (double) (k0 + i) * Q;
-                Q *= rho * fabs((double) Aa[k0 + i]) / fabs((double) Ba[k0 + i]);
-            }
-            u = sm + Q * u;
-            uk = sk + Q * uk;
-            if (!(u < 1e290) || !(uk < 1e290))
-                goto cleanup;
-            sg2 = fx_exponent(u * (1.0 + 1e-10)) + (slong) ceil((double) j0 * l2rho) + 1;
-        }
+        fx_tail_group(&u, &uk, Aa, Ba, k0, r, rho);
+        sg2 = fx_xd_exponent(u) + (slong) ceil((double) j0 * l2rho) + 1;
 
         /* the limbs of this group: fewer where the tail u d_k0 is small
            against the largest term */
         n2 = n;
         if (taper)
         {
-            double tl = lmax - (lg[g] + (double) fx_exponent(u));
+            double tl = lmax - (lg[g] + (double) fx_xd_exponent(u));
             if (tl > FLINT_BITS)
                 n2 = FLINT_MAX(1, n - (slong) (tl / FLINT_BITS));
         }
@@ -316,9 +311,7 @@ _arb_hypgeom_sum_fmpq_arb_fxrs(arb_t res, const fmpq * a, slong alen, const fmpq
                 mpn_neg(acc, acc, xn2);
             if (Dabs != 1)
             {
-                unsigned int norm = flint_clz(Dabs);
-                ulong dinv = n_preinvert_limb_prenorm(Dabs << norm);
-                flint_mpn_divrem_1_preinv(sv, acc, xn2, Dabs, dinv, norm);
+                fx_div_1(sv, acc, xn2, Dabs);
             }
             else
                 flint_mpn_copyi(sv, acc, xn2);
@@ -356,7 +349,8 @@ _arb_hypgeom_sum_fmpq_arb_fxrs(arb_t res, const fmpq * a, slong alen, const fmpq
         mag_set_d(e1, err * 1.01 + 1.0);
         mag_mul_2exp_si(e1, e1, sg - ns * FLINT_BITS);
 
-        mag_set_d(e2, uk * 1.01 / rho);
+        mag_set_d(e2, uk.m * 1.01 / rho);
+        mag_mul_2exp_si(e2, e2, uk.e);
         mag_mul(e2, e2, Rw);
         mag_add(e1, e1, e2);
 
