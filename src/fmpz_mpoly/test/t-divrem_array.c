@@ -464,5 +464,58 @@ TEST_FUNCTION_START(fmpz_mpoly_divrem_array, state)
        fmpz_mpoly_clear(r1, ctx);
     }
 
+    /* coefficients small in the inputs whose remainders (or quotient)
+       grow through one, two and three words and beyond: h = x^n y + 1
+       divided by g = x - c y */
+    for (i = 0; i < 8; i++)
+    {
+        fmpz_mpoly_ctx_t ctx;
+        fmpz_mpoly_t h, g, q, r, s, t;
+        slong n = 20 + 20 * i;
+        ulong c = (i % 2) ? 3 : (UWORD(1) << 20) + 7;
+        int ok1;
+
+        fmpz_mpoly_ctx_init(ctx, 2, (ordering_t) (i % 3));
+        fmpz_mpoly_init(h, ctx);
+        fmpz_mpoly_init(g, ctx);
+        fmpz_mpoly_init(q, ctx);
+        fmpz_mpoly_init(r, ctx);
+        fmpz_mpoly_init(s, ctx);
+        fmpz_mpoly_init(t, ctx);
+
+        fmpz_mpoly_gen(h, 0, ctx);
+        fmpz_mpoly_pow_ui(h, h, n, ctx);
+        fmpz_mpoly_gen(g, 1, ctx);
+        fmpz_mpoly_mul(h, h, g, ctx);
+        fmpz_mpoly_add_ui(h, h, 1, ctx);
+        fmpz_mpoly_scalar_mul_ui(g, g, c, ctx);
+        fmpz_mpoly_gen(t, 0, ctx);
+        fmpz_mpoly_sub(g, t, g, ctx);
+
+        ok1 = fmpz_mpoly_divrem_array(q, r, h, g, ctx);
+        if (ok1)
+        {
+            fmpz_mpoly_assert_canonical(q, ctx);
+            fmpz_mpoly_assert_canonical(r, ctx);
+            fmpz_mpoly_mul(t, q, g, ctx);
+            fmpz_mpoly_add(t, t, r, ctx);
+            fmpz_mpoly_divrem_monagan_pearce(q, s, h, g, ctx);
+            if (!fmpz_mpoly_equal(t, h, ctx) || !fmpz_mpoly_equal(s, r, ctx))
+            {
+                flint_printf("FAIL: growing remainders, n = %wd\n", n);
+                fflush(stdout);
+                flint_abort();
+            }
+        }
+
+        fmpz_mpoly_clear(h, ctx);
+        fmpz_mpoly_clear(g, ctx);
+        fmpz_mpoly_clear(q, ctx);
+        fmpz_mpoly_clear(r, ctx);
+        fmpz_mpoly_clear(s, ctx);
+        fmpz_mpoly_clear(t, ctx);
+        fmpz_mpoly_ctx_clear(ctx);
+    }
+
     TEST_FUNCTION_END(state);
 }

@@ -10,30 +10,54 @@
 */
 
 #include "test_helpers.h"
+#include "ulong_extras.h"
+#include "gr.h"
+#include "gr_poly.h"
+#include "fq_nmod_poly.h"
 #include "fq_nmod_mpoly.h"
 
-/* fq_nmod_poly_resultant is missing */
-#if 0
-void test_resultant(
-    const fq_nmod_mpoly_t fx,
-    const fq_nmod_mpoly_t gx,
-    const fq_nmod_mpoly_ctx_t ctx)
+/* the resultant in x_0 of univariate fx and gx against gr_poly_resultant,
+   with the conversions to and from fq_nmod_poly */
+static void
+test_resultant(const fq_nmod_mpoly_t fx, const fq_nmod_mpoly_t gx,
+                                        const fq_nmod_mpoly_ctx_t ctx)
 {
     fq_nmod_mpoly_univar_t F, G;
     fq_nmod_poly_t f, g;
-    fq_nmod_mpoly_t R;
+    fq_nmod_mpoly_t R, T;
     fq_nmod_t r;
+    gr_ctx_t K;
 
+    _gr_ctx_init_fq_nmod_from_ref(K, ctx->fqctx);
     fq_nmod_mpoly_univar_init(F, ctx);
     fq_nmod_mpoly_univar_init(G, ctx);
     fq_nmod_poly_init(f, ctx->fqctx);
     fq_nmod_poly_init(g, ctx->fqctx);
     fq_nmod_mpoly_init(R, ctx);
+    fq_nmod_mpoly_init(T, ctx);
     fq_nmod_init(r, ctx->fqctx);
 
-    fq_nmod_mpoly_get_fq_nmod_poly(f, fx, 0, ctx);
-    fq_nmod_mpoly_get_fq_nmod_poly(g, gx, 0, ctx);
-    fq_nmod_poly_resultant(r, f, g, ctx->fqctx);
+    if (!fq_nmod_mpoly_is_fq_nmod_poly(fx, 0, ctx) ||
+        !fq_nmod_mpoly_get_fq_nmod_poly(f, fx, 0, ctx) ||
+        !fq_nmod_mpoly_get_fq_nmod_poly(g, gx, 0, ctx))
+    {
+        flint_printf("FAIL: get_fq_nmod_poly\n");
+        fflush(stdout);
+        flint_abort();
+    }
+    fq_nmod_mpoly_set_fq_nmod_poly(T, f, 0, ctx);
+    if (!fq_nmod_mpoly_equal(T, fx, ctx))
+    {
+        flint_printf("FAIL: set_fq_nmod_poly\n");
+        fflush(stdout);
+        flint_abort();
+    }
+
+    if (f->length == 0 || g->length == 0)
+        fq_nmod_zero(r, ctx->fqctx);
+    else
+        GR_MUST_SUCCEED(gr_poly_resultant(r, (const gr_poly_struct *) f,
+                                        (const gr_poly_struct *) g, K));
 
     fq_nmod_mpoly_to_univar(F, fx, 0, ctx);
     fq_nmod_mpoly_to_univar(G, gx, 0, ctx);
@@ -51,7 +75,6 @@ void test_resultant(
         flint_printf("R: ");
         fq_nmod_mpoly_print_pretty(R, NULL, ctx);
         flint_printf("\n");
-        flint_printf("r: %wu\n", r);
         fflush(stdout);
         flint_abort();
     }
@@ -62,11 +85,14 @@ void test_resultant(
     fq_nmod_poly_clear(f, ctx->fqctx);
     fq_nmod_poly_clear(g, ctx->fqctx);
     fq_nmod_mpoly_clear(R, ctx);
+    fq_nmod_mpoly_clear(T, ctx);
+    /* (K refers to ctx->fqctx, which it does not own: no gr_ctx_clear) */
 }
-#endif
 
 TEST_FUNCTION_START(fq_nmod_mpoly_univar_resultant, state)
 {
+    slong i;
+
     {
         fq_nmod_mpoly_ctx_t ctx;
         fq_nmod_mpoly_t t, s;
@@ -132,48 +158,28 @@ TEST_FUNCTION_START(fq_nmod_mpoly_univar_resultant, state)
         fq_nmod_mpoly_ctx_clear(ctx);
     }
 
-#if 0
-    for (i = 0; i < 10 * flint_test_multiplier(); i++)
+    for (i = 0; i < 3 * flint_test_multiplier(); i++)
     {
         fq_nmod_mpoly_ctx_t ctx;
-        fq_nmod_mpoly_t f, g, t;
-        ulong modulus;
+        fq_nmod_mpoly_t f, g;
+        slong j;
 
-        modulus = n_randint(state, FLINT_BITS - 1) + 1;
-        modulus = n_randbits(state, modulus);
-        modulus = n_nextprime(modulus, 1);
-        fq_nmod_mpoly_ctx_init_rand(ctx, state, 1, modulus);
+        fq_nmod_mpoly_ctx_init_deg(ctx, 1, mpoly_ordering_randtest(state),
+                        n_randtest_prime(state, 0), 1 + n_randint(state, 4));
         fq_nmod_mpoly_init(f, ctx);
         fq_nmod_mpoly_init(g, ctx);
-        fq_nmod_mpoly_init(t, ctx);
 
-        for (j = 0; j < 10; j++)
+        for (j = 0; j < 5; j++)
         {
-            fq_nmod_mpoly_randtest_bound(f, state, 3, 3, ctx);
-            if (fq_nmod_mpoly_is_zero(f, ctx))
-                fq_nmod_mpoly_one(f, ctx);
-
-            fq_nmod_mpoly_zero(g, ctx);
-
-            while (fq_nmod_mpoly_degree_si(f, 0, ctx) < 100)
-            {
-                fq_nmod_mpoly_randtest_bound(t, state, 5, 10, ctx);
-                fq_nmod_mpoly_mul(t, t, f, ctx);
-                fq_nmod_mpoly_add(g, g, t, ctx);
-                fq_nmod_mpoly_swap(f, g, ctx);
-            }
-
-            fq_nmod_mpoly_randtest_bound(f, state, 20, 50, ctx);
-            fq_nmod_mpoly_randtest_bound(g, state, 20, 50, ctx);
+            fq_nmod_mpoly_randtest_bound(f, state, 12, 20, ctx);
+            fq_nmod_mpoly_randtest_bound(g, state, 12, 20, ctx);
             test_resultant(f, g, ctx);
         }
 
         fq_nmod_mpoly_clear(f, ctx);
         fq_nmod_mpoly_clear(g, ctx);
-        fq_nmod_mpoly_clear(t, ctx);
         fq_nmod_mpoly_ctx_clear(ctx);
     }
-#endif
 
     TEST_FUNCTION_END(state);
 }

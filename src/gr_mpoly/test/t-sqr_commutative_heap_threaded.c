@@ -10,6 +10,7 @@
 */
 
 #include "test_helpers.h"
+#include "ulong_extras.h"
 #include "gr_mpoly.h"
 
 TEST_FUNCTION_START(gr_mpoly_sqr_commutative_heap_threaded, state)
@@ -107,6 +108,56 @@ TEST_FUNCTION_START(gr_mpoly_sqr_commutative_heap_threaded, state)
         gr_mpoly_clear(h1, ctx);
         gr_mpoly_clear(h2, ctx);
 
+        gr_mpoly_ctx_clear(ctx);
+        gr_ctx_clear(cctx);
+    }
+
+    /* multiword exponents (the general monomial path of the workers),
+       with enough terms for several threads, over rings with elements of
+       one word, two words and more */
+    for (i = 0; i < 2 * flint_test_multiplier(); i++)
+    {
+        gr_ctx_t cctx;
+        gr_mpoly_ctx_t ctx;
+        gr_mpoly_t f, h1, h2;
+        int status = GR_SUCCESS;
+
+        switch (i % 3)
+        {
+            case 0: gr_ctx_init_nmod(cctx, n_randtest_prime(state, 0)); break;
+            case 1: gr_ctx_init_fmpq(cctx); break;
+            default: gr_ctx_init_complex_acb(cctx, 64); break;
+        }
+        gr_mpoly_ctx_init(ctx, cctx, 1 + n_randint(state, 3), mpoly_ordering_randtest(state));
+        gr_mpoly_init(f, ctx);
+        gr_mpoly_init(h1, ctx);
+        gr_mpoly_init(h2, ctx);
+        flint_set_num_threads(2 + n_randint(state, 3));
+
+        status |= gr_mpoly_randtest_bits(f, state, 150 + n_randint(state, 150), 66 + n_randint(state, 40), ctx);
+        status |= gr_mpoly_mul_heap(h1, f, f, ctx);
+        if (n_randint(state, 2))
+        {
+            status |= gr_mpoly_set(h2, f, ctx);
+            status |= gr_mpoly_sqr_commutative_heap_threaded(h2, h2, ctx);
+        }
+        else
+        {
+            status |= gr_mpoly_sqr_commutative_heap_threaded(h2, f, ctx);
+        }
+
+        if (status == GR_SUCCESS && gr_mpoly_equal(h1, h2, ctx) == T_FALSE)
+        {
+            flint_printf("FAIL: multiword exponents\n");
+            gr_ctx_println(ctx);
+            fflush(stdout);
+            flint_abort();
+        }
+
+        flint_set_num_threads(1);
+        gr_mpoly_clear(f, ctx);
+        gr_mpoly_clear(h1, ctx);
+        gr_mpoly_clear(h2, ctx);
         gr_mpoly_ctx_clear(ctx);
         gr_ctx_clear(cctx);
     }

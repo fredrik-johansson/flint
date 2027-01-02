@@ -107,11 +107,12 @@ _fc0_count(const gr_mpoly_t A, gr_mpoly_ctx_t ctx)
 /* a random polynomial over qqbar with coefficients a + b gamma, gamma one
    of a few algebraic numbers (or rational coefficients) */
 static void
-_fc0_qqbar_rand(gr_mpoly_t A, flint_rand_t state, slong len, ulong deg, gr_mpoly_ctx_t ctx)
+_fc0_qqbar_rand(gr_mpoly_t A, flint_rand_t state, slong len, ulong deg,
+                                        slong which, gr_mpoly_ctx_t ctx)
 {
     gr_ctx_struct * R = GR_MPOLY_CCTX(ctx);
     qqbar_t g, t;
-    slong i, which = n_randint(state, 5);
+    slong i;
     ulong * e;
 
     qqbar_init(g);
@@ -141,6 +142,26 @@ _fc0_qqbar_rand(gr_mpoly_t A, flint_rand_t state, slong len, ulong deg, gr_mpoly
     (void) R;
     flint_free(e);
     qqbar_clear(g);
+    qqbar_clear(t);
+}
+
+/* A += c x0^e0 x1^e1 (a monomial not in A) with c = a + b sqrt(d) */
+static void
+_fc0_add_term(gr_mpoly_t A, slong a, slong b, ulong d, ulong e0, ulong e1,
+                                                        gr_mpoly_ctx_t ctx)
+{
+    qqbar_t c, t;
+    ulong e[2];
+
+    qqbar_init(c);
+    qqbar_init(t);
+    qqbar_sqrt_ui(t, d);
+    qqbar_mul_si(t, t, b);
+    qqbar_add_si(c, t, a);
+    e[0] = e0;
+    e[1] = e1;
+    GR_MUST_SUCCEED(gr_mpoly_set_coeff_scalar_ui(A, c, e, ctx));
+    qqbar_clear(c);
     qqbar_clear(t);
 }
 
@@ -395,7 +416,7 @@ TEST_FUNCTION_START(gr_mpoly_factor_char0, state)
         gr_ctx_t R;
         gr_mpoly_ctx_t ctx;
         gr_mpoly_t A, f, g;
-        slong i, n, count = 0, nvars = 2 + n_randint(state, 2);
+        slong i, n, which, count = 0, nvars = 2 + n_randint(state, 2);
 
         if (n_randint(state, 4) == 0)
             gr_ctx_init_real_qqbar(R);
@@ -407,10 +428,13 @@ TEST_FUNCTION_START(gr_mpoly_factor_char0, state)
         gr_mpoly_init(g, ctx);
 
         GR_MUST_SUCCEED(gr_mpoly_one(A, ctx));
+        /* the factors over one field Q(g) of degree at most 4 (the norms
+           over a compositum of degree 12 take seconds) */
         n = 1 + n_randint(state, 2);
+        which = n_randint(state, 5);
         for (i = 0; i < n; i++)
         {
-            _fc0_qqbar_rand(f, state, 2 + n_randint(state, 3), 2, ctx);
+            _fc0_qqbar_rand(f, state, 2 + n_randint(state, 3), 2, which, ctx);
             if (gr_mpoly_total_degree_si(f, ctx) <= 0)
                 continue;
             if (gr_ctx_is_algebraically_closed(R) != T_TRUE)
@@ -487,6 +511,68 @@ TEST_FUNCTION_START(gr_mpoly_factor_char0, state)
         gr_mpoly_clear(g, ctx);
         gr_mpoly_ctx_clear(ctx);
         gr_ctx_clear(R);
+    }
+
+    /* fixed cases over qqbar: factors with coefficients in two fields
+       (the primitive element of the compositum), and over the real
+       algebraic numbers conjugate pairs of absolute factors */
+    {
+        gr_ctx_t R;
+        gr_mpoly_ctx_t ctx;
+        gr_mpoly_t A, f;
+        slong real, count;
+
+        for (real = 0; real < 2; real++)
+        {
+            if (real)
+                gr_ctx_init_real_qqbar(R);
+            else
+                gr_ctx_init_complex_qqbar(R);
+            gr_mpoly_ctx_init(ctx, R, 2, ORD_LEX);
+            gr_mpoly_init(A, ctx);
+            gr_mpoly_init(f, ctx);
+
+            GR_MUST_SUCCEED(gr_mpoly_zero(A, ctx));
+            GR_MUST_SUCCEED(gr_mpoly_zero(f, ctx));
+            if (!real)
+            {
+                /* (x^2 + sqrt(2) y + 1) (x^3 + sqrt(3) y^2 + y + 2) */
+                _fc0_add_term(A, 1, 0, 1, 2, 0, ctx);
+                _fc0_add_term(A, 0, 1, 2, 0, 1, ctx);
+                _fc0_add_term(A, 1, 0, 1, 0, 0, ctx);
+                _fc0_add_term(f, 1, 0, 1, 3, 0, ctx);
+                _fc0_add_term(f, 0, 1, 3, 0, 2, ctx);
+                _fc0_add_term(f, 1, 0, 1, 0, 1, ctx);
+                _fc0_add_term(f, 2, 0, 1, 0, 0, ctx);
+            }
+            else
+            {
+                /* (x^2 + (y + 1)^2) (x^2 - 2 y^3 + 3), with 3 absolute
+                   factors */
+                _fc0_add_term(A, 1, 0, 1, 2, 0, ctx);
+                _fc0_add_term(A, 1, 0, 1, 0, 2, ctx);
+                _fc0_add_term(A, 2, 0, 1, 0, 1, ctx);
+                _fc0_add_term(A, 1, 0, 1, 0, 0, ctx);
+                _fc0_add_term(f, 1, 0, 1, 2, 0, ctx);
+                _fc0_add_term(f, -2, 0, 1, 0, 3, ctx);
+                _fc0_add_term(f, 3, 0, 1, 0, 0, ctx);
+            }
+            GR_MUST_SUCCEED(gr_mpoly_mul(A, A, f, ctx));
+
+            count = _fc0_count(A, ctx);
+            if (count != 2)
+            {
+                flint_printf("FAIL: qqbar, fixed case, %wd factors\n", count);
+                gr_ctx_println(ctx);
+                flint_printf("A = "); gr_mpoly_print_pretty(A, ctx); flint_printf("\n");
+                flint_abort();
+            }
+
+            gr_mpoly_clear(A, ctx);
+            gr_mpoly_clear(f, ctx);
+            gr_mpoly_ctx_clear(ctx);
+            gr_ctx_clear(R);
+        }
     }
 
     TEST_FUNCTION_END(state);

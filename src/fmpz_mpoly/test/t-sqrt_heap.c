@@ -366,5 +366,46 @@ TEST_FUNCTION_START(fmpz_mpoly_sqrt_heap, state)
         fmpz_mpoly_ctx_clear(ctx);
     }
 
+    /* non-squares whose candidate roots go on with integer coefficients
+       for many more terms than the input: x^(2n) + 4 x^(2n-1) y + z^2,
+       whose root starts as x^n sqrt(1 + 4 y/x) = x^n + 2 x^(n-1) y
+       - 2 x^(n-2) y^2 + 4 x^(n-3) y^3 - ... (with a square trailing term
+       in every ordering), times g^2 */
+    for (i = 0; i < 10 * flint_test_multiplier(); i++)
+    {
+        fmpz_mpoly_ctx_t ctx;
+        fmpz_mpoly_t f, g, q;
+        ulong e[3], n = 10 + n_randint(state, 100);
+
+        fmpz_mpoly_ctx_init(ctx, 3, mpoly_ordering_randtest(state));
+        fmpz_mpoly_init(f, ctx);
+        fmpz_mpoly_init(g, ctx);
+        fmpz_mpoly_init(q, ctx);
+
+        e[0] = 2 * n; e[1] = 0; e[2] = 0;
+        fmpz_mpoly_set_coeff_ui_ui(f, 1, e, ctx);
+        e[0] = 2 * n - 1; e[1] = 1;
+        fmpz_mpoly_set_coeff_ui_ui(f, 4, e, ctx);
+        e[0] = 0; e[1] = 0; e[2] = 2;
+        fmpz_mpoly_set_coeff_ui_ui(f, 1, e, ctx);
+        fmpz_mpoly_randtest_bound(g, state, 1 + n_randint(state, 4), 1 + n_randint(state, 100), 3, ctx);
+        if (fmpz_mpoly_is_zero(g, ctx))
+            fmpz_mpoly_one(g, ctx);
+        fmpz_mpoly_mul(g, g, g, ctx);
+        fmpz_mpoly_mul(f, f, g, ctx);
+
+        if (fmpz_mpoly_sqrt_heap(q, f, ctx, 1))
+        {
+            flint_printf("FAIL: x^(2n) + 4 x^(2n-1) y + z^2 times a square is not a square\n");
+            fflush(stdout);
+            flint_abort();
+        }
+
+        fmpz_mpoly_clear(f, ctx);
+        fmpz_mpoly_clear(g, ctx);
+        fmpz_mpoly_clear(q, ctx);
+        fmpz_mpoly_ctx_clear(ctx);
+    }
+
     TEST_FUNCTION_END(state);
 }

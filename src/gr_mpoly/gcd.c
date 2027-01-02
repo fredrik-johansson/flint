@@ -3284,6 +3284,10 @@ static int _gr_mpoly_gcd_brown_mode(gr_mpoly_t G, gr_mpoly_t Abar,
     is in both with minimum exponent zero and there are two or more of them
     (as the reductions would leave them), else through the reductions. With
     prob, the direct one may stop without checks (_gr_mpoly_gcd_brown_mode).
+    Where the direct one is unable (short of points in a small field), the
+    reductions could only deflate, so they are tried only where some
+    variable has all its exponents divisible by a stride > 1: retrying
+    every image at every level would double the work with each variable.
 */
 static int
 _brown_image(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
@@ -3293,13 +3297,14 @@ _brown_image(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
     mpoly_ctx_struct * mctx = GR_MPOLY_MCTX(ctx);
     slong j, t, nvars = mctx->nvars, present = 0;
     ulong * Amax, * Amin, * Bmax, * Bmin, * e;
+    int deflatable = 0;
     int direct = (A->length > 1 && B->length > 1 && A->bits <= FLINT_BITS &&
                   B->bits <= FLINT_BITS);
     int status;
     TMP_INIT;
 
     TMP_START;
-    Amax = TMP_ALLOC(5 * nvars * sizeof(ulong));
+    Amax = TMP_ALLOC(6 * nvars * sizeof(ulong));
     Amin = Amax + nvars;
     Bmax = Amin + nvars;
     Bmin = Bmax + nvars;
@@ -3309,10 +3314,12 @@ _brown_image(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
     {
         slong NA = mpoly_words_per_exp_sp(A->bits, mctx);
         slong NB = mpoly_words_per_exp_sp(B->bits, mctx);
+        ulong * stride = e + nvars;
         for (j = 0; j < nvars; j++)
         {
             Amax[j] = Bmax[j] = 0;
             Amin[j] = Bmin[j] = UWORD_MAX;
+            stride[j] = 0;
         }
         for (t = 0; t < A->length; t++)
         {
@@ -3321,6 +3328,8 @@ _brown_image(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
             {
                 Amax[j] = FLINT_MAX(Amax[j], e[j]);
                 Amin[j] = FLINT_MIN(Amin[j], e[j]);
+                if (stride[j] != 1)
+                    stride[j] = n_gcd(stride[j], e[j]);
             }
         }
         for (t = 0; t < B->length; t++)
@@ -3330,6 +3339,8 @@ _brown_image(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
             {
                 Bmax[j] = FLINT_MAX(Bmax[j], e[j]);
                 Bmin[j] = FLINT_MIN(Bmin[j], e[j]);
+                if (stride[j] != 1)
+                    stride[j] = n_gcd(stride[j], e[j]);
             }
         }
         for (j = 0; j < nvars && direct; j++)
@@ -3337,6 +3348,7 @@ _brown_image(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
             if (Amin[j] != 0 || Bmin[j] != 0 || ((Amax[j] > 0) != (Bmax[j] > 0)))
                 direct = 0;
             present += (Amax[j] > 0);
+            deflatable |= (stride[j] > 1);
         }
         direct = direct && present >= 2;
     }
@@ -3348,7 +3360,7 @@ _brown_image(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
         L.Bmax = Bmax;
         L.Alead = L.Atail = L.Blead = L.Btail = NULL;
         status = _gr_mpoly_gcd_brown_mode(G, Abar, Bbar, A, B, &L, prob, ws, ctx);
-        if (status != GR_UNABLE)
+        if (status != GR_UNABLE || !deflatable)
             goto cleanup;
     }
 

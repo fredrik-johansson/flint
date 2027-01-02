@@ -13,13 +13,15 @@
     Paths of the generic gcd that random small inputs do not reach (their
     thresholds are above the sizes of gr_mpoly_gcd's test): Zippel2 (called
     directly and through small extensions), the extensions of tiny fields,
-    and Brown's algorithm with threads on inputs of over 1024 terms.
+    Brown's algorithm with threads on inputs of over 1024 terms, the
+    separating-terms gate, and Brown short of points in many variables.
 */
 
 #include "test_helpers.h"
 #include "ulong_extras.h"
 #include "fmpz.h"
 #include "thread_support.h"
+#include "profiler.h"
 #include "gr_mpoly.h"
 
 /* G = gcd(A, B) with the cofactors, C dividing G (planted) */
@@ -52,6 +54,23 @@ _gcd_paths_check(const char * what, const gr_mpoly_t G, const gr_mpoly_t Abar,
 
     gr_mpoly_clear(T, ctx);
     gr_mpoly_clear(R, ctx);
+}
+
+/* a term of the fixed example below */
+typedef struct
+{
+    ulong c;
+    ulong e[20];
+}
+_cv_term;
+
+static void
+_cv_set(gr_mpoly_t A, const _cv_term * T, slong len, gr_mpoly_ctx_t ctx)
+{
+    slong i;
+    GR_MUST_SUCCEED(gr_mpoly_zero(A, ctx));
+    for (i = 0; i < len; i++)
+        GR_MUST_SUCCEED(gr_mpoly_set_coeff_ui_ui(A, T[i].c, T[i].e, ctx));
 }
 
 TEST_FUNCTION_START(gr_mpoly_gcd_paths, state)
@@ -253,6 +272,67 @@ TEST_FUNCTION_START(gr_mpoly_gcd_paths, state)
             sep_tried++;
             GR_MUST_SUCCEED(gr_mpoly_gcd_cofactors(G, Abar, Bbar, A, B, ctx));
             _gcd_paths_check("separate (dispatch)", G, Abar, Bbar, A, B, C, ctx);
+        }
+
+        gr_mpoly_clear(A, ctx); gr_mpoly_clear(B, ctx); gr_mpoly_clear(C, ctx);
+        gr_mpoly_clear(P, ctx); gr_mpoly_clear(Q, ctx); gr_mpoly_clear(G, ctx);
+        gr_mpoly_clear(Abar, ctx); gr_mpoly_clear(Bbar, ctx);
+        gr_mpoly_ctx_clear(ctx);
+        gr_ctx_clear(cctx);
+    }
+
+    /* Brown over a field with too few points for the degrees, in many
+       variables: a gcd (of a content in fmpz_mod_mpoly_content_vars) that
+       took seconds when every image short of points was retried by the
+       reductions at each level, where the extension takes milliseconds */
+    {
+        gr_ctx_t cctx;
+        gr_mpoly_ctx_t ctx;
+        gr_mpoly_t A, B, C, P, Q, G, Abar, Bbar;
+        timeit_t T;
+    static const _cv_term G13[] = {
+        {1, {1,0,0,1,2,1,2,0,3,0,1,3,3,1,0,0,0,0,1,1}},
+        {9, {1,0,0,0,1,1,3,0,2,0,1,1,3,2,1,0,0,0,2,2}},
+        {3, {0,0,1,1,1,1,1,0,2,1,1,3,0,2,0,1,0,0,0,3}},
+        {7, {0,1,2,1,2,0,0,0,3,1,1,1,0,1,1,0,0,0,1,1}},
+        {9, {1,0,2,1,2,0,1,0,3,1,1,0,0,1,0,0,0,0,1,1}},
+        {1, {1,1,0,0,0,0,0,0,0,0,0,3,2,2,1,1,0,0,0,2}}};
+    static const _cv_term A13[] = {
+        {1, {0,2,2,0,1,1,3,0,2,1,1,1,3,2,0,0,0,0,1,3}},
+        {4, {0,3,1,0,1,1,1,0,2,1,1,3,3,2,1,0,0,0,2,0}},
+        {5, {0,1,2,1,2,1,3,0,0,1,2,3,1,2,0,0,0,0,1,0}},
+        {2, {1,2,2,0,1,1,2,0,2,0,1,0,3,1,1,0,0,0,0,3}},
+        {8, {0,2,1,1,0,0,0,0,1,1,2,3,1,2,0,1,0,0,2,2}},
+        {3, {0,1,0,1,0,1,1,0,3,0,0,0,2,1,1,1,0,0,0,2}},
+        {3, {0,1,1,0,1,1,0,0,1,0,1,2,0,0,0,1,0,0,2,2}}};
+    static const _cv_term B13[] = {
+        {10, {1,4,1,0,2,0,1,0,3,1,2,3,2,1,0,1,0,0,2,3}},
+        {9, {1,0,0,1,2,0,3,0,0,0,0,3,3,2,1,1,0,0,1,1}},
+        {12, {0,3,1,0,2,1,1,0,2,1,1,0,3,0,0,1,0,0,2,1}},
+        {1, {0,4,0,0,0,1,1,0,3,0,1,2,2,0,1,0,0,0,2,0}},
+        {6, {0,2,1,1,0,0,0,0,1,1,2,0,1,1,0,1,0,0,1,1}},
+        {11, {0,2,2,1,0,0,0,0,3,0,0,0,1,0,1,0,0,0,2,1}}};
+
+        gr_ctx_init_nmod(cctx, 13);
+        gr_mpoly_ctx_init(ctx, cctx, 20, ORD_DEGREVLEX);
+        gr_mpoly_init(A, ctx); gr_mpoly_init(B, ctx); gr_mpoly_init(C, ctx);
+        gr_mpoly_init(P, ctx); gr_mpoly_init(Q, ctx); gr_mpoly_init(G, ctx);
+        gr_mpoly_init(Abar, ctx); gr_mpoly_init(Bbar, ctx);
+
+        _cv_set(C, G13, 6, ctx);
+        _cv_set(P, A13, 7, ctx);
+        _cv_set(Q, B13, 6, ctx);
+        GR_MUST_SUCCEED(gr_mpoly_mul(A, P, C, ctx));
+        GR_MUST_SUCCEED(gr_mpoly_mul(B, Q, C, ctx));
+
+        timeit_start(T);
+        GR_MUST_SUCCEED(gr_mpoly_gcd_cofactors(G, Abar, Bbar, A, B, ctx));
+        timeit_stop(T);
+        _gcd_paths_check("few points", G, Abar, Bbar, A, B, C, ctx);
+        if (G->length != 6 || (flint_test_multiplier() >= 1 && T->wall > 5000))
+        {
+            flint_printf("FAIL: few points, %wd terms, %wd ms\n", G->length, T->wall);
+            flint_abort();
         }
 
         gr_mpoly_clear(A, ctx); gr_mpoly_clear(B, ctx); gr_mpoly_clear(C, ctx);

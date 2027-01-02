@@ -872,5 +872,119 @@ TEST_FUNCTION_START(gr_mpoly_factor, state)
         flint_abort();
     }
 
+    /* the multivariate core called directly, in any ordering (it works in
+       lexicographic order), on products of factors in all three variables
+       with a term x_0 and a constant term (primitive in each variable) */
+    for (iter = 0; iter < 3 * flint_test_multiplier(); iter++)
+    {
+        gr_ctx_t cctx;
+        gr_mpoly_ctx_t ctx;
+        gr_mpoly_t A, f, t;
+        gr_mpoly_vec_t Af;
+        slong i, j, n = 2 + n_randint(state, 2);
+        ulong e[3];
+        int status;
+
+        gr_ctx_init_nmod(cctx, n_randprime(state, 20 + n_randint(state, 20), 1));
+        gr_mpoly_ctx_init(ctx, cctx, 3, (ordering_t) (1 + n_randint(state, 2)));
+        gr_mpoly_init(A, ctx);
+        gr_mpoly_init(f, ctx);
+        gr_mpoly_init(t, ctx);
+        gr_mpoly_vec_init(Af, 0, ctx);
+
+        GR_MUST_SUCCEED(gr_mpoly_one(A, ctx));
+        for (i = 0; i < n; i++)
+        {
+            GR_MUST_SUCCEED(gr_mpoly_randtest_bound(f, state, 4, 3, ctx));
+            e[0] = 1 + n_randint(state, 2); e[1] = e[2] = 0;
+            GR_MUST_SUCCEED(gr_mpoly_set_coeff_ui_ui(f, 1, e, ctx));
+            e[0] = 0; e[1] = 1 + n_randint(state, 2); e[2] = 1 + n_randint(state, 2);
+            GR_MUST_SUCCEED(gr_mpoly_set_coeff_ui_ui(f, 1 + n_randint(state, 5), e, ctx));
+            e[1] = e[2] = 0;
+            GR_MUST_SUCCEED(gr_mpoly_set_coeff_ui_ui(f, 1 + n_randint(state, 5), e, ctx));
+            GR_MUST_SUCCEED(gr_mpoly_mul(A, A, f, ctx));
+        }
+
+        status = _gr_mpoly_factor_irred_multivar(Af, A, ctx);
+        if (status == GR_SUCCESS)
+        {
+            GR_MUST_SUCCEED(gr_mpoly_one(t, ctx));
+            for (j = 0; j < Af->length; j++)
+                GR_MUST_SUCCEED(gr_mpoly_mul(t, t, Af->entries + j, ctx));
+            GR_MUST_SUCCEED(gr_mpoly_canonical_associate(f, NULL, A, ctx));
+            GR_MUST_SUCCEED(gr_mpoly_canonical_associate(t, NULL, t, ctx));
+            if (gr_mpoly_equal(t, f, ctx) != T_TRUE || Af->length < n ||
+                _nonconstant(Af->entries + 0, ctx) == 0)
+            {
+                flint_printf("FAIL: the multivariate core, %wd factors of %wd\n", Af->length, n);
+                flint_printf("A = "); gr_mpoly_print_pretty(A, ctx); flint_printf("\n");
+                flint_abort();
+            }
+        }
+        else if (status != GR_UNABLE)
+        {
+            flint_printf("FAIL: the multivariate core, status %d\n", status);
+            flint_abort();
+        }
+
+        gr_mpoly_vec_clear(Af, ctx);
+        gr_mpoly_clear(A, ctx);
+        gr_mpoly_clear(f, ctx);
+        gr_mpoly_clear(t, ctx);
+        gr_mpoly_ctx_clear(ctx);
+        gr_ctx_clear(cctx);
+    }
+
+    /* twenty factors x_0 + x_1 + i x_2 + i^2 (the Hensel lifting for many
+       factors) */
+    {
+        gr_ctx_t cctx;
+        gr_mpoly_ctx_t ctx;
+        gr_mpoly_t A, f;
+        gr_mpoly_vec_t fac;
+        fmpz_vec_t exp;
+        gr_ptr c;
+        slong i, r = 20;
+        ulong e[3];
+
+        gr_ctx_init_nmod(cctx, n_randprime(state, 40, 1));
+        gr_mpoly_ctx_init(ctx, cctx, 3, ORD_LEX);
+        gr_mpoly_init(A, ctx);
+        gr_mpoly_init(f, ctx);
+        gr_mpoly_vec_init(fac, 0, ctx);
+        fmpz_vec_init(exp, 0);
+        c = gr_heap_init(cctx);
+
+        GR_MUST_SUCCEED(gr_mpoly_one(A, ctx));
+        for (i = 1; i <= r; i++)
+        {
+            GR_MUST_SUCCEED(gr_mpoly_zero(f, ctx));
+            e[0] = 1; e[1] = e[2] = 0;
+            GR_MUST_SUCCEED(gr_mpoly_set_coeff_ui_ui(f, 1, e, ctx));
+            e[0] = 0; e[1] = 1;
+            GR_MUST_SUCCEED(gr_mpoly_set_coeff_ui_ui(f, 1, e, ctx));
+            e[1] = 0; e[2] = 1;
+            GR_MUST_SUCCEED(gr_mpoly_set_coeff_ui_ui(f, i, e, ctx));
+            e[2] = 0;
+            GR_MUST_SUCCEED(gr_mpoly_set_coeff_ui_ui(f, i * i, e, ctx));
+            GR_MUST_SUCCEED(gr_mpoly_mul(A, A, f, ctx));
+        }
+
+        GR_MUST_SUCCEED(gr_mpoly_factor(c, fac, exp, A, 0, ctx));
+        if (!_check_product(A, c, fac, exp, ctx) || fac->length != r)
+        {
+            flint_printf("FAIL: twenty factors, %wd\n", fac->length);
+            flint_abort();
+        }
+
+        gr_heap_clear(c, cctx);
+        fmpz_vec_clear(exp);
+        gr_mpoly_vec_clear(fac, ctx);
+        gr_mpoly_clear(A, ctx);
+        gr_mpoly_clear(f, ctx);
+        gr_mpoly_ctx_clear(ctx);
+        gr_ctx_clear(cctx);
+    }
+
     TEST_FUNCTION_END(state);
 }

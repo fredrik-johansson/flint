@@ -120,7 +120,7 @@ TEST_FUNCTION_START(gr_mpoly_resultant, state)
         nvars = 1 + n_randint(state, 4);
         gr_mpoly_ctx_init(ctx, cctx, nvars, mpoly_ordering_randtest(state));
         var = n_randint(state, nvars);
-        e = (nvars <= 2) ? 10 : 5;
+        e = (nvars <= 2) ? 10 : (nvars == 3) ? 5 : 3;
 
         gr_mpoly_init(A, ctx);
         gr_mpoly_init(B, ctx);

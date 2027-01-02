@@ -88,7 +88,12 @@ TEST_FUNCTION_START(fq_zech_mpoly_factor, state)
             fq_zech_mpoly_mul(a, a, t, ctx);
         }
 
-        if (!fq_zech_mpoly_factor(f, a, ctx))
+        /* also through the algorithm-specific functions (which run the
+           generic core) */
+        if (!(i % 4 == 0 ? fq_zech_mpoly_factor(f, a, ctx) :
+              i % 4 == 1 ? fq_zech_mpoly_factor_wang(f, a, ctx) :
+              i % 4 == 2 ? fq_zech_mpoly_factor_zassenhaus(f, a, ctx) :
+                           fq_zech_mpoly_factor_zippel(f, a, ctx)))
         {
             flint_printf("FAIL: no factorization\n");
             fflush(stdout);
