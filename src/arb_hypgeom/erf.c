@@ -166,7 +166,7 @@ arb_hypgeom_erf_asymp(arb_t res, const arb_t z, slong N, int complementary, slon
        bits of the result) */
     {
         slong e = arf_abs_bound_lt_2exp_si(arb_midref(z));
-        slong sp = prec2 + 2 * FLINT_MIN(FLINT_MAX(e, 0), WORD(1) << 40) + 4;
+        slong sp = prec2 + 2 * FLINT_MIN(FLINT_MAX(e, 0), 2 * prec2 + 64) + 4;
         sp = FLINT_MIN(sp, 2 * arb_bits(z) + 2);
         arb_sqr(t, z, FLINT_MAX(sp, prec2));
     }

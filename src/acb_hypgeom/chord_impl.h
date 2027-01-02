@@ -29,7 +29,11 @@
    (or e = SDT_ZE for zero); logs to about half a bit */
 typedef struct { cd m; slong e; } sdt_x;
 
+#if FLINT_BITS == 64
 #define SDT_ZE (-(WORD(1) << 40))
+#else
+#define SDT_ZE (-(WORD(1) << 28))
+#endif
 
 static inline sdt_x
 sdt_x_make(cd m, slong e)

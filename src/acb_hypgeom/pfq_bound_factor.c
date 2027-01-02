@@ -762,7 +762,7 @@ _range_abs_product_d(double * mhi, slong * ehi, double * mlo, slong * elo,
     ulong k;
     int e;
 
-    if (k1 >= (UWORD(1) << 52) || !acb_is_finite(c)
+    if ((double) k1 >= 4503599627370496.0 || !acb_is_finite(c)
         || arf_cmpabs_2exp_si(arb_midref(acb_realref(c)), 60) >= 0
         || arf_cmpabs_2exp_si(arb_midref(acb_imagref(c)), 60) >= 0
         || mag_cmp_2exp_si(arb_radref(acb_realref(c)), 60) >= 0
