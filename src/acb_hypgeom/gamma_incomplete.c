@@ -3380,9 +3380,10 @@ erfc_asymp_within(double z, double N, slong prec)
 /* Whether gamma_half_erfc applies: s = n + 1/2 exact, n <= 16 for the
    upper function and n = 0 for the lower one, and an exact z > 0 for n >
    0 (for a ball z the terms of the recurrence vary with z in opposite
-   directions where z < n; the corners of the box are exact); not where
-   arb_hypgeom_erfc takes Q(1/2, x^2) (z / log 2 from 0.45 prec to prec,
-   from 2048 bits), with a margin */
+   directions where z < n; the corners of the box are exact); not from
+   2048 bits where z / log 2 lies in 0.45 prec to prec, where the series
+   of erfc cancels by about half the precision or more and the methods
+   here cost less (there arb_hypgeom_erfc itself takes Q(1/2, x^2)) */
 static int
 gamma_half_erfc_use(const acb_t s, const acb_t z, int upper, slong prec)
 {
@@ -3419,13 +3420,15 @@ gamma_half_erfc_use(const acb_t s, const acb_t z, int upper, slong prec)
     }
 
     zd *= 1.4426950408889634;
-    return prec < 2048 || zd < 0.4 * prec || zd > 1.1 * prec;
+    return prec < 2048 || zd < 0.45 * prec || zd > prec;
 }
 
 /* Gamma(n + 1/2, z) = (1/2)_n sqrt(pi) erfc(sqrt(z)) + e^(-z) sum_{j<n}
    (j + 3/2)_(n-1-j) z^(j+1/2) by the recurrence, whose terms are
    positive (the upper function), or gamma(1/2, z) = sqrt(pi) erf(sqrt(z));
-   regularized as in acb_hypgeom_gamma_upper.  (The relative error of
+   regularized as in acb_hypgeom_gamma_upper.  With the kernels of erf
+   and erfc, which do not call back into the incomplete gamma function.
+   (The relative error of
    sqrt(z) grows by about 2 z in erfc, whence the bits of log2(2 z + 1)
    more for it.)  Returns 0 if not finite. */
 static int

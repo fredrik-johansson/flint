@@ -148,11 +148,14 @@ truncated expansion would need as many terms (the cost is then about
 that of $e^{-z}$, instead of a series of $O(p / \log p)$ terms). For a
 half-integer $s = n + \tfrac12$ below 8192 bits,
 $\Gamma(\tfrac12, z) = \sqrt{\pi}\operatorname{erfc}(\sqrt{z})$ by the
-kernels of `arb_hypgeom_erfc` (and $\gamma(\tfrac12, z)$ by
-`arb_hypgeom_erf`), and for $1 \le n \le 16$ the recurrence
-$\Gamma(s+1, z) = s\,\Gamma(s,z) + z^s e^{-z}$ upwards, again with
-positive terms; not where $\operatorname{erfc}$ itself takes
-$Q(\tfrac12, x^2)$, nor for $n \ge 1$ where the expansion of
+kernels of $\operatorname{erfc}$ (and $\gamma(\tfrac12, z)$ by those of
+$\operatorname{erf}$: the series and the expansion, without the route
+through the incomplete gamma function that the public functions take,
+so that neither calls back into the other), and for $1 \le n \le 16$
+the recurrence $\Gamma(s+1, z) = s\,\Gamma(s,z) + z^s e^{-z}$ upwards,
+again with positive terms; not from 2048 bits where $z / \log 2$ lies
+between $0.45p$ and $p$, where the series of $\operatorname{erfc}$
+cancels by half the precision or more, nor for $n \ge 1$ where the expansion of
 $\Gamma(s, z)$ at infinity converges with fewer terms than that of
 $\operatorname{erfc}$.
 

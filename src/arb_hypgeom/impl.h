@@ -258,6 +258,11 @@ slong _arb_hypgeom_vec_to_fixed(fmpz * M, mag_t u, arb_srcptr X, slong len, slon
 int _arb_hypgeom_gamma_rational_series_use(const fmpq_t s, const arb_t z, slong prec);
 void _arb_hypgeom_gamma_rational_series(arb_t res, const fmpq_t s, const arb_t z, int upper, int regularized, slong prec);
 
+/* erf and erfc without the route through the incomplete gamma function
+   (which uses them as kernels for Gamma(1/2, z)) */
+void _arb_hypgeom_erf_kernel(arb_t res, const arb_t z, slong prec);
+void _arb_hypgeom_erfc_kernel(arb_t res, const arb_t z, slong prec);
+
 int _arb_hypgeom_gamma_incomplete_fmpq_fast(arb_ptr res, const fmpq_t s, const arb_t z,
     slong s_len, slong z_len, int regularized, int upper, slong prec);
 

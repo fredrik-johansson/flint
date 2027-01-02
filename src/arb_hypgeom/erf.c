@@ -13,6 +13,7 @@
 #include "fmpq.h"
 #include "arb.h"
 #include "arb_hypgeom.h"
+#include "arb_hypgeom/impl.h"
 
 #define LOG2 0.69314718055994530942
 #define EXP1 2.7182818284590452354
@@ -513,8 +514,12 @@ arb_hypgeom_erf_bb(arb_t res, const arb_t z, int complementary, slong prec)
     return 1;
 }
 
-void
-arb_hypgeom_erf(arb_t res, const arb_t z, slong prec)
+/* The functions with or without (gamma = 0) the route through the
+   incomplete gamma function: the incomplete gamma function uses the
+   latter as kernels for Gamma(1/2, z) below 8192 bits, so that it never
+   calls back into itself; the public functions are the former. */
+static void
+erf_impl(arb_t res, const arb_t z, slong prec, int gamma)
 {
     double abs_z2, log_z;
     double log2_err, err_prev;
@@ -561,7 +566,7 @@ arb_hypgeom_erf(arb_t res, const arb_t z, slong prec)
         return;
     }
 
-    if (prec >= ERF_GAMMA_PREC && arb_hypgeom_erf_gamma(res, z, 0, prec))
+    if (gamma && prec >= ERF_GAMMA_PREC && arb_hypgeom_erf_gamma(res, z, 0, prec))
         return;
 
     /* Can we use the asymptotic expansion? */
@@ -604,8 +609,8 @@ arb_hypgeom_erf(arb_t res, const arb_t z, slong prec)
     arb_hypgeom_erf_1f1(res, z, prec, wp);
 }
 
-void
-arb_hypgeom_erfc(arb_t res, const arb_t z, slong prec)
+static void
+erfc_impl(arb_t res, const arb_t z, slong prec, int gamma)
 {
     double x, abs_z2, log_z;
     slong acc, prec2, wp, N;
@@ -624,7 +629,7 @@ arb_hypgeom_erfc(arb_t res, const arb_t z, slong prec)
 
     if (arf_cmp_si(arb_midref(z), 1) <= 0)
     {
-        arb_hypgeom_erf(res, z, prec + 5);
+        erf_impl(res, z, prec + 5, gamma);
         arb_sub_ui(res, res, 1, prec);
         arb_neg(res, res);
         return;
@@ -645,53 +650,19 @@ arb_hypgeom_erfc(arb_t res, const arb_t z, slong prec)
     x = arf_get_d(arb_midref(z), ARF_RND_DOWN);
     x = fabs(x);
 
+    if (gamma && prec >= ERF_GAMMA_PREC && arb_hypgeom_erf_gamma(res, z, 1, prec))
+        return;
+
     /* Where the asymptotic expansion does not reach and the 1F1 series
        cancels by more than about half the precision: erfc(x) = Q(1/2,
        x^2), whose continued fraction is summed by binary splitting there
        (at 4096, 16384 and 65536 bits, x^2 / log 2 = 0.5 to 0.92 prec:
        0.14 to 0.69 of the time; from 0.45 prec at 2048 bits, 0.68 to
        0.96; at 1024 bits and below, or for less cancellation, it costs
-       more; above x^2 / log 2 = prec the asymptotic expansion costs less;
-       from ERF_GAMMA_PREC bits everything goes to the incomplete gamma
-       function, above) */
-    if (prec >= ERF_GAMMA_PREC && arb_hypgeom_erf_gamma(res, z, 1, prec))
+       more; above x^2 / log 2 = prec the asymptotic expansion costs less) */
+    if (gamma && prec >= 2048 && x * x * INV_LOG2 >= 0.45 * prec && x * x * INV_LOG2 <= prec
+        && arb_hypgeom_erf_gamma(res, z, 1, prec))
         return;
-
-    if (prec >= 2048 && x * x * INV_LOG2 >= 0.45 * prec && x * x * INV_LOG2 <= prec)
-    {
-        arb_t zm, w;
-        fmpq_t h;
-        mag_t err;
-
-        arb_init(zm);
-        arb_init(w);
-        fmpq_init(h);
-        mag_init(err);
-
-        arb_get_mid_arb(zm, z);
-        arb_sqr(w, zm, ARF_PREC_EXACT);
-        fmpq_set_si(h, 1, 2);
-        arb_hypgeom_gamma_upper_fmpq(w, h, w, 1, prec);
-        if (arb_is_finite(w))
-        {
-            arb_hypgeom_erf_propagated_error(err, z);
-            arb_add_error_mag(w, err);
-            arb_set_round(res, w, prec);
-        }
-
-        arb_clear(zm);
-        fmpq_clear(h);
-        mag_clear(err);
-
-        if (arb_is_finite(w))
-        {
-            arb_clear(w);
-            return;
-        }
-        arb_clear(w);
-    }
-
-
 
     if (arf_cmpabs_2exp_si(arb_midref(z), 30) > 0)
     {
@@ -740,4 +711,28 @@ arb_hypgeom_erfc(arb_t res, const arb_t z, slong prec)
     arb_hypgeom_erf_1f1(res, z, wp, wp);
     arb_sub_ui(res, res, 1, prec);
     arb_neg(res, res);
+}
+
+void
+arb_hypgeom_erf(arb_t res, const arb_t z, slong prec)
+{
+    erf_impl(res, z, prec, 1);
+}
+
+void
+arb_hypgeom_erfc(arb_t res, const arb_t z, slong prec)
+{
+    erfc_impl(res, z, prec, 1);
+}
+
+void
+_arb_hypgeom_erf_kernel(arb_t res, const arb_t z, slong prec)
+{
+    erf_impl(res, z, prec, 0);
+}
+
+void
+_arb_hypgeom_erfc_kernel(arb_t res, const arb_t z, slong prec)
+{
+    erfc_impl(res, z, prec, 0);
 }
