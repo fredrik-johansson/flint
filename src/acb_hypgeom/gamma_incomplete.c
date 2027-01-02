@@ -2133,18 +2133,46 @@ gamma_int_sum(arb_t res, ulong n, const arb_t x, int upper, slong prec)
     arb_init(S);
     arb_init(t);
 
-    fmpq_one(b);
-    arb_hypgeom_sum_fmpq_arb_rs(S, NULL, 0, b, 1, x, 0, n, wp);
-    arb_neg(t, x);
-    arb_exp(t, t, wp);
-    arb_mul(S, S, t, wp);
-    if (!upper)
+    if (upper && (n <= 12 || (prec <= 128 && n <= 40)))
     {
-        arb_sub_ui(S, S, 1, wp);
-        arb_neg(S, S);
+        /* (by Horner's rule with the integers (n - 1)! / k!, n - 1 full
+           multiplications, which costs less than the setup of the
+           rectangular splitting for short sums: Gamma(7, z) 0.6 against
+           1.4 us at 64 bits; but Gamma(60, 30) at 4096 bits 78 against 35
+           us) */
+        fmpz_t c;
+        ulong k;
+
+        fmpz_init(c);
+        fmpz_one(c);
+        arb_one(S);
+        for (k = n - 1; k >= 1; k--)
+        {
+            /* S <- S z + (n - 1)! / (k - 1)! */
+            fmpz_mul_ui(c, c, k);
+            arb_mul(S, S, x, wp);
+            arb_add_fmpz(S, S, c, wp);
+        }
+        fmpz_clear(c);
+        arb_neg(t, x);
+        arb_exp(t, t, wp);
+        arb_mul(res, S, t, prec);
     }
-    arb_fac_ui(t, n - 1, wp);
-    arb_mul(res, S, t, prec);
+    else
+    {
+        fmpq_one(b);
+        arb_hypgeom_sum_fmpq_arb_rs(S, NULL, 0, b, 1, x, 0, n, wp);
+        arb_neg(t, x);
+        arb_exp(t, t, wp);
+        arb_mul(S, S, t, wp);
+        if (!upper)
+        {
+            arb_sub_ui(S, S, 1, wp);
+            arb_neg(S, S);
+        }
+        arb_fac_ui(t, n - 1, wp);
+        arb_mul(res, S, t, prec);
+    }
 
     fmpq_clear(b);
     arb_clear(S);
@@ -3644,6 +3672,44 @@ gamma_incomplete_x(acb_t res, const acb_t s, const acb_t z, int upper,
             acb_set_round(res, res, prec);
             goto finish;
         }
+    }
+
+    /* An integer s = n >= 4 and exact real z > 0: the terminating
+       expansion (gamma_int_sum, also a kernel of the core for the
+       midpoints of balls), here ahead of the context's estimates) */
+    if (upper && real_case && acb_is_exact(s) && acb_is_exact(z) && acb_is_int(s)
+        && arf_cmp_si(arb_midref(acb_realref(s)), 4) >= 0
+        && arf_cmp_si(arb_midref(acb_realref(s)), 1000000) <= 0
+        && arb_is_positive(acb_realref(z))
+        && gamma_int_sum_pays(arf_get_d(arb_midref(acb_realref(s)), ARF_RND_NEAR),
+                arf_get_d(arb_midref(acb_realref(z)), ARF_RND_NEAR), prec))
+    {
+        ulong n = arf_get_si(arb_midref(acb_realref(s)), ARF_RND_DOWN);
+        arb_t u, v;
+
+        arb_init(u);
+        arb_init(v);
+        gamma_int_sum(u, n, acb_realref(z), 1, prec + 10);
+        if (regularized == 1)
+        {
+            arb_fac_ui(v, n - 1, prec + 10);
+            arb_div(u, u, v, prec + 10);
+        }
+        else if (regularized == 2)
+        {
+            arb_pow_ui(v, acb_realref(z), n, prec + 10);
+            arb_div(u, u, v, prec + 10);
+        }
+        if (arb_is_finite(u))
+        {
+            arb_set_round(acb_realref(res), u, prec);
+            arb_zero(acb_imagref(res));
+            arb_clear(u);
+            arb_clear(v);
+            goto finish;
+        }
+        arb_clear(u);
+        arb_clear(v);
     }
 
     /* A half-integer s = n + 1/2 and real z > 0 below 8192 bits (erfc,
