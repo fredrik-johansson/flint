@@ -3187,6 +3187,96 @@ gamma_real_case(const acb_t s, const acb_t z)
 
 /* plain: the function on the input balls from the unregularized one,
    without the complementary function and the corners */
+/* For real s > 0 and z > 0 (balls): sets res to 1 with a rigorous bound
+   for the other regularized function (P for upper, Q for the lower one)
+   as its radius, if that bound is below 2^(-prec-20); returns 0 otherwise.
+   Q(s, z) <= z^(s-1) e^(-z) / Gamma(s) times 1 for s <= 1, times
+   z / (z - s + 1) for s > 1 and z > s - 1 (t^(s-1) <= z^(s-1)
+   e^((s-1)(t-z)/z) for t >= z); P(s, z) <= z^s e^(-z) / Gamma(s + 1) times
+   (s + 1) / (s + 1 - z) for z < s + 1 (the series of the terms
+   z^k / ((s+1)...(s+k)) against the geometric one). */
+static int
+gamma_other_tiny(acb_t res, const acb_t s, const acb_t z, int upper, slong prec)
+{
+    arb_t S, Z, t, u;
+    mag_t b;
+    int ok = 0;
+
+    arb_init(S); arb_init(Z); arb_init(t); arb_init(u);
+    mag_init(b);
+
+    arb_set(S, acb_realref(s));
+    arb_set(Z, acb_realref(z));
+
+    /* (z^a e^(-z) for the relevant a: the largest on the ball; a crude
+       bound is enough, at 30 bits) */
+    if (upper)
+    {
+        /* P: a = s, needs z < s + 1 */
+        arb_add_ui(t, S, 1, 30);
+        arb_sub(t, t, Z, 30);
+        if (arb_is_positive(t))
+        {
+            arb_add_ui(u, S, 1, 30);
+            arb_div(t, u, t, 30);                   /* (s + 1) / (s + 1 - z) */
+            arb_pow(u, Z, S, 30);
+            arb_mul(t, t, u, 30);
+            arb_neg(u, Z);
+            arb_exp(u, u, 30);
+            arb_mul(t, t, u, 30);
+            arb_add_ui(u, S, 1, 30);
+            arb_gamma(u, u, 30);
+            arb_div(t, t, u, 30);
+            ok = 1;
+        }
+    }
+    else
+    {
+        /* Q: a = s - 1 */
+        arb_sub_ui(u, S, 1, 30);
+        if (arb_is_nonpositive(u))
+        {
+            arb_one(t);
+            ok = 1;
+        }
+        else
+        {
+            arb_sub(t, Z, u, 30);
+            if (arb_is_positive(t))
+            {
+                arb_div(t, Z, t, 30);               /* z / (z - s + 1) */
+                ok = 1;
+            }
+        }
+        if (ok)
+        {
+            arb_pow(u, Z, u, 30);
+            arb_mul(t, t, u, 30);
+            arb_neg(u, Z);
+            arb_exp(u, u, 30);
+            arb_mul(t, t, u, 30);
+            arb_gamma(u, S, 30);
+            arb_div(t, t, u, 30);
+        }
+    }
+
+    if (ok)
+    {
+        arb_get_mag(b, t);
+        ok = arb_is_finite(t) && mag_cmp_2exp_si(b, -prec - 20) < 0;
+    }
+
+    if (ok)
+    {
+        acb_one(res);
+        mag_set(arb_radref(acb_realref(res)), b);
+    }
+
+    arb_clear(S); arb_clear(Z); arb_clear(t); arb_clear(u);
+    mag_clear(b);
+    return ok;
+}
+
 static void
 gamma_incomplete_x(acb_t res, const acb_t s, const acb_t z, int upper,
     int regularized, slong prec, int plain, slong uprec, acb_hypgeom_gamma_ctx_struct * ctx)
@@ -3318,6 +3408,13 @@ gamma_incomplete_x(acb_t res, const acb_t s, const acb_t z, int upper,
            classical implementation below, which costs less than the
            other one on the balls: P(s, z) at s, z = 1000 (1 +/- 2^-33325)
            took 124 ms instead of 47 at 33333 bits.) */
+        /* (the other function below 2^-prec: 1 with a rigorous bound for
+           it, without evaluating it; erf(x) = P(1/2, x^2) at x = 1000
+           took 12 us at 16384 bits and 0.2 ms at 262144) */
+        if (lsm + lsum < -prec - 40.0 && lsm > -1e15
+            && gamma_other_tiny(res, s, z, upper, prec))
+            goto finish;
+
         if (lsm < -3.0 && (sexact || lsm + lsum < -3.0))
         {
             slong p2 = prec + (slong) fmax(lsm, -1e9) + 30, acc, acc2;

@@ -193,6 +193,21 @@ acb_hypgeom_fresnel(acb_t res1, acb_t res2, const acb_t z, int normalized, slong
 
     wp = prec + 8;
 
+    /* the scaled argument w has the relative error of the constant, and
+       erf(w (1 +- i)) its absolute error times |w| (|z| = 10^4 lost 9
+       bits of the result at 64 bits); for small |z|, S(z) ~ z^3 is the
+       difference of two values of erf near z (1 +- i) and loses about
+       2 log2(1/|z|) bits (z = 0.01, 9 bits) */
+    if (acb_is_exact(z) && !acb_is_zero(z))
+    {
+        slong e = FLINT_MAX(arf_abs_bound_lt_2exp_si(arb_midref(acb_realref(z))),
+                            arf_abs_bound_lt_2exp_si(arb_midref(acb_imagref(z))));
+        if (e > 0)
+            wp += FLINT_MIN(e, 4 * prec + 64);
+        else if (res1 != NULL)
+            wp += FLINT_MIN(-2 * e, 4 * prec + 64);
+    }
+
     if (normalized)
     {
         arb_const_pi(c, wp);

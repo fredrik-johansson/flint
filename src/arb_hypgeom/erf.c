@@ -161,7 +161,15 @@ arb_hypgeom_erf_asymp(arb_t res, const arb_t z, slong N, int complementary, slon
 
     sgn = arf_sgn(arb_midref(z));
 
-    arb_sqr(t, z, prec2);
+    /* z^2 to absolute error 2^-prec2 for exp(-z^2): prec2 bits plus those
+       of |z^2| (exact if z has fewer; rounded at prec2, |z| ~ 10^4 lost 27
+       bits of the result) */
+    {
+        slong e = arf_abs_bound_lt_2exp_si(arb_midref(z));
+        slong sp = prec2 + 2 * FLINT_MIN(FLINT_MAX(e, 0), WORD(1) << 40) + 4;
+        sp = FLINT_MIN(sp, 2 * arb_bits(z) + 2);
+        arb_sqr(t, z, FLINT_MAX(sp, prec2));
+    }
     arb_neg(t, t);
     _arb_hypgeom_gamma_upper_sum_rs_1(u, 1, 2, t, N, prec2);
 
@@ -583,12 +591,57 @@ arb_hypgeom_erfc(arb_t res, const arb_t z, slong prec)
     x = arf_get_d(arb_midref(z), ARF_RND_DOWN);
     x = fabs(x);
 
+    /* Where the asymptotic expansion does not reach and the 1F1 series
+       cancels by more than about half the precision: erfc(x) = Q(1/2,
+       x^2), whose continued fraction is summed by binary splitting there
+       (at 4096, 16384 and 65536 bits, x^2 / log 2 = 0.5 to 0.92 prec:
+       0.14 to 0.69 of the time; from 0.45 prec at 2048 bits, 0.68 to
+       0.96; at 1024 bits and below, or for less cancellation, it costs
+       more; before the bit-burst algorithm, against which it takes 0.5 to
+       0.8 of the time at 262144 and 10^6 bits, x^2 / log 2 = 0.5 to 0.9
+       prec; above x^2 / log 2 = prec the bit-burst algorithm and the
+       asymptotic expansion cost less) */
+    if (prec >= 2048 && x * x * INV_LOG2 >= 0.45 * prec && x * x * INV_LOG2 <= prec)
+    {
+        arb_t zm, w;
+        fmpq_t h;
+        mag_t err;
+
+        arb_init(zm);
+        arb_init(w);
+        fmpq_init(h);
+        mag_init(err);
+
+        arb_get_mid_arb(zm, z);
+        arb_sqr(w, zm, ARF_PREC_EXACT);
+        fmpq_set_si(h, 1, 2);
+        arb_hypgeom_gamma_upper_fmpq(w, h, w, 1, prec);
+        if (arb_is_finite(w))
+        {
+            arb_hypgeom_erf_propagated_error(err, z);
+            arb_add_error_mag(w, err);
+            arb_set_round(res, w, prec);
+        }
+
+        arb_clear(zm);
+        fmpq_clear(h);
+        mag_clear(err);
+
+        if (arb_is_finite(w))
+        {
+            arb_clear(w);
+            return;
+        }
+        arb_clear(w);
+    }
+
     if (prec > 30000 && x > 150.0 / exp(4e-3 * sqrt(prec)) &&
         x < 0.8 * sqrt(prec) + 0.65e-14 * pow(prec, 3) + 1.5e-33*pow(prec, 6))
     {
         if (arb_hypgeom_erf_bb(res, z, 1, prec))
             return;
     }
+
 
     if (arf_cmpabs_2exp_si(arb_midref(z), 30) > 0)
     {

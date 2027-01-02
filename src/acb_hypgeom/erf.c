@@ -123,7 +123,14 @@ acb_hypgeom_erf_asymp(acb_t res, const acb_t z, int complementary, slong prec, s
 
     acb_one(a);
     acb_mul_2exp_si(a, a, -1);
-    acb_mul(t, z, z, prec2);
+    /* z^2 to absolute error 2^-prec2 for exp(-z^2) (see arb_hypgeom/erf.c) */
+    {
+        slong e = FLINT_MAX(arf_abs_bound_lt_2exp_si(arb_midref(acb_realref(z))),
+                            arf_abs_bound_lt_2exp_si(arb_midref(acb_imagref(z))));
+        slong sp = prec2 + 2 * FLINT_MIN(FLINT_MAX(e, 0), WORD(1) << 40) + 4;
+        sp = FLINT_MIN(sp, 2 * acb_bits(z) + 4);
+        acb_mul(t, z, z, FLINT_MAX(sp, prec2));
+    }
 
     acb_hypgeom_u_asymp(u, a, a, t, -1, prec2);
 

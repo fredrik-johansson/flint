@@ -192,10 +192,17 @@ arb_hypgeom_ci(arb_t res, const arb_t z, slong prec)
     {
         du = 0.25 * dz * dz;
         wp = prec * 1.001 + 10;
+        /* (the cancellation, about e^z against the terms; and the result
+           is about sin(z) / z for large z against log(z) + gamma, so both
+           the working precision and the truncation need log2(z log z)
+           more bits: z = 10^4 at 16384 bits lost 18) */
+        double extra = (dz > 2.0) ? log(dz * log(dz)) * 1.4426950408889634 : 0.0;
+
         if (du > 1.0)
             wp += dz * 1.4426950408889634;
+        wp += extra;
 
-        N = (prec + 5) * LOG2 / (2 * d_lambertw((prec + 5) * LOG2 / (2 * EXP1 * sqrt(du)))) + 1;
+        N = (prec + 5 + extra) * LOG2 / (2 * d_lambertw((prec + 5 + extra) * LOG2 / (2 * EXP1 * sqrt(du)))) + 1;
     }
 
     if (arb_is_exact(z))

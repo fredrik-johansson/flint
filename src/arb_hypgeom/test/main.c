@@ -27,6 +27,7 @@
 #include "t-digamma_fmpq.c"
 #include "t-digamma_fmpq_saddle.c"
 #include "t-erf.c"
+#include "t-erf_family_accuracy.c"
 #include "t-erfinv.c"
 #include "t-gamma_fmpq.c"
 #include "t-gamma_bsgs.c"
@@ -90,6 +91,7 @@ test_struct tests[] =
     TEST_FUNCTION(arb_hypgeom_digamma_fmpq),
     TEST_FUNCTION(arb_hypgeom_digamma_fmpq_saddle),
     TEST_FUNCTION(arb_hypgeom_erf),
+    TEST_FUNCTION(arb_hypgeom_erf_family_accuracy),
     TEST_FUNCTION(arb_hypgeom_erfinv),
     TEST_FUNCTION(arb_hypgeom_gamma_fmpq),
     TEST_FUNCTION(arb_hypgeom_gamma_bsgs),
