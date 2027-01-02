@@ -2713,6 +2713,104 @@ _skel_step(gr_poly_t ai, gr_ptr cur, gr_srcptr u, const gr_mpoly_t A,
     return status;
 }
 
+/*
+    g[i] = the monic gcd of P[i] and Q[i] (nonzero, len P[i] >= len Q[i];
+    both clobbered) for i < n, over a field. The remainder sequences of
+    images at random points run through the same lengths: while those of
+    all pairs agree, one inversion serves the leading coefficients of all
+    (Montgomery's trick, 3 (n - 1) multiplications), where the Euclidean
+    algorithm of each pair would invert at every step (the inversions took
+    most of the univariate gcds of Zippel's images, of degrees 14 and gcds
+    of degree 7 at 5 to 8 points); where the lengths part, or an inversion
+    fails, each pair goes on alone. GR_UNABLE only as _gr_poly_gcd.
+*/
+static int
+_batch_gcd(gr_poly_struct * g, gr_poly_struct * P, gr_poly_struct * Q,
+                                                    slong n, gr_ctx_t cctx)
+{
+    slong i, lenP, lenQ, sz = cctx->sizeof_elem;
+    gr_ptr pr, inv, c;
+    gr_poly_t quo, rem;
+    int status = GR_SUCCESS, together = (n > 1);
+
+    GR_TMP_INIT_VEC(pr, 2 * n, cctx);
+    inv = GR_ENTRY(pr, n, sz);
+    GR_TMP_INIT(c, cctx);
+    gr_poly_init(quo, cctx);
+    gr_poly_init(rem, cctx);
+
+    while (together && status == GR_SUCCESS)
+    {
+        lenP = P[0].length;
+        lenQ = Q[0].length;
+        for (i = 1; i < n; i++)
+            if (P[i].length != lenP || Q[i].length != lenQ)
+                together = 0;
+        if (!together || lenQ <= 1)
+            break;
+
+        /* the inverses of the leading coefficients of the Q[i] */
+        status |= gr_set(pr, GR_ENTRY(Q[0].coeffs, lenQ - 1, sz), cctx);
+        for (i = 1; i < n; i++)
+            status |= gr_mul(GR_ENTRY(pr, i, sz), GR_ENTRY(pr, i - 1, sz),
+                             GR_ENTRY(Q[i].coeffs, lenQ - 1, sz), cctx);
+        if (status != GR_SUCCESS || gr_inv(c, GR_ENTRY(pr, n - 1, sz), cctx) != GR_SUCCESS)
+        {
+            status = GR_SUCCESS;
+            together = 0;
+            break;
+        }
+        for (i = n - 1; i > 0; i--)
+        {
+            status |= gr_mul(GR_ENTRY(inv, i, sz), c, GR_ENTRY(pr, i - 1, sz), cctx);
+            status |= gr_mul(c, c, GR_ENTRY(Q[i].coeffs, lenQ - 1, sz), cctx);
+        }
+        status |= gr_set(inv, c, cctx);
+
+        /* P[i], Q[i] = Q[i], P[i] mod Q[i] */
+        gr_poly_fit_length(quo, lenP - lenQ + 1, cctx);
+        for (i = 0; i < n && status == GR_SUCCESS; i++)
+        {
+            gr_poly_fit_length(rem, lenQ - 1, cctx);
+            status |= _gr_poly_divrem_basecase_preinv1(quo->coeffs, rem->coeffs,
+                    P[i].coeffs, lenP, Q[i].coeffs, lenQ, GR_ENTRY(inv, i, sz), cctx);
+            _gr_poly_set_length(rem, lenQ - 1, cctx);
+            _gr_poly_normalise(rem, cctx);
+            gr_poly_swap(P + i, Q + i, cctx);
+            gr_poly_swap(Q + i, rem, cctx);
+        }
+    }
+
+    for (i = 0; i < n && status == GR_SUCCESS; i++)
+    {
+        if (Q[i].length == 0)
+        {
+            gr_poly_swap(g + i, P + i, cctx);
+        }
+        else if (Q[i].length == 1)
+        {
+            status |= gr_poly_one(g + i, cctx);
+        }
+        else
+        {
+            slong lenG;
+            gr_poly_fit_length(g + i, Q[i].length, cctx);
+            status |= _gr_poly_gcd(g[i].coeffs, &lenG, P[i].coeffs, P[i].length,
+                                        Q[i].coeffs, Q[i].length, cctx);
+            _gr_poly_set_length(g + i, lenG, cctx);
+        }
+        if (status == GR_SUCCESS && g[i].length > 0)
+            status |= gr_poly_make_monic(g + i, g + i, cctx);
+    }
+
+    gr_poly_clear(quo, cctx);
+    gr_poly_clear(rem, cctx);
+    GR_TMP_CLEAR(c, cctx);
+    GR_TMP_CLEAR_VEC(pr, 2 * n, cctx);
+
+    return status;
+}
+
 #define SKEL_ATTEMPTS 3
 
 /*
@@ -2733,8 +2831,7 @@ _skel_image(gr_mpoly_t G, const gr_mpoly_t A, const gr_mpoly_t B,
     gr_ptr s, uA, uB, w, curA, curB, lambda, p, x, rhs, t, wp;
     gr_ptr * pw;
     slong * maxdeg;
-    gr_poly_struct * g;
-    gr_poly_t ai, bi;
+    gr_poly_struct * g, * ia, * ib;
     slong lenG;
     int status = GR_SUCCESS, result = GR_UNABLE;
 
@@ -2802,11 +2899,11 @@ _skel_image(gr_mpoly_t G, const gr_mpoly_t A, const gr_mpoly_t B,
         }
     }
 
-    g = flint_malloc(S * sizeof(gr_poly_struct));
-    for (i = 0; i < S; i++)
+    g = flint_malloc(3 * S * sizeof(gr_poly_struct));
+    ia = g + S;
+    ib = ia + S;
+    for (i = 0; i < 3 * S; i++)
         gr_poly_init(g + i, cctx);
-    gr_poly_init(ai, cctx);
-    gr_poly_init(bi, cctx);
 
     for (attempt = 0; attempt < SKEL_ATTEMPTS && result == GR_UNABLE; attempt++)
     {
@@ -2854,41 +2951,36 @@ _skel_image(gr_mpoly_t G, const gr_mpoly_t A, const gr_mpoly_t B,
         if (bad)
             continue;
 
-        /* the univariate images and their monic gcds */
+        /* the univariate images and their monic gcds (together) */
         status |= _gr_vec_set(curA, A->coeffs, A->length, cctx);
         status |= _gr_vec_set(curB, B->coeffs, B->length, cctx);
         for (i = 0; i < S && !bad && status == GR_SUCCESS; i++)
         {
-            const gr_poly_struct * P, * Q;
-
-            status |= _skel_step(ai, curA, uA, A, degA, off, sh, mask, N, cctx);
-            status |= _skel_step(bi, curB, uB, B, degB, off, sh, mask, N, cctx);
-            if (status != GR_SUCCESS || ai->length != degA + 1 || bi->length != degB + 1)
-            {
+            status |= _skel_step(ia + i, curA, uA, A, degA, off, sh, mask, N, cctx);
+            status |= _skel_step(ib + i, curB, uB, B, degB, off, sh, mask, N, cctx);
+            if (status != GR_SUCCESS || ia[i].length != degA + 1 || ib[i].length != degB + 1)
                 bad = 1;            /* a leading coefficient vanished */
-                break;
-            }
+            else if (degA < degB)
+                gr_poly_swap(ia + i, ib + i, cctx);     /* the longer first */
+        }
+        if (status != GR_SUCCESS)
+            goto cleanup;
+        if (bad)
+            continue;
 
-            P = (ai->length >= bi->length) ? ai : bi;
-            Q = (ai->length >= bi->length) ? bi : ai;
-            gr_poly_fit_length(g + i, Q->length, cctx);
-            status |= _gr_poly_gcd(g[i].coeffs, &lenG, P->coeffs, P->length, Q->coeffs, Q->length, cctx);
-            if (status != GR_SUCCESS || lenG == 0)
-            {
-                status = GR_SUCCESS;
-                bad = 1;
-                break;
-            }
-            _gr_poly_set_length(g + i, lenG, cctx);
-            status |= gr_poly_make_monic(g + i, g + i, cctx);
-
-            if (lenG - 1 > top)
+        if (_batch_gcd(g, ia, ib, S, cctx) != GR_SUCCESS)
+        {
+            status = GR_SUCCESS;
+            continue;
+        }
+        for (i = 0; i < S && !bad; i++)
+        {
+            lenG = g[i].length;
+            if (lenG == 0 || lenG - 1 > top)
                 bad = 1;                /* an unlucky s */
             else if (lenG - 1 < top)
                 goto cleanup;           /* the support is wrong */
         }
-        if (status != GR_SUCCESS)
-            goto cleanup;
         if (bad)
             continue;
 
@@ -3022,7 +3114,7 @@ _skel_image(gr_mpoly_t G, const gr_mpoly_t A, const gr_mpoly_t B,
     }
 
 cleanup:
-    for (i = 0; i < S; i++)
+    for (i = 0; i < 3 * S; i++)
         gr_poly_clear(g + i, cctx);
     flint_free(g);
     for (l = 0; l < nvars; l++)
@@ -3033,8 +3125,6 @@ cleanup:
         }
     flint_free(pw);
     flint_free(maxdeg);
-    gr_poly_clear(ai, cctx);
-    gr_poly_clear(bi, cctx);
     GR_TMP_CLEAR(t, cctx);
     GR_TMP_CLEAR_VEC(wp, nmax, cctx);
     GR_TMP_CLEAR_VEC(rhs, S, cctx);
@@ -5869,7 +5959,7 @@ _reduce_mod_residues(gr_mpoly_t Ap, gr_mpoly_ctx_t pctx, const gr_mpoly_t A,
 
 /*
     H = the combination by CRT of H (mod m) and Gp (mod p, exponents in
-    H->bits), symmetric; m *= p; returns whether H changed. With the
+    H->bits), symmetric; m *= p. With the
     inverse of m mod p computed once: a coefficient h becomes h + m s, s
     in (-p/2, p/2] the residue of (g - h) / m mod p (where s = 0, as for
     every coefficient of a stable H, h itself). For h in the symmetric
@@ -5877,7 +5967,7 @@ _reduce_mod_residues(gr_mpoly_t Ap, gr_mpoly_ctx_t pctx, const gr_mpoly_t A,
     it), |h + m s| <= (m - 1)/2 + m (p - 1)/2 = (m p - 1)/2, in the
     symmetric range of m p.
 */
-static int
+static void
 _crt_merge(gr_mpoly_t H, fmpz_t m, const gr_mpoly_t Gp, ulong p,
                             gr_mpoly_t T, const ulong * cmpmask, slong N,
                             gr_mpoly_ctx_t ctx)
@@ -5888,7 +5978,7 @@ _crt_merge(gr_mpoly_t H, fmpz_t m, const gr_mpoly_t Gp, ulong p,
     fmpz * tc;
     nmod_t mod;
     ulong minv, hp, gv, sres;
-    int changed = 0, cmp, have_h;
+    int cmp, have_h;
 
     nmod_init(&mod, p);
     minv = n_invmod(fmpz_get_nmod(m, mod), p);
@@ -5917,7 +6007,6 @@ _crt_merge(gr_mpoly_t H, fmpz_t m, const gr_mpoly_t Gp, ulong p,
 
         if (sres != 0)
         {
-            changed = 1;
             if (sres > p / 2)
                 fmpz_submul_ui(tc + k, m, p - sres);
             else
@@ -5947,8 +6036,6 @@ _crt_merge(gr_mpoly_t H, fmpz_t m, const gr_mpoly_t Gp, ulong p,
     _gr_mpoly_set_length(T, k, ctx);
     gr_mpoly_swap(H, T, ctx);
     fmpz_mul_ui(m, m, p);
-
-    return changed;
 }
 
 static int _gcd_core_generic(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
@@ -5967,12 +6054,15 @@ static int _gcd_core_generic(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
 #define MULTIMOD_DIV_RATIO 4
 
 /*
-    After the first prime, an interpolant H whose coefficients are all at
-    least MULTIMOD_EARLY_MARGIN bits below the prime (which the symmetric
-    lift of a wrong image gives with probability about 2^-MARGIN per
-    coefficient) is tried at once by division, rather than after a second
-    prime leaves it unchanged: a small gcd then needs a single image. A
-    failed try leaves the usual one once H is stable.
+    An interpolant H whose coefficients are all at least
+    MULTIMOD_EARLY_MARGIN bits below the modulus m (which the symmetric
+    lift of an H not yet determined gives with probability about
+    2^-MARGIN per coefficient) is tried by division, after any prime: a
+    gcd then needs the primes its coefficients need, a small one a single
+    image, rather than one more to show H unchanged (which the margin
+    test subsumes: 0.87 to 0.98 times the instructions for gcds of 10 to
+    1500 bits of inputs of 2000 bits). After a failed try, the next waits
+    for MULTIMOD_EARLY_MARGIN more bits of m.
 */
 #define MULTIMOD_EARLY_MARGIN 8
 
@@ -5982,10 +6072,10 @@ static int _gcd_core_generic(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
 #define MULTIMOD_EST_SMALL_DEGREE (WORD(1) << 12)
 
 static int
-_multimod_early(const gr_mpoly_t H, ulong p)
+_multimod_early(const gr_mpoly_t H, const fmpz_t m)
 {
     slong hbits = FLINT_ABS(_fmpz_vec_max_bits((const fmpz *) H->coeffs, H->length));
-    return hbits + MULTIMOD_EARLY_MARGIN <= (slong) FLINT_BIT_COUNT(p) - 1;
+    return hbits + MULTIMOD_EARLY_MARGIN <= (slong) fmpz_bits(m) - 1;
 }
 
 static int
@@ -6092,8 +6182,8 @@ _gcd_multimod_algo(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
     ulong p, * cmpmask, * lmH;
     int status = GR_SUCCESS, have_H = 0, done = 0, have_form = 0;
     int tried_est = 0, tried_a = 0, tried_b = 0, alias_A, alias_B;
-    int est_ok = 0, tried_div = 0, pre_ta = 1, pre_tb = 1, coprime = 0;
-    int tried_early = 0, early;
+    int est_ok = 0, pre_ta = 1, pre_tb = 1, coprime = 0;
+    slong next_try_bits = 0;
     gr_mpoly_t HA, HB, Abm, Bbm;
     fmpz_t bound;
     slong nimages = 0, x0, * dG, * dA, * dB;
@@ -6294,7 +6384,7 @@ _gcd_multimod_algo(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
     for (nprimes = 0; nprimes < MULTIMOD_MAX_PRIMES && !done && status == GR_SUCCESS; nprimes++)
     {
         ulong gp;
-        int cmp, changed;
+        int cmp;
         const ulong * ra = NULL, * rb = NULL;
 
         if (use_batch)
@@ -6517,7 +6607,6 @@ _gcd_multimod_algo(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
             fmpz_set_ui(m, p);
             mpoly_monomial_set(lmH, Gm->exps, N);
             have_H = 1;
-            changed = 1;
         }
         else
         {
@@ -6525,7 +6614,7 @@ _gcd_multimod_algo(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
             _crt_merge(HA, t, Abm, p, T, cmpmask, N, ctx);
             fmpz_set(t, m);
             _crt_merge(HB, t, Bbm, p, T, cmpmask, N, ctx);
-            changed = _crt_merge(H, m, Gm, p, T, cmpmask, N, ctx);
+            _crt_merge(H, m, Gm, p, T, cmpmask, N, ctx);
         }
 
         /* with the cofactors: done, without a division, once the modulus
@@ -6549,18 +6638,14 @@ _gcd_multimod_algo(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
             goto next;
         }
 
-        /* once stable, or after the first prime if H is small: the
-           primitive part of H, if it divides both; with the cofactors only
-           where these divisions, by an H of few terms and words, cost less
-           than the primes the heights still need */
-        early = (changed && nimages == 1 && !tried_early && _multimod_early(H, p));
-        if (((!changed && !tried_div) || early) &&
+        /* once H is well below the modulus: its primitive part, if it
+           divides both; with the cofactors only where these divisions, by
+           an H of few terms and words, cost less than the primes the
+           heights still need */
+        if ((slong) fmpz_bits(m) >= next_try_bits && _multimod_early(H, m) &&
                 _multimod_divide_first(H, m, bound))
         {
-            if (early)
-                tried_early = 1;
-            else
-                tried_div = 1;
+            next_try_bits = fmpz_bits(m) + MULTIMOD_EARLY_MARGIN;
             status |= gr_mpoly_set(Gt, H, ctx);
             _fmpz_vec_content(t, ZC(Gt), Gt->length);
             if (fmpz_sgn(ZC(Gt) + 0) < 0)

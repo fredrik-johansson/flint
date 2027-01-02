@@ -802,7 +802,13 @@ images are found from its support by Zippel's sparse interpolation
 systems), falling back to the full image when that fails, if the
 evaluations for an image (the points, at least the largest group of
 terms of equal degree in the main variable, times the terms of the
-inputs) cost less than the estimate of the dense recursion.
+inputs) cost less than the estimate of the dense recursion. The
+univariate GCDs at the points of an image run in lockstep while their
+remainder sequences have the same lengths, as they do at random points:
+one inversion (Montgomery's trick) serves the leading coefficients of
+all at each step, where each Euclidean algorithm would invert its own
+(about 7% of the time of a GCD over $\mathbb{Z}$ with 1024-bit
+coefficients, whose images had 5 to 8 points of degree 14).
 :::
 
 ::: function
@@ -826,31 +832,36 @@ dividing the other is found at once, and when the image is sparse (and
 the skeleton is cheap, as in `_gr_mpoly_gcd_brown`) the later ones come
 from its support by Zippel's sparse interpolation over the new prime,
 with the cofactors by exact division modulo $p$ (which also checks the
-image), falling back to the full GCD. Once a prime leaves $H$ unchanged,
-it is divided into both inputs over $\mathbb{Z}$ instead, if these
-divisions (about the terms and words of $H$ per term of the inputs) cost
-less than the primes the heights still need. Sets `G` canonical (with a positive leading
+image), falling back to the full GCD. Once the coefficients of $H$ are
+all at least 8 bits below the product $m$ of the primes, which an $H$
+not yet determined gives with probability about $2^{-8}$ per
+coefficient, the primitive part of $H$ is divided into both inputs over
+$\mathbb{Z}$ instead, if these divisions (about the terms and words of
+$H$ per term of the inputs) cost less than the primes the heights still
+need: it is the GCD if it divides both (its leading monomial, that of an
+image, bounds that of the GCD from above). After a failed try the next
+waits for 8 more bits of $m$. A GCD thus needs the primes its
+coefficients need, a small one a single image. Sets `G` canonical (with a positive leading
 coefficient), or returns `GR_UNABLE`.
 
 The degree estimates before the first image (which settle a GCD 1 or
 one input dividing the other) work modulo the 20-bit prime 1048583 when
 the degrees are below $2^{12}$, else modulo the first 62-bit prime. Where
 the inputs have coefficients of more than one word, their residues come
-by `_fmpz_vec_multi_mod_ui_batch`: the first two primes alone (the
-first image and the one that checks it), then batches doubling from 2 up
-to 256 primes and up to the number the heights call for, then by a
-quarter of the primes so far. After the first prime, an $H$ whose
-coefficients are all at least 8 bits below the prime is tried at once
-by division, so that a small GCD needs a single image (a failed try
-leaves the one once $H$ is stable). Each image is merged into $H$ and
+by `_fmpz_vec_multi_mod_ui_batch`: the first two primes alone, then
+batches doubling from 2 up to 256 primes and up to the number the
+heights call for, then by a quarter of the primes so far. Each image is
+merged into $H$ and
 the cofactors with one inverse of the product of the earlier primes per
 prime, the coefficients that the image leaves unchanged untouched.
-Against one reduction and one `fmpz_CRT_ui` per coefficient and prime
-and a 62-bit estimate prime: 0.79, 0.93 and 0.97 times the instructions
-on $\gcd(GA, GB)$ in three variables with coefficients of 8192, 1024 and
+Against one reduction and one `fmpz_CRT_ui` per coefficient and prime,
+a 62-bit estimate prime and a division tried only once a prime leaves
+$H$ unchanged: 0.79, 0.93 and 0.97 times the instructions on
+$\gcd(GA, GB)$ in three variables with coefficients of 8192, 1024 and
 256 bits; 0.78 to 0.94 on a GCD of 10-bit coefficients of inputs of 200
-to 8000 bits (the same for one of 200 bits); 0.83 to 0.88 on trivial
-GCDs.
+to 8000 bits, of which the division once $H$ is below the margin gives
+0.87 to 0.98 (on GCDs of 10 to 1500 bits of inputs of 2000 bits); 0.83
+to 0.88 on trivial GCDs.
 :::
 
 ::: function
