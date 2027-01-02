@@ -28,6 +28,13 @@
 #include "thread_pool.h"
 #include "thread_support.h"
 
+
+/* the dense methods (degree bounds by univariate images, Brown's algorithm)
+   decline degrees above EST_MAX_FREE_DEGREE that exceed
+   EST_MAX_DEGREE_PER_TERM times the terms of the inputs */
+#define EST_MAX_FREE_DEGREE (WORD(1) << 20)
+#define EST_MAX_DEGREE_PER_TERM 256
+
 /*
     The GCD dispatch: _gr_mpoly_gcd_cofactors_reduce does the cheap
     reductions that the typed modules shared: a gcd with a single term,
@@ -3454,6 +3461,18 @@ _gr_mpoly_gcd_brown_mode(gr_mpoly_t G, gr_mpoly_t Abar, gr_mpoly_t Bbar,
     slong num_handles = 0, nbatch = 0, qpos = 0, qlen = 0;
     _brown_job_struct * jobs = NULL;
 
+    /* dense in every variable: not for degrees out of proportion to the
+       terms (EST_MAX_FREE_DEGREE, EST_MAX_DEGREE_PER_TERM) */
+    for (j = 0; j < nvars; j++)
+        if (FLINT_MAX(L->Amax[j], L->Bmax[j]) > EST_MAX_FREE_DEGREE &&
+            FLINT_MAX(L->Amax[j], L->Bmax[j]) / EST_MAX_DEGREE_PER_TERM >
+                                    (ulong) (A->length + B->length))
+        {
+            if (ws_own != NULL)
+                _brown_ws_free(ws_own, ctx);
+            return GR_UNABLE;
+        }
+
     /* the variable of smallest degree, for the fewest points */
     v = -1;
     for (j = 0; j < nvars; j++)
@@ -4999,6 +5018,17 @@ _gcd_degree_bounds_full(slong * bound, const gr_mpoly_t A, const gr_mpoly_t B,
 
     for (j = 0; j < nvars; j++)
         maxd = FLINT_MAX(maxd, FLINT_MAX(L->Amax[j], L->Bmax[j]));
+
+    /* the univariate images are dense: none for degrees out of proportion
+       to the terms (the bounds are then the degrees) */
+    if (maxd > EST_MAX_FREE_DEGREE &&
+        (ulong) maxd / EST_MAX_DEGREE_PER_TERM > (ulong) (A->length + B->length))
+    {
+        for (j = 0; j < nvars; j++)
+            bound[j] = (L->Amax[j] == 0 || L->Bmax[j] == 0) ? 0 :
+                                    FLINT_MIN(L->Amax[j], L->Bmax[j]);
+        return 0;
+    }
 
     if (fast)
     {

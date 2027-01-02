@@ -406,8 +406,25 @@ _gr_fmpq_is_invertible(const fmpq_t x, const gr_ctx_t ctx)
 static int
 _gr_fmpq_pow_ui(fmpq_t res, const fmpq_t x, ulong exp, const gr_ctx_t ctx)
 {
-    fmpq_pow_si(res, x, exp);
-    return GR_SUCCESS;
+    if (exp <= WORD_MAX)
+    {
+        fmpq_pow_si(res, x, exp);
+        return GR_SUCCESS;
+    }
+
+    /* (an exponent over WORD_MAX, which fmpq_pow_si would read as
+       negative) */
+    if (fmpq_is_zero(x) || fmpq_is_one(x))
+    {
+        fmpq_set(res, x);
+        return GR_SUCCESS;
+    }
+    if (fmpz_equal_si(fmpq_numref(x), -1) && fmpz_is_one(fmpq_denref(x)))
+    {
+        fmpq_set_si(res, (exp % 2) ? -1 : 1, 1);
+        return GR_SUCCESS;
+    }
+    return GR_UNABLE;
 }
 
 static int

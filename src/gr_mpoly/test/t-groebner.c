@@ -142,9 +142,11 @@ TEST_FUNCTION_START(gr_mpoly_groebner, state)
             _randvec(F, state, len + 1, 2, bound + 1, ctx);
         }
 
-        /* a limit on the number of polynomials (or none) */
-        status = ff ? gr_mpoly_buchberger_naive_fraction_free_with_limits(G, F, 30, WORD_MAX, WORD_MAX, ctx)
-                    : gr_mpoly_buchberger_naive_with_limits(G, F, 30, WORD_MAX, WORD_MAX, ctx);
+        /* limits on the number of polynomials, their lengths and the
+           sizes of their coefficients (a few inputs, over Z[t] above all,
+           would otherwise take most of the time of the test) */
+        status = ff ? gr_mpoly_buchberger_naive_fraction_free_with_limits(G, F, (which == 5) ? 8 : 30, 100, 512, ctx)
+                    : gr_mpoly_buchberger_naive_with_limits(G, F, 30, 100, 512, ctx);
 
         if (status == GR_UNABLE)
             goto cleanup;

@@ -27,6 +27,7 @@ TEST_FUNCTION_START(gr_mpoly_content_vars, state)
         gr_mpoly_ctx_t ctx;
         gr_mpoly_t A, F, G, C, D, Q;
         slong i, nvars, num, vars[8], vars2[8], len;
+        int huge;
         flint_bitcnt_t ebits;
         int status, which = n_randint(state, 4);
 
@@ -82,7 +83,19 @@ TEST_FUNCTION_START(gr_mpoly_content_vars, state)
 
         status = gr_mpoly_content_vars(C, A, vars, num, ctx);
 
-        if (status == GR_DOMAIN || (status != GR_SUCCESS && which <= 1 && A->bits <= FLINT_BITS))
+        /* over Z and Q, GR_UNABLE only for exponents over one word, or
+           degrees out of the reach of dense univariate gcds */
+        huge = (A->bits > FLINT_BITS);
+        if (!huge && A->length > 0)
+        {
+            slong * degs = flint_malloc(nvars * sizeof(slong));
+            gr_mpoly_degrees_si(degs, A, ctx);
+            for (i = 0; i < nvars; i++)
+                huge = huge || degs[i] > (WORD(1) << 20);
+            flint_free(degs);
+        }
+
+        if (status == GR_DOMAIN || (status != GR_SUCCESS && which <= 1 && !huge))
         {
             flint_printf("FAIL: status %d\n", status);
             gr_ctx_println(cctx); flint_printf("num %wd A = ", num); gr_mpoly_print_pretty(A, ctx); flint_printf("\n");

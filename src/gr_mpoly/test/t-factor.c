@@ -156,7 +156,12 @@ _at_least(const fmpz_vec_t exp, slong planted)
 {
     slong i, n = 0;
     for (i = 0; i < exp->length; i++)
+    {
+        /* (an exponent over a word counts for all: a power of x) */
+        if (!fmpz_fits_si(exp->entries + i))
+            return 1;
         n += fmpz_get_si(exp->entries + i);
+    }
     return n >= planted;
 }
 

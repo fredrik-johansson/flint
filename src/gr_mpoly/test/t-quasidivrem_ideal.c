@@ -49,7 +49,7 @@ TEST_FUNCTION_START(gr_mpoly_quasidivrem_ideal, state)
 
         alen = 1 + n_randint(state, 8);
         elen = 1 + n_randint(state, 5);
-        ebits = 2 + n_randint(state, 6);
+        ebits = 2 + n_randint(state, 4);   /* (degrees to 127 made a few inputs over Q take most of the time) */
 
         status = GR_SUCCESS;
         status |= gr_mpoly_randtest_bits(A, state, alen, ebits, ctx);
