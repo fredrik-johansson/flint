@@ -68,7 +68,7 @@
 #include "t-rising_ui_jet_bsgs.c"
 #include "t-si.c"
 #include "t-sum_fmpq_arb.c"
-#include "t-sum_fmpq_arb_fx.c"
+#include "t-sum_fmpq_arb_fxrs.c"
 #include "t-sum_fmpq_imag_arb.c"
 #include "t-u_integration.c"
 #include "t-wrappers.c"
@@ -134,7 +134,7 @@ test_struct tests[] =
     TEST_FUNCTION(arb_hypgeom_rising_ui_jet_bsgs),
     TEST_FUNCTION(arb_hypgeom_si),
     TEST_FUNCTION(arb_hypgeom_sum_fmpq_arb),
-    TEST_FUNCTION(arb_hypgeom_sum_fmpq_arb_fx),
+    TEST_FUNCTION(arb_hypgeom_sum_fmpq_arb_fxrs),
     TEST_FUNCTION(arb_hypgeom_sum_fmpq_imag_arb),
     TEST_FUNCTION(arb_hypgeom_u_integration),
     TEST_FUNCTION(arb_hypgeom_wrappers)

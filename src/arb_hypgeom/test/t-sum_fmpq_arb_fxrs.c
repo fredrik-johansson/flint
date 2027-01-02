@@ -23,7 +23,7 @@
    for inexact z its majorant sum k |t_k| of the derivative may lose
    log2 N bits to the propagation of the radius in ball arithmetic, in
    alternating series) */
-TEST_FUNCTION_START(arb_hypgeom_sum_fmpq_arb_fx, state)
+TEST_FUNCTION_START(arb_hypgeom_sum_fmpq_arb_fxrs, state)
 {
     slong iter, succ = 0;
 
@@ -36,7 +36,7 @@ TEST_FUNCTION_START(arb_hypgeom_sum_fmpq_arb_fx, state)
 
         alen = n_randint(state, 3);
         blen = n_randint(state, 4);
-        prec = 2 + n_randint(state, 700);
+        prec = 2 + n_randint(state, 1100);
         N = n_randint(state, 400);
         reciprocal = (alen > blen) && n_randint(state, 2);
 
@@ -59,7 +59,7 @@ TEST_FUNCTION_START(arb_hypgeom_sum_fmpq_arb_fx, state)
         if (n_randint(state, 2))
             arb_get_mid_arb(z, z);
 
-        ok = _arb_hypgeom_sum_fmpq_arb_fx(s1, a, alen, b, blen, z, reciprocal, N, prec);
+        ok = _arb_hypgeom_sum_fmpq_arb_fxrs(s1, a, alen, b, blen, z, reciprocal, N, prec);
 
         if (ok)
         {
