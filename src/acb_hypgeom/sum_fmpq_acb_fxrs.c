@@ -215,15 +215,16 @@ _acb_hypgeom_sum_fmpq_acb_fxrs(acb_t res, const fmpq * a, slong alen, const fmpq
 {
     slong i, j, n, L, wp, ng, m, cnum, cden, rmax, g, sg, ns, E1;
     double rho, l2rho, err, eest, amp, lmax, es, mm;
+    slong Em, Lm;
     fx_xd u, uk;
     slong ai[4], aq[4], bi[4], bq[4], alen2 = alen, blen2 = blen;
     slong *Aa = NULL, *Ba = NULL, *gst = NULL, *Ep = NULL;
     int *Rs = NULL, *Is = NULL;
     double * lg = NULL;
-    nn_ptr Rm = NULL, Im = NULL, sr = NULL, si = NULL, ar = NULL, ai_ = NULL, T = NULL, H1 = NULL, H2 = NULL;
+    nn_ptr Rm = NULL, Im = NULL, Rmm = NULL, Imm = NULL, sr = NULL, si = NULL, ar = NULL, ai_ = NULL, T = NULL, H1 = NULL, H2 = NULL;
     acb_t W;
     mag_t Rw, t;
-    int srs, sis, ok = 0, taper;
+    int srs, sis, ok = 0, taper, align;
 
     if (N <= 2 || !acb_is_finite(z))
         return 0;
@@ -284,6 +285,8 @@ _acb_hypgeom_sum_fmpq_acb_fxrs(acb_t res, const fmpq * a, slong alen, const fmpq
         frexp(eest, &e);
         n = (prec + 16 + e + FLINT_BITS - 1) / FLINT_BITS;
         n = FLINT_MAX(n, 2);
+        align = (n >= FX_ALIGN_LIMBS);
+        n += align;
     }
     L = n + 2;
 
@@ -356,6 +359,31 @@ _acb_hypgeom_sum_fmpq_acb_fxrs(acb_t res, const fmpq * a, slong alen, const fmpq
         mm = sqrt(x * x + y * y) * (1.0 + 1e-15);
     }
 
+    /* W^m normalised for the starts of the blocks, the powers aligned
+       (see sum_fmpq_arb_fxrs.c) */
+    Lm = L;
+    Em = Ep[m];
+    Rmm = flint_malloc(sizeof(ulong) * L);
+    Imm = flint_malloc(sizeof(ulong) * L);
+    flint_mpn_copyi(Rmm, Rm + m * L, L);
+    flint_mpn_copyi(Imm, Im + m * L, L);
+    if (align)
+    {
+        slong * Ep2 = flint_malloc(sizeof(slong) * (m + 1));
+        nn_ptr P;
+
+        for (j = 0; j <= m; j++)
+            Ep2[j] = Ep[j];
+        P = fx_align_powers(Rm, Ep, m, L);
+        flint_free(Rm);
+        Rm = P;
+        P = fx_align_powers(Im, Ep2, m, L);
+        flint_free(Im);
+        Im = P;
+        flint_free(Ep2);
+        L++;
+    }
+
     sr = flint_malloc(sizeof(ulong) * (n + 2));
     si = flint_malloc(sizeof(ulong) * (n + 2));
     ar = flint_malloc(sizeof(ulong) * (n + 2));
@@ -380,7 +408,7 @@ _acb_hypgeom_sum_fmpq_acb_fxrs(acb_t res, const fmpq * a, slong alen, const fmpq
         if (g < ng - 1 && gst[g + 1] % m == 0)
         {
             slong q = ns + 1;
-            nn_srcptr Rt = Rm + m * L + L - q, It = Im + m * L + L - q;
+            nn_srcptr Rt = Rmm + Lm - q, It = Imm + Lm - q;
             int t1, t2;
 
             fx_mulhigh_short(H1, sr, Rt, q);
@@ -393,12 +421,14 @@ _acb_hypgeom_sum_fmpq_acb_fxrs(acb_t res, const fmpq * a, slong alen, const fmpq
             flint_mpn_copyi(si, ai_, q);
             srs = t1;
             sis = t2;
-            sg += Ep[m];
+            sg += Em;
             es = es * mm + 4.0 * FX_SQRT2 + 1.0;
         }
 
         fx_tail_group(&u, &uk, Aa, Ba, k0, r, rho);
         sg2 = fx_xd_exponent(u) + (slong) ceil((double) j0 * l2rho) + 1;
+        if (align)
+            sg2 = FLINT_BITS * (sg2 >= 0 ? (sg2 + FLINT_BITS - 1) / FLINT_BITS : -((-sg2) / FLINT_BITS));
 
         n2 = n;
         if (taper)
@@ -433,13 +463,9 @@ _acb_hypgeom_sum_fmpq_acb_fxrs(acb_t res, const fmpq * a, slong alen, const fmpq
             int kneg = (kap < 0);
 
             sh = Ep[jj] - sg2 + FLINT_BITS * (n2 - L);
-            fx_shift2(T, xn2, Rm + jj * L, L, sh);
-            fx_addmul_v(ar, T, xn2, kabs, kneg ^ Rs[jj]);
+            fx_addmul_shifted(ar, xn2, Rm + jj * L, L, sh, kabs, kneg ^ Rs[jj], T);
             if (jj != 0)
-            {
-                fx_shift2(T, xn2, Im + jj * L, L, sh);
-                fx_addmul_v(ai_, T, xn2, kabs, kneg ^ Is[jj]);
-            }
+                fx_addmul_shifted(ai_, xn2, Im + jj * L, L, sh, kabs, kneg ^ Is[jj], T);
             eacc += FX_SQRT2 * (double) kabs;
         }
 
@@ -448,10 +474,8 @@ _acb_hypgeom_sum_fmpq_acb_fxrs(acb_t res, const fmpq * a, slong alen, const fmpq
             slong sh = sg - sg2 + FLINT_BITS * (n2 - ns);
             int pneg = (PA < 0);
 
-            fx_shift2(T, xn2, sr, ns + 1, sh);
-            fx_addmul_v(ar, T, xn2, PAabs, pneg ^ srs);
-            fx_shift2(T, xn2, si, ns + 1, sh);
-            fx_addmul_v(ai_, T, xn2, PAabs, pneg ^ sis);
+            fx_addmul_shifted(ar, xn2, sr, ns + 1, sh, PAabs, pneg ^ srs, T);
+            fx_addmul_shifted(ai_, xn2, si, ns + 1, sh, PAabs, pneg ^ sis, T);
             eacc += (double) PAabs * (es * fx_pow2(sh) + FX_SQRT2);
         }
 
@@ -521,6 +545,8 @@ cleanup:
     flint_free(lg);
     flint_free(Rm);
     flint_free(Im);
+    flint_free(Rmm);
+    flint_free(Imm);
     flint_free(Ep);
     flint_free(Rs);
     flint_free(Is);

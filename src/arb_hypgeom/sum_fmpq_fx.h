@@ -328,9 +328,14 @@ fx_shift2(nn_ptr dst, slong dn, nn_srcptr src, slong sn, slong sh)
         }
         else if (hi > 0)
         {
-            for (i = 0; i + 1 < hi; i++)
-                dst[i] = (src[i + q] >> s) | (src[i + q + 1] << (FLINT_BITS - s));
-            dst[hi - 1] = src[hi - 1 + q] >> s;
+            if (hi >= 8)
+                mpn_rshift(dst, src + q, hi, s);
+            else
+            {
+                for (i = 0; i + 1 < hi; i++)
+                    dst[i] = (src[i + q] >> s) | (src[i + q + 1] << (FLINT_BITS - s));
+                dst[hi - 1] = src[hi - 1 + q] >> s;
+            }
             if (hi - 1 + q + 1 < sn)
                 dst[hi - 1] |= src[hi + q] << (FLINT_BITS - s);
         }
@@ -348,8 +353,17 @@ fx_shift2(nn_ptr dst, slong dn, nn_srcptr src, slong sn, slong sh)
         hi = FLINT_MIN(dn, q + sn);
         if (s == 0)
         {
-            for (i = lo; i < hi; i++)
-                dst[i] = src[i - q];
+            if (hi > lo)
+                flint_mpn_copyi(dst + lo, src + (lo - q), hi - lo);
+        }
+        else if (hi - lo >= 8)
+        {
+            ulong cy = mpn_lshift(dst + lo, src + (lo - q), hi - lo, s);
+            if (hi < dn)
+            {
+                dst[hi] = cy;
+                hi++;
+            }
         }
         else
         {
@@ -459,6 +473,100 @@ fx_addmul_v(nn_ptr r, nn_srcptr x, slong n, ulong c, int sub)
         mpn_submul_1(r, x, n, c);
     else
         mpn_addmul_1(r, x, n, c);
+}
+
+/* r += c x 2^sh (sub: r -= ...) modulo B^rn for x of xn limbs, the
+   truncated part of the shifted x dropped as by fx_shift2: for sh a
+   multiple of FLINT_BITS straight from x (a window of r, the carry
+   propagated), else through the scratch T of rn limbs */
+FLINT_FORCE_INLINE void
+fx_addmul_shifted(nn_ptr r, slong rn, nn_srcptr x, slong xn, slong sh, ulong c, int sub, nn_ptr T)
+{
+    slong q, len;
+    ulong cy;
+
+    if (sh % FLINT_BITS != 0)
+    {
+        fx_shift2(T, rn, x, xn, sh);
+        fx_addmul_v(r, T, rn, c, sub);
+        return;
+    }
+
+    q = sh / FLINT_BITS;
+    if (q <= 0)
+    {
+        x += -q;
+        xn += q;
+    }
+    else
+    {
+        r += q;
+        rn -= q;
+    }
+    len = FLINT_MIN(xn, rn);
+    if (len <= 0)
+        return;
+    if (len == rn)
+    {
+        fx_addmul_v(r, x, rn, c, sub);
+        return;
+    }
+    if (sub)
+    {
+        cy = mpn_submul_1(r, x, len, c);
+        mpn_sub_1(r + len, r + len, rn - len, cy);
+    }
+    else
+    {
+        cy = mpn_addmul_1(r, x, len, c);
+        mpn_add_1(r + len, r + len, rn - len, cy);
+    }
+}
+
+/* an upper bound for the fraction x of n limbs, from its top three */
+FLINT_FORCE_INLINE double
+fx_fraction_upper(nn_srcptr x, slong n)
+{
+    double v = 0.0, w = 1.0;
+    slong i;
+
+    for (i = 0; i < 3 && i < n; i++)
+    {
+        w = ldexp(w, -FLINT_BITS);
+        v += (double) x[n - 1 - i] * w;
+    }
+    return (v + w) * (1.0 + 1e-15);
+}
+
+/* (units and power exponents at multiples of FLINT_BITS from this many
+   limbs, with one more limb for the up to FLINT_BITS - 1 bits lost to
+   the rounding of the units: the shifts of the powers and of the
+   partial sums become offsets, about a third of the time of a term
+   of many limbs) */
+#ifndef FX_ALIGN_LIMBS
+#define FX_ALIGN_LIMBS 6
+#endif
+
+/* the powers M_j 2^(E_j), j <= m, of L limbs each, as fractions of L +
+   1 limbs with the exponents E_j rounded up to multiples of FLINT_BITS
+   (exact: the extra limb takes the bits shifted out) */
+static nn_ptr
+fx_align_powers(nn_srcptr Mp, slong * Ep, slong m, slong L)
+{
+    slong j, La = L + 1;
+    nn_ptr P = flint_malloc(sizeof(ulong) * La * (m + 1));
+
+    for (j = 0; j <= m; j++)
+    {
+        slong d = ((FLINT_BITS - Ep[j] % FLINT_BITS) % FLINT_BITS + FLINT_BITS) % FLINT_BITS;
+
+        P[j * La] = 0;
+        flint_mpn_copyi(P + j * La + 1, Mp + j * L, L);
+        if (d != 0)
+            mpn_rshift(P + j * La, P + j * La, La, (unsigned int) d);
+        Ep[j] += d;
+    }
+    return P;
 }
 
 /* A(k), B(k) for k < N (Aa, Ba) and the groups gst[0 .. ng] of the
