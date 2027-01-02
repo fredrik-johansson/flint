@@ -10,6 +10,7 @@
 */
 
 #include "acb.h"
+#include "arb_hypgeom.h"
 #include "acb_hypgeom.h"
 
 static void
@@ -18,6 +19,15 @@ _acb_hypgeom_li(acb_t res, const acb_t z, slong prec)
     if (acb_is_zero(z))
     {
         acb_zero(res);
+    }
+    else if (acb_is_real(z) && arb_is_positive(acb_realref(z)))
+    {
+        /* (the real Ei, which chooses between the series, the incomplete
+           gamma function and the bit-burst algorithm; it does not call
+           back here) */
+        arb_log(acb_realref(res), acb_realref(z), prec);
+        arb_hypgeom_ei(acb_realref(res), acb_realref(res), prec);
+        arb_zero(acb_imagref(res));
     }
     else
     {
