@@ -1588,7 +1588,25 @@ _tca_tower_flat_independent(gr_tower_flat_struct * U)
     a relation between the generators could make f reducible, except that
     a polynomial in one variable (over the complex field, of degree 1), of
     total degree 1, or of degree 1 in some variable whose coefficient is a
-    number, is irreducible whatever the coefficients.
+    number, is irreducible whatever the other coefficients, once the
+    coefficients which make it so are proven nonzero.
+
+    Only the tower U of the coefficients of f is tested, not the tower in
+    which the factorization was computed: U is a subtower (with the
+    generators in the definitions of its algebraic steps, and the steps
+    proven irreducible), and the formal field K of U a subfield of the
+    formal field L of the factorization. Irreducibility over the algebraic
+    closure of L implies it over the algebraic closure of K, which is
+    contained in it. When the transcendental generators of U are
+    algebraically independent, K is isomorphic to the field of numbers it
+    represents, and absolute irreducibility, which does not depend on the
+    algebraically closed field containing K, holds over the complex
+    numbers. In the real fields the isomorphism keeps the ordering (the
+    signs are those of the numbers), and irreducibility over the real
+    closure, absolute irreducibility or a product of two conjugate
+    absolutely irreducible factors which are not real, holds over the
+    reals in the same way. Relations among generators outside U do not
+    matter: they do not change K.
 */
 static int
 _proven_irreducible(const gr_mpoly_t f, gr_mpoly_ctx_t Actx)
@@ -1605,17 +1623,39 @@ _proven_irreducible(const gr_mpoly_t f, gr_mpoly_ctx_t Actx)
     for (nv = 0, i = 0; i < n; i++)
         nv += (degs[i] > 0);
 
-    if (nv <= 1 || gr_mpoly_total_degree_si(f, Actx) <= 1)
+    /* the shortcuts below rest on coefficients which are proven nonzero
+       (a coefficient whose zero test is undecided may be zero, and f
+       then reducible, as c x + y^2 - z^2 for c = 0) */
+    if (gr_mpoly_total_degree_si(f, Actx) <= 1)
     {
-        res = 1;
-        goto cleanup;
+        /* a linear form, nonconstant once one of its coefficients of
+           degree 1 is proven nonzero */
+        slong N = mpoly_words_per_exp(f->bits, GR_MPOLY_MCTX(Actx)), j, t;
+        for (i = 0; i < f->length && !res; i++)
+        {
+            mpoly_get_monomial_si(e, f->exps + N * i, f->bits, GR_MPOLY_MCTX(Actx));
+            for (t = 0, j = 0; j < n; j++)
+                t += e[j];
+            res = (t == 1 && gr_is_zero(GR_ENTRY(f->coeffs, i, ctx->sizeof_elem), ctx) == T_FALSE);
+        }
+        if (res)
+            goto cleanup;
+    }
+    else if (nv <= 1)
+    {
+        /* one variable: the first term has the highest degree */
+        if (gr_is_zero(f->coeffs, ctx) == T_FALSE)
+        {
+            res = 1;
+            goto cleanup;
+        }
     }
 
     /* degree 1 in x_v, the coefficient of x_v a number: x_v is the only
        monomial of f divisible by x_v */
     for (v = 0; v < n && !res; v++)
     {
-        slong count = 0, total = 0;
+        slong count = 0, total = 0, at = -1;
 
         if (degs[v] != 1)
             continue;
@@ -1631,9 +1671,11 @@ _proven_irreducible(const gr_mpoly_t f, gr_mpoly_ctx_t Actx)
             {
                 count++;
                 total = t;
+                at = i;
             }
         }
-        res = (count == 1 && total == 1);
+        res = (count == 1 && total == 1 &&
+               gr_is_zero(GR_ENTRY(f->coeffs, at, ctx->sizeof_elem), ctx) == T_FALSE);
     }
 
     if (res)

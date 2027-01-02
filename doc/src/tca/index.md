@@ -688,9 +688,17 @@ algebraically independent. A factor is therefore returned as
 irreducible only if it is so whatever the relations between the
 generators (in one variable, of total degree 1, of degree 1 in a
 variable whose coefficient is a number, or with an indecomposable
-Newton polytope), or if the transcendental generators of its
-coefficients are proven independent: by their status, or together by
-Schanuel's theorem with the conditions of `_gr_tower_schanuel_independent`
+Newton polytope, the coefficients these rest on being proven nonzero),
+or if the transcendental generators of its
+coefficients are proven independent. Only the tower of the coefficients
+of the factor matters, not the larger one in which it was found: the
+formal field $K$ of the coefficients is a subfield of the formal field
+of the computation, so the factor is irreducible over the algebraic
+closure of $K$, and with independent generators $K$ is isomorphic to
+the field of the numbers, over which absolute irreducibility (which
+does not depend on the algebraically closed field) then holds; in the
+real fields the isomorphism keeps the signs. The generators are proven
+independent by their status, or together by Schanuel's theorem with the conditions of `_gr_tower_schanuel_independent`
 (as for $\pi$, $e$ and logarithms of algebraic numbers), or by the theorems
 of Chudnovsky and Nesterenko, which make independent the subsets of
 $\{\pi, e^{\pi\sqrt{d}}\}$ ($d > 0$ rational), $\{\pi, e^{\pi},

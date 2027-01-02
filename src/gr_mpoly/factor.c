@@ -978,6 +978,22 @@ _refine_sep(gr_mpoly_vec_t f, gr_mpoly_vec_t g, gr_mpoly_ctx_t ctx)
     return status;
 }
 
+/* whether every coefficient of A is proven nonzero, so that the stored
+   support is that of the polynomial: the irreducibility by the Newton
+   polytope (an indecomposable polytope) rests on it, and in a ring whose
+   zero test can be undecided (tca) a stored coefficient may be zero */
+static int
+_support_proven(const gr_mpoly_t A, gr_mpoly_ctx_t ctx)
+{
+    gr_ctx_struct * cctx = GR_MPOLY_CCTX(ctx);
+    slong i, sz = cctx->sizeof_elem;
+
+    for (i = 0; i < A->length; i++)
+        if (gr_is_zero(GR_ENTRY(A->coeffs, i, sz), cctx) != T_FALSE)
+            return 0;
+    return 1;
+}
+
 /* A monic and separable: the irreducible factors, through compression */
 static int
 _factor_irred(gr_mpoly_vec_t Af, gr_mpoly_t A, gr_mpoly_ctx_t ctx,
@@ -1004,7 +1020,7 @@ _factor_irred(gr_mpoly_vec_t Af, gr_mpoly_t A, gr_mpoly_ctx_t ctx,
     mpoly_compression_init(M);
     mpoly_compression_set(M, A->exps, A->bits, A->length, GR_MPOLY_MCTX(ctx));
 
-    if (M->is_irred)
+    if (M->is_irred && _support_proven(A, ctx))
     {
         gr_mpoly_vec_set_length(Af, 1, ctx);
         gr_mpoly_swap(Af->entries + 0, A, ctx);
@@ -1166,7 +1182,7 @@ _factor_reduce(gr_ptr c, _fac_t res, const gr_mpoly_t A, gr_mpoly_ctx_t ctx,
         bits = fi->bits;
         mpoly_compression_set(M, fi->exps, bits, fi->length, GR_MPOLY_MCTX(ctx));
 
-        if (M->is_irred)
+        if (M->is_irred && _support_proven(fi, ctx))
         {
             _fac_append_swap(g, fi, f->e->entries + i, ctx);
         }
