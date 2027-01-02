@@ -570,10 +570,10 @@ Implemented for real arguments with the series $\operatorname{erf}(z) =
 positive terms and is summed by rectangular splitting; the asymptotic
 expansion of $\operatorname{erfc}$ for large $|z|$; the bound
 $|\operatorname{erf}(z) - \operatorname{sgn}(z)| \le
-e^{-z^2}/(|z|\sqrt\pi)$ when it is below $2^{-\mathit{prec}}$; and above
-30000 bits, for $|z|$ up to about $0.6 \sqrt{\mathit{prec}}$, a
-bit-burst algorithm for the incomplete gamma function $\Gamma(1/2,
-z^2)$. See [](arb_hypgeom/erf).
+e^{-z^2}/(|z|\sqrt\pi)$ when it is below $2^{-\mathit{prec}}$; and from
+32768 bits the regularized incomplete gamma function, $\operatorname{erf}(z)
+= \operatorname{sgn}(z) P(1/2, z^2)$ (`arb_hypgeom_gamma_lower_fmpq`),
+whose methods include the bit-burst algorithm. See [](arb_hypgeom/erf).
 :::
 :::
 
@@ -587,8 +587,9 @@ for large positive $z$ where $\operatorname{erfc}(z)$ is tiny.
 ::: details
 For $z \le 1$ this is $1 - \operatorname{erf}(z)$. For larger $z$ the
 function uses the asymptotic expansion when it reaches the target
-accuracy, the bit-burst algorithm above 30000 bits, and otherwise the
-convergent series at a working precision increased by the
+accuracy, $Q(1/2, z^2)$ (`arb_hypgeom_gamma_upper_fmpq`) from 32768 bits,
+and from 2048 bits also where the series would lose half the precision
+or more, and otherwise the convergent series at a working precision increased by the
 $(z^2 + \log z)/\log 2$ bits lost to cancellation. See
 [](arb_hypgeom/erf).
 :::
@@ -1572,7 +1573,10 @@ int arb_hypgeom_erf_bb(arb_t res, const arb_t z, int complementary, slong prec)
 
 Attempts to compute $\operatorname{erf}(z)$, or
 $\operatorname{erfc}(z)$ if `complementary` is nonzero, with the
-bit-burst algorithm applied to $\Gamma(1/2, z^2)$. Returns 1 on
+bit-burst algorithm applied to $\Gamma(1/2, z^2)$. (`arb_hypgeom_erf`
+and `arb_hypgeom_erfc` no longer use it: from 32768 bits they go through
+the incomplete gamma function, whose bit-burst algorithm with the
+rational kernels costs less.) Returns 1 on
 success. Returns 0 without changing `res` if $z$ is not finite, if
 $|z| > \mathit{prec}$ or if $|z| < 2^{-\mathit{prec}/16}$.
 :::

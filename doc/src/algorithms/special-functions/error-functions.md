@@ -190,8 +190,10 @@ to $\Gamma(1/2, z^2)$:
 The working precisions of the two parts are adjusted to the absolute
 tolerance needed for $\operatorname{erf}$ or $\operatorname{erfc}$
 (with cancellation when $\operatorname{erfc}$ is computed from the
-lower series). `arb_hypgeom_erf` and `arb_hypgeom_erfc` use this
-method above 30000 bits for moderately large $|x|$; it costs
+lower series). `arb_hypgeom_erf` and `arb_hypgeom_erfc` used this
+method above 30000 bits for moderately large $|x|$; from 32768 bits they
+now take $P(1/2, x^2)$ and $Q(1/2, x^2)$ from the incomplete gamma
+function, whose bit-burst steps with the rational kernels cost less. It costs
 $O(M(p)\log^2 p)$, compared with $O(\sqrt{p})$ full multiplications
 plus $O(p)$ cheap ones for rectangular splitting. The same functions
 are used by [`acb_dirichlet`](acb_dirichlet) for the incomplete gamma

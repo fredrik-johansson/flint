@@ -47,10 +47,15 @@ are described in [](algorithms/special-functions/error-functions).
   is used when some $N$ makes the bound smaller than
   $2^{-\mathit{prec}}$; the sum is computed at the reduced precision
   that the factor $e^{-x^2}$ allows.
-- **Bit-burst algorithm.** Above 30000 bits and for $150
-  e^{-0.004\sqrt{\mathit{prec}}} < |x| < 0.6\sqrt{\mathit{prec}}$, the
-  function computes $\operatorname{erfc}(|x|) = \Gamma(1/2,
-  x^2)/\sqrt\pi$ with `arb_hypgeom_erf_bb`: $x^2$ is approached by
+- **Incomplete gamma function.** From 32768 bits the functions compute
+  $\operatorname{erf}(x) = \operatorname{sgn}(x) P(1/2, x^2)$ and
+  $\operatorname{erfc}(x) = Q(1/2, x^2)$ at the exact square of the
+  midpoint (with the propagated error below), whose methods include the
+  bit-burst algorithm with the rational kernels; at 32768 to $10^6$
+  bits this costs 0.5 to 1.1 times the series, the expansion and
+  `arb_hypgeom_erf_bb`.
+- **Bit-burst algorithm** (`arb_hypgeom_erf_bb`, which the functions
+  used above 30000 bits before): $x^2$ is approached by
   numbers $z_0, z_1, \ldots$ with 64, 128, 256, ... bits, the value at
   $z_0$ comes from the asymptotic or the convergent series of the
   incomplete gamma function, and each step from $z_j$ to $z_{j+1}$
@@ -68,8 +73,8 @@ that $e^{-x^2}$ gains.
 `arb_hypgeom_erfc` computes $1 - \operatorname{erf}(x)$ for $x \le 1$.
 For larger $x$, where the subtraction would cancel, it uses the
 asymptotic expansion whenever it reaches the target accuracy (with a
-single term for $x > 2^{\mathit{prec}/2+10}$), the bit-burst algorithm
-above 30000 bits, and otherwise the convergent series for
+single term for $x > 2^{\mathit{prec}/2+10}$), the incomplete gamma
+function from 32768 bits, and otherwise the convergent series for
 $\operatorname{erf}$ at a working precision increased by $(x^2 + \log
 x)/\log 2$ bits.
 

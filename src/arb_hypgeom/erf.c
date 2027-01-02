@@ -75,6 +75,63 @@ arb_hypgeom_erf_propagated_error(mag_t err, const arb_t z)
     mag_clear(x);
 }
 
+/* From 32768 bits: erf(x) = sgn(x) P(1/2, x^2), erfc(x) = Q(1/2, x^2) for
+   x > 0 and 1 + P(1/2, x^2) for x < 0, with the exact square of the
+   midpoint and the propagated error: the incomplete gamma function chooses
+   between the series, the continued fraction, the expansion and the
+   bit-burst algorithm with the rational kernels, whose real steps cost
+   less than those of arb_hypgeom_erf_bb (which also worked to some 50 to
+   1000 bits more than needed) and which from about 2.6 10^5 bits also take
+   small x (min of three runs, x = c (1 + pi 2^-10), c = 0.01 to 100:
+   against erfc and erf 0.46 to 1.09 of the time at 32768 bits, 0.90 to
+   1.07 at 65536, 0.66 to 1.07 at 131072, 0.86 to 1.07 at 262144, 0.87 to
+   1.04 at 524288; at 10^6 bits 0.6 to 0.93 for c = 0.1 to 20; below 32768
+   bits 1.02 to 1.4).  Returns 0 if the result is not finite. */
+#define ERF_GAMMA_PREC 32768
+
+static int
+arb_hypgeom_erf_gamma(arb_t res, const arb_t z, int complementary, slong prec)
+{
+    arb_t w;
+    fmpq_t h;
+    mag_t err;
+    int ok, neg = arf_sgn(arb_midref(z)) < 0;
+
+    arb_init(w);
+    fmpq_init(h);
+    mag_init(err);
+
+    arb_get_mid_arb(w, z);
+    arb_sqr(w, w, ARF_PREC_EXACT);
+    fmpq_set_si(h, 1, 2);
+
+    if (complementary && !neg)
+    {
+        arb_hypgeom_gamma_upper_fmpq(w, h, w, 1, prec);
+    }
+    else
+    {
+        arb_hypgeom_gamma_lower_fmpq(w, h, w, 1, prec + 2);
+        if (complementary)
+            arb_add_ui(w, w, 1, prec + 2);
+        else if (neg)
+            arb_neg(w, w);
+    }
+
+    ok = arb_is_finite(w);
+    if (ok)
+    {
+        arb_hypgeom_erf_propagated_error(err, z);
+        arb_add_error_mag(w, err);
+        arb_set_round(res, w, prec);
+    }
+
+    arb_clear(w);
+    fmpq_clear(h);
+    mag_clear(err);
+    return ok;
+}
+
 static void
 arb_hypgeom_erf_1f1b(arb_t res, const arb_t z, slong prec)
 {
@@ -504,11 +561,8 @@ arb_hypgeom_erf(arb_t res, const arb_t z, slong prec)
         return;
     }
 
-    if (prec > 30000 && x > 150.0 / exp(4e-3 * sqrt(prec)) && x < 0.6 * sqrt(prec))
-    {
-        if (arb_hypgeom_erf_bb(res, z, 0, prec))
-            return;
-    }
+    if (prec >= ERF_GAMMA_PREC && arb_hypgeom_erf_gamma(res, z, 0, prec))
+        return;
 
     /* Can we use the asymptotic expansion? */
     if (x > 2.0)
@@ -597,10 +651,12 @@ arb_hypgeom_erfc(arb_t res, const arb_t z, slong prec)
        (at 4096, 16384 and 65536 bits, x^2 / log 2 = 0.5 to 0.92 prec:
        0.14 to 0.69 of the time; from 0.45 prec at 2048 bits, 0.68 to
        0.96; at 1024 bits and below, or for less cancellation, it costs
-       more; before the bit-burst algorithm, against which it takes 0.5 to
-       0.8 of the time at 262144 and 10^6 bits, x^2 / log 2 = 0.5 to 0.9
-       prec; above x^2 / log 2 = prec the bit-burst algorithm and the
-       asymptotic expansion cost less) */
+       more; above x^2 / log 2 = prec the asymptotic expansion costs less;
+       from ERF_GAMMA_PREC bits everything goes to the incomplete gamma
+       function, above) */
+    if (prec >= ERF_GAMMA_PREC && arb_hypgeom_erf_gamma(res, z, 1, prec))
+        return;
+
     if (prec >= 2048 && x * x * INV_LOG2 >= 0.45 * prec && x * x * INV_LOG2 <= prec)
     {
         arb_t zm, w;
@@ -635,12 +691,6 @@ arb_hypgeom_erfc(arb_t res, const arb_t z, slong prec)
         arb_clear(w);
     }
 
-    if (prec > 30000 && x > 150.0 / exp(4e-3 * sqrt(prec)) &&
-        x < 0.8 * sqrt(prec) + 0.65e-14 * pow(prec, 3) + 1.5e-33*pow(prec, 6))
-    {
-        if (arb_hypgeom_erf_bb(res, z, 1, prec))
-            return;
-    }
 
 
     if (arf_cmpabs_2exp_si(arb_midref(z), 30) > 0)
