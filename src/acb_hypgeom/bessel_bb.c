@@ -11,6 +11,7 @@
 */
 
 #include <math.h>
+#include "fmpzi.h"
 #include "acb.h"
 #include "acb_poly.h"
 #include "acb_hypgeom.h"
@@ -1113,6 +1114,39 @@ bbb_base(acb_t f, acb_t f1, int kind, const acb_t nu, const acb_t z, slong wp)
 
 /* P = z^(-nu) e^(lambda z) = exp(lambda z - nu log z), with the
    argument to wp bits after the binary point */
+/* the bits of the exponent of bbb_factor beyond wp; nubits the bits of
+   nu (those of the numerator and denominator of a rational order) */
+static slong
+bbb_factor_extra(slong nubits, const acb_t nu, const acb_t z, slong wp)
+{
+    slong xp = 8 + FLINT_MAX(nubits, 0)
+        + FLINT_MAX(FLINT_MAX(arf_abs_bound_lt_2exp_si(arb_midref(acb_realref(nu))),
+                              arf_abs_bound_lt_2exp_si(arb_midref(acb_imagref(nu)))), 0)
+        + FLINT_MAX(FLINT_MAX(arf_abs_bound_lt_2exp_si(arb_midref(acb_realref(z))),
+                              arf_abs_bound_lt_2exp_si(arb_midref(acb_imagref(z)))), 0);
+    return FLINT_MIN(xp, 4 * wp);
+}
+
+static void
+bbb_factor_bits(acb_t P, slong nubits, const acb_t nu, const acb_t z, int osc, slong wp)
+{
+    acb_t t;
+    slong xp;
+
+    xp = wp + bbb_factor_extra(nubits, nu, z, wp);
+
+    acb_init(t);
+    acb_log(t, z, xp);
+    acb_mul(t, t, nu, xp);
+    if (osc)
+        acb_mul_onei(P, z);
+    else
+        acb_set(P, z);
+    acb_sub(t, P, t, xp);
+    acb_exp(P, t, wp);
+    acb_clear(t);
+}
+
 static void
 bbb_factor(acb_t P, const acb_t nu, const acb_t z, int osc, slong wp)
 {
@@ -1138,42 +1172,155 @@ bbb_factor(acb_t P, const acb_t nu, const acb_t z, int osc, slong wp)
     acb_clear(t);
 }
 
-/* f = F_nu(z) and, if res1 is not NULL, f' = F_nu'(z) = G' / P + (nu / z
-   - lambda) f, from the same steps (the Airy functions take both) */
-int
-_acb_hypgeom_bessel_bb2(acb_t res, acb_t res1, int kind, int scaled, const acb_t nu,
-    const acb_t z, slong prec)
+/* f and f' at z for the rational order q by contexts for q and q + 1
+   (z of few bits: these take the series or the expansion) */
+static void
+bbb_base_q(acb_t f, acb_t f1, int kind, const fmpqi_t q, const acb_t nu, const acb_t z, slong wp)
 {
-    acb_t z0, f, f1, P, t, a, b, c;
-    slong wp, r;
-    int ok = 0, osc, cut;
+    acb_hypgeom_bessel_ctx_t c0, c1;
+    fmpqi_t q1;
+    acb_t g;
+
+    acb_init(g);
+    fmpqi_init(q1);
+    fmpqi_set(q1, q);
+    fmpz_add(fmpzi_realref(fmpqi_numref(q1)), fmpzi_realref(fmpqi_numref(q1)), fmpqi_denref(q1));
+    acb_hypgeom_bessel_ctx_init_fmpqi(c0, q);
+    acb_hypgeom_bessel_ctx_init_fmpqi(c1, q1);
+
+    switch (kind)
+    {
+        case ACB_HYPGEOM_KIND_BESSEL_J:
+            acb_hypgeom_bessel_j_ctx(f, c0, z, wp);
+            acb_hypgeom_bessel_j_ctx(g, c1, z, wp);
+            break;
+        case ACB_HYPGEOM_KIND_BESSEL_Y:
+            acb_hypgeom_bessel_y_ctx(f, c0, z, wp);
+            acb_hypgeom_bessel_y_ctx(g, c1, z, wp);
+            break;
+        case ACB_HYPGEOM_KIND_BESSEL_I:
+            acb_hypgeom_bessel_i_ctx(f, c0, z, wp);
+            acb_hypgeom_bessel_i_ctx(g, c1, z, wp);
+            acb_neg(g, g);
+            break;
+        default:  /* K */
+            acb_hypgeom_bessel_k_ctx(f, c0, z, wp);
+            acb_hypgeom_bessel_k_ctx(g, c1, z, wp);
+            break;
+    }
+
+    acb_div(f1, nu, z, wp);
+    acb_mul(f1, f1, f, wp);
+    acb_sub(f1, f1, g, wp);
+
+    acb_hypgeom_bessel_ctx_clear(c0);
+    acb_hypgeom_bessel_ctx_clear(c1);
+    fmpqi_clear(q1);
+    acb_clear(g);
+}
+
+/* f = F_nu(z) and, if res1 is not NULL, f' = F_nu'(z) = G' / P + (nu / z
+   - lambda) f, from the same steps (the Airy functions take both); with
+   kind ACB_HYPGEOM_KIND_BESSEL_JY (unscaled), F = J + i Y (the Hankel
+   function of the first kind), whose real and imaginary parts at real
+   nu and z > 0 are J and Y.  For
+   the rational order of a context (nu one of its orders), Kummer's
+   parameters nu + 1/2 = A / (2 d) and 2 nu + 1 = 2 A / (2 d) with
+   A = 2 p + d for nu = p / d: the steps with _acb_hypgeom_kummer_bb_q,
+   the order elsewhere as a ball of guard bits beyond those of the
+   factor P. */
+int
+_acb_hypgeom_bessel_bb2_ctx(acb_t res, acb_t res1, int kind, int scaled, const acb_t nu0,
+    const acb_t z, slong prec, acb_hypgeom_bessel_ctx_struct * ctx)
+{
+    acb_t z0, f, f1, P, t, a, b, c, nuq;
+    fmpqi_t q;
+    slong wp, r, nubits = -1;
+    ulong d = 1;
+    int ok = 0, osc, cut, rational;
+    acb_srcptr nu = nu0;
 
     if (kind != ACB_HYPGEOM_KIND_BESSEL_J && kind != ACB_HYPGEOM_KIND_BESSEL_Y
-        && kind != ACB_HYPGEOM_KIND_BESSEL_I && kind != ACB_HYPGEOM_KIND_BESSEL_K)
+        && kind != ACB_HYPGEOM_KIND_BESSEL_I && kind != ACB_HYPGEOM_KIND_BESSEL_K
+        && !(kind == ACB_HYPGEOM_KIND_BESSEL_JY && !scaled))
         return 0;
 
-    if (!acb_is_exact(nu) || !acb_is_exact(z))
+    if (!acb_is_exact(z))
         return 0;
 
-    osc = (kind == ACB_HYPGEOM_KIND_BESSEL_J || kind == ACB_HYPGEOM_KIND_BESSEL_Y);
+    fmpqi_init(q);
+    acb_init(nuq);
+    rational = !acb_is_exact(nu0) && _acb_hypgeom_bessel_ctx_fmpqi(q, ctx, nu0) != 0
+        && fmpz_cmp_ui(fmpqi_denref(q), UWORD(1) << (FLINT_BITS / 2 - 2)) < 0;
+
+    if (!acb_is_exact(nu0) && !rational)
+    {
+        fmpqi_clear(q);
+        acb_clear(nuq);
+        return 0;
+    }
+
+    wp = prec + 30;
+
+    if (rational)
+    {
+        /* (the order as a ball to the bits of the factor P and 64 more;
+           the bits of the order those of q) */
+        slong xp;
+        nubits = FLINT_MAX(fmpzi_bits(fmpqi_numref(q)), fmpz_bits(fmpqi_denref(q)));
+        xp = wp + 64 + bbb_factor_extra(nubits, nu0, z, wp);
+        d = fmpz_get_ui(fmpqi_denref(q));
+        arb_set_fmpz(acb_realref(nuq), fmpzi_realref(fmpqi_numref(q)));
+        arb_set_fmpz(acb_imagref(nuq), fmpzi_imagref(fmpqi_numref(q)));
+        acb_div_ui(nuq, nuq, d, xp);
+        nu = nuq;
+    }
+
+    osc = (kind == ACB_HYPGEOM_KIND_BESSEL_J || kind == ACB_HYPGEOM_KIND_BESSEL_Y
+        || kind == ACB_HYPGEOM_KIND_BESSEL_JY);
     cut = !((kind == ACB_HYPGEOM_KIND_BESSEL_J || kind == ACB_HYPGEOM_KIND_BESSEL_I)
-        && acb_is_int(nu));
+        && !rational && acb_is_int(nu));
 
     acb_init(z0);
     r = _acb_hypgeom_bb_start(z0, z, cut, 3.0 * ACB_HYPGEOM_ABS_D(nu));
     if (r == 0)
     {
         acb_clear(z0);
+        fmpqi_clear(q);
+        acb_clear(nuq);
         return 0;
     }
 
     acb_init(f); acb_init(f1); acb_init(P); acb_init(t);
     acb_init(a); acb_init(b); acb_init(c);
-    wp = prec + 30;
 
     /* G(z_0) = P f, G'(z_0) = P (f' - (nu / z_0 - lambda) f) */
-    bbb_base(f, f1, kind, nu, z0, wp);
-    bbb_factor(P, nu, z0, osc, wp);
+    if (kind == ACB_HYPGEOM_KIND_BESSEL_JY)
+    {
+        /* H = J + i Y: one solution, the steps transport both */
+        if (rational)
+        {
+            bbb_base_q(f, f1, ACB_HYPGEOM_KIND_BESSEL_J, q, nu, z0, wp);
+            bbb_base_q(a, b, ACB_HYPGEOM_KIND_BESSEL_Y, q, nu, z0, wp);
+        }
+        else
+        {
+            bbb_base(f, f1, ACB_HYPGEOM_KIND_BESSEL_J, nu, z0, wp);
+            bbb_base(a, b, ACB_HYPGEOM_KIND_BESSEL_Y, nu, z0, wp);
+        }
+        acb_mul_onei(a, a);
+        acb_mul_onei(b, b);
+        acb_add(f, f, a, wp);
+        acb_add(f1, f1, b, wp);
+    }
+    else if (rational)
+        bbb_base_q(f, f1, kind, q, nu, z0, wp);
+    else
+        bbb_base(f, f1, kind, nu, z0, wp);
+    if (rational)
+        bbb_factor_bits(P, nubits, nu, z0, osc, wp);
+    else
+        bbb_factor(P, nu, z0, osc, wp);
     acb_div(t, nu, z0, wp);
     if (osc)
         arb_sub_ui(acb_imagref(t), acb_imagref(t), 1, wp);
@@ -1183,10 +1330,22 @@ _acb_hypgeom_bessel_bb2(acb_t res, acb_t res1, int kind, int scaled, const acb_t
     acb_mul(f, f, P, wp);
     acb_mul(f1, f1, P, wp);
 
-    /* a = nu + 1/2, b = 2 nu + 1, c = 2 lambda */
-    acb_one(t);
-    acb_mul_2exp_si(t, t, -1);
-    acb_add(a, nu, t, ARF_PREC_EXACT);
+    /* a = nu + 1/2, b = 2 nu + 1, c = 2 lambda (for the rational order
+       the numerators over 2 d) */
+    if (rational)
+    {
+        arb_set_fmpz(acb_realref(a), fmpzi_realref(fmpqi_numref(q)));
+        arb_set_fmpz(acb_imagref(a), fmpzi_imagref(fmpqi_numref(q)));
+        acb_mul_2exp_si(a, a, 1);
+        acb_add_ui(a, a, d, ARF_PREC_EXACT);
+        d = 2 * d;
+    }
+    else
+    {
+        acb_one(t);
+        acb_mul_2exp_si(t, t, -1);
+        acb_add(a, nu, t, ARF_PREC_EXACT);
+    }
     acb_mul_2exp_si(b, a, 1);
     acb_zero(c);
     if (osc)
@@ -1195,10 +1354,13 @@ _acb_hypgeom_bessel_bb2(acb_t res, acb_t res1, int kind, int scaled, const acb_t
         arb_set_si(acb_realref(c), 2);
 
     if (acb_is_finite(f) && acb_is_finite(f1)
-        && _acb_hypgeom_kummer_bb(f, f1, a, b, c, z0, r, z, wp))
+        && _acb_hypgeom_kummer_bb_q(f, f1, a, b, d, c, z0, r, z, wp))
     {
         /* f = G / P(z), with the scaling */
-        bbb_factor(P, nu, z, osc, wp);
+        if (rational)
+            bbb_factor_bits(P, nubits, nu, z, osc, wp);
+        else
+            bbb_factor(P, nu, z, osc, wp);
         acb_div(f, f, P, wp);
         if (res1 != NULL)
         {
@@ -1237,14 +1399,23 @@ _acb_hypgeom_bessel_bb2(acb_t res, acb_t res1, int kind, int scaled, const acb_t
 
     acb_clear(z0); acb_clear(f); acb_clear(f1); acb_clear(P); acb_clear(t);
     acb_clear(a); acb_clear(b); acb_clear(c);
+    fmpqi_clear(q);
+    acb_clear(nuq);
     return ok;
+}
+
+int
+_acb_hypgeom_bessel_bb2(acb_t res, acb_t res1, int kind, int scaled, const acb_t nu,
+    const acb_t z, slong prec)
+{
+    return _acb_hypgeom_bessel_bb2_ctx(res, res1, kind, scaled, nu, z, prec, NULL);
 }
 
 int
 _acb_hypgeom_bessel_bb(acb_t res, int kind, int scaled, const acb_t nu,
     const acb_t z, slong prec)
 {
-    return _acb_hypgeom_bessel_bb2(res, NULL, kind, scaled, nu, z, prec);
+    return _acb_hypgeom_bessel_bb2_ctx(res, NULL, kind, scaled, nu, z, prec, NULL);
 }
 
 /*

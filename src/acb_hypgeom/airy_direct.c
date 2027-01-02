@@ -12,6 +12,7 @@
 #include "ulong_extras.h"
 #include "fmpq.h"
 #include "acb.h"
+#include "arb_hypgeom.h"
 #include "acb_hypgeom.h"
 
 static void
@@ -124,6 +125,27 @@ acb_hypgeom_airy_0f1_sum_inner(acb_t s, acb_srcptr t, slong m, slong n, slong al
     acb_div_ui(s, s, c, prec);
 }
 
+/* the sum of n terms of 0F1(k/3, w) for real w = z / 3 by the rational
+   kernel of arb_hypgeom (whose rectangular splitting collects more
+   factors per word) */
+static void
+airy_0f1_sum_fmpq(acb_t s, slong k, const arb_t w, slong n, slong prec)
+{
+    fmpq b[2];
+
+    fmpq_init(b + 0);
+    fmpq_init(b + 1);
+    fmpq_set_si(b + 0, k, 3);
+    fmpq_one(b + 1);
+    arb_hypgeom_sum_fmpq_arb(acb_realref(s), NULL, 0, b, 2, w, 0, n, prec);
+    arb_zero(acb_imagref(s));
+    fmpq_clear(b + 0);
+    fmpq_clear(b + 1);
+}
+
+/* (the rational kernel for real z from this precision) */
+#define AIRY_FMPQ_PREC 2048
+
 /* s1 = 0F1(1/3, z/3)
    s2 = 0F1(2/3, z/3)
    s4 = 0F1(4/3, z/3)
@@ -133,6 +155,19 @@ acb_hypgeom_airy_0f1_sum(acb_t s1, acb_t s2, acb_t s4, acb_t s5, const acb_t z, 
 {
     acb_ptr t;
     slong m;
+
+    if (real && prec >= AIRY_FMPQ_PREC)
+    {
+        arb_t w;
+        arb_init(w);
+        arb_div_ui(w, acb_realref(z), 3, prec);
+        if (s1 != NULL) airy_0f1_sum_fmpq(s1, 1, w, n, prec);
+        if (s2 != NULL) airy_0f1_sum_fmpq(s2, 2, w, n, prec);
+        if (s4 != NULL) airy_0f1_sum_fmpq(s4, 4, w, n, prec);
+        if (s5 != NULL) airy_0f1_sum_fmpq(s5, 5, w, n, prec);
+        arb_clear(w);
+        return;
+    }
 
     m = 2 * n_sqrt(n);
     m = FLINT_MAX(m, 1);

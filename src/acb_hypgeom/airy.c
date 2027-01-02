@@ -9,9 +9,11 @@
     (at your option) any later version.  See <https://www.gnu.org/licenses/>.
 */
 
+#include <math.h>
 #include "acb.h"
 #include "double_extras.h"
 #include "acb_hypgeom.h"
+#include "acb_hypgeom/impl.h"
 
 #define LOG2 0.69314718055994530942
 #define EXP1 2.7182818284590452354
@@ -99,6 +101,56 @@ estimate_airy(double x, double y, int ai)
     }
 
     return sgn * sqrt(0.5 * t) * 2.8853900817779268147;
+}
+
+/*
+    Whether the bit-burst algorithm (airy_bb.c: the Bessel functions of
+    order 1/3 at zeta = (2/3) |x|^(3/2) by their bit-burst algorithm) is
+    expected to be cheaper than the series or the asymptotic expansion
+    at real x (measured, x of full precision, Ai and Ai' or all four
+    functions; where the expansion converges, only up to zeta = 0.33
+    (p / 65536)^0.37 p, as its terms decrease fast enough beyond: all
+    four at x = 900 at 65536 bits, zeta = 0.27 p, 1.07 s against 0.53 s,
+    at x = 1200, zeta = 0.42 p, 0.48 s against 0.84 s; at 262144 bits,
+    zeta = 0.42 p, 8.1 s against 5.8 s, 0.53 p 5.7 s against 5.1 s,
+    0.77 p 4.2 s against 5.2 s):
+
+      x > 0 with Ai:  from zeta >= 5000 (p / 65536)^-1.2 (Ai(1000) at
+      65536 bits 0.42 s against 0.73 s, at 262144 bits 1.5 s against
+      2.9 s, all four 2.3 s against 5.7 s; at 10^6 bits Ai(100) 5.1 s
+      against 6.9 s, Ai(1000) 5.7 s against 21 s; Ai(300) at 65536 bits
+      0.29 s against 0.15 s); not for Bi alone, which has two runs of
+      the steps (I and K) against a series without cancellation;
+
+      x < 0 (one run, H = J + i Y, for all four functions): with both Ai
+      and Bi for zeta from 10000 (p / 65536)^-1.2 to 0.35 p (at 65536 and
+      262144 bits x = -1000: 0.54 s against 0.86 s and 2.6 s against
+      5.1 s, at 10^6 bits 13 s against 41 s; x = -3000 at 262144 bits
+      8.2 s against 7.6 s), with one of them only at 5 10^5 bits and
+      above for zeta from 0.01 p to 0.1 p (Ai(-1000) at 10^6 bits 12 s
+      against 20 s; Ai(-300) 18 s against 10 s, and at 262144 bits
+      Ai(-1000) 2.6 s against 2.3 s).
+*/
+static int
+airy_bb_pays(double x, slong prec, int want_a, int want_b, int asymp)
+{
+    double p = (double) prec, zeta;
+
+    if (prec < 50000 || !(fabs(x) < 1e100))
+        return 0;
+
+    zeta = (2.0 / 3.0) * fabs(x) * sqrt(fabs(x));
+
+    if (asymp && zeta > 0.33 * pow(p / 65536.0, 0.37) * p)
+        return 0;
+
+    if (x > 0.0)
+        return want_a && zeta >= 5000.0 * pow(p / 65536.0, -1.2);
+
+    if (want_a && want_b)
+        return zeta >= 10000.0 * pow(p / 65536.0, -1.2) && zeta <= 0.35 * p;
+
+    return prec >= 500000 && zeta >= 0.01 * p && zeta <= 0.1 * p;
 }
 
 /* error propagation based on derivatives */
@@ -262,7 +314,16 @@ acb_hypgeom_airy(acb_t ai, acb_t aip, acb_t bi, acb_t bip, const acb_t z, slong 
         zmag = sqrt(x * x + y * y);
         z15 = zmag * sqrt(zmag);
 
-        if (zmag >= 4.0 && (n = asymp_pick_terms(wp, log(zmag))) != -1)
+        n = (zmag >= 4.0) ? asymp_pick_terms(wp, log(zmag)) : -1;
+
+        if (y == 0.0 && arb_is_zero(acb_imagref(z)) && airy_bb_pays(x, prec,
+                    ai != NULL || aip != NULL, bi != NULL || bip != NULL, n != -1)
+                && _acb_hypgeom_airy_bb(ai, aip, bi, bip, z, prec))
+        {
+            /* (the bit-burst algorithm, see airy_bb_pays; rounded) */
+            return;
+        }
+        else if (n != -1)
         {
             acb_hypgeom_airy_asymp2(ai, aip, bi, bip, z, n, wp);
         }

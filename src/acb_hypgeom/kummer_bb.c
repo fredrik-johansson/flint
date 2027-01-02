@@ -259,11 +259,21 @@ kbb_tail(acb_t S0, acb_t S1, acb_srcptr X, slong N, const acb_t h,
     return ok;
 }
 
+/*
+    With the parameters a / d and b / d for exact a, b and an integer
+    d >= 1 (rational parameters, such as those of the Bessel functions of
+    order 1/3): the recurrence multiplied by d,
+
+        d z_j (n+2)(n+1) g_(n+2) = -(n+1)(d n + b - d c z_j) g_(n+1) + c (d n + a) g_n,
+
+    has the same exact coefficients of few bits; the bounds of the tail
+    take a / d and b / d - c z_j as balls.
+*/
 int
-_acb_hypgeom_kummer_bb(acb_t G, acb_t G1, const acb_t a, const acb_t b,
+_acb_hypgeom_kummer_bb_q(acb_t G, acb_t G1, const acb_t a, const acb_t b, ulong d,
     const acb_t c, const acb_t zstart, slong r, const acb_t z, slong wp)
 {
-    acb_t z0, z1, h, t, W, S0, S1;
+    acb_t z0, z1, h, t, W, Wd, ad, S0, S1;
     acb_ptr X;
     kbb_param P;
     _acb_hypgeom_bbt_rec R;
@@ -272,10 +282,11 @@ _acb_hypgeom_kummer_bb(acb_t G, acb_t G1, const acb_t a, const acb_t b,
     int ok = 1;
 
     if (!acb_is_exact(a) || !acb_is_exact(b) || !acb_is_exact(c)
-        || !acb_is_exact(z) || !acb_is_exact(zstart) || acb_is_zero(c))
+        || !acb_is_exact(z) || !acb_is_exact(zstart) || acb_is_zero(c) || d == 0)
         return 0;
 
     acb_init(z0); acb_init(z1); acb_init(h); acb_init(t); acb_init(W);
+    acb_init(Wd); acb_init(ad);
     acb_init(S0); acb_init(S1);
     X = _acb_vec_init(2);
     acb_init(P.hz); acb_init(P.Wh); acb_init(P.ch2z); acb_init(P.ach2z);
@@ -284,7 +295,9 @@ _acb_hypgeom_kummer_bb(acb_t G, acb_t G1, const acb_t a, const acb_t b,
     R.leaf = kbb_leaf;
     R.param = &P;
 
-    ac = kbb_abs_d(a);
+    /* a / d as a ball for the bounds */
+    acb_div_ui(ad, a, d, 64);
+    ac = kbb_abs_d(ad);
     lc = log2(kbb_abs_d(c));
 
     acb_set(z0, zstart);
@@ -301,17 +314,26 @@ _acb_hypgeom_kummer_bb(acb_t G, acb_t G1, const acb_t a, const acb_t b,
 
         ok = 0;
 
-        /* the parameters of the recurrence */
-        acb_mul(W, c, z0, ARF_PREC_EXACT);
-        acb_sub(W, b, W, ARF_PREC_EXACT);
+        /* the parameters of the recurrence (times d): Wd = b - d c z_j,
+           W = Wd / d for the bounds */
+        acb_mul(Wd, c, z0, ARF_PREC_EXACT);
+        acb_mul_ui(Wd, Wd, d, ARF_PREC_EXACT);
+        acb_sub(Wd, b, Wd, ARF_PREC_EXACT);
+        if (d == 1)
+            acb_set(W, Wd);
+        else
+            acb_div_ui(W, Wd, d, 64);
         acb_conj(t, z0);
         acb_mul(P.hz, h, t, ARF_PREC_EXACT);
-        acb_mul(P.Wh, W, P.hz, ARF_PREC_EXACT);
+        acb_mul(P.Wh, Wd, P.hz, ARF_PREC_EXACT);
         acb_mul(P.ch2z, P.hz, h, ARF_PREC_EXACT);
         acb_mul(P.ch2z, P.ch2z, c, ARF_PREC_EXACT);
         acb_mul(P.ach2z, P.ch2z, a, ARF_PREC_EXACT);
+        acb_mul_ui(P.ch2z, P.ch2z, d, ARF_PREC_EXACT);
+        acb_mul_ui(P.hz, P.hz, d, ARF_PREC_EXACT);
         arb_sqr(P.zz, acb_realref(z0), ARF_PREC_EXACT);
         arb_addmul(P.zz, acb_imagref(z0), acb_imagref(z0), ARF_PREC_EXACT);
+        arb_mul_ui(P.zz, P.zz, d, ARF_PREC_EXACT);
 
         /* y_0 = G, y_1 = h G'; relative to the amplitude
            A = max(|G|, |G'| / |c|), |y_1| <= A |c| |h| */
@@ -327,7 +349,7 @@ _acb_hypgeom_kummer_bb(acb_t G, acb_t G1, const acb_t a, const acb_t b,
         acb_set(X + 1, G);
         _acb_hypgeom_bbt_sum(X, S0, S1, &R, N, wp);
 
-        if (!kbb_tail(S0, S1, X, N, h, z0, W, a, c))
+        if (!kbb_tail(S0, S1, X, N, h, z0, W, ad, c))
             break;
 
         /* G(z_(j+1)) = S0, G'(z_(j+1)) = S1 / h */
@@ -339,11 +361,19 @@ _acb_hypgeom_kummer_bb(acb_t G, acb_t G1, const acb_t a, const acb_t b,
     }
 
     acb_clear(z0); acb_clear(z1); acb_clear(h); acb_clear(t); acb_clear(W);
+    acb_clear(Wd); acb_clear(ad);
     acb_clear(S0); acb_clear(S1);
     _acb_vec_clear(X, 2);
     acb_clear(P.hz); acb_clear(P.Wh); acb_clear(P.ch2z); acb_clear(P.ach2z);
     arb_clear(P.zz);
     return ok;
+}
+
+int
+_acb_hypgeom_kummer_bb(acb_t G, acb_t G1, const acb_t a, const acb_t b,
+    const acb_t c, const acb_t zstart, slong r, const acb_t z, slong wp)
+{
+    return _acb_hypgeom_kummer_bb_q(G, G1, a, b, 1, c, zstart, r, z, wp);
 }
 
 /*

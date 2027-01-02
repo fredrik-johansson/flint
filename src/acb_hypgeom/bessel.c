@@ -105,6 +105,7 @@
 
 #include <math.h>
 
+#include "fmpzi.h"
 #include "acb.h"
 #include "arb_hypgeom.h"
 #include "acb_hypgeom.h"
@@ -225,6 +226,24 @@ _acb_hypgeom_bessel_bb_candidate(const acb_t nu, const acb_t z, slong prec)
 {
     return acb_is_exact(nu) && acb_is_exact(z)
         && acb_bits(nu) <= prec / 256 && acb_bits(z) >= 256;
+}
+
+/* the same for the order of a context, which may be rational (its
+   numerator and denominator of few bits) */
+static int
+bessel_bb_candidate_ctx(const acb_t nu, const acb_t z, slong prec, acb_hypgeom_bessel_ctx_struct * ctx)
+{
+    if (_acb_hypgeom_bessel_bb_candidate(nu, z, prec))
+        return 1;
+
+    if (ctx != NULL && ctx->exact_q && (nu == ctx->nu || nu == ctx->mnu)
+        && acb_is_exact(z) && acb_bits(z) >= 256)
+    {
+        slong bits = FLINT_MAX(fmpzi_bits(fmpqi_numref(ctx->q)), fmpz_bits(fmpqi_denref(ctx->q)));
+        return bits <= prec / 256;
+    }
+
+    return 0;
 }
 
 /* the range of the forward recurrence of Y_n, K_n from the orders 0 and
@@ -833,7 +852,7 @@ bessel_stage_easy(bessel_state * S)
        expansion, whose terms decrease from the first one to less than
        the precision. */
     if (S->slack == 0 && !(!S->inexact && S->prec >= BESSEL_BB_PREC
-                && _acb_hypgeom_bessel_bb_candidate(S->nu, S->z, S->prec)))
+                && bessel_bb_candidate_ctx(S->nu, S->z, S->prec, S->ctx)))
     {
         /* (not for the candidates of the bit-burst algorithm, which at
            high precision costs less unless very close to 0 or infinity
@@ -1042,13 +1061,23 @@ bessel_stage_plan(bessel_state * S)
     /* (not at small half-integer orders, where the terminating
        expansions below are exact and short: K_(1/2)(z) at 2 10^5 bits
        took 0.49 s that way against 3.6 ms at 10^5 bits) */
-    if (!S->inexact && _acb_hypgeom_bessel_bb_candidate(S->nu, S->z, S->prec)
+    /* (the series for real nu and z at z of full precision costs less
+       than its estimate there: measured, 0.3 to 0.47 of it at 10^5 bits,
+       0.17 to 0.25 at 262144, 0.064 to 0.086 at 10^6 and 0.032 at 3 10^6
+       bits, J, I, K_(1/4)(z) for z from 3.7 to 30000; with the
+       estimate, J_(1/4)(3.7) at 10^6 bits took 11 s by the bit-burst
+       algorithm against 2.1 s by the series, K_(1/4)(3.7) at 262144 bits
+       0.77 against 0.31 s) */
+    if (!S->inexact && bessel_bb_candidate_ctx(S->nu, S->z, S->prec, S->ctx)
         && !(_acb_hypgeom_bessel_model_half_order(S->nu) && S->num < 1000.0 && _acb_hypgeom_bessel_model_half_order_loss(&S->B, S->kind) <= (double) S->goal)
         && ((S->prec >= BESSEL_BB_PREC
-                && _acb_hypgeom_bessel_bb_better_est(S->prec, S->c_first, S->asymp_first, S->int_ok ? S->c_int : INFINITY,
+                && _acb_hypgeom_bessel_bb_better_est(S->prec,
+                    S->c_first * ((!S->asymp_first && acb_is_real(S->nu) && acb_is_real(S->z))
+                        ? fmax(0.03, fmin(1.0, 0.37 * pow((double) S->prec / 1e5, -0.64))) : 1.0),
+                    S->asymp_first, S->int_ok ? S->c_int : INFINITY,
                     S->kind, _acb_hypgeom_bessel_bb_rfac(S->kind, S->nu, S->z), 1.0))
             || _acb_hypgeom_bessel_bb_transition(S->kind, S->nu, S->z, S->prec))
-        && _acb_hypgeom_bessel_note('b', S->prec) && _acb_hypgeom_bessel_bb(S->res, S->kind, S->scaled, S->nu, S->z, S->prec))
+        && _acb_hypgeom_bessel_note('b', S->prec) && _acb_hypgeom_bessel_bb2_ctx(S->res, NULL, S->kind, S->scaled, S->nu, S->z, S->prec, S->ctx))
         return BESSEL_FINISH;
 
     return BESSEL_CONTINUE;

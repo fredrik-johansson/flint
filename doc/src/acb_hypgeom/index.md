@@ -1514,7 +1514,9 @@ sum the convergent series $\sum_k w^k / ((1 \pm \nu)_k k!)$ with
 $w = \mp z^2/4$ by the rational kernel `arb_hypgeom_sum_fmpq_arb`,
 whose terms cost small-integer operations; the gamma function values
 come from the contexts of the incomplete gamma function for the
-rational $s = 1 \pm \nu$ (see `acb_hypgeom_gamma_ctx_init_fmpqi`). An
+rational $s = 1 \pm \nu$ (see `acb_hypgeom_gamma_ctx_init_fmpqi`); at
+high precision, the bit-burst algorithm takes the order as exact, with
+the parameters of Kummer's equation over their common denominator. An
 order with a power-of-two denominator is exact as a ball and is
 treated as with `acb_hypgeom_bessel_ctx_init`. For $\nu = 1/3$ and
 real $z$ from 64 to 65536 bits, the time is within 0.9 to 1.15 of that
@@ -1614,7 +1616,28 @@ function values with the size of the largest term of the series (the
 estimate ignores the cancellation near the zeros of the functions).
 The series is evaluated at the midpoint of $z$, and the propagated
 error is bounded with the derivative bounds of `acb_hypgeom_airy_bound`
-together with $\operatorname{Ai}''(z) = z \operatorname{Ai}(z)$.
+together with $\operatorname{Ai}''(z) = z \operatorname{Ai}(z)$. For
+real $z$ from 2048 bits, the four series ${}_0F_1(;k/3;z^3/9)$ are
+summed by `arb_hypgeom_sum_fmpq_arb` (1.3 to 1.7 times faster from
+4096 bits).
+
+For real $z$ from 50000 bits, the functions are computed from the
+Bessel functions of order $\pm 1/3$ at $\zeta = \tfrac{2}{3}
+|z|^{3/2}$ (DLMF 9.6), by their bit-burst algorithm (see
+`acb_hypgeom_bessel_j`) with the rational order of
+`acb_hypgeom_bessel_ctx_init_fmpqi`, where this is expected to be
+cheaper: for $z > 0$ with $\operatorname{Ai}$ requested (one run, for
+$K_{1/3}$ and its derivative; a second one for $I_{1/3}$ if
+$\operatorname{Bi}$ is requested too) from $\zeta \approx 5000
+(p/65536)^{-1.2}$ at $p$ bits, and for $z < 0$ (one run, for the
+Hankel function $J_{1/3} + i Y_{1/3}$) in a window of $\zeta$ that
+depends on which functions are requested; where the asymptotic
+expansion converges, only up to $\zeta \approx 0.33 (p/65536)^{0.37}
+p$. The value at the rounded point $\zeta$ is corrected by the
+derivative bounds as above. For example, at 262144 bits
+$\operatorname{Ai}(1000)$ takes 1.5 s instead of 2.9 s, all four
+functions at $-1000$ 2.6 s instead of 5.1 s, and at $10^6$ bits
+$\operatorname{Ai}(1000)$ 5.7 s instead of 21 s.
 :::
 :::
 

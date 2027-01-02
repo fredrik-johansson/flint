@@ -20,9 +20,11 @@
 #include "t-2f1_loop.c"
 #include "t-airy_bound.c"
 #include "t-airy.c"
+#include "t-airy_bb.c"
 #include "t-airy_series.c"
 #include "t-bessel_ctx.c"
 #include "t-bessel_bb.c"
+#include "t-bessel_bb_q.c"
 #include "t-bessel_i.c"
 #include "t-bessel_integration.c"
 #include "t-bessel_jet.c"
@@ -140,9 +142,11 @@ test_struct tests[] =
     TEST_FUNCTION(acb_hypgeom_2f1_loop),
     TEST_FUNCTION(acb_hypgeom_airy_bound),
     TEST_FUNCTION(acb_hypgeom_airy),
+    TEST_FUNCTION(acb_hypgeom_airy_bb),
     TEST_FUNCTION(acb_hypgeom_airy_series),
     TEST_FUNCTION(acb_hypgeom_bessel_ctx),
     TEST_FUNCTION(acb_hypgeom_bessel_bb),
+    TEST_FUNCTION(acb_hypgeom_bessel_bb_q),
     TEST_FUNCTION(acb_hypgeom_bessel_i),
     TEST_FUNCTION(acb_hypgeom_bessel_integration),
     TEST_FUNCTION(acb_hypgeom_bessel_jet),

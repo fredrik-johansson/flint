@@ -658,6 +658,11 @@ slong _acb_hypgeom_bb_start(acb_t z0, const acb_t z, int cut, double pscale);
 int _acb_hypgeom_kummer_bb(acb_t G, acb_t G1, const acb_t a, const acb_t b,
     const acb_t c, const acb_t zstart, slong r, const acb_t z, slong wp);
 
+/* The same with the parameters a / d, b / d (exact a, b; an integer
+   d >= 1). */
+int _acb_hypgeom_kummer_bb_q(acb_t G, acb_t G1, const acb_t a, const acb_t b, ulong d,
+    const acb_t c, const acb_t zstart, slong r, const acb_t z, slong wp);
+
 /* The same with a = a_0 + a_1 e, b = b_0 + b_1 e (exact, length 2) and
    G, G1 series in e of length m. */
 int _acb_hypgeom_kummer_bb_jet(acb_ptr G, acb_ptr G1, acb_srcptr a, acb_srcptr b,
@@ -680,6 +685,8 @@ int _acb_hypgeom_bessel_ctx_fmpqi(fmpqi_t q, acb_hypgeom_bessel_ctx_struct * ctx
 acb_srcptr _acb_hypgeom_bessel_ctx_neg(acb_hypgeom_bessel_ctx_struct * ctx, const acb_t nu);
 int _acb_hypgeom_bessel_ctx_0f1(acb_t res, acb_hypgeom_bessel_ctx_struct * ctx, const acb_t nu, int e, const acb_t w, slong prec);
 int _acb_hypgeom_bessel_bb2(acb_t res, acb_t res1, int kind, int scaled, const acb_t nu, const acb_t z, slong prec);
+int _acb_hypgeom_airy_bb(acb_t ai, acb_t aip, acb_t bi, acb_t bip, const acb_t z, slong prec);
+int _acb_hypgeom_bessel_bb2_ctx(acb_t res, acb_t res1, int kind, int scaled, const acb_t nu, const acb_t z, slong prec, acb_hypgeom_bessel_ctx_struct * ctx);
 
 /* Whether the bit-burst algorithm is expected to be the cheapest for J,
    Y, I, K at exact nu and exact z of many bits, with the estimated costs
