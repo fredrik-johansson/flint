@@ -45,7 +45,7 @@ TEST_FUNCTION_START(gr_mpoly_quasidivrem_ideal, state)
         gr_mpoly_init(u, ctx);
         gr_mpoly_vec_init(B, len, ctx);
         gr_mpoly_vec_init(Q, len, ctx);
-        GR_TMP_INIT(scale, cctx);
+        scale = gr_heap_init(cctx);
 
         alen = 1 + n_randint(state, 8);
         elen = 1 + n_randint(state, 5);
@@ -118,7 +118,7 @@ TEST_FUNCTION_START(gr_mpoly_quasidivrem_ideal, state)
         gr_mpoly_clear(u, ctx);
         gr_mpoly_vec_clear(B, ctx);
         gr_mpoly_vec_clear(Q, ctx);
-        GR_TMP_CLEAR(scale, cctx);
+        gr_heap_clear(scale, cctx);
 
         gr_mpoly_ctx_clear(ctx);
         gr_ctx_clear(cctx);

@@ -37,18 +37,15 @@ TEST_FUNCTION_START(gr_mpoly_ring, state)
             reps = 3;
         }
 
-        /* Hack: for string conversion tests, make sure we don't have
-           overlapping generator names. */
-        gr_vec_t vec;
-        gr_vec_init(vec, 0, cctx);
-        if (gr_gens_recursive(vec, cctx) == GR_SUCCESS)
+        /* For the string conversion tests, generator names that no
+           coefficient ring uses (also where gr_gens_recursive does not
+           list the generators of the coefficients, as for power series,
+           whose x would be read as a variable) */
         {
             const char * vars[] = { "mv1", "mv2", "mv3", "mv4" };
 
             GR_MUST_SUCCEED(gr_ctx_set_gen_names(ctx, vars));
-
         }
-        gr_vec_clear(vec, cctx);
 
         /* gr_ctx_println(ctx); */
         gr_test_ring(ctx, reps, 0 * GR_TEST_VERBOSE);

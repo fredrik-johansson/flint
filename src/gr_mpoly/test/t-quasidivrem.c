@@ -43,8 +43,8 @@ TEST_FUNCTION_START(gr_mpoly_quasidivrem, state)
         gr_mpoly_init(r, ctx);
         gr_mpoly_init(t, ctx);
         gr_mpoly_init(u, ctx);
-        GR_TMP_INIT(scale, cctx);
-        GR_TMP_INIT(scale2, cctx);
+        scale = gr_heap_init(cctx);
+        scale2 = gr_heap_init(cctx);
 
         /* keep inputs small: over Z the scale grows like lc(B)^(#steps) */
         len = 1 + n_randint(state, 7);
@@ -123,8 +123,8 @@ next:
         gr_mpoly_clear(r, ctx);
         gr_mpoly_clear(t, ctx);
         gr_mpoly_clear(u, ctx);
-        GR_TMP_CLEAR(scale, cctx);
-        GR_TMP_CLEAR(scale2, cctx);
+        gr_heap_clear(scale, cctx);
+        gr_heap_clear(scale2, cctx);
         gr_mpoly_ctx_clear(ctx);
         gr_ctx_clear(cctx);
     }

@@ -86,11 +86,11 @@ TEST_FUNCTION_START(gr_mpoly_get_coeff_vars_ui, state)
                 texp[vars[j]] = exps[j];
             status |= gr_mpoly_zero(M, ctx);
             {
-                gr_ptr c;
-                GR_TMP_INIT(c, cctx);
+                /* (on the heap: this is in a loop) */
+                gr_ptr c = gr_heap_init(cctx);
                 status |= gr_one(c, cctx);
                 status |= gr_mpoly_set_coeff_scalar_ui(M, c, texp, ctx);
-                GR_TMP_CLEAR(c, cctx);
+                gr_heap_clear(c, cctx);
             }
             status |= gr_mpoly_mul(T, C, M, ctx);
             status |= gr_mpoly_add(S, S, T, ctx);

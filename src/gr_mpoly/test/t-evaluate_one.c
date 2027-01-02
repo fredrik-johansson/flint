@@ -47,6 +47,9 @@ TEST_FUNCTION_START(gr_mpoly_evaluate_one, state)
         /* large powers of anything else would not fit in memory */
         if (n_randint(state, 4) == 0 || (ebits > 8 && gr_ctx_is_finite(cctx) != T_TRUE))
             status |= gr_set_si(c, n_randint(state, 3) - 1, cctx);
+        /* (a failed step may have left c large) */
+        if (status != GR_SUCCESS)
+            goto cleanup;
 
         status |= gr_mpoly_mul(h, f, g, ctx);
         status |= gr_mpoly_evaluate_one(ef, f, var, c, ctx);

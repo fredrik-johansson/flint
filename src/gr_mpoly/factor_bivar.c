@@ -1600,7 +1600,7 @@ _bp_factor_smprime(int * success, gr_poly_t c, _bp_struct ** F, slong * Flen,
                         _bp_t A, int allow_shift, gr_ctx_t K)
 {
     slong i, r, Alenx, Aleny;
-    slong final_order, lift_order, lattice_order, zas_limit;
+    slong final_order, lift_order, lattice_order, zas_limit, old_nrows;
     slong * CLD;
     gr_poly_t Aeval, fc;
     gr_poly_vec_t fac_best, fac_tmp;
@@ -1761,6 +1761,7 @@ _bp_factor_smprime(int * success, gr_poly_t c, _bp_struct ** F, slong * Flen,
 
     zas_limit = 1;
     lattice_order = 0;
+    old_nrows = r + 1;
 
     status |= _lattice(N, L->lifted_fac, L->r, lift_order, CLD, &lattice_order, A, K);
     if (status != GR_SUCCESS)
@@ -1813,8 +1814,12 @@ try_zas:
         goto cleanup;
     }
 
-    /* subsets of size 1 or 2 from now on */
+    /* subsets of size 1 or 2 from now on, once the lattice has fewer rows
+       (the same rows would fail the same way: at the precision of the
+       failed attempt the lattice gives nothing new, so it is raised until
+       the rows drop, as they must towards the true factors) */
     zas_limit = 2;
+    old_nrows = gr_mat_nrows(N, K);
 
 more:
 
@@ -1823,7 +1828,7 @@ more:
         goto cleanup;
     if (gr_mat_nrows(N, K) < 2)
         goto irreducible_shift;
-    if (!_mat_is_reduced(N, K))
+    if (!_mat_is_reduced(N, K) || gr_mat_nrows(N, K) >= old_nrows)
         goto increase;
     if (gr_mat_nrows(N, K) < gr_mat_ncols(N, K) / 4 * 3)
         status |= _lift_combine(L, N, monicA, K);

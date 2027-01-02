@@ -70,11 +70,12 @@ TEST_FUNCTION_START(gr_mpoly_content_vars, state)
         /* make G free of the variables */
         for (i = 0; i < num; i++)
         {
-            gr_ptr c;
-            GR_TMP_INIT(c, cctx);
+            /* (on the heap: stack space taken in a loop is only given
+               back when the function returns) */
+            gr_ptr c = gr_heap_init(cctx);
             status |= gr_set_si(c, (slong) n_randint(state, 3) - 1, cctx);
             status |= gr_mpoly_evaluate_one(G, G, i, c, ctx);
-            GR_TMP_CLEAR(c, cctx);
+            gr_heap_clear(c, cctx);
         }
         status |= gr_mpoly_mul(A, F, G, ctx);
 

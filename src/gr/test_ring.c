@@ -800,6 +800,14 @@ gr_test_ctx_gen_names(gr_ctx_t R, flint_rand_t state, int test_flags)
             status = GR_TEST_FAIL;
 
     const char * mynames[] = { "α", "x", "x1" };
+    char * oldnames[3] = { NULL, NULL, NULL };
+    int have_old = (ngens >= 0 && ngens <= 3);
+
+    /* the names before, to be put back (the later tests convert to and
+       from strings, where a name such as x could clash with a generator
+       of the coefficients) */
+    for (slong i = 0; i < FLINT_MIN(ngens, 3) && have_old; i++)
+        have_old = (gr_ctx_gen_name(oldnames + i, i, R) == GR_SUCCESS);
 
     int set_status = GR_UNABLE;
     if (ngens <= 3)
@@ -813,6 +821,11 @@ gr_test_ctx_gen_names(gr_ctx_t R, flint_rand_t state, int test_flags)
             status = GR_TEST_FAIL;
         flint_free(name);
     }
+
+    if (set_status == GR_SUCCESS && have_old && ngens > 0)
+        GR_IGNORE(gr_ctx_set_gen_names(R, (const char **) oldnames));
+    for (slong i = 0; i < 3; i++)
+        flint_free(oldnames[i]);
 
     if (status == GR_TEST_FAIL)
         flint_printf("gen_names\n");
