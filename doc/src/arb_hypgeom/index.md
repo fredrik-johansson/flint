@@ -1367,7 +1367,9 @@ tail, the errors bounded block by block in double precision, and the
 radius of $z$ through a majorant of the derivative. This takes 0.45 to
 0.55 of the time of the rectangular splitting in balls from 64 to 512
 bits, 0.65 at 768 bits and 0.7 to 0.85 at 1024 bits (${}_0F_1$ with 30
-to 400 terms). The result is then not exact for exact dyadic data.
+to 400 terms). The result is then not exact for exact dyadic data, and
+for inexact $z$ in long alternating series may lose up to $\log_2 N$
+bits against the propagation of the radius in ball arithmetic.
 :::
 :::
 
