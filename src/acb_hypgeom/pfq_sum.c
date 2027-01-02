@@ -280,6 +280,7 @@ typedef struct
     int b01complex;     /* p = 0, q = 1 with a complex b */
     int invz;           /* the sum in 1/z (acb_hypgeom_pfq_sum_invz) */
     int rsexact_cz;     /* rational parameters for rs, complex z */
+    int rsexact_rz;     /* rational parameters for rs, real z (fixed point) */
     double wrap;        /* _pfq_sum_wrap_bits */
     int rsexact;        /* parameters for the rational rectangular splitting */
 }
@@ -304,6 +305,8 @@ _pfq_sum_plan_init(pfq_sum_plan * P, acb_srcptr a, slong p, acb_srcptr b,
     P->rsexact = _acb_hypgeom_pfq_sum_rs_exact_params(a, p, b, q, n);
     P->rsexact_cz = (prec > 96 && prec <= 192 && n >= 6
         && !arb_is_zero(acb_imagref(z)) && P->rsexact);
+    P->rsexact_rz = (prec > 64 && prec <= 448 && n > 8 && zinv == NULL
+        && arb_is_zero(acb_imagref(z)) && P->rsexact);
 
     if (n > 4 && P->shortpar)
     {
@@ -329,6 +332,12 @@ _pfq_sum_choose(const pfq_sum_plan * P, int declined)
        _acb_hypgeom_sum_fmpq_acb_rs: 0.45 to 0.7 of the time of nfloat
        at 128 to 192 bits, 0F1 and 1F1 with 60 to 1500 terms) */
     if (P->rsexact_cz)
+        return PFQ_KERNEL_RS;
+
+    /* (likewise with a real z, where rectangular splitting takes the
+       fixed-point kernel of arb_hypgeom_sum_fmpq_arb_rs up to 448 bits,
+       see sum_fmpq_arb_fx.c) */
+    if (P->rsexact_rz)
         return PFQ_KERNEL_RS;
 
     if (!DECLINED(PFQ_KERNEL_NFLOAT) && PFQ_SUM_NFLOAT(n, prec, prec > 192 && P->shortpar))
