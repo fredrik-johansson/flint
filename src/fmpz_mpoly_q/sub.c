@@ -219,17 +219,8 @@ _fmpz_mpoly_q_sub(fmpz_mpoly_t res_num, fmpz_mpoly_t res_den,
             fmpz_mpoly_t t;
             fmpz_mpoly_init(t, ctx);
 
-            fmpz_mpoly_gcd_assert_successful(t, res_num, x_den, ctx);
-
-            if (fmpz_mpoly_is_one(t, ctx))
-            {
+            if (_fmpz_mpoly_q_gcd_cofactors(t, res_num, res_den, res_num, x_den, ctx))
                 fmpz_mpoly_set(res_den, x_den, ctx);
-            }
-            else
-            {
-                _fmpz_mpoly_q_mpoly_divexact(res_num, res_num, t, ctx);
-                _fmpz_mpoly_q_mpoly_divexact(res_den, x_den, t, ctx);
-            }
 
             fmpz_mpoly_clear(t, ctx);
         }
@@ -292,60 +283,43 @@ _fmpz_mpoly_q_sub(fmpz_mpoly_t res_num, fmpz_mpoly_t res_den,
         fmpz_mpoly_t g;
         fmpz_mpoly_init(g, ctx);
 
-        fmpz_mpoly_gcd_assert_successful(g, x_den, y_den, ctx);
+        fmpz_mpoly_t a, b, t, u;
 
-        if (fmpz_mpoly_is_one(g, ctx))
+        fmpz_mpoly_init(a, ctx);
+        fmpz_mpoly_init(b, ctx);
+        fmpz_mpoly_init(t, ctx);
+        fmpz_mpoly_init(u, ctx);
+
+        if (_fmpz_mpoly_q_gcd_cofactors(g, a, b, x_den, y_den, ctx))
         {
-            fmpz_mpoly_t t, u;
-
-            fmpz_mpoly_init(t, ctx);
-            fmpz_mpoly_init(u, ctx);
-
-            /* todo: avoid one alloc? not helpful right now because
-               fmpz_mpoly_sub does not work inplace */
             fmpz_mpoly_mul(t, x_num, y_den, ctx);
             fmpz_mpoly_mul(u, y_num, x_den, ctx);
             fmpz_mpoly_sub(res_num, t, u, ctx);
             fmpz_mpoly_mul(res_den, x_den, y_den, ctx);
-
-            fmpz_mpoly_clear(t, ctx);
-            fmpz_mpoly_clear(u, ctx);
         }
         else
         {
-            fmpz_mpoly_t a, b, t, u;
-
-            fmpz_mpoly_init(a, ctx);
-            fmpz_mpoly_init(b, ctx);
-            fmpz_mpoly_init(t, ctx);
-            fmpz_mpoly_init(u, ctx);
-
-            _fmpz_mpoly_q_mpoly_divexact(a, x_den, g, ctx);
-            _fmpz_mpoly_q_mpoly_divexact(b, y_den, g, ctx);
-
+            /* x_den = g a, y_den = g b: res_num / (g a b), with the common
+               factor t of res_num and g removed */
             fmpz_mpoly_mul(t, x_num, b, ctx);
             fmpz_mpoly_mul(u, y_num, a, ctx);
             fmpz_mpoly_sub(res_num, t, u, ctx);
 
-            fmpz_mpoly_gcd_assert_successful(t, res_num, g, ctx);
-
-            if (fmpz_mpoly_is_one(t, ctx))
+            if (_fmpz_mpoly_q_gcd_cofactors(t, res_num, u, res_num, g, ctx))
             {
                 fmpz_mpoly_mul(res_den, x_den, b, ctx);
             }
             else
             {
-                _fmpz_mpoly_q_mpoly_divexact(res_num, res_num, t, ctx);
-                _fmpz_mpoly_q_mpoly_divexact(g, x_den, t, ctx);
-                fmpz_mpoly_mul(res_den, g, b, ctx);
+                fmpz_mpoly_mul(u, u, a, ctx);
+                fmpz_mpoly_mul(res_den, u, b, ctx);
             }
-
-            fmpz_mpoly_clear(a, ctx);
-            fmpz_mpoly_clear(b, ctx);
-            fmpz_mpoly_clear(t, ctx);
-            fmpz_mpoly_clear(u, ctx);
         }
 
+        fmpz_mpoly_clear(a, ctx);
+        fmpz_mpoly_clear(b, ctx);
+        fmpz_mpoly_clear(t, ctx);
+        fmpz_mpoly_clear(u, ctx);
         fmpz_mpoly_clear(g, ctx);
     }
 }

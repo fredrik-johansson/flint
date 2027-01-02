@@ -253,6 +253,11 @@ fmpz_mpoly_gcd_assert_successful(fmpz_mpoly_t res, const fmpz_mpoly_t x, const f
     }
 }
 
+/* g = gcd(x, y): 1 if g = 1 (xbar and ybar then x and y, or unchanged),
+   else 0 with xbar = x / g and ybar = y / g; the outputs may alias the
+   inputs */
+int _fmpz_mpoly_q_gcd_cofactors(fmpz_mpoly_t g, fmpz_mpoly_t xbar, fmpz_mpoly_t ybar, const fmpz_mpoly_t x, const fmpz_mpoly_t y, const fmpz_mpoly_ctx_t ctx);
+
 FMPZ_MPOLY_Q_INLINE void
 _fmpz_mpoly_q_mpoly_divexact(fmpz_mpoly_t res, const fmpz_mpoly_t x, const fmpz_mpoly_t y, const fmpz_mpoly_ctx_t ctx)
 {

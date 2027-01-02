@@ -64,15 +64,15 @@ fmpz_mpoly_q_canonicalise(fmpz_mpoly_q_t res, const fmpz_mpoly_ctx_t ctx)
         fmpz_mpoly_t g;
         fmpz_mpoly_init(g, ctx);
 
-        fmpz_mpoly_gcd_assert_successful(g, fmpz_mpoly_q_numref(res), fmpz_mpoly_q_denref(res), ctx);
+        /* the common factor removed (in place), then the denominator made
+           positive */
+        _fmpz_mpoly_q_gcd_cofactors(g, fmpz_mpoly_q_numref(res), fmpz_mpoly_q_denref(res),
+                    fmpz_mpoly_q_numref(res), fmpz_mpoly_q_denref(res), ctx);
 
         if (fmpz_sgn(fmpz_mpoly_q_denref(res)->coeffs) < 0)
-            fmpz_mpoly_neg(g, g, ctx);
-
-        if (!fmpz_mpoly_is_one(g, ctx))
         {
-            _fmpz_mpoly_q_mpoly_divexact(fmpz_mpoly_q_numref(res), fmpz_mpoly_q_numref(res), g, ctx);
-            _fmpz_mpoly_q_mpoly_divexact(fmpz_mpoly_q_denref(res), fmpz_mpoly_q_denref(res), g, ctx);
+            fmpz_mpoly_neg(fmpz_mpoly_q_numref(res), fmpz_mpoly_q_numref(res), ctx);
+            fmpz_mpoly_neg(fmpz_mpoly_q_denref(res), fmpz_mpoly_q_denref(res), ctx);
         }
 
         fmpz_mpoly_clear(g, ctx);

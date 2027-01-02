@@ -595,3 +595,16 @@ void _fmpz_mpoly_q_mpoly_divexact(fmpz_mpoly_t res, const fmpz_mpoly_t x, const 
 Sets `res` to $x/y$, assuming that the division is exact, with a fast
 path for constant $y$.
 :::
+
+::: function
+int _fmpz_mpoly_q_gcd_cofactors(fmpz_mpoly_t g, fmpz_mpoly_t xbar, fmpz_mpoly_t ybar, const fmpz_mpoly_t x, const fmpz_mpoly_t y, const fmpz_mpoly_ctx_t ctx)
+
+Sets `g` to $\gcd(x, y)$ and returns 1 if it is 1 (`xbar` and `ybar`
+being then unchanged or copies of $x$ and $y$); otherwise returns 0 with
+`xbar` $= x/g$ and `ybar` $= y/g$. Where both inputs have at least 16
+terms these come with the GCD (`fmpz_mpoly_gcd_cofactors`), which saves
+the exact divisions; for a shorter input, the GCD alone is computed and
+the divisions, then cheap, follow. The outputs may alias the inputs.
+Throws `FLINT_ERROR` if the GCD computation fails. The arithmetic
+functions of this module use it wherever they cancel a common factor.
+:::
