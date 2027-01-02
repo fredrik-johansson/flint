@@ -2722,8 +2722,15 @@ _skel_step(gr_poly_t ai, gr_ptr cur, gr_srcptr u, const gr_mpoly_t A,
     algorithm of each pair would invert at every step (the inversions took
     most of the univariate gcds of Zippel's images, of degrees 14 and gcds
     of degree 7 at 5 to 8 points); where the lengths part, or an inversion
-    fails, each pair goes on alone. GR_UNABLE only as _gr_poly_gcd.
+    fails, each pair goes on alone. Only below BATCH_GCD_MAX_LEN: the
+    lockstep is Euclidean, where _gr_poly_gcd alone takes nmod_poly's
+    Euclidean algorithm in Montgomery form from length 32 and its HGCD
+    from about 700 (on 6 pairs of a 62-bit prime the lockstep took 0.83 to
+    0.93 times the time from length 16 to 128, 1.04 at 8). GR_UNABLE only
+    as _gr_poly_gcd.
 */
+#define BATCH_GCD_MAX_LEN 128
+
 static int
 _batch_gcd(gr_poly_struct * g, gr_poly_struct * P, gr_poly_struct * Q,
                                                     slong n, gr_ctx_t cctx)
@@ -2748,6 +2755,11 @@ _batch_gcd(gr_poly_struct * g, gr_poly_struct * P, gr_poly_struct * Q,
                 together = 0;
         if (!together || lenQ <= 1)
             break;
+        if (lenQ > BATCH_GCD_MAX_LEN)
+        {
+            together = 0;
+            break;
+        }
 
         /* the inverses of the leading coefficients of the Q[i] */
         status |= gr_set(pr, GR_ENTRY(Q[0].coeffs, lenQ - 1, sz), cctx);
