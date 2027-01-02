@@ -3260,6 +3260,148 @@ gamma_real_case(const acb_t s, const acb_t z)
         || (acb_is_int(s) && arb_is_positive(acb_realref(s)));
 }
 
+/* Whether the expansion of erfc(sqrt(z)) at infinity converges to prec
+   bits (as in arb_hypgeom_erfc: N! / z^N < 2^-(prec + 5)) within N
+   terms; its terms decrease up to N ~ z */
+static int
+erfc_asymp_within(double z, double N, slong prec)
+{
+    if (!(z > 4.0 && z < 1e300 && N >= 1.0))
+        return 0;
+    N = floor(fmin(N, z));
+    return (N * (log(N) - 1.0 - log(z))) * 1.4426950408889634 < -(double) prec - 5.0;
+}
+
+/* Whether gamma_half_erfc applies: s = n + 1/2 exact, n <= 16 for the
+   upper function and n = 0 for the lower one, and an exact z > 0 for n >
+   0 (for a ball z the terms of the recurrence vary with z in opposite
+   directions where z < n; the corners of the box are exact); not where
+   arb_hypgeom_erfc takes Q(1/2, x^2) (z / log 2 from 0.45 prec to prec,
+   from 2048 bits), with a margin */
+static int
+gamma_half_erfc_use(const acb_t s, const acb_t z, int upper, slong prec)
+{
+    const arf_struct * m = arb_midref(acb_realref(s));
+    double zd, n;
+
+    if (!acb_is_exact(s) || !acb_is_real(s) || !acb_is_real(z) || !arb_is_positive(acb_realref(z))
+        || arf_is_int(m) || !arf_is_int_2exp_si(m, -1) || arf_sgn(m) < 0
+        || arf_cmpabs_2exp_si(m, 5) >= 0)
+        return 0;
+
+    n = arf_get_d(m, ARF_RND_DOWN) - 0.5;
+    if (!(upper ? n <= 16.0 : n == 0.0) || (n > 0.0 && !acb_is_exact(z)))
+        return 0;
+
+    if (arf_cmpabs_2exp_si(arb_midref(acb_realref(z)), 60) > 0
+        || arf_cmpabs_2exp_si(arb_midref(acb_realref(z)), -60) < 0)
+        return 0;
+
+    zd = arf_get_d(arb_midref(acb_realref(z)), ARF_RND_NEAR);
+
+    /* (for n > 0 not where the expansion of Gamma(s, z) at infinity
+       converges with fewer terms than that of erfc, which for z / log 2 <
+       prec does not converge (erfc then sums its series with the
+       cancellation): Gamma(17/2, 40) at 64 bits, Gamma(33/2, 60) and
+       Gamma(17/2, 100) at 128 bits, 2.1, 1.8 and 3.0 times the time; but
+       0.5 to 0.8 for z = 300 at 64 bits, with 12 against 10 terms) */
+    if (n > 0.0)
+    {
+        double na = asymp_terms(n + 0.5, 0.0, zd, prec + 8, 0.0);
+
+        if (isfinite(na) && !erfc_asymp_within(zd, na + 4.0, prec))
+            return 0;
+    }
+
+    zd *= 1.4426950408889634;
+    return prec < 2048 || zd < 0.4 * prec || zd > 1.1 * prec;
+}
+
+/* Gamma(n + 1/2, z) = (1/2)_n sqrt(pi) erfc(sqrt(z)) + e^(-z) sum_{j<n}
+   (j + 3/2)_(n-1-j) z^(j+1/2) by the recurrence, whose terms are
+   positive (the upper function), or gamma(1/2, z) = sqrt(pi) erf(sqrt(z));
+   regularized as in acb_hypgeom_gamma_upper.  (The relative error of
+   sqrt(z) grows by about 2 z in erfc, whence the bits of log2(2 z + 1)
+   more for it.)  Returns 0 if not finite. */
+static int
+gamma_half_erfc(arb_t res, const arb_t s, const arb_t z, int upper, int regularized, slong prec)
+{
+    arb_t x, g, t;
+    slong n, j, wp, xwp;
+    double zd;
+    int ok;
+
+    n = arf_get_si(arb_midref(s), ARF_RND_DOWN);
+    wp = prec + 10 + FLINT_BIT_COUNT(n);
+    zd = arf_get_d(arb_midref(z), ARF_RND_NEAR);
+    xwp = wp + (slong) log2(2.0 * zd + 1.0) + 1;
+
+    arb_init(x);
+    arb_init(g);
+    arb_init(t);
+
+    arb_sqrt(x, z, xwp);
+    if (upper)
+        arb_hypgeom_erfc(g, x, wp);
+    else
+        arb_hypgeom_erf(g, x, wp);
+
+    if (!(regularized == 1 && n == 0))
+    {
+        arb_const_sqrt_pi(t, wp);
+        arb_mul(g, g, t, wp);
+
+        if (n > 0)
+        {
+            arb_neg(t, z);
+            arb_exp(t, t, wp);
+            arb_mul(t, t, x, wp);
+
+            for (j = 0; j < n; j++)
+            {
+                arb_mul_ui(g, g, 2 * j + 1, wp);
+                arb_mul_2exp_si(g, g, -1);
+                arb_add(g, g, t, wp);
+                if (j + 1 < n)
+                    arb_mul(t, t, z, wp);
+            }
+        }
+
+        if (regularized == 1)
+        {
+            /* Gamma(n + 1/2) = (1/2)_n sqrt(pi) */
+            arb_const_sqrt_pi(t, wp);
+            for (j = 0; j < n; j++)
+            {
+                arb_mul_ui(t, t, 2 * j + 1, wp);
+                arb_mul_2exp_si(t, t, -1);
+            }
+            arb_div(g, g, t, wp);
+        }
+        else if (regularized == 2)
+        {
+            /* Gamma(s, z) z^-s, gamma(s, z) z^-s / Gamma(s) */
+            arb_pow_ui(t, x, 2 * n + 1, wp);
+            arb_div(g, g, t, wp);
+            if (!upper)
+            {
+                arb_const_sqrt_pi(t, wp);
+                arb_div(g, g, t, wp);
+            }
+        }
+    }
+
+    ok = arb_is_finite(g);
+    if (ok)
+        arb_set_round(res, g, prec);
+
+    arb_clear(x);
+    arb_clear(g);
+    arb_clear(t);
+
+    return ok;
+}
+
 /* plain: the function on the input balls from the unregularized one,
    without the complementary function and the corners */
 /* For real s > 0 and z > 0 (balls): sets res to 1 with a rigorous bound
@@ -3426,6 +3568,20 @@ gamma_incomplete_x(acb_t res, const acb_t s, const acb_t z, int upper,
         if (acb_rel_accuracy_bits(res) >= FLINT_MIN(prec, zacc) - (acb_is_exact(z) ? 2 : 6))
         {
             acb_set_round(res, res, prec);
+            goto finish;
+        }
+    }
+
+    /* A half-integer s = n + 1/2 and real z > 0 below 8192 bits (erfc,
+       the chi-squared distribution of odd degree): Gamma(1/2, z) = sqrt(pi)
+       erfc(sqrt(z)), with the kernels of erfc, which cost less there than
+       the general code, and for the upper function of n + 1/2 the
+       recurrence (gamma_half_erfc) */
+    if (real_case && prec < 8192 && gamma_half_erfc_use(s, z, upper, prec))
+    {
+        if (gamma_half_erfc(acb_realref(res), acb_realref(s), acb_realref(z), upper, regularized, prec))
+        {
+            arb_zero(acb_imagref(res));
             goto finish;
         }
     }

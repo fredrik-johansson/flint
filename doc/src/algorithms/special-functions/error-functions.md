@@ -136,6 +136,26 @@ functions are obtained from the result by multiplying with $1 /
 $|s|$, or directly from the series if the result is not finite (at
 the poles of $\Gamma(s)$).
 
+Two families of parameters have closed forms, which are taken for real
+$z > 0$ before the general choice. For an integer $s = n \ge 1$ the
+expansion at infinity terminates,
+$$
+\Gamma(n, z) = (n-1)!\, e^{-z} \sum_{k=0}^{n-1} \frac{z^k}{k!},
+$$
+with positive terms; it is used for $n \le 64$, and for larger $n$ when
+$n \le 2p$ and $n |\log_2(z/n)| \le p$, where the series at 0 and the
+truncated expansion would need as many terms (the cost is then about
+that of $e^{-z}$, instead of a series of $O(p / \log p)$ terms). For a
+half-integer $s = n + \tfrac12$ below 8192 bits,
+$\Gamma(\tfrac12, z) = \sqrt{\pi}\operatorname{erfc}(\sqrt{z})$ by the
+kernels of `arb_hypgeom_erfc` (and $\gamma(\tfrac12, z)$ by
+`arb_hypgeom_erf`), and for $1 \le n \le 16$ the recurrence
+$\Gamma(s+1, z) = s\,\Gamma(s,z) + z^s e^{-z}$ upwards, again with
+positive terms; not where $\operatorname{erfc}$ itself takes
+$Q(\tfrac12, x^2)$, nor for $n \ge 1$ where the expansion of
+$\Gamma(s, z)$ at infinity converges with fewer terms than that of
+$\operatorname{erfc}$.
+
 ### Rational parameters and the bit-burst algorithm {#bit-burst}
 
 For a rational parameter $a = p/q$ and real $z > 0$, the internal
