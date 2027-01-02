@@ -1516,9 +1516,13 @@ whose terms cost small-integer operations; the gamma function values
 come from the contexts of the incomplete gamma function for the
 rational $s = 1 \pm \nu$ (see `acb_hypgeom_gamma_ctx_init_fmpqi`); at
 high precision, the bit-burst algorithm takes the order as exact, with
-the parameters of Kummer's equation over their common denominator. An
-order with a power-of-two denominator is exact as a ball and is
-treated as with `acb_hypgeom_bessel_ctx_init`. For $\nu = 1/3$ and
+the parameters of Kummer's equation over their common denominator.
+An order with a power-of-two denominator takes the same kernels
+(0.8 to 0.95 of the time of the order as a ball at 512 to 4096 bits
+for $\nu = 1/4$ to $401/4$); `acb_hypgeom_bessel_j` and the other
+functions of an acb order use such a context themselves from 512 bits
+for an exact real order $p/2^k$ with $k \le 16$, $|\nu| < 256$, not an
+integer or a half-integer. For $\nu = 1/3$ and
 real $z$ from 64 to 65536 bits, the time is within 0.9 to 1.15 of that
 for $\nu = 1/4$; with the order $1/3$ as a ball (to any precision) it
 is 4 to 30 times longer.

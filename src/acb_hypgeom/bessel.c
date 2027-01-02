@@ -1656,42 +1656,6 @@ _acb_hypgeom_bessel_flags(acb_t res, int kind, int scaled, const acb_t nu, const
         _acb_hypgeom_bessel_trace->depth--;
 }
 
-void
-acb_hypgeom_bessel_j(acb_t res, const acb_t nu, const acb_t z, slong prec)
-{
-    _acb_hypgeom_bessel_disp(res, KIND_J, 0, nu, z, prec);
-}
-
-void
-acb_hypgeom_bessel_y(acb_t res, const acb_t nu, const acb_t z, slong prec)
-{
-    _acb_hypgeom_bessel_disp(res, KIND_Y, 0, nu, z, prec);
-}
-
-void
-acb_hypgeom_bessel_i(acb_t res, const acb_t nu, const acb_t z, slong prec)
-{
-    _acb_hypgeom_bessel_disp(res, KIND_I, 0, nu, z, prec);
-}
-
-void
-acb_hypgeom_bessel_i_scaled(acb_t res, const acb_t nu, const acb_t z, slong prec)
-{
-    _acb_hypgeom_bessel_disp(res, KIND_I, 1, nu, z, prec);
-}
-
-void
-acb_hypgeom_bessel_k(acb_t res, const acb_t nu, const acb_t z, slong prec)
-{
-    _acb_hypgeom_bessel_disp(res, KIND_K, 0, nu, z, prec);
-}
-
-void
-acb_hypgeom_bessel_k_scaled(acb_t res, const acb_t nu, const acb_t z, slong prec)
-{
-    _acb_hypgeom_bessel_disp(res, KIND_K, 1, nu, z, prec);
-}
-
 /* with the context of the order (bessel_ctx.c) */
 static void
 bessel_disp_ctx(acb_t res, int kind, int scaled, acb_hypgeom_bessel_ctx_t ctx, const acb_t z, slong prec)
@@ -1704,6 +1668,100 @@ bessel_disp_ctx(acb_t res, int kind, int scaled, acb_hypgeom_bessel_ctx_t ctx, c
     bessel_main(res, kind, scaled, ctx->nu, z, prec, 0, 0, ctx);
     if (_acb_hypgeom_bessel_trace != NULL)
         _acb_hypgeom_bessel_trace->depth--;
+}
+
+/* A real noninteger dyadic order nu = p / 2^k, |nu| < 256, k <= 16 (not
+   a half integer, whose closed forms are cheaper), from 512 bits: by a
+   local rational context, whose kernels (the rational series, with the
+   powers of w shared by the two series of K, the rational gamma values)
+   take 0.8 to 0.95 of the time of the ball order at 512 to 4096 bits
+   (nu = 1/4, 3/8, 129/4, 401/4, 1001/4; J, Y, I, K; about equal below,
+   the context costing 0.3 us; for nu ~ 10^4 K took 1.25 to 1.3 times
+   as long) */
+#define BESSEL_LOCAL_CTX_PREC 512
+
+static int
+bessel_local_order(fmpqi_t q, const acb_t nu, slong prec)
+{
+    const arf_struct * m = arb_midref(acb_realref(nu));
+    fmpz_t p;
+    slong e;
+    int ok;
+
+    if (prec < BESSEL_LOCAL_CTX_PREC || !acb_is_real(nu) || !arb_is_exact(acb_realref(nu))
+        || arf_is_zero(m) || !arf_is_finite(m) || arf_bits(m) > 24
+        || arf_cmpabs_2exp_si(m, 8) >= 0 || !arf_is_int_2exp_si(m, -16))
+        return 0;
+
+    fmpz_init(p);
+    arf_get_fmpz_fixed_si(p, m, -16);
+    /* (nu = p / 2^16 exactly; the denominator 2^k, k in 2..16) */
+    e = fmpz_val2(p);
+    ok = (e <= 14);
+    if (ok)
+    {
+        fmpz_tdiv_q_2exp(p, p, e);
+        fmpz_set(fmpzi_realref(fmpqi_numref(q)), p);
+        fmpz_zero(fmpzi_imagref(fmpqi_numref(q)));
+        fmpz_one(fmpqi_denref(q));
+        fmpz_mul_2exp(fmpqi_denref(q), fmpqi_denref(q), 16 - e);
+    }
+    fmpz_clear(p);
+    return ok;
+}
+
+static void
+bessel_disp_pub(acb_t res, int kind, int scaled, const acb_t nu, const acb_t z, slong prec)
+{
+    fmpqi_t q;
+
+    fmpqi_init(q);
+    if (bessel_local_order(q, nu, prec))
+    {
+        acb_hypgeom_bessel_ctx_t ctx;
+        acb_hypgeom_bessel_ctx_init_fmpqi(ctx, q);
+        bessel_disp_ctx(res, kind, scaled, ctx, z, prec);
+        acb_hypgeom_bessel_ctx_clear(ctx);
+    }
+    else
+        _acb_hypgeom_bessel_disp(res, kind, scaled, nu, z, prec);
+    fmpqi_clear(q);
+}
+
+void
+acb_hypgeom_bessel_j(acb_t res, const acb_t nu, const acb_t z, slong prec)
+{
+    bessel_disp_pub(res, KIND_J, 0, nu, z, prec);
+}
+
+void
+acb_hypgeom_bessel_y(acb_t res, const acb_t nu, const acb_t z, slong prec)
+{
+    bessel_disp_pub(res, KIND_Y, 0, nu, z, prec);
+}
+
+void
+acb_hypgeom_bessel_i(acb_t res, const acb_t nu, const acb_t z, slong prec)
+{
+    bessel_disp_pub(res, KIND_I, 0, nu, z, prec);
+}
+
+void
+acb_hypgeom_bessel_i_scaled(acb_t res, const acb_t nu, const acb_t z, slong prec)
+{
+    bessel_disp_pub(res, KIND_I, 1, nu, z, prec);
+}
+
+void
+acb_hypgeom_bessel_k(acb_t res, const acb_t nu, const acb_t z, slong prec)
+{
+    bessel_disp_pub(res, KIND_K, 0, nu, z, prec);
+}
+
+void
+acb_hypgeom_bessel_k_scaled(acb_t res, const acb_t nu, const acb_t z, slong prec)
+{
+    bessel_disp_pub(res, KIND_K, 1, nu, z, prec);
 }
 
 void

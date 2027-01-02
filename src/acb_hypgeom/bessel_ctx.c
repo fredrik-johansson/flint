@@ -248,7 +248,8 @@ _acb_hypgeom_bessel_ctx_gamma1(acb_t res, acb_hypgeom_bessel_ctx_struct * ctx, c
     and by a ratio r = |w| / ((N + 1)(b + N)) <= 1/2 from there on, so
     that the tail is at most T / (1 - r), T the bound of the term N.
     The cancellation is the caller's (in prec).  Returns 0 if some b + k
-    vanishes or N would exceed 20 prec + 1000.
+    vanishes, N would exceed 20 prec + 1000, or b + N < 0 would need more
+    than twice the terms of the decrease.
 */
 /* the number of terms and the tail bound of bessel_0f1_fmpq; 0 if not
    applicable */
@@ -275,9 +276,17 @@ bessel_0f1_fmpq_terms(slong * Nres, mag_t T, const fmpq_t b, const arb_t w, slon
     l = lmax = 0.0;
     for (N = 0; N < Nmax; N++)
     {
-        if (bd + N > 0.0 && wd <= 0.5 * (N + 1.0) * (bd + N)
-            && (l - lmax) * 1.4426950408889634 < -(double) prec - 4.0)
-            break;
+        if ((l - lmax) * 1.4426950408889634 < -(double) prec - 4.0)
+        {
+            if (bd + N > 0.0 && wd <= 0.5 * (N + 1.0) * (bd + N))
+                break;
+            /* (b far below -N: the tail bound needs N > -b, many more
+               terms of negligible size, as 0F1(1 - nu) of J_-nu and K_nu
+               for nu ~ 10^4 (10^4 terms against 100); the ball series
+               bounds that tail with the pole region in one factor) */
+            if (bd + N < -(double) N - 16.0)
+                return 0;
+        }
         l += log(wd) - log(N + 1.0) - log(fabs(bd + N));
         lmax = fmax(lmax, l);
     }
