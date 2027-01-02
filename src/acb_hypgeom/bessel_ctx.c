@@ -247,19 +247,25 @@ _acb_hypgeom_bessel_ctx_gamma1(acb_t res, acb_hypgeom_bessel_ctx_struct * ctx, c
     N terms, where the terms decrease beyond the largest by 2^-(prec+4)
     and by a ratio r = |w| / ((N + 1)(b + N)) <= 1/2 from there on, so
     that the tail is at most T / (1 - r), T the bound of the term N.
-    The cancellation is the caller's (in prec).  Returns 0 if some b + k
-    vanishes, N would exceed 20 prec + 1000, or b + N < 0 would need more
-    than twice the terms of the decrease.
+    Where b + N < 0 (the terms pass the pole region of b + k ~ 0 later,
+    as 0F1(1 - nu) of J_-nu, I_-nu and K_nu for large nu, whose terms are
+    negligible long before k ~ nu): among L consecutive b + k the i-th
+    smallest in absolute value is at least max(delta, (i - 1)/2), delta
+    the distance of b to the integers, so that the product of L ratios
+    from N is at most (1/(2 delta)) x^L / (L - 1)!, x = 2|w| / (N + 1),
+    and the tail at most T (1 + x e^x / (2 delta)).  The cancellation is
+    the caller's (in prec).  Returns 0 if some b + k vanishes or N would
+    exceed 20 prec + 1000.
 */
 /* the number of terms and the tail bound of bessel_0f1_fmpq; 0 if not
    applicable */
 static int
 bessel_0f1_fmpq_terms(slong * Nres, mag_t T, const fmpq_t b, const arb_t w, slong prec)
 {
-    double wd, bd, l, lmax;
+    double wd, bd, l, lmax, delta;
     slong N, Nmax;
     arb_t t, u;
-    int ok = 0;
+    int ok = 0, pole = 0;
 
     /* (b a nonpositive integer: a pole of the terms) */
     if (fmpz_is_one(fmpq_denref(b)) && fmpz_sgn(fmpq_numref(b)) <= 0)
@@ -272,20 +278,34 @@ bessel_0f1_fmpq_terms(slong * Nres, mag_t T, const fmpq_t b, const arb_t w, slon
     if (!(wd < 1e100) || !(fabs(bd) < 1e15))
         return 0;
 
+    /* delta <= the distance of b to the integers */
+    {
+        fmpz_t r;
+        fmpz_init(r);
+        fmpz_fdiv_r(r, fmpq_numref(b), fmpq_denref(b));
+        delta = fmpz_get_d(r);
+        fmpz_sub(r, fmpq_denref(b), r);
+        delta = FLINT_MIN(delta, fmpz_get_d(r)) / fmpz_get_d(fmpq_denref(b)) * (1.0 - 1e-12);
+        fmpz_clear(r);
+    }
+
     Nmax = 20 * prec + 1000;
     l = lmax = 0.0;
     for (N = 0; N < Nmax; N++)
     {
         if ((l - lmax) * 1.4426950408889634 < -(double) prec - 4.0)
         {
+            double x = 2.0 * wd / (N + 1.0);
+
             if (bd + N > 0.0 && wd <= 0.5 * (N + 1.0) * (bd + N))
                 break;
-            /* (b far below -N: the tail bound needs N > -b, many more
-               terms of negligible size, as 0F1(1 - nu) of J_-nu and K_nu
-               for nu ~ 10^4 (10^4 terms against 100); the ball series
-               bounds that tail with the pole region in one factor) */
-            if (bd + N < -(double) N - 16.0)
-                return 0;
+            /* (the bound through the pole region) */
+            if (bd + N <= 0.0 && x < 600.0 && (l - lmax) * 1.4426950408889634
+                    + log2(1.0 + x * exp(x) / (2.0 * delta)) < -(double) prec - 4.0)
+            {
+                pole = 1;
+                break;
+            }
         }
         l += log(wd) - log(N + 1.0) - log(fabs(bd + N));
         lmax = fmax(lmax, l);
@@ -304,6 +324,39 @@ bessel_0f1_fmpq_terms(slong * Nres, mag_t T, const fmpq_t b, const arb_t w, slon
     arb_abs(u, w);
     arb_pow_ui(u, u, N, 64);
     arb_div(t, u, t, 64);
+    if (pole)
+    {
+        /* T (1 + x e^x / (2 delta)), delta from b exactly */
+        fmpz_t r, r2;
+        arb_t v;
+
+        fmpz_init(r);
+        fmpz_init(r2);
+        arb_init(v);
+        fmpz_fdiv_r(r, fmpq_numref(b), fmpq_denref(b));
+        fmpz_sub(r2, fmpq_denref(b), r);
+        if (fmpz_cmp(r2, r) < 0)
+            fmpz_swap(r, r2);
+        /* v = 2 delta = 2 r / den, u = x = 2 |w| / (N + 1) */
+        arb_set_fmpz(v, r);
+        arb_div_fmpz(v, v, fmpq_denref(b), 64);
+        arb_mul_2exp_si(v, v, 1);
+        arb_abs(u, w);
+        arb_mul_2exp_si(u, u, 1);
+        arb_div_ui(u, u, N + 1, 64);
+        arb_div(v, u, v, 64);
+        arb_exp(u, u, 64);
+        arb_mul(v, v, u, 64);
+        arb_add_ui(v, v, 1, 64);
+        arb_mul(t, t, v, 64);
+        arb_get_mag(T, t);
+        ok = mag_is_finite(T) && fmpz_sgn(r) > 0;
+        arb_clear(v);
+        fmpz_clear(r);
+        fmpz_clear(r2);
+    }
+    else
+    {
     arb_set_fmpq(u, b, 64);
     arb_add_ui(u, u, N, 64);
     arb_mul_ui(u, u, N + 1, 64);
@@ -321,6 +374,7 @@ bessel_0f1_fmpq_terms(slong * Nres, mag_t T, const fmpq_t b, const arb_t w, slon
             ok = mag_is_finite(T);
         }
         arb_clear(v);
+    }
     }
 
     arb_clear(t); arb_clear(u);

@@ -1670,15 +1670,16 @@ bessel_disp_ctx(acb_t res, int kind, int scaled, acb_hypgeom_bessel_ctx_t ctx, c
         _acb_hypgeom_bessel_trace->depth--;
 }
 
-/* A real noninteger dyadic order nu = p / 2^k, |nu| < 256, k <= 16 (not
-   a half integer, whose closed forms are cheaper), from 512 bits: by a
+/* A real noninteger dyadic order nu = p / 2^k, k <= 16, |p| < 2^24 (not
+   a half integer, whose closed forms are cheaper), from 256 bits: by a
    local rational context, whose kernels (the rational series, with the
    powers of w shared by the two series of K, the rational gamma values)
-   take 0.8 to 0.95 of the time of the ball order at 512 to 4096 bits
-   (nu = 1/4, 3/8, 129/4, 401/4, 1001/4; J, Y, I, K; about equal below,
-   the context costing 0.3 us; for nu ~ 10^4 K took 1.25 to 1.3 times
-   as long) */
-#define BESSEL_LOCAL_CTX_PREC 512
+   take 0.75 to 0.95 of the time of the ball order at 512 to 4096 bits
+   (nu = 1/4 to 1001/4; J, Y, I, K), 0.33 for Y and K at nu ~ 10^4
+   where the series of 1 - nu is summed, 0.7 to 1.05 at 256 bits (about
+   equal where other methods are taken; at 128 bits J and I up to 1.09,
+   the context costing 0.3 us) */
+#define BESSEL_LOCAL_CTX_PREC 256
 
 static int
 bessel_local_order(fmpqi_t q, const acb_t nu, slong prec)
@@ -1690,7 +1691,7 @@ bessel_local_order(fmpqi_t q, const acb_t nu, slong prec)
 
     if (prec < BESSEL_LOCAL_CTX_PREC || !acb_is_real(nu) || !arb_is_exact(acb_realref(nu))
         || arf_is_zero(m) || !arf_is_finite(m) || arf_bits(m) > 24
-        || arf_cmpabs_2exp_si(m, 8) >= 0 || !arf_is_int_2exp_si(m, -16))
+        || arf_cmpabs_2exp_si(m, 20) >= 0 || !arf_is_int_2exp_si(m, -16))
         return 0;
 
     fmpz_init(p);
@@ -1701,6 +1702,11 @@ bessel_local_order(fmpqi_t q, const acb_t nu, slong prec)
     if (ok)
     {
         fmpz_tdiv_q_2exp(p, p, e);
+        /* (small-integer parameters 1 +- nu) */
+        ok = (fmpz_bits(p) <= 24);
+    }
+    if (ok)
+    {
         fmpz_set(fmpzi_realref(fmpqi_numref(q)), p);
         fmpz_zero(fmpzi_imagref(fmpqi_numref(q)));
         fmpz_one(fmpqi_denref(q));
